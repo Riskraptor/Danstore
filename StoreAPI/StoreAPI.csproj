@@ -14,7 +14,7 @@
     <ProjectReference Include="..\StoreLib\StoreLib.csproj" />
   </ItemGroup>
 
-  <Target Name="BuildFrontend" BeforeTargets="Build" Condition="'$(SkipFrontend)' != 'true'">
+  <Target Name="BuildFrontend" BeforeTargets="Build">
     <!-- Ensure Node is installed or handle error? Assumed installed. -->
     <Exec Command="npm install" WorkingDirectory="../storeWeb" Condition="!Exists('../storeWeb/node_modules')" />
     <Exec Command="npm run build" WorkingDirectory="../storeWeb" />
