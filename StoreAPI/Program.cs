@@ -360,8 +360,7 @@ app.MapGet("/api/convert", async (string id, string type = "ProductID") =>
 Console.WriteLine("╔════════════════════════════════════════════════════╗");
 Console.WriteLine("║        COMPLETE StoreLib API - ALL FEATURES        ║");
 Console.WriteLine("╚════════════════════════════════════════════════════╝");
-Console.WriteLine("\n🚀 http://localhost:5000");
 Console.WriteLine("✅ Search, Query, Packages, Addons, Convert");
 Console.WriteLine("⚡ Ultra-fast with caching!\n");
 
-app.Run("http://localhost:5000");
+app.Run();

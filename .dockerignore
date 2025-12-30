@@ -1,0 +1,13 @@
+[bB]in/
+[oO]bj/
+.git/
+.vs/
+.vscode/
+StoreWeb/node_modules/
+StoreWeb/dist/
+StoreAPI/bin/
+StoreAPI/obj/
+StoreLib/bin/
+StoreLib/obj/
+*.user
+*.suo
