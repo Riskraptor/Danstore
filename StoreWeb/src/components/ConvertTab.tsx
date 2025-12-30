@@ -1,0 +1,199 @@
+import { useState, useRef, useEffect } from 'react';
+import { ArrowLeftRight, Loader2, Copy, Check, ChevronDown, ArrowRight } from 'lucide-react';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { toast } from 'sonner';
+import { useConvertMutation } from '@/hooks/useStoreApi';
+import { ID_TYPES, type IdType } from '@/services/api';
+
+const ConvertTab = () => {
+  const [inputId, setInputId] = useState('');
+  const [selectedType, setSelectedType] = useState<IdType>('ProductId');
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setShowDropdown(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const { mutate, data, isPending, error, reset } = useConvertMutation();
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputId.trim()) return;
+    mutate({ id: inputId.trim(), type: selectedType });
+  };
+
+  const copyToClipboard = async (text: string, field: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      toast.success('Copied!');
+      setTimeout(() => setCopiedField(null), 2000);
+    } catch (err) {
+      toast.error('Failed to copy');
+    }
+  };
+
+  const currentType = ID_TYPES.find(t => t.id === selectedType);
+
+  return (
+    <div className="space-y-6 animate-fade-in-up">
+      {/* Hero */}
+      <div className="text-center space-y-3">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-warning/20 text-warning text-xs font-medium">
+          <ArrowLeftRight className="h-3 w-3" />
+          ID Converter
+        </div>
+        <h2 className="text-2xl md:text-3xl font-bold">
+          Convert <span className="text-gradient">Product IDs</span>
+        </h2>
+        <p className="text-sm text-muted-foreground max-w-lg mx-auto">
+          Convert between different identifier types
+        </p>
+      </div>
+
+      {/* Form */}
+      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+        {/* Type Selector */}
+        <div className="relative" ref={dropdownRef}>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Input Type</label>
+          <button
+            type="button"
+            onClick={() => setShowDropdown(!showDropdown)}
+            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+          >
+            <span>{currentType?.label}</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showDropdown ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showDropdown && (
+            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
+              {ID_TYPES.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  onClick={() => { setSelectedType(type.id); setShowDropdown(false); setInputId(''); reset(); }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedType === type.id ? 'bg-warning/10 text-warning' : ''}`}
+                >
+                  {type.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Input */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Value</label>
+          <Input
+            type="text"
+            placeholder={currentType?.placeholder || 'Enter value...'}
+            value={inputId}
+            onChange={(e) => { setInputId(e.target.value); reset(); }}
+            className="h-10"
+          />
+        </div>
+
+        {/* Submit */}
+        <Button type="submit" variant="gradient" size="lg" className="w-full" disabled={isPending || !inputId.trim()}>
+          {isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Converting...
+            </>
+          ) : (
+            <>
+              <ArrowLeftRight className="h-4 w-4" />
+              Convert
+              <ArrowRight className="h-3.5 w-3.5" />
+            </>
+          )}
+        </Button>
+      </form>
+
+      {/* Error */}
+      {error && (
+        <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm">
+          <p className="text-destructive">Failed to convert. Check your input and try again.</p>
+        </div>
+      )}
+
+      {/* Results */}
+      {data && (
+        <div className="max-w-2xl mx-auto rounded-xl border border-border bg-card overflow-hidden animate-scale-in mt-8 shadow-lg">
+          <div className="bg-muted/50 px-6 py-4 border-b border-border flex items-center justify-between">
+            <h3 className="font-semibold flex items-center gap-2">
+              <Check className="h-4 w-4 text-green-500" />
+              Conversion Results
+            </h3>
+            {data.title && <span className="text-sm text-muted-foreground truncate max-w-[200px]">{data.title}</span>}
+          </div>
+
+          <div className="divide-y divide-border">
+            {/* Explicit Fields */}
+            {data.productId && <TableResultRow label="Product ID" value={data.productId} onCopy={() => copyToClipboard(data.productId, 'pid')} isCopied={copiedField === 'pid'} highlight />}
+            {data.packageFamilyName && <TableResultRow label="Package Family Name" value={data.packageFamilyName} onCopy={() => copyToClipboard(data.packageFamilyName!, 'pfn')} isCopied={copiedField === 'pfn'} />}
+            {data.wuCategoryId && <TableResultRow label="WuCategory ID" value={data.wuCategoryId} onCopy={() => copyToClipboard(data.wuCategoryId!, 'wuid')} isCopied={copiedField === 'wuid'} />}
+
+            {/* Dynamic Alternate IDs */}
+            {data.alternateIds?.map((id, idx) => (
+              // Filter out ones we already showed if desired, or just show all
+              id.type !== 'LegacyProductId' && ( // LegacyProductId is often redundant or specific if we show ProductID
+                <TableResultRow
+                  key={`${id.type}-${idx}`}
+                  label={formatIdType(id.type)}
+                  value={id.value}
+                  onCopy={() => copyToClipboard(id.value, id.type)}
+                  isCopied={copiedField === id.type}
+                />
+              )
+            ))}
+
+            {/* Legacy Fallback if alternateIds is empty/missing */}
+            {!data.alternateIds && data.contentId && <TableResultRow label="Content ID" value={data.contentId} onCopy={() => copyToClipboard(data.contentId!, 'cid')} isCopied={copiedField === 'cid'} />}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Helper
+const formatIdType = (type: string) => {
+  return type.replace(/([A-Z])/g, ' $1').trim();
+};
+
+interface TableResultRowProps {
+  label: string;
+  value: string;
+  onCopy: () => void;
+  isCopied: boolean;
+  highlight?: boolean;
+}
+
+const TableResultRow = ({ label, value, onCopy, isCopied, highlight }: TableResultRowProps) => (
+  <div className={`flex items-center justify-between p-4 hover:bg-muted/30 transition-colors group ${highlight ? 'bg-primary/5' : ''}`}>
+    <div className="flex-1 min-w-0 pr-4">
+      <p className="text-xs font-medium text-muted-foreground mb-1">{label}</p>
+      <p className={`text-sm font-mono break-all ${highlight ? 'text-primary font-semibold' : ''}`}>{value}</p>
+    </div>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      onClick={onCopy}
+      className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+      title="Copy value"
+    >
+      {isCopied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+    </Button>
+  </div>
+);
+
+export default ConvertTab;

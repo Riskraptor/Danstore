@@ -1,0 +1,342 @@
+import { useState, useRef, useEffect } from 'react';
+import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server } from 'lucide-react';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { toast } from 'sonner';
+import { usePackagesMutation } from '@/hooks/useStoreApi';
+import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment, type Package as PackageType } from '@/services/api';
+
+
+interface PackagesTabProps {
+  initialProductId?: string;
+}
+
+const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
+  const [inputId, setInputId] = useState(initialProductId || '');
+  const [selectedType, setSelectedType] = useState<IdType>('ProductId');
+  const [selectedEnv, setSelectedEnv] = useState<Environment>('Production');
+  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const [showEnvDropdown, setShowEnvDropdown] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [filterText, setFilterText] = useState('');
+
+  // NEW: Filter Type State
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState('All');
+  const [showTypeFilterDropdown, setShowTypeFilterDropdown] = useState(false);
+  const typeFilterRef = useRef<HTMLDivElement>(null);
+
+  const typeRef = useRef<HTMLDivElement>(null);
+  const envRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (typeRef.current && !typeRef.current.contains(e.target as Node)) setShowTypeDropdown(false);
+      if (envRef.current && !envRef.current.contains(e.target as Node)) setShowEnvDropdown(false);
+      if (typeFilterRef.current && !typeFilterRef.current.contains(e.target as Node)) setShowTypeFilterDropdown(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const { mutate, data, isPending, error, reset } = usePackagesMutation();
+
+  const uniqueTypes = data?.packages
+    ? ['All', ...Array.from(new Set(data.packages.map(p => p.type)))]
+    : ['All'];
+
+  const filteredPackages = data?.packages.filter(pkg => {
+    const matchesText = !filterText ||
+      pkg.name.toLowerCase().includes(filterText.toLowerCase()) ||
+      pkg.type.toLowerCase().includes(filterText.toLowerCase());
+
+    const matchesType = selectedTypeFilter === 'All' || pkg.type === selectedTypeFilter;
+
+    return matchesText && matchesType;
+  });
+
+  // Auto-trigger search if initialProductId is provided
+  useEffect(() => {
+    if (initialProductId) {
+      setInputId(initialProductId);
+      mutate({ id: initialProductId, type: 'ProductId', environment: 'Production' });
+    }
+  }, [initialProductId]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputId.trim()) return;
+    mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv });
+  };
+
+  const copyUrl = async (url: string, name: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(name);
+      toast.success('URL copied!');
+      setTimeout(() => setCopiedUrl(null), 2000);
+    } catch (err) {
+      toast.error('Failed to copy');
+    }
+  };
+
+  const formatFileSize = (bytes?: number) => {
+    if (!bytes) return '-';
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(1024));
+    return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${sizes[i]}`;
+  };
+
+  const getPackageTypeColor = (type: string) => {
+    const colors: Record<string, string> = {
+      'appx': 'bg-primary/20 text-primary',
+      'msix': 'bg-success/20 text-success',
+      'appxbundle': 'bg-accent/20 text-accent',
+      'msixbundle': 'bg-warning/20 text-warning',
+    };
+    return colors[type.toLowerCase()] || 'bg-muted text-muted-foreground';
+  };
+
+  const currentType = ID_TYPES.find(t => t.id === selectedType);
+  const currentEnv = ENVIRONMENTS.find(e => e.id === selectedEnv);
+
+  return (
+    <div className="space-y-6 animate-fade-in-up">
+      {/* Hero */}
+      <div className="text-center space-y-3">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-medium">
+          <Package className="h-3 w-3" />
+          Package Lookup
+        </div>
+        <h2 className="text-2xl md:text-3xl font-bold">
+          Download <span className="text-gradient">Store Packages</span>
+        </h2>
+        <p className="text-sm text-muted-foreground max-w-lg mx-auto">
+          Get direct download links for APPX, MSIX, and other package types
+        </p>
+      </div>
+
+      {/* Form */}
+      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+        {/* Type Selector */}
+        <div className="relative" ref={typeRef}>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Type</label>
+          <button
+            type="button"
+            onClick={() => { setShowTypeDropdown(!showTypeDropdown); setShowEnvDropdown(false); }}
+            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+          >
+            <span className="flex items-center gap-2">
+              <Link className="h-3.5 w-3.5 text-primary" />
+              {currentType?.label}
+            </span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTypeDropdown ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showTypeDropdown && (
+            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
+              {ID_TYPES.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  onClick={() => { setSelectedType(type.id); setShowTypeDropdown(false); setInputId(''); reset(); }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedType === type.id ? 'bg-primary/10 text-primary' : ''}`}
+                >
+                  {type.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* ID Input */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">ID</label>
+          <Input
+            type="text"
+            placeholder={currentType?.placeholder || 'Enter identifier...'}
+            value={inputId}
+            onChange={(e) => setInputId(e.target.value)}
+            className="h-10"
+          />
+        </div>
+
+        {/* Environment Selector */}
+        <div className="relative" ref={envRef}>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment</label>
+          <button
+            type="button"
+            onClick={() => { setShowEnvDropdown(!showEnvDropdown); setShowTypeDropdown(false); }}
+            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+          >
+            <span className="flex items-center gap-2">
+              <Server className="h-3.5 w-3.5 text-accent" />
+              {currentEnv?.label}
+            </span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showEnvDropdown ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showEnvDropdown && (
+            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in">
+              {ENVIRONMENTS.map((env) => (
+                <button
+                  key={env.id}
+                  type="button"
+                  onClick={() => { setSelectedEnv(env.id); setShowEnvDropdown(false); }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedEnv === env.id ? 'bg-accent/10 text-accent' : ''}`}
+                >
+                  {env.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Submit Button */}
+        <Button
+          type="submit"
+          variant="gradient"
+          size="lg"
+          className="w-full"
+          disabled={isPending || !inputId.trim()}
+        >
+          {isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Fetching...
+            </>
+          ) : (
+            <>
+              <Package className="h-4 w-4" />
+              Get Packages
+            </>
+          )}
+        </Button>
+      </form>
+
+      {/* Error */}
+      {error && (
+        <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm animate-scale-in">
+          <p className="text-destructive">Failed to fetch packages. Check your input and try again.</p>
+        </div>
+      )}
+
+      {/* Results */}
+      {data && data.packages && (
+        <div className="max-w-4xl mx-auto space-y-4 animate-fade-in-up">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <FileArchive className="h-4 w-4 text-primary" />
+              <h3 className="font-semibold">Found {data.totalPackages} Packages</h3>
+            </div>
+            <div className="flex items-center gap-2">
+              {/* Type Filter Dropdown */}
+              <div className="relative" ref={typeFilterRef}>
+                <button
+                  onClick={() => setShowTypeFilterDropdown(!showTypeFilterDropdown)}
+                  className="h-9 px-3 flex items-center gap-2 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm min-w-[120px] justify-between"
+                >
+                  <span className="truncate max-w-[100px]">{selectedTypeFilter}</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-50 flex-shrink-0" />
+                </button>
+
+                {showTypeFilterDropdown && (
+                  <div className="absolute top-full right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in min-w-[140px] max-h-60 overflow-y-auto">
+                    {uniqueTypes.map(type => (
+                      <button
+                        key={type}
+                        onClick={() => { setSelectedTypeFilter(type); setShowTypeFilterDropdown(false); }}
+                        className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedTypeFilter === type ? 'bg-primary/10 text-primary' : ''}`}
+                      >
+                        {type}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <Input
+                placeholder="Filter by name..."
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                className="max-w-xs h-9 text-sm"
+              />
+            </div>
+          </div>
+
+          {filteredPackages && filteredPackages.length > 0 ? (
+            <div className="rounded-xl border border-border bg-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="border-b border-border bg-muted/30">
+                    <tr>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Filename</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-20">Type</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-32">Version</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-20">Size</th>
+                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground w-32">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredPackages.map((pkg: PackageType, idx: number) => (
+                      <tr key={idx} className="hover:bg-muted/20 transition-colors">
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <HardDrive className="h-3.5 w-3.5 text-primary flex-shrink-0" />
+                            <code className="text-xs font-mono break-all">{pkg.name}</code>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded ${getPackageTypeColor(pkg.type)}`}>
+                            {pkg.type}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-muted-foreground">
+                          {pkg.version || '-'}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-muted-foreground">
+                          {formatFileSize(pkg.size)}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {pkg.url && (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button variant="gradient" size="sm" asChild className="h-7 px-2.5 text-xs">
+                                <a href={pkg.url} download>
+                                  <Download className="h-3 w-3" />
+                                  Download
+                                </a>
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                onClick={() => copyUrl(pkg.url!, pkg.name)}
+                                className="h-7 w-7"
+                              >
+                                {copiedUrl === pkg.name ? (
+                                  <Check className="h-3 w-3 text-success" />
+                                ) : (
+                                  <Copy className="h-3 w-3" />
+                                )}
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border bg-card p-8 text-center">
+              <Package className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
+              <p className="text-sm text-muted-foreground">No packages available</p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default PackagesTab;
