@@ -75,6 +75,7 @@ $filesToUpload = @()
 
 foreach ($item in $files) {
     if ($item.PSIsContainer) { continue }
+    if ($item.Name.EndsWith(".gz") -or $item.Name.EndsWith(".br")) { continue }
     
     $relativePath = $item.FullName.Substring((Get-Item $publishDir).FullName.Length)
     $currentHash = Get-FileHashString $item.FullName
