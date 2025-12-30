@@ -3,7 +3,7 @@
 param(
     [string]$FtpHost = "ftp://site48806.siteasp.net",
     [string]$FtpUser = "site48806",
-    [string]$FtpPass = "Vision2030#"
+    [string]$FtpPass = "Vision2030#."
 )
 
 $ErrorActionPreference = "Stop"
