@@ -16,6 +16,11 @@ const App = () => (
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Index />} />
+          <Route path="/packages" element={<Index />} />
+          <Route path="/packages/:id" element={<Index />} />
+          <Route path="/query" element={<Index />} />
+          <Route path="/product/:id" element={<Index />} />
+          <Route path="/convert" element={<Index />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>
