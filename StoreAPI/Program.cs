@@ -18,6 +18,7 @@ var cache = app.Services.GetRequiredService<IMemoryCache>();
 
 app.UseCors(policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
 app.UseResponseCompression();
+app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapFallbackToFile("index.html");
 
