@@ -182,8 +182,24 @@ foreach ($item in $files) {
 }
 
 if ($filesToUpload.Count -eq 0) {
-    Write-Host "✅ No changes detected. Everything is up to date!" -ForegroundColor Green
-    exit
+    Write-Host "✅ No local code changes detected." -ForegroundColor Green
+    Write-Host "`n⚠️  Did you delete files on the server or want to repair?" -ForegroundColor Yellow
+    $choice = Read-Host "   Type 'F' to Force Full Upload, or anything else to Exit"
+    
+    if ($choice -eq 'F' -or $choice -eq 'f') {
+        Write-Host "🔄 Forcing Full Upload..." -ForegroundColor Magenta
+        $hashes = @{}
+        $filesToUpload = $files | Where-Object { -not $_.PSIsContainer -and -not ($_.Name.EndsWith(".gz") -or $_.Name.EndsWith(".br")) } | ForEach-Object {
+            @{
+                Item         = $_;
+                RelativePath = $_.FullName.Substring((Get-Item $publishDir).FullName.Length);
+                Hash         = Get-FileHashString $_.FullName
+            }
+        }
+    }
+    else {
+        exit
+    }
 }
 
 Write-Host "Changes detected: $($filesToUpload.Count) files to upload." -ForegroundColor Cyan
