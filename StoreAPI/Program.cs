@@ -34,15 +34,7 @@ app.MapGet("/api/search", async (string query, string? family) =>
 {
     family ??= "Desktop";
     var cacheKey = $"search_{query}_{family}";
-// ... (content omitted for brevity in thought, but must match file) ...
 
-// Convert ID
-app.MapGet("/api/convert", async (string id, string? type) =>
-{
-    type ??= "ProductID";
-    try
-    {
-// ...
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
