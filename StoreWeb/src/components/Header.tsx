@@ -50,6 +50,15 @@ const Header = () => {
               </Link>
             );
           })}
+          <Link
+            to="/bulk"
+            className={`px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 ${location.pathname === '/bulk'
+                ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/25'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+              }`}
+          >
+            Bulk
+          </Link>
         </nav>
       </div>
     </header>

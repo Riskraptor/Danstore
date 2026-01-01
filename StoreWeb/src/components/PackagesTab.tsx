@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server } from 'lucide-react';
+import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server, History } from 'lucide-react';
+import { SkeletonPackage } from './ui/SkeletonPackage';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { toast } from 'sonner';
@@ -55,18 +56,37 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     return matchesText && matchesType;
   });
 
+  // NEW: History State
+  const [history, setHistory] = useState<{ id: string, name: string, date: string }[]>([]);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('danstore_history');
+    if (saved) setHistory(JSON.parse(saved));
+  }, []);
+
+  const addToHistory = (id: string, type: string) => {
+    const newEntry = { id, name: `${type}: ${id}`, date: new Date().toLocaleDateString() };
+    const newHistory = [newEntry, ...history.filter(h => h.id !== id)].slice(0, 5);
+    setHistory(newHistory);
+    localStorage.setItem('danstore_history', JSON.stringify(newHistory));
+  };
+
   // Auto-trigger search if initialProductId is provided
   useEffect(() => {
     if (initialProductId) {
       setInputId(initialProductId);
-      mutate({ id: initialProductId, type: 'ProductId', environment: 'Production' });
+      mutate({ id: initialProductId, type: 'ProductId', environment: 'Production' }, {
+        onSuccess: () => addToHistory(initialProductId, 'ProductId')
+      });
     }
   }, [initialProductId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputId.trim()) return;
-    mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv });
+    mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv }, {
+      onSuccess: () => addToHistory(inputId.trim(), selectedType)
+    });
   };
 
   const copyUrl = async (url: string, name: string) => {
@@ -213,6 +233,32 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           )}
         </Button>
       </form>
+
+      {/* Recent History */}
+      {history.length > 0 && !data && (
+        <div className="max-w-xl mx-auto space-y-2 animate-fade-in">
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</p>
+          <div className="grid grid-cols-1 gap-2">
+            {history.map((item, i) => (
+              <button
+                key={i}
+                onClick={() => { setInputId(item.id); mutate({ id: item.id, type: 'ProductId', environment: 'Production' }); }}
+                className="flex items-center justify-between p-3 rounded-lg border border-border bg-card/50 hover:bg-muted/50 transition-all text-left text-sm"
+              >
+                <span className="font-mono text-xs">{item.name}</span>
+                <span className="text-xs text-muted-foreground">{item.date}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Loading Skeleton */}
+      {isPending && (
+        <div className="max-w-4xl mx-auto">
+          <SkeletonPackage />
+        </div>
+      )}
 
       {/* Error */}
       {error && (

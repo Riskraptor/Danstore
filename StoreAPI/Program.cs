@@ -7,15 +7,43 @@ using StoreLib.Utilities;
 using System.Linq;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddCors();
-builder.Services.AddMemoryCache();
-builder.Services.AddResponseCompression();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+builder.Services.AddHealthChecks();
+builder.Services.AddRateLimiter(options => {
+    options.GlobalLimiter = Microsoft.AspNetCore.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context => context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+        factory: partition => new Microsoft.AspNetCore.RateLimiting.FixedWindowRateLimiterOptions
+        {
+            AutoReplenishment = true,
+            PermitLimit = 100,
+            QueueLimit = 2,
+            Window = TimeSpan.FromMinutes(1)
+        });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+});
+
 var app = builder.Build();
 
 var cache = app.Services.GetRequiredService<IMemoryCache>();
 
+// Pipeline Configuration
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+else
+{
+    // Enable Swagger even in production for easy testing (optional, usually dev only)
+    app.UseSwagger();
+    app.UseSwaggerUI(); 
+}
+
 app.UseCors(policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
 app.UseResponseCompression();
+app.UseRateLimiter(); // Enable Rate Limiting
+app.MapHealthChecks("/health"); // Enable Health Check endpoint
 app.UseStaticFiles();
 app.MapFallbackToFile("index.html");
 
