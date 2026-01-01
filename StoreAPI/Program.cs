@@ -10,16 +10,21 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHealthChecks();
-builder.Services.AddRateLimiter(options => {
-    options.GlobalLimiter = Microsoft.AspNetCore.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
-        partitionKey: context => context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-        factory: partition => new Microsoft.AspNetCore.RateLimiting.FixedWindowRateLimiterOptions
-        {
-            AutoReplenishment = true,
-            PermitLimit = 100,
-            QueueLimit = 2,
-            Window = TimeSpan.FromMinutes(1)
-        });
+// Rate Limiting
+builder.Services.AddRateLimiter(options =>
+{
+    options.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        return System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            factory: partition => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+            {
+                AutoReplenishment = true,
+                PermitLimit = 100,
+                QueueLimit = 2,
+                Window = TimeSpan.FromMinutes(1)
+            });
+    });
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 });
 
