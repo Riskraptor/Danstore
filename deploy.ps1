@@ -197,9 +197,12 @@ foreach ($fileInfo in $filesToUpload) {
     $remoteUrl = "$FtpHost/wwwroot$relativePath"
     $localPath = $fileInfo.Item.FullName
     
-    # Ensure directory exists (hacky check but works usually)
-    $parentDir = Split-Path $remoteUrl -Parent
-    Create-Directory $parentDir
+    # Ensure directory exists
+    $lastSlashIndex = $remoteUrl.LastIndexOf('/')
+    if ($lastSlashIndex -gt 0) {
+        $parentDir = $remoteUrl.Substring(0, $lastSlashIndex)
+        Create-Directory $parentDir
+    }
 
     Write-Host "Uploading $relativePath ..." -NoNewline
     Upload-File $localPath $remoteUrl
