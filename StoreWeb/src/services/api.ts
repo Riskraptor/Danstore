@@ -100,6 +100,7 @@ export interface Product {
 
 export interface Package {
   name: string;
+  fileName?: string;
   type: string;
   version?: string;
   architecture?: string;

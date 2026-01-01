@@ -270,7 +270,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                 <table className="w-full text-sm">
                   <thead className="border-b border-border bg-muted/30">
                     <tr>
-                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Filename</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Package Name</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-20">Type</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-24">Arch</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-32">Version</th>
@@ -282,9 +282,14 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                     {filteredPackages.map((pkg: PackageType, idx: number) => (
                       <tr key={idx} className="hover:bg-muted/20 transition-colors">
                         <td className="px-4 py-2.5">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 max-w-[200px] md:max-w-xs">
                             <HardDrive className="h-3.5 w-3.5 text-primary flex-shrink-0" />
-                            <code className="text-xs font-mono break-all">{pkg.name}</code>
+                            <code
+                              className="text-xs font-mono truncate cursor-help"
+                              title={pkg.fileName}
+                            >
+                              {pkg.name}
+                            </code>
                           </div>
                         </td>
                         <td className="px-4 py-2.5">

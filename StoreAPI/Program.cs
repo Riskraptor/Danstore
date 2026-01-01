@@ -233,7 +233,8 @@ app.MapGet("/api/packages", async (string id) =>
         totalPackages = pkgs.Count,
         packages = pkgs.Select(p => new
         {
-            name = p.PackageMoniker ?? "Unknown",
+            name = !string.IsNullOrEmpty(p.PackageMoniker) && p.PackageMoniker.Contains('_') ? p.PackageMoniker.Split('_')[0] : p.PackageMoniker ?? "Unknown",
+            fileName = p.PackageMoniker,
             type = p.RawPackageType ?? p.PackageType.ToString(),
             architecture =  p.PackageMoniker?.ToLower().Contains("x64") == true ? "x64" :
                            p.PackageMoniker?.ToLower().Contains("x86") == true ? "x86" :
