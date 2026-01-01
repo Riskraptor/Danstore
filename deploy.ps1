@@ -1,13 +1,27 @@
 # 🚀 MASTER DEPLOYMENT SCRIPT (Incremental + Auto-Stop + Auto-Retry)
 # Handles: Git Push -> Build -> Stop Site -> Smart FTP Upload -> Start Site
 param(
-    [string]$FtpHost = "ftp://site48806.siteasp.net",
-    [string]$FtpUser = "site48806",
-    [string]$FtpPass = "Vision2030#.",
+    [string]$PublishSettingsFile = "danstore.runasp.net-WebDeploy.publishSettings",
     [switch]$ForceAll = $false
 )
 
 $ErrorActionPreference = "Stop"
+
+# SECURE AUTHENTICATION
+if (Test-Path $PublishSettingsFile) {
+    Write-Host "🔐 Reading credentials from $PublishSettingsFile..." -ForegroundColor Cyan
+    [xml]$xml = Get-Content $PublishSettingsFile
+    $profile = $xml.publishData.publishProfile | Where-Object { $_.publishMethod -eq "MSDeploy" }
+    
+    $FtpHost = "ftp://" + $profile.publishUrl
+    $FtpUser = $profile.userName
+    $FtpPass = $profile.userPWD
+}
+else {
+    Write-Host "❌ Error: Publish settings file not found ($PublishSettingsFile)" -ForegroundColor Red
+    Write-Host "   Please ensure the file is in the root directory." 
+    exit 1
+}
 $hashFile = "deploy_hashes.json"
 $hashes = @{}
 
