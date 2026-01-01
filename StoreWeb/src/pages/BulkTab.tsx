@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Card } from '@/components/ui/card';
 import { useMutation } from '@tanstack/react-query';
-import { fetchPackages } from '@/services/api';
+import { getPackages } from '@/services/api';
 import { Loader2, Copy, Check, Download, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -30,7 +30,7 @@ export const BulkTab = () => {
                 const type = id.length > 20 ? 'PackageFamilyName' : 'ProductId';
 
                 // Fetch
-                const data = await fetchPackages({ id, type, environment: 'Production' });
+                const data = await getPackages(id, type, 'Production');
                 newResults.push({ id, status: 'success', count: data.packages.length, productId: data.productId });
             } catch (e) {
                 newResults.push({ id, status: 'error' });
