@@ -272,6 +272,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                     <tr>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Filename</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-20">Type</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-24">Arch</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-32">Version</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground w-20">Size</th>
                       <th className="px-4 py-2.5 text-right font-medium text-muted-foreground w-32">Actions</th>
@@ -289,6 +290,11 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                         <td className="px-4 py-2.5">
                           <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded ${getPackageTypeColor(pkg.type)}`}>
                             {pkg.type}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span className="inline-flex px-2 py-0.5 text-xs font-medium rounded bg-secondary/20 text-secondary-foreground border border-secondary/30">
+                            {pkg.architecture || 'neutral'}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-xs text-muted-foreground">

@@ -235,6 +235,10 @@ app.MapGet("/api/packages", async (string id) =>
         {
             name = p.PackageMoniker ?? "Unknown",
             type = p.RawPackageType ?? p.PackageType.ToString(),
+            architecture =  p.PackageMoniker?.ToLower().Contains("x64") == true ? "x64" :
+                           p.PackageMoniker?.ToLower().Contains("x86") == true ? "x86" :
+                           p.PackageMoniker?.ToLower().Contains("arm64") == true ? "arm64" :
+                           p.PackageMoniker?.ToLower().Contains("arm") == true ? "arm" : "neutral",
             url = p.PackageUri?.ToString(),
             updateId = p.UpdateId,
             resourceId = p.ResourceId,
