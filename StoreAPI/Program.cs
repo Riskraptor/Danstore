@@ -7,7 +7,7 @@ using StoreLib.Utilities;
 using System.Linq;
 
 var builder = WebApplication.CreateBuilder(args);
-var builder = WebApplication.CreateBuilder(args);
+
 builder.Services.AddCors();
 builder.Services.AddMemoryCache();
 builder.Services.AddResponseCompression();
