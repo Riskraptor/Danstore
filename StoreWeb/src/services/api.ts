@@ -8,7 +8,7 @@ const getBaseUrl = () => {
     url = import.meta.env.VITE_API_URL;
   } else {
     // Fallback to SmarterASP (Temp URL)
-    url = 'http://coxward-001-site1.ltempurl.com';
+    url = 'https://coxward-001-site1.ltempurl.com';
   }
 
   // Remove trailing slash if present
