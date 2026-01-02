@@ -20,3 +20,5 @@ jobs:
           else
             curl -v ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
           fi
+
+# Trigger deployment
