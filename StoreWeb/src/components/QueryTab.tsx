@@ -3,6 +3,7 @@ import { FileQuestion, Loader2, Package, Star, Calendar, User, Building2, Tag, E
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useProductMutation } from '@/hooks/useStoreApi';
+import { copyToClipboard } from '@/lib/utils';
 
 interface QueryTabProps {
   onViewPackages: (productId: string) => void;
@@ -246,7 +247,7 @@ const DetailItem = ({ label, value, copyable, highlight }: DetailItemProps) => {
 
   const handleCopy = () => {
     if (!value) return;
-    navigator.clipboard.writeText(value.toString());
+    copyToClipboard(value.toString());
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

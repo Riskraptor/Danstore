@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
 import { Card } from '@/components/ui/card';
 import { getPackages } from '@/services/api';
-import { Loader2, Copy, Download, AlertCircle, FileText, ChevronDown, ChevronUp, Package, CheckCircle2 } from 'lucide-react';
+import { Loader2, Copy, Download, AlertCircle, FileText, ChevronDown, ChevronUp, Package, CheckCircle2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+import { copyToClipboard } from '@/lib/utils';
 
 interface BulkResult {
     id: string;
@@ -18,59 +18,96 @@ interface BulkResult {
 }
 
 export const BulkTab = () => {
-    const [input, setInput] = useState('');
+    const [inputValue, setInputValue] = useState('');
+    const [chips, setChips] = useState<string[]>([]);
     const [results, setResults] = useState<BulkResult[]>([]);
     const [isProcessing, setIsProcessing] = useState(false);
     const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+    const inputRef = useRef<HTMLInputElement>(null);
 
-    // Smart Regex to extract potential IDs (Product ID, PFN, etc)
+    // Smart Regex to extract potential IDs
     const extractIds = (text: string) => {
-        // Matches: 
-        // 1. Product IDs (12 alphanumeric, often starting with 9) -> [a-zA-Z0-9]{12}
-        // 2. PackageFamilyNames (Name_PublisherId) -> [a-zA-Z0-9.-]+_[a-zA-Z0-9]{13}
         const regex = /\b([9][a-zA-Z0-9]{11})\b|\b([a-zA-Z0-9.-]+_[a-zA-Z0-9]{13})\b/g;
         const matches = text.match(regex) || [];
-        return [...new Set(matches)]; // Unique only
+        return [...new Set(matches)];
+    };
+
+    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        setInputValue(e.target.value);
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (['Enter', ',', ' '].includes(e.key)) {
+            e.preventDefault();
+            addChipsFromInput();
+        } else if (e.key === 'Backspace' && !inputValue && chips.length > 0) {
+            setChips(chips.slice(0, -1));
+        }
+    };
+
+    const addChipsFromInput = () => {
+        if (!inputValue.trim()) return;
+
+        const extracted = extractIds(inputValue);
+        if (extracted.length > 0) {
+            const newChips = [...chips, ...extracted].filter((v, i, a) => a.indexOf(v) === i);
+            setChips(newChips);
+            setInputValue('');
+        } else {
+            if (inputValue.trim().length > 3) {
+                if (!chips.includes(inputValue.trim())) {
+                    setChips([...chips, inputValue.trim()]);
+                }
+                setInputValue('');
+            }
+        }
+    };
+
+    const handlePaste = (e: React.ClipboardEvent) => {
+        e.preventDefault();
+        const text = e.clipboardData.getData('text');
+        const extracted = extractIds(text);
+
+        if (extracted.length > 0) {
+            const newChips = [...chips, ...extracted].filter((v, i, a) => a.indexOf(v) === i);
+            setChips(newChips);
+            toast.success(`added ${extracted.length} items`);
+        } else {
+            setInputValue(text);
+        }
+    };
+
+    const removeChip = (chip: string) => {
+        setChips(chips.filter(c => c !== chip));
     };
 
     const processBatch = async () => {
-        const ids = extractIds(input);
-        if (ids.length === 0) {
-            // Fallback to simple line split if regex fails tailored user input
-            const fallbackIds = input.split(/[\n,]+/).map(s => s.trim()).filter(x => x.length > 5);
-            if (fallbackIds.length === 0) return toast.error("No valid IDs found. Please paste Product IDs or PackageFamilyNames.");
-            ids.push(...fallbackIds);
-        }
+        if (chips.length === 0) return toast.error("Please add some IDs");
 
         setIsProcessing(true);
-        // Initialize results state
-        const initialResults: BulkResult[] = ids.map(id => ({ id, originalInput: id, status: 'pending' }));
+        const initialResults: BulkResult[] = chips.map(id => ({ id, originalInput: id, status: 'pending' }));
         setResults(initialResults);
 
-        // Process sequentially to be nice to the API
         for (let i = 0; i < initialResults.length; i++) {
             const item = initialResults[i];
-
-            // Update status to loading
             setResults(prev => prev.map((r, idx) => idx === i ? { ...r, status: 'loading' } : r));
 
             try {
-                // Heuristic for type
                 const type = item.id.includes('_') ? 'PackageFamilyName' : 'ProductId';
                 const data = await getPackages(item.id, type, 'Production');
 
                 setResults(prev => prev.map((r, idx) => idx === i ? {
                     ...r,
                     status: 'success',
-                    data: { title: data.productId }, // We don't get title from getPackages usually, just packages. 
+                    data: { title: data.productId },
                     packages: data.packages
                 } : r));
             } catch (e) {
-                setResults(prev => prev.map((r, idx) => idx === i ? { ...r, status: 'error', error: 'Failed to fetch' } : r));
+                setResults(prev => prev.map((r, idx) => idx === i ? { ...r, status: 'error', error: 'Failed' } : r));
             }
         }
         setIsProcessing(false);
-        toast.success(`Processed ${ids.length} items`);
+        toast.success(`Processed ${chips.length} items`);
     };
 
     const toggleExpand = (id: string) => {
@@ -83,8 +120,7 @@ export const BulkTab = () => {
     const copyLinks = (pkgList: any[]) => {
         if (!pkgList) return;
         const links = pkgList.map(p => p.url).join('\n');
-        navigator.clipboard.writeText(links);
-        toast.success("Copied download links to clipboard");
+        copyToClipboard(links);
     };
 
     const downloadTxt = () => {
@@ -114,55 +150,56 @@ export const BulkTab = () => {
 
             <main className="flex-1 container py-8 max-w-5xl mx-auto space-y-8 animate-fade-in relative">
                 <div className="text-center space-y-4">
-                    <h1 className="text-5xl font-bold tracking-tight bg-gradient-to-r from-primary to-purple-600 bg-clip-text text-transparent">
-                        Advanced Mass Link Generator
+                    <h1 className="text-4xl md:text-5xl font-bold tracking-tight bg-gradient-to-r from-primary to-purple-600 bg-clip-text text-transparent">
+                        Bulk Generator
                     </h1>
                     <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-                        Paste logs, lists, or dirty text. We'll extract the Product IDs and generate direct download links instantly.
+                        Extract IDs from logs or type them to generate links instantly.
                     </p>
                 </div>
 
                 <Card className="p-1 shadow-2xl border-primary/20 bg-background/60 backdrop-blur-xl">
-                    <div className="p-6 space-y-4">
-                        <div className="flex justify-between items-center">
-                            <label className="text-sm font-semibold flex items-center gap-2">
-                                <FileText className="w-4 h-4 text-primary" />
-                                Input Data
-                            </label>
-                            <span className="text-xs text-muted-foreground">
-                                Detects Product IDs (9WZ...) and PackageFamilyNames
-                            </span>
+                    <div className="p-6 space-y-6">
+                        {/* Modern Chip Input Area */}
+                        <div className="min-h-[120px] bg-muted/30 rounded-xl border border-primary/10 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-all p-2 flex flex-wrap content-start gap-2 cursor-text" onClick={() => inputRef.current?.focus()}>
+                            {chips.map(chip => (
+                                <div key={chip} className="flex items-center gap-1 bg-background border border-border px-2.5 py-1 rounded-md text-sm font-mono shadow-sm animate-in zoom-in-50 duration-200 group">
+                                    {chip}
+                                    <button onClick={(e) => { e.stopPropagation(); removeChip(chip); }} className="text-muted-foreground hover:text-destructive transition-colors">
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                </div>
+                            ))}
+                            <input
+                                ref={inputRef}
+                                type="text"
+                                className="flex-1 min-w-[200px] bg-transparent border-none outline-none text-sm p-1 font-mono placeholder:font-sans placeholder:text-muted-foreground"
+                                placeholder={chips.length === 0 ? "Paste messy text or type ID and press Enter..." : "Add more..."}
+                                value={inputValue}
+                                onChange={handleInputChange}
+                                onKeyDown={handleKeyDown}
+                                onPaste={handlePaste}
+                            />
                         </div>
-                        <Textarea
-                            placeholder="Example: check these apps: 9WZDNCRFJ3P6, Microsoft.WindowsTerminal_8wekyb3d8bbwe..."
-                            rows={6}
-                            className="font-mono text-sm bg-muted/30 focus:bg-background transition-colors border-primary/10 focus:border-primary"
-                            value={input}
-                            onChange={(e) => setInput(e.target.value)}
-                        />
+
                         <div className="flex gap-4">
-                            <Button size="lg" onClick={processBatch} disabled={isProcessing} className="flex-1 shadow-lg shadow-primary/25">
+                            <Button size="lg" onClick={processBatch} disabled={isProcessing || chips.length === 0} className="flex-1 shadow-lg shadow-primary/25">
                                 {isProcessing ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : <Package className="w-5 h-5 mr-2" />}
-                                {isProcessing ? 'Processing Batch...' : 'Generate Links'}
+                                {isProcessing ? `Processing ${chips.length} Items...` : `Generate Links (${chips.length})`}
                             </Button>
-                            {results.length > 0 && (
+                            {results.some(r => r.status === 'success') && (
                                 <Button variant="outline" size="lg" onClick={downloadTxt}>
                                     <Download className="w-4 h-4 mr-2" />
-                                    Export All to .txt
+                                    Export .txt
                                 </Button>
                             )}
                         </div>
                     </div>
                 </Card>
 
+                {/* Results List */}
                 {results.length > 0 && (
                     <div className="space-y-4 animate-in slide-in-from-bottom-4 fade-in duration-500">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-xl font-bold flex items-center gap-2">
-                                Results <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">{results.filter(r => r.status === 'success').length}/{results.length}</span>
-                            </h3>
-                        </div>
-
                         <div className="grid gap-3">
                             {results.map((res, i) => (
                                 <div key={i} className="group">
@@ -184,11 +221,9 @@ export const BulkTab = () => {
                                             <div className="flex flex-col">
                                                 <span className="font-mono font-medium">{res.id}</span>
                                                 {res.status === 'success' && (
-                                                    <span className="text-xs text-muted-foreground">{res.packages?.length} packages found</span>
+                                                    <span className="text-xs text-muted-foreground">{res.packages?.length} packages</span>
                                                 )}
-                                                {res.status === 'error' && (
-                                                    <span className="text-xs text-destructive">{res.error}</span>
-                                                )}
+                                                {res.status === 'error' && <span className="text-xs text-destructive">Failed to load</span>}
                                             </div>
                                         </div>
 
