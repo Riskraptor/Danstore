@@ -27,9 +27,8 @@ jobs:
 
       - name: Remove Git Metadata (Bypass Author Check)
         run: rm -rf .git
-        working-directory: ./StoreWeb
 
       - name: Deploy Project Artifacts to Vercel
-        run: vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy StoreWeb --prod --token=${{ secrets.VERCEL_TOKEN }}
 
 # Trigger deployment
