@@ -160,9 +160,13 @@ export const searchProducts = async (
 /**
  * Get product details by ID
  */
-export const getProduct = async (id: string): Promise<Product> => {
+export const getProduct = async (
+  id: string,
+  type?: IdType,
+  environment?: Environment
+): Promise<Product> => {
   const { data } = await api.get('/query', {
-    params: { id }
+    params: { id, type, environment }
   });
   return data;
 };

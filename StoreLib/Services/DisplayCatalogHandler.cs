@@ -176,6 +176,13 @@ namespace StoreLib.Services
                 Result = DisplayCatalogResult.Found;
                 IsFound = true;
                 ProductListing = DisplayCatalogModel.FromJson(content);
+                
+                // FIX: Alternate ID queries (PackageFamilyName, ContentId, etc.) return Products[] instead of Product
+                // If Product is null but Products array has items, use the first product
+                if (ProductListing.Product == null && ProductListing.Products != null && ProductListing.Products.Count > 0)
+                {
+                    ProductListing.Product = ProductListing.Products[0];
+                }
             }
             else if (httpResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
             {

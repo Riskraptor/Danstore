@@ -50,6 +50,25 @@ IdentiferType ParseIdType(string? typeStr)
     };
 }
 
+// Helper to parse Environment from query parameter
+DCatEndpoint ParseEnvironment(string? envStr)
+{
+    if (string.IsNullOrWhiteSpace(envStr))
+        return DCatEndpoint.Production;
+        
+    return envStr switch
+    {
+        "Production" => DCatEndpoint.Production,
+        "Int" => DCatEndpoint.Int,
+        "Xbox" => DCatEndpoint.Xbox,
+        "XboxInt" => DCatEndpoint.XboxInt,
+        "Dev" => DCatEndpoint.Dev,
+        "OneP" => DCatEndpoint.OneP,
+        "OnePInt" => DCatEndpoint.OnePInt,
+        _ => DCatEndpoint.Production // Default fallback
+    };
+}
+
 // Search API - WITH THUMBNAILS & PFN
 app.MapGet("/api/search", async (string query, string? family) =>
 {
@@ -160,18 +179,19 @@ app.MapGet("/api/search", async (string query, string? family) =>
 });
 
 // Query by ID or URL
-app.MapGet("/api/query", async (string id, string? type) =>
+app.MapGet("/api/query", async (string id, string? type, string? environment) =>
 {
     var cleanId = ExtractId(id);
     if (string.IsNullOrWhiteSpace(cleanId))
         return Results.BadRequest(new { error = "Missing or invalid id" });
     
     var idType = ParseIdType(type);
-    var cacheKey = $"query_{cleanId}_{idType}";
+    var endpoint = ParseEnvironment(environment);
+    var cacheKey = $"query_{cleanId}_{idType}_{endpoint}";
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
-    var handler = DisplayCatalogHandler.ProductionConfig();
+    var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
     try 
     {
         await handler.QueryDCATAsync(cleanId, idType);
@@ -244,15 +264,17 @@ app.MapGet("/api/query", async (string id, string? type) =>
 });
 
 // Get Packages - DETAILED
-app.MapGet("/api/packages", async (string id) =>
+app.MapGet("/api/packages", async (string id, string? type, string? environment) =>
 {
     var cleanId = ExtractId(id);
-    var cacheKey = $"packages_{cleanId}";
+    var idType = ParseIdType(type);
+    var endpoint = ParseEnvironment(environment);
+    var cacheKey = $"packages_{cleanId}_{idType}_{endpoint}";
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
-    var handler = DisplayCatalogHandler.ProductionConfig();
-    await handler.QueryDCATAsync(cleanId);
+    var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
+    await handler.QueryDCATAsync(cleanId, idType);
     if (!handler.IsFound) return Results.NotFound();
     
     var pkgs = await handler.GetPackagesForProductAsync();
@@ -283,17 +305,19 @@ app.MapGet("/api/packages", async (string id) =>
 });
 
 // Get Addons
-app.MapGet("/api/addons", async (string id) =>
+app.MapGet("/api/addons", async (string id, string? type, string? environment) =>
 {
     var cleanId = ExtractId(id);
-    var cacheKey = $"addons_{cleanId}";
+    var idType = ParseIdType(type);
+    var endpoint = ParseEnvironment(environment);
+    var cacheKey = $"addons_{cleanId}_{idType}_{endpoint}";
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
     
     try
     {
-        var handler = DisplayCatalogHandler.ProductionConfig();
-        await handler.QueryDCATAsync(cleanId);
+        var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
+        await handler.QueryDCATAsync(cleanId, idType);
         if (!handler.IsFound) return Results.NotFound();
         
         var addons = await handler.GetAddonsForProductAsync();
@@ -368,8 +392,14 @@ app.MapGet("/api/convert", async (string id, string? type) =>
                 break;
         }
         
+        Console.WriteLine($"[DEBUG] /api/convert - ID: {cleanId}, Type: {type}, IdType: {idType}");
+        
         var handler = DisplayCatalogHandler.ProductionConfig();
         await handler.QueryDCATAsync(cleanId, idType);
+        
+        Console.WriteLine($"[DEBUG] Query complete - IsFound: {handler.IsFound}");
+        Console.WriteLine($"[DEBUG] ProductListing: {(handler.ProductListing != null ? "NOT NULL" : "NULL")}");
+        Console.WriteLine($"[DEBUG] Product: {(handler.ProductListing?.Product != null ? "NOT NULL" : "NULL")}");
         
         if (!handler.IsFound || handler.ProductListing?.Product == null)
             return Results.NotFound(new { error = "Product not found" });

@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { FileQuestion, Loader2, Package, Star, Calendar, User, Building2, Tag, ExternalLink, ArrowRight, ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useProductMutation } from '@/hooks/useStoreApi';
 import { copyToClipboard } from '@/lib/utils';
+import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment } from '@/services/api';
 
 interface QueryTabProps {
   onViewPackages: (productId: string) => void;
@@ -12,6 +13,23 @@ interface QueryTabProps {
 
 const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
   const [productId, setProductId] = useState(initialProductId || '');
+  const [selectedType, setSelectedType] = useState<IdType>('ProductId');
+  const [selectedEnv, setSelectedEnv] = useState<Environment>('Production');
+  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const [showEnvDropdown, setShowEnvDropdown] = useState(false);
+
+  const typeRef = useRef<HTMLDivElement>(null);
+  const envRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (typeRef.current && !typeRef.current.contains(e.target as Node)) setShowTypeDropdown(false);
+      if (envRef.current && !envRef.current.contains(e.target as Node)) setShowEnvDropdown(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const { mutate, data, isPending, error, reset } = useProductMutation();
 
@@ -19,13 +37,13 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
   useEffect(() => {
     if (initialProductId) {
       setProductId(initialProductId);
-      mutate(initialProductId);
+      mutate({ id: initialProductId, type: selectedType, environment: selectedEnv });
     }
-  }, [initialProductId, mutate]); // Add mutate to dependency array if stable, or verify useProductMutation reference stability.
+  }, [initialProductId]); // Remove mutate from deps to prevent re-run
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (productId.trim()) mutate(productId.trim());
+    if (productId.trim()) mutate({ id: productId.trim(), type: selectedType, environment: selectedEnv });
   };
 
   const formatDate = (dateString?: string) => {
@@ -50,22 +68,97 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
       </div>
 
       {/* Form */}
-      <form onSubmit={handleSubmit} className="max-w-xl mx-auto">
-        <div className="flex gap-2">
+      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+        {/* Dropdowns Row */}
+        <div className="grid grid-cols-2 gap-3">
+          {/* ID Type Dropdown */}
+          <div className="relative" ref={typeRef}>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">ID Type</label>
+            <button
+              type="button"
+              onClick={() => setShowTypeDropdown(!showTypeDropdown)}
+              className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+            >
+              <span>{ID_TYPES.find(t => t.id === selectedType)?.label}</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTypeDropdown ? 'rotate-180' : ''}`} />
+            </button>
+
+            {showTypeDropdown && (
+              <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
+                {ID_TYPES.map((type) => (
+                  <button
+                    key={type.id}
+                    type="button"
+                    onClick={() => { setSelectedType(type.id); setShowTypeDropdown(false); setProductId(''); reset(); }}
+                    className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedType === type.id ? 'bg-success/10 text-success' : ''}`}
+                  >
+                    {type.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Environment Dropdown */}
+          <div className="relative" ref={envRef}>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment</label>
+            <button
+              type="button"
+              onClick={() => setShowEnvDropdown(!showEnvDropdown)}
+              className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+            >
+              <span>{ENVIRONMENTS.find(e => e.id === selectedEnv)?.label}</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showEnvDropdown ? 'rotate-180' : ''}`} />
+            </button>
+
+            {showEnvDropdown && (
+              <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
+                {ENVIRONMENTS.map((env) => (
+                  <button
+                    key={env.id}
+                    type="button"
+                    onClick={() => { setSelectedEnv(env.id); setShowEnvDropdown(false); }}
+                    className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedEnv === env.id ? 'bg-success/10 text-success' : ''}`}
+                  >
+                    <div className="font-medium">{env.label}</div>
+                    <div className="text-xs text-muted-foreground">{env.description}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Input Field */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Value</label>
           <div className="relative flex-1">
             <FileQuestion className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Enter Product ID (e.g., 9wzdncrfj3tj)"
+              placeholder={ID_TYPES.find(t => t.id === selectedType)?.placeholder || "Enter value..."}
               value={productId}
               onChange={(e) => { setProductId(e.target.value); reset(); }}
               className="h-10 pl-9"
             />
           </div>
-          <Button type="submit" variant="gradient" size="lg" disabled={isPending || !productId.trim()}>
-            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Query'}
-          </Button>
         </div>
+
+        {/* Submit Button */}
+        <Button type="submit" variant="gradient" size="lg" className="w-full" disabled={isPending || !productId.trim()}>
+          {isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Querying...
+            </>
+          ) : (
+            <>
+              <FileQuestion className="h-4 w-4" />
+              Query Details
+              <ArrowRight className="h-3.5 w-3.5" />
+            </>
+          )}
+        </Button>
       </form>
 
       {/* Loading */}

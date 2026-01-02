@@ -55,20 +55,21 @@ export const useConvert = (id: string, type: IdType, enabled: boolean = false) =
 // Mutation hooks for imperative calls
 export const usePackagesMutation = () => {
   return useMutation({
-    mutationFn: ({ id, type, environment }: { id: string; type: IdType; environment: Environment }) => 
+    mutationFn: ({ id, type, environment }: { id: string; type: IdType; environment: Environment }) =>
       api.getPackages(id, type, environment),
   });
 };
 
 export const useConvertMutation = () => {
   return useMutation({
-    mutationFn: ({ id, type }: { id: string; type: IdType }) => 
+    mutationFn: ({ id, type }: { id: string; type: IdType }) =>
       api.convertId(id, type),
   });
 };
 
 export const useProductMutation = () => {
   return useMutation({
-    mutationFn: (id: string) => api.getProduct(id),
+    mutationFn: ({ id, type, environment }: { id: string; type?: IdType; environment?: Environment }) =>
+      api.getProduct(id, type, environment),
   });
 };
