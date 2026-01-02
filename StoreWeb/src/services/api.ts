@@ -7,8 +7,8 @@ const getBaseUrl = () => {
   if (import.meta.env.VITE_API_URL) {
     url = import.meta.env.VITE_API_URL;
   } else {
-    // Fallback to MonsterASP
-    url = 'https://danstore-ms.runasp.net';
+    // Fallback to SmarterASP (Temp URL)
+    url = 'http://coxward-001-site1.ltempurl.com';
   }
 
   // Remove trailing slash if present
