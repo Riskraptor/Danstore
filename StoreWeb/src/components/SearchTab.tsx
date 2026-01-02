@@ -1,12 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Search, Loader2, Star, User, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, Heart, Sparkles } from 'lucide-react';
+import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, Heart } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DEVICE_FAMILIES, type DeviceFamily, type SearchResult } from '@/services/api';
-import { getPackages } from '@/services/api'; // Direct fetch for featured
-import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 interface SearchTabProps {
@@ -103,11 +101,11 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
 
 
       {/* 📉 Search Results */}
-      {data && (
+      {data && data.results && (
         <div className="space-y-4 animate-fade-in-up">
           <div className="flex items-center justify-between px-2">
             <p className="text-sm text-muted-foreground">
-              Found <span className="font-medium text-foreground">{data.totalResults}</span> results
+              Found <span className="font-medium text-foreground">{data.totalResults || 0}</span> results
             </p>
           </div>
 
