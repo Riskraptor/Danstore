@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Index from "./pages/Index";
 import { BulkTab } from "./pages/BulkTab";
+import { FavoritesTab } from "./pages/FavoritesTab";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -18,6 +19,7 @@ const App = () => (
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/bulk" element={<BulkTab />} />
+          <Route path="/favorites" element={<FavoritesTab />} />
           <Route path="/packages" element={<Index />} />
           <Route path="/packages/:id" element={<Index />} />
           <Route path="/query" element={<Index />} />

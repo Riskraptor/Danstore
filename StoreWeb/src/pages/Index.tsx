@@ -6,6 +6,7 @@ import PackagesTab from '@/components/PackagesTab';
 import SearchTab from '@/components/SearchTab';
 import QueryTab from '@/components/QueryTab';
 import ConvertTab from '@/components/ConvertTab';
+import { FavoritesTab } from '@/pages/FavoritesTab';
 
 const Index = () => {
   const location = useLocation();

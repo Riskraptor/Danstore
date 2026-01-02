@@ -1,4 +1,4 @@
-import { Package, Search, ArrowLeftRight, FileQuestion, Store, Zap } from 'lucide-react';
+import { Package, Search, ArrowLeftRight, FileQuestion, Store, Zap, Heart } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const Header = () => {
@@ -51,10 +51,21 @@ const Header = () => {
             );
           })}
           <Link
+            to="/favorites"
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${location.pathname === '/favorites'
+              ? 'bg-gradient-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+              }`}
+          >
+            <Heart className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Favorites</span>
+          </Link>
+          <div className="w-px h-6 bg-border mx-1" />
+          <Link
             to="/bulk"
-            className={`px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 ${location.pathname === '/bulk'
-                ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/25'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${location.pathname === '/bulk'
+              ? 'bg-primary/20 text-primary'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
               }`}
           >
             Bulk
