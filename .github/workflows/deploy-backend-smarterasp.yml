@@ -62,7 +62,7 @@ jobs:
             $publishUrl = $publishUrl -replace "https://([^/]+)", "https://`$1:8172"
         }
         
-        if (-not $publishUrl.EndsWith("/msdeploy.axd")) { $publishUrl = "$publishUrl/msdeploy.axd?site=$siteName" }
+        if (-not $publishUrl.Contains("msdeploy.axd")) { $publishUrl = "$publishUrl/msdeploy.axd?site=$siteName" }
         
         Write-Host "Deploying to: $publishUrl"
         Write-Host "Site Name: $siteName"
