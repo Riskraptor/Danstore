@@ -27,6 +27,5 @@ jobs:
 
       - name: Deploy Project Artifacts to Vercel
         run: vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
-        working-directory: ./StoreWeb
 
 # Trigger deployment
