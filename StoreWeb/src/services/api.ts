@@ -1,12 +1,15 @@
 import axios from 'axios';
 
 // Helper to ensure correct API URL format
-// Helper to ensure correct API URL format
 const getBaseUrl = () => {
-  let url = import.meta.env.VITE_API_URL;
+  let url;
 
-  // Fallback to known production URL if env var is missing
-  if (!url) url = 'https://danstore-wnl4.onrender.com';
+  if (import.meta.env.VITE_API_URL) {
+    url = import.meta.env.VITE_API_URL;
+  } else {
+    // Fallback to MonsterASP
+    url = 'https://danstore-ms.runasp.net';
+  }
 
   // Remove trailing slash if present
   if (url.endsWith('/')) url = url.slice(0, -1);
