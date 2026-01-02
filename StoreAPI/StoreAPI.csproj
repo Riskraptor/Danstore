@@ -10,12 +10,12 @@
     <ProjectReference Include="..\StoreLib\StoreLib.csproj" />
   </ItemGroup>
 
-  <Target Name="BuildFrontend" BeforeTargets="Build">
+  <Target Name="BuildFrontend" BeforeTargets="Build" Condition="'$(SkipFrontendBuild)' != 'true'">
     <!-- Ensure Node is installed or handle error? Assumed installed. -->
-    <Exec Command="npm install" WorkingDirectory="../storeWeb" Condition="!Exists('../storeWeb/node_modules')" />
-    <Exec Command="npm run build" WorkingDirectory="../storeWeb" />
+    <Exec Command="npm install" WorkingDirectory="../StoreWeb" Condition="!Exists('../StoreWeb/node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="../StoreWeb" />
     <ItemGroup>
-      <DistFiles Include="../storeWeb/dist/**/*" />
+      <DistFiles Include="../StoreWeb/dist/**/*" />
     </ItemGroup>
     <Copy SourceFiles="@(DistFiles)" DestinationFolder="wwwroot/%(RecursiveDir)" />
   </Target>

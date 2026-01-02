@@ -25,7 +25,10 @@ RUN npm run build
 
 # Build API
 WORKDIR /src/StoreAPI
-RUN dotnet publish "StoreAPI.csproj" -c Release -o /app/publish
+RUN dotnet publish "StoreAPI.csproj" -c Release -o /app/publish -p:SkipFrontendBuild=true
+
+# Copy frontend build to wwwroot
+RUN cp -r /src/StoreWeb/dist/* /app/publish/wwwroot/
 
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
