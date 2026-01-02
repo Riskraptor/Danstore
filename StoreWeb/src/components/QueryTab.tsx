@@ -245,7 +245,8 @@ const DetailItem = ({ label, value, copyable, highlight }: DetailItemProps) => {
   if (!value) return null;
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(String(value));
+    if (!value) return;
+    navigator.clipboard.writeText(value.toString());
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

@@ -19,16 +19,7 @@ const iconMap: Record<string, React.ElementType> = {
 };
 
 // Curated list of high-quality apps for the "Home Dashboard"
-const FEATURED_APPS = [
-  { id: '9NBLGGH2JHXJ', title: 'Minecraft' },
-  { id: '9NKSQGP7F2NH', title: 'WhatsApp' },
-  { id: '9NCBCSZSJRSB', title: 'Spotify' },
-  { id: '9WZDNCBFHLV1', title: 'Netflix' },
-  { id: '9NBLGGH5L9XT', title: 'Instagram' },
-  { id: '9NH2G10GCJDR', title: 'TikTok' },
-  { id: '9NGHP3DX8HDX', title: 'Files App' },
-  { id: '9WZDNCRFJ3P6', title: 'Windows Terminal' }
-];
+
 
 const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   const [query, setQuery] = useState('');
@@ -56,38 +47,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
     toast.success(favorites.includes(productId) ? "Removed from favorites" : "Added to favorites");
   };
 
-  // 🏠 Home Dashboard Logic (Fetch featured apps details)
-  const { data: featuredData, isLoading: isFeaturedLoading } = useQuery({
-    queryKey: ['featured_apps'],
-    queryFn: async () => {
-      // Parallel fetch for speed
-      const promises = FEATURED_APPS.map(app => getPackages(app.id, 'ProductId', 'Production')
-        .then(res => ({
-          productId: res.productId,
-          title: app.title, // Fallback title
-          thumbnail: null, // We'd need full query for this, keeping it simple for now or fetch query
-          // Actually, let's use the 'data' we get. But getPackages returns limited info. 
-          // Ideally we should use the Query API for this to get images.
-          // For now, let's just make it a simple list or "Quick Access"
-        }))
-        .catch(() => null)
-      );
-      // WAIT! The current getPackages doesn't return existing thumbnail.
-      // Let's rely on the real Query API search for "Suggested"
-      return [];
-    },
-    enabled: !debouncedQuery // Only fetch if no search
-  });
 
-  // Alternative: Just fire a search for "Microsoft" or "Essentials" on load to populate?
-  // Or better: Use the "Query" API for the IDs.
-  // Implementing a custom "Featured" fetcher inline for simplicity:
-  const fetchFeatured = async () => {
-    // We can't easily fetch 10 different IDs efficiently without batching which we don't have.
-    // So we'll fake it by searching for a popular term like "Windows" or "Best"
-    // Actually, let's just use the `query` API for one item to verify it works, or display static cards.
-    return [];
-  };
 
 
   return (
@@ -140,49 +100,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
         })}
       </div>
 
-      {/* 🏠 Home Dashboard (Featured) - Only when no search */}
-      {!debouncedQuery && !data && (
-        <div className="max-w-4xl mx-auto mt-12 animate-in fade-in slide-in-from-bottom-8 duration-700">
-          <div className="flex items-center gap-2 mb-6">
-            <Sparkles className="w-5 h-5 text-yellow-500" />
-            <h3 className="text-xl font-semibold">Featured Collections</h3>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-blue-500/10 to-purple-500/10 border border-blue-500/20 hover:border-blue-500/50 transition-all cursor-pointer group" onClick={() => setQuery("Minecraft")}>
-              <div className="h-10 w-10 rounded-full bg-blue-500/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                <Gamepad2 className="w-5 h-5 text-blue-500" />
-              </div>
-              <h4 className="font-bold text-lg mb-1">Top Gaming</h4>
-              <p className="text-sm text-muted-foreground">Minecraft, Roblox, and more.</p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-green-500/10 to-teal-500/10 border border-green-500/20 hover:border-green-500/50 transition-all cursor-pointer group" onClick={() => setQuery("Productivity")}>
-              <div className="h-10 w-10 rounded-full bg-green-500/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                <Monitor className="w-5 h-5 text-green-500" />
-              </div>
-              <h4 className="font-bold text-lg mb-1">Essential Tools</h4>
-              <p className="text-sm text-muted-foreground">Terminals, Utilities, and Office.</p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-rose-500/10 to-orange-500/10 border border-rose-500/20 hover:border-rose-500/50 transition-all cursor-pointer group" onClick={() => setQuery("Social")}>
-              <div className="h-10 w-10 rounded-full bg-rose-500/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                <Users className="w-5 h-5 text-rose-500" />
-              </div>
-              <h4 className="font-bold text-lg mb-1">Social & Media</h4>
-              <p className="text-sm text-muted-foreground">WhatsApp, TikTok, Instagram.</p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-amber-500/10 to-yellow-500/10 border border-amber-500/20 hover:border-amber-500/50 transition-all cursor-pointer group" onClick={() => setQuery("Microsoft")}>
-              <div className="h-10 w-10 rounded-full bg-amber-500/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                <Package className="w-5 h-5 text-amber-500" />
-              </div>
-              <h4 className="font-bold text-lg mb-1">Microsoft Gems</h4>
-              <p className="text-sm text-muted-foreground">Official apps from Redmond.</p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 📉 Search Results */}
       {data && (
