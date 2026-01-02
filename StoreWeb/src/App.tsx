@@ -8,12 +8,15 @@ import Index from "./pages/Index";
 import { BulkTab } from "./pages/BulkTab";
 import NotFound from "./pages/NotFound";
 
+import { AutoUpdate } from "@/components/AutoUpdate";
+
 const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <SessionProvider>
       <TooltipProvider>
+        <AutoUpdate />
         <Toaster />
         <Sonner />
         <BrowserRouter>
