@@ -26,8 +26,28 @@ app.MapFallbackToFile("index.html");
 string ExtractId(string input)
 {
     if (string.IsNullOrWhiteSpace(input)) return "";
-    var match = System.Text.RegularExpressions.Regex.Match(input, @"[9][a-zA-Z0-9]{11}");
+    var match =System.Text.RegularExpressions.Regex.Match(input, @"[9][a-zA-Z0-9]{11}");
     return match.Success ? match.Value : input;
+}
+
+// Helper to parse ID type from query parameter
+IdentiferType ParseIdType(string? typeStr)
+{
+    if (string.IsNullOrWhiteSpace(typeStr))
+        return IdentiferType.ProductID;
+        
+    return typeStr switch
+    {
+        "url" => IdentiferType.ProductID, // URLs are parsed to ProductID
+        "ProductId" => IdentiferType.ProductID,
+        "PackageFamilyName" => IdentiferType.PackageFamilyName,
+        "ContentId" => IdentiferType.ContentID,
+        "XboxTitleId" => IdentiferType.XboxTitleID,
+        "LegacyXboxProductId" => IdentiferType.LegacyXboxProductID,
+        "LegacyWindowsStoreProductId" => IdentiferType.LegacyWindowsStoreProductID,
+        "LegacyWindowsPhoneProductId" => IdentiferType.LegacyWindowsPhoneProductID,
+        _ => IdentiferType.ProductID // Default fallback
+    };
 }
 
 // Search API - WITH THUMBNAILS & PFN
@@ -140,17 +160,21 @@ app.MapGet("/api/search", async (string query, string? family) =>
 });
 
 // Query by ID or URL
-app.MapGet("/api/query", async (string id) =>
+app.MapGet("/api/query", async (string id, string? type) =>
 {
     var cleanId = ExtractId(id);
-    var cacheKey = $"query_{cleanId}";
+    if (string.IsNullOrWhiteSpace(cleanId))
+        return Results.BadRequest(new { error = "Missing or invalid id" });
+    
+    var idType = ParseIdType(type);
+    var cacheKey = $"query_{cleanId}_{idType}";
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
     var handler = DisplayCatalogHandler.ProductionConfig();
     try 
     {
-        await handler.QueryDCATAsync(cleanId);
+        await handler.QueryDCATAsync(cleanId, idType);
     }
     catch (Exception ex)
     {
