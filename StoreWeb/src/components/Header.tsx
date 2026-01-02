@@ -16,9 +16,7 @@ const Header = () => {
     <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur-sm">
       <div className="container flex h-14 items-center justify-between">
         <Link to="/" className="flex items-center gap-2.5 cursor-pointer group">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-primary text-primary-foreground shadow-md group-hover:shadow-glow transition-shadow">
-            <Store className="h-4 w-4" />
-          </div>
+          <img src="/pwa-192x192.png" alt="DanStore Logo" className="h-8 w-8 rounded-lg shadow-md group-hover:shadow-glow transition-shadow" />
           <div>
             <h1 className="text-sm font-bold flex items-center gap-1.5">
               DanStore

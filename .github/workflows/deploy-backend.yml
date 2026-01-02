@@ -1,0 +1,22 @@
+name: Deploy Backend (Render)
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'StoreAPI/**'
+      - 'StoreLib/**'
+      - 'Dockerfile'
+      - '.github/workflows/deploy-backend.yml'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Deploy
+        run: |
+          if [ -z "${{ secrets.RENDER_DEPLOY_HOOK_URL }}" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_URL secret is not set. Skipping deploy trigger."
+          else
+            curl -v ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          fi
