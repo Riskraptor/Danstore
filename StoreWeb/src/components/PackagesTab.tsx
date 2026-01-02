@@ -6,6 +6,7 @@ import { Input } from './ui/input';
 import { toast } from 'sonner';
 import { usePackagesMutation } from '@/hooks/useStoreApi';
 import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment, type Package as PackageType } from '@/services/api';
+import { useSession } from '@/contexts/SessionContext';
 
 
 interface PackagesTabProps {
@@ -13,17 +14,23 @@ interface PackagesTabProps {
 }
 
 const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
-  const [inputId, setInputId] = useState(initialProductId || '');
-  const [selectedType, setSelectedType] = useState<IdType>('ProductId');
-  const [selectedEnv, setSelectedEnv] = useState<Environment>('Production');
+  const { session, updateTab } = useSession();
+  const [inputId, setInputId] = useState(initialProductId || session.packages.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(session.packages.selectedType as IdType);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.packages.selectedEnv as Environment);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
-  const [filterText, setFilterText] = useState('');
+  const [filterText, setFilterText] = useState(session.packages.filterText);
 
   // NEW: Filter Type State
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState('All');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState(session.packages.selectedTypeFilter);
   const [showTypeFilterDropdown, setShowTypeFilterDropdown] = useState(false);
+
+  // Save to session when state changes
+  useEffect(() => {
+    updateTab('packages', { inputId, selectedType, selectedEnv, filterText, selectedTypeFilter });
+  }, [inputId, selectedType, selectedEnv, filterText, selectedTypeFilter]);
   const typeFilterRef = useRef<HTMLDivElement>(null);
 
   const typeRef = useRef<HTMLDivElement>(null);

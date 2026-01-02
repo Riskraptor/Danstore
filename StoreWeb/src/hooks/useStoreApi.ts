@@ -1,11 +1,16 @@
 import { useQuery, useMutation } from '@tanstack/react-query';
 import * as api from '../services/api';
-import type { DeviceFamily, IdType, Environment } from '../services/api';
+import type { DeviceFamily, IdType, Environment, PackageFamily } from '../services/api';
 
-export const useSearch = (query: string, family: DeviceFamily) => {
+export const useSearch = (
+  query: string,
+  family: DeviceFamily,
+  environment?: Environment,
+  packageFamily?: PackageFamily
+) => {
   return useQuery({
-    queryKey: ['search', query, family],
-    queryFn: () => api.searchProducts(query, family),
+    queryKey: ['search', query, family, environment, packageFamily],
+    queryFn: () => api.searchProducts(query, family, environment, packageFamily),
     enabled: query.length > 0,
     staleTime: 30 * 60 * 1000,
     retry: 2,

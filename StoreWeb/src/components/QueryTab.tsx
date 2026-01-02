@@ -5,6 +5,7 @@ import { Input } from './ui/input';
 import { useProductMutation } from '@/hooks/useStoreApi';
 import { copyToClipboard } from '@/lib/utils';
 import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment } from '@/services/api';
+import { useSession } from '@/contexts/SessionContext';
 
 interface QueryTabProps {
   onViewPackages: (productId: string) => void;
@@ -12,9 +13,10 @@ interface QueryTabProps {
 }
 
 const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
-  const [productId, setProductId] = useState(initialProductId || '');
-  const [selectedType, setSelectedType] = useState<IdType>('ProductId');
-  const [selectedEnv, setSelectedEnv] = useState<Environment>('Production');
+  const { session, updateTab } = useSession();
+  const [productId, setProductId] = useState(initialProductId || session.query.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(session.query.selectedType as IdType);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.query.selectedEnv as Environment);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
 
@@ -30,6 +32,11 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Save to session when state changes
+  useEffect(() => {
+    updateTab('query', { inputId: productId, selectedType, selectedEnv });
+  }, [productId, selectedType, selectedEnv]);
 
   const { mutate, data, isPending, error, reset } = useProductMutation();
 

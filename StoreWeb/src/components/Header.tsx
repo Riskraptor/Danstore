@@ -1,4 +1,4 @@
-import { Package, Search, ArrowLeftRight, FileQuestion, Store, Zap, Heart } from 'lucide-react';
+import { Package, Search, ArrowLeftRight, FileQuestion, Store, Zap } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const Header = () => {
@@ -50,16 +50,6 @@ const Header = () => {
               </Link>
             );
           })}
-          <Link
-            to="/favorites"
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${location.pathname === '/favorites'
-              ? 'bg-gradient-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}
-          >
-            <Heart className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Favorites</span>
-          </Link>
           <div className="w-px h-6 bg-border mx-1" />
           <Link
             to="/bulk"

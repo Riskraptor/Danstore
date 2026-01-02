@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
-import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, Heart } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, ChevronDown } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
-import { DEVICE_FAMILIES, type DeviceFamily, type SearchResult } from '@/services/api';
-import { toast } from 'sonner';
+import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
+import { useSession } from '@/contexts/SessionContext';
 
 interface SearchTabProps {
   onViewProduct: (productId: string) => void;
@@ -20,30 +20,36 @@ const iconMap: Record<string, React.ElementType> = {
 
 
 const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
-  const [query, setQuery] = useState('');
-  const [family, setFamily] = useState<DeviceFamily>('Desktop');
-  const [favorites, setFavorites] = useState<string[]>([]);
+  const { session, updateTab } = useSession();
+  const [query, setQuery] = useState(session.search.query);
+  const [family, setFamily] = useState<DeviceFamily>(session.search.family as DeviceFamily);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>('Production');
+  const [selectedPackageFamily, setSelectedPackageFamily] = useState<PackageFamily>('Desktop');
+  const [showEnvDropdown, setShowEnvDropdown] = useState(false);
+  const [showPkgFamilyDropdown, setShowPkgFamilyDropdown] = useState(false);
+
+  const envRef = useRef<HTMLDivElement>(null);
+  const pkgFamilyRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (envRef.current && !envRef.current.contains(e.target as Node)) setShowEnvDropdown(false);
+      if (pkgFamilyRef.current && !pkgFamilyRef.current.contains(e.target as Node)) setShowPkgFamilyDropdown(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // ⚡ Live Search Logic
   const debouncedQuery = useDebounce(query, 400); // 400ms delay
 
-  const { data, isLoading, error, refetch } = useSearch(debouncedQuery, family);
+  const { data, isLoading, error, refetch } = useSearch(debouncedQuery, family, selectedEnv, selectedPackageFamily);
 
-  // Load favorites on mount
+  // Save to session when query or family changes
   useEffect(() => {
-    const saved = localStorage.getItem('danstore_favorites');
-    if (saved) setFavorites(JSON.parse(saved));
-  }, []);
-
-  const toggleFavorite = (productId: string) => {
-    const newFavs = favorites.includes(productId)
-      ? favorites.filter(id => id !== productId)
-      : [...favorites, productId];
-
-    setFavorites(newFavs);
-    localStorage.setItem('danstore_favorites', JSON.stringify(newFavs));
-    toast.success(favorites.includes(productId) ? "Removed from favorites" : "Added to favorites");
-  };
+    updateTab('search', { query, family });
+  }, [query, family]);
 
 
 
@@ -77,6 +83,59 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
         </div>
       </div>
 
+      {/* Environment and PackageFamily Dropdowns */}
+      <div className="max-w-2xl mx-auto flex gap-3">
+        {/* Environment Dropdown */}
+        <div className="flex-1 relative" ref={envRef}>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment:</label>
+          <button
+            onClick={() => setShowEnvDropdown(!showEnvDropdown)}
+            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+          >
+            <span>{selectedEnv}</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showEnvDropdown ? 'rotate-180' : ''}`} />
+          </button>
+          {showEnvDropdown && (
+            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-60 overflow-y-auto">
+              {ENVIRONMENTS.map((env) => (
+                <button
+                  key={env.id}
+                  onClick={() => { setSelectedEnv(env.id); setShowEnvDropdown(false); }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedEnv === env.id ? 'bg-primary/10 text-primary' : ''}`}
+                >
+                  {env.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* PackageFamily Dropdown */}
+        <div className="flex-1 relative" ref={pkgFamilyRef}>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">PackageFamily:</label>
+          <button
+            onClick={() => setShowPkgFamilyDropdown(!showPkgFamilyDropdown)}
+            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
+          >
+            <span>{selectedPackageFamily}</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPkgFamilyDropdown ? 'rotate-180' : ''}`} />
+          </button>
+          {showPkgFamilyDropdown && (
+            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-60 overflow-y-auto">
+              {PACKAGE_FAMILIES.map((pkgFamily) => (
+                <button
+                  key={pkgFamily.id}
+                  onClick={() => { setSelectedPackageFamily(pkgFamily.id); setShowPkgFamilyDropdown(false); }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedPackageFamily === pkgFamily.id ? 'bg-primary/10 text-primary' : ''}`}
+                >
+                  {pkgFamily.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Device Filters */}
       <div className="flex flex-wrap gap-2 justify-center">
         {DEVICE_FAMILIES.map((device) => {
@@ -100,31 +159,15 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
 
 
 
-      {/* 📉 Search Results */}
-      {data && data.results && (
-        <div className="space-y-4 animate-fade-in-up">
-          <div className="flex items-center justify-between px-2">
-            <p className="text-sm text-muted-foreground">
-              Found <span className="font-medium text-foreground">{data.totalResults || 0}</span> results
-            </p>
-          </div>
-
-          {data.results.length > 0 ? (
-            <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-              {data.results.map((product: SearchResult, idx: number) => (
-                <div
-                  key={product.productId}
-                  className="group rounded-xl border border-border bg-card p-2 transition-all hover:border-primary/50 hover:shadow-lg hover:-translate-y-1 relative flex flex-col"
-                  style={{ animationDelay: `${idx * 30}ms` }}
-                >
-                  {/* ❤️ Favorite Button */}
-                  <button
-                    onClick={(e) => { e.stopPropagation(); toggleFavorite(product.productId); }}
-                    className="absolute top-2 right-2 z-10 p-1.5 rounded-full bg-black/40 backdrop-blur-md text-white hover:bg-black/60 transition-colors opacity-0 group-hover:opacity-100"
-                  >
-                    <Heart className={`w-4 h-4 ${favorites.includes(product.productId) ? 'fill-red-500 text-red-500' : ''}`} />
-                  </button>
-
+      {/* Results */}
+      {debouncedQuery && (
+        <div className="mt-8">
+          {isLoading && <div className="text-center py-8"><Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" /></div>}
+          {error && <div className="text-center py-8 text-destructive">Failed to search. Please try again.</div>}
+          {data?.results && data.results.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+              {data.results.map((product: SearchResult) => (
+                <div key={product.productId} className="group rounded-xl border border-border bg-card p-2 hover:border-primary/50 transition-all hover:shadow-lg hover:-translate-y-1 flex flex-col">
                   <div className="aspect-square rounded-lg bg-muted/50 overflow-hidden mb-3 relative p-2">
                     {product.thumbnail ? (
                       <img
@@ -176,12 +219,12 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : debouncedQuery ? (
             <div className="text-center py-12">
               <Package className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
-              <p className="text-sm text-muted-foreground">No results found for "{query}"</p>
+              <p className="text-sm text-muted-foreground">No results found for "{debouncedQuery}"</p>
             </div>
-          )}
+          ) : null}
         </div>
       )}
     </div>

@@ -31,6 +31,7 @@ export type Environment =
   | 'OnePInt';
 
 export type DeviceFamily = 'Desktop' | 'Xbox' | 'Mobile' | 'HoloLens' | 'Team' | 'IoT';
+export type PackageFamily = 'Desktop' | 'Mobile' | 'Xbox' | 'ServerCore' | 'IoTCore' | 'HoloLens' | 'Andromeda' | 'Universal' | 'WCOS';
 
 export interface SearchResult {
   productId: string;
@@ -149,10 +150,12 @@ export interface ConvertResponse {
  */
 export const searchProducts = async (
   query: string,
-  family: DeviceFamily = 'Desktop'
+  family: DeviceFamily = 'Desktop',
+  environment?: Environment,
+  packageFamily?: PackageFamily
 ): Promise<SearchResponse> => {
   const { data } = await api.get('/search', {
-    params: { query, family }
+    params: { query, family, environment, packageFamily }
   });
   return data;
 };
@@ -240,4 +243,16 @@ export const DEVICE_FAMILIES: { id: DeviceFamily; label: string; icon: string }[
   { id: 'HoloLens', label: 'HoloLens', icon: 'Glasses' },
   { id: 'Team', label: 'Team', icon: 'Users' },
   { id: 'IoT', label: 'IoT', icon: 'Cpu' },
+];
+
+export const PACKAGE_FAMILIES: { id: PackageFamily; label: string }[] = [
+  { id: 'Desktop', label: 'Desktop' },
+  { id: 'Mobile', label: 'Mobile' },
+  { id: 'Xbox', label: 'Xbox' },
+  { id: 'ServerCore', label: 'ServerCore' },
+  { id: 'IoTCore', label: 'IoTCore' },
+  { id: 'HoloLens', label: 'HoloLens' },
+  { id: 'Andromeda', label: 'Andromeda' },
+  { id: 'Universal', label: 'Universal' },
+  { id: 'WCOS', label: 'WCOS' },
 ];

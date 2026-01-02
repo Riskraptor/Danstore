@@ -5,14 +5,22 @@ import { Input } from './ui/input';
 import { toast } from 'sonner';
 import { useConvertMutation } from '@/hooks/useStoreApi';
 import { ID_TYPES, type IdType } from '@/services/api';
+import { useSession } from '@/contexts/SessionContext';
+import { copyToClipboard } from '@/lib/utils';
 
 const ConvertTab = () => {
-  const [inputId, setInputId] = useState('');
-  const [selectedType, setSelectedType] = useState<IdType>('ProductId');
+  const { session, updateTab } = useSession();
+  const [inputId, setInputId] = useState(session.convert.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(session.convert.selectedType as IdType);
   const [showDropdown, setShowDropdown] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Save to session when state changes
+  useEffect(() => {
+    updateTab('convert', { inputId, selectedType });
+  }, [inputId, selectedType]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -30,15 +38,10 @@ const ConvertTab = () => {
     mutate({ id: inputId.trim(), type: selectedType });
   };
 
-  const copyToClipboard = async (text: string, field: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedField(field);
-      toast.success('Copied!');
-      setTimeout(() => setCopiedField(null), 2000);
-    } catch (err) {
-      toast.error('Failed to copy');
-    }
+  const handleCopy = async (text: string, field: string) => {
+    await copyToClipboard(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 2000);
   };
 
   const currentType = ID_TYPES.find(t => t.id === selectedType);
@@ -138,9 +141,9 @@ const ConvertTab = () => {
 
           <div className="divide-y divide-border">
             {/* Explicit Fields */}
-            {data.productId && <TableResultRow label="Product ID" value={data.productId} onCopy={() => copyToClipboard(data.productId, 'pid')} isCopied={copiedField === 'pid'} highlight />}
-            {data.packageFamilyName && <TableResultRow label="Package Family Name" value={data.packageFamilyName} onCopy={() => copyToClipboard(data.packageFamilyName!, 'pfn')} isCopied={copiedField === 'pfn'} />}
-            {data.wuCategoryId && <TableResultRow label="WuCategory ID" value={data.wuCategoryId} onCopy={() => copyToClipboard(data.wuCategoryId!, 'wuid')} isCopied={copiedField === 'wuid'} />}
+            {data.productId && <TableResultRow label="Product ID" value={data.productId} onCopy={() => handleCopy(data.productId, 'pid')} isCopied={copiedField === 'pid'} highlight />}
+            {data.packageFamilyName && <TableResultRow label="Package Family Name" value={data.packageFamilyName} onCopy={() => handleCopy(data.packageFamilyName!, 'pfn')} isCopied={copiedField === 'pfn'} />}
+            {data.wuCategoryId && <TableResultRow label="WuCategory ID" value={data.wuCategoryId} onCopy={() => handleCopy(data.wuCategoryId!, 'wuid')} isCopied={copiedField === 'wuid'} />}
 
             {/* Dynamic Alternate IDs */}
             {data.alternateIds?.map((id, idx) => (
@@ -150,14 +153,14 @@ const ConvertTab = () => {
                   key={`${id.type}-${idx}`}
                   label={formatIdType(id.type)}
                   value={id.value}
-                  onCopy={() => copyToClipboard(id.value, id.type)}
+                  onCopy={() => handleCopy(id.value, id.type)}
                   isCopied={copiedField === id.type}
                 />
               )
             ))}
 
             {/* Legacy Fallback if alternateIds is empty/missing */}
-            {!data.alternateIds && data.contentId && <TableResultRow label="Content ID" value={data.contentId} onCopy={() => copyToClipboard(data.contentId!, 'cid')} isCopied={copiedField === 'cid'} />}
+            {!data.alternateIds && data.contentId && <TableResultRow label="Content ID" value={data.contentId} onCopy={() => handleCopy(data.contentId!, 'cid')} isCopied={copiedField === 'cid'} />}
           </div>
         </div>
       )}
