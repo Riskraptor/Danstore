@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && echo { \"version\": \"%DATE% %TIME%\" } > dist/version.json",
-    "build:unix": "vite build && echo '{\"version\": \"'$(date +%s)'\"}' > dist/version.json",
+    "build": "vite build && node -e \"const fs = require('fs'); fs.writeFileSync('dist/version.json', JSON.stringify({ version: new Date().toISOString() }));\"",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview"
