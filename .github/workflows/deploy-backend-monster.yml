@@ -49,8 +49,19 @@ jobs:
         $password = $profile.userPWD
         
         # Construct the full computer name URL for MSDeploy
-        # Ensure it starts with https and ends with /msdeploy.axd
+        # MonsterASP requires port 8172 for Web Deploy
         if (-not $publishUrl.StartsWith("http")) { $publishUrl = "https://$publishUrl" }
+        
+        # Inject port 8172 if not specified (Common for shared hosting like MonsterASP)
+        if (-not $publishUrl.Contains(":8172")) {
+            $publishUrl = $publishUrl.Replace("https://", "https://").Replace(".net", ".net:8172")
+            # If replacement didn't happen (e.g. not .net), append widely. 
+            # Safer regex approach:
+            if (-not $publishUrl.Contains(":8172")) {
+               $publishUrl = $publishUrl -replace "https://([^/]+)", "https://`$1:8172"
+            }
+        }
+
         if (-not $publishUrl.EndsWith("/msdeploy.axd")) { $publishUrl = "$publishUrl/msdeploy.axd?site=$siteName" }
         
         Write-Host "Deploying to: $publishUrl"
