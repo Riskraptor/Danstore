@@ -18,9 +18,9 @@ var cache = app.Services.GetRequiredService<IMemoryCache>();
 
 app.UseCors(policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
 app.UseResponseCompression();
-app.UseDefaultFiles();
-app.UseStaticFiles();
-app.MapFallbackToFile("index.html");
+// app.UseDefaultFiles();
+// app.UseStaticFiles();
+// app.MapFallbackToFile("index.html");
 
 // Helper to extract ID from URL or return ID
 string ExtractId(string input)
