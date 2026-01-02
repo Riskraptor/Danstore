@@ -1,7 +1,26 @@
 import { useEffect, useRef } from 'react';
+import { useRegisterSW } from 'virtual:pwa-register/react';
 
 export const AutoUpdate = () => {
     const versionRef = useRef<string | null>(null);
+
+    // Use Vite PWA hook for enhanced control
+    const {
+        updateServiceWorker,
+    } = useRegisterSW({
+        onRegistered(r) {
+            console.log('SW Registered:', r);
+            if (r) {
+                // Check for updates periodically
+                setInterval(() => {
+                    r.update();
+                }, 60 * 1000);
+            }
+        },
+        onRegisterError(error) {
+            console.log('SW registration error', error);
+        },
+    });
 
     useEffect(() => {
         const checkVersion = async () => {
@@ -25,25 +44,19 @@ export const AutoUpdate = () => {
                 if (serverVersion !== versionRef.current) {
                     console.log('[AutoUpdate] New version detected! Refreshing...');
 
-                    // 1. Clear Service Worker Caches
-                    if ('caches' in window) {
-                        const cacheNames = await caches.keys();
-                        await Promise.all(cacheNames.map(name => caches.delete(name)));
+                    // 1. Send SKIP_WAITING to SW
+                    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+                        navigator.serviceWorker.controller.postMessage({ type: 'SKIP_WAITING' });
                     }
 
-                    // 2. Unregister Service Workers
-                    if ('serviceWorker' in navigator) {
-                        const registrations = await navigator.serviceWorker.getRegistrations();
-                        for (const registration of registrations) {
-                            await registration.unregister();
-                        }
-                    }
-
-                    // 3. Clear Storage (Session & Logic)
+                    // 2. Clear Storage (Session & Logic)
                     localStorage.clear();
                     sessionStorage.clear();
 
-                    // 4. Update Reference (just in case)
+                    // 3. Trigger SW update via hook
+                    await updateServiceWorker(true);
+
+                    // 4. Update Reference
                     versionRef.current = serverVersion;
 
                     // 5. Hard Reload
@@ -60,7 +73,7 @@ export const AutoUpdate = () => {
         // Poll every 60 seconds
         const interval = setInterval(checkVersion, 60 * 1000);
         return () => clearInterval(interval);
-    }, []);
+    }, [updateServiceWorker]);
 
     return null; // Renderless component
 };
