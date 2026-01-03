@@ -16,7 +16,16 @@ var app = builder.Build();
 
 var cache = app.Services.GetRequiredService<IMemoryCache>();
 
-app.UseCors(policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+app.UseCors(policy => 
+    policy.WithOrigins(
+        "https://danstore.vercel.app", 
+        "http://localhost:8080", 
+        "http://localhost:5173"
+    )
+    .AllowAnyMethod()
+    .AllowAnyHeader()
+);
+
 app.UseResponseCompression();
 // app.UseDefaultFiles();
 // app.UseStaticFiles();
