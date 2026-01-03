@@ -14,6 +14,37 @@ builder.Services.AddResponseCompression();
 
 var app = builder.Build();
 
+// SECURITY: Strict Middleware to Block Direct Access (e.g. Curl/Postman)
+app.Use(async (context, next) =>
+{
+    // Allow requests from local development
+    var host = context.Request.Host.Host;
+    if (host == "localhost" || host.StartsWith("127.0.0.1") || host.StartsWith("192.168."))
+    {
+        await next();
+        return;
+    }
+
+    // Check Origin or Referer
+    var origin = context.Request.Headers["Origin"].ToString();
+    var referer = context.Request.Headers["Referer"].ToString();
+    
+    // Allowed Domains
+    var allowedDomain = "danstore-ms.vercel.app";
+
+    bool isValidOrigin = !string.IsNullOrEmpty(origin) && origin.Contains(allowedDomain);
+    bool isValidReferer = !string.IsNullOrEmpty(referer) && referer.Contains(allowedDomain);
+
+    if (!isValidOrigin && !isValidReferer)
+    {
+        context.Response.StatusCode = 403; // Forbidden
+        await context.Response.WriteAsync("Forbidden: Direct API access is not allowed. Requests must come from the official frontend.");
+        return;
+    }
+
+    await next();
+});
+
 var cache = app.Services.GetRequiredService<IMemoryCache>();
 
 app.UseCors(policy => 
