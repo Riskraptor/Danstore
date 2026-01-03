@@ -6,6 +6,7 @@ on:
     paths:
       - 'StoreWeb/**'
       - '.github/workflows/deploy-frontend.yml'
+  workflow_dispatch:
 
 env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}

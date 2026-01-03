@@ -357,3 +357,5 @@ MigrationBackup/
 .ionide/
 
 .vercel/
+
+auto_save.ps1
