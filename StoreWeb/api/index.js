@@ -17,6 +17,13 @@ export default async function handler(req, res) {
         return res.status(403).send('Forbidden');
     }
 
+    // 1b. Strict Browser Integrity Check (Sec-Fetch-Site)
+    const site = req.headers['sec-fetch-site'];
+    // If site is 'cross-origin', it means another website is trying to use your API. Block it.
+    if (site === 'cross-origin' || site === 'none') {
+        return res.status(403).json({ error: 'Forbidden', reason: 'Cross-Origin Request Blocked' });
+    }
+
     // 2. Block External Consumers (Hotlinking)
     // Allow if Referer OR Origin contains our domain
     const allowedDomains = ['danstore-ms.vercel.app', 'localhost', '127.0.0.1'];
