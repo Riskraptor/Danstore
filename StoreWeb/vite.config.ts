@@ -14,6 +14,9 @@ export default defineConfig(({ mode }) => ({
         target: 'https://coxward-001-site1.ltempurl.com',
         changeOrigin: true,
         secure: false, // In case of SSL issues with temp URL
+        headers: {
+          'X-DanStore-Secret': 'DanStore_Secure_Token_2026_X9Z'
+        }
       }
     }
   },

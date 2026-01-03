@@ -14,35 +14,19 @@ builder.Services.AddResponseCompression();
 
 var app = builder.Build();
 
-// SECURITY: Strict Middleware to Block Direct Access (e.g. Curl/Postman)
-app.Use(async (context, next) =>
-{
-    // Allow requests from local development
-    var host = context.Request.Host.Host;
-    if (host == "localhost" || host.StartsWith("127.0.0.1") || host.StartsWith("192.168."))
+    // Check for Shared Secret (Anti-Spoofing)
+    if (context.Request.Headers.TryGetValue("X-DanStore-Secret", out var secret))
     {
-        await next();
-        return;
+        if (secret == "DanStore_Secure_Token_2026_X9Z")
+        {
+            await next(); // Authorized Proxy/Dev
+            return;
+        }
     }
 
-    // Check Origin or Referer
-    var origin = context.Request.Headers["Origin"].ToString();
-    var referer = context.Request.Headers["Referer"].ToString();
-    
-    // Allowed Domains
-    var allowedDomain = "danstore-ms.vercel.app";
-
-    bool isValidOrigin = !string.IsNullOrEmpty(origin) && origin.Contains(allowedDomain);
-    bool isValidReferer = !string.IsNullOrEmpty(referer) && referer.Contains(allowedDomain);
-
-    if (!isValidOrigin && !isValidReferer)
-    {
-        context.Response.StatusCode = 403; // Forbidden
-        await context.Response.WriteAsync("Forbidden");
-        return;
-    }
-
-    await next();
+    // Default: Block if secret is missing or wrong
+    context.Response.StatusCode = 403; 
+    await context.Response.WriteAsync("Forbidden");
 });
 
 var cache = app.Services.GetRequiredService<IMemoryCache>();
