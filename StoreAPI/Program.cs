@@ -14,6 +14,9 @@ builder.Services.AddResponseCompression();
 
 var app = builder.Build();
 
+// SECURITY: Strict Middleware (Shared Secret)
+app.Use(async (context, next) =>
+{
     // Check for Shared Secret (Anti-Spoofing)
     if (context.Request.Headers.TryGetValue("X-DanStore-Secret", out var secret))
     {
