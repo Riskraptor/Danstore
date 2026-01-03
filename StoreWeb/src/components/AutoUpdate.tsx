@@ -1,79 +1,56 @@
 import { useEffect, useRef } from 'react';
-import { useRegisterSW } from 'virtual:pwa-register/react';
+import { useToast } from "@/hooks/use-toast";
 
 export const AutoUpdate = () => {
-    const versionRef = useRef<string | null>(null);
-
-    // Use Vite PWA hook for enhanced control
-    const {
-        updateServiceWorker,
-    } = useRegisterSW({
-        onRegistered(r) {
-            console.log('SW Registered:', r);
-            if (r) {
-                // Check for updates periodically
-                setInterval(() => {
-                    r.update();
-                }, 60 * 1000);
-            }
-        },
-        onRegisterError(error) {
-            console.log('SW registration error', error);
-        },
-    });
+    const { toast } = useToast();
+    const lastVersionRef = useRef<number | null>(null);
 
     useEffect(() => {
         const checkVersion = async () => {
             try {
-                // Add timestamp to prevent caching of the version file itself
+                // Add timestamp to prevent caching the version file itself
                 const res = await fetch(`/version.json?t=${Date.now()}`);
                 if (!res.ok) return;
 
                 const data = await res.json();
-                const serverVersion = data.version;
+                const currentVersion = data.version;
 
-                console.log('[AutoUpdate] Server:', serverVersion, 'Client:', versionRef.current);
+                if (lastVersionRef.current !== null && lastVersionRef.current !== currentVersion) {
+                    console.log("New version detected! Forcing update...");
 
-                // Initialize version on first load
-                if (!versionRef.current) {
-                    versionRef.current = serverVersion;
-                    return;
-                }
+                    toast({
+                        title: "Update Available",
+                        description: "Installing new updates...",
+                    });
 
-                // If version mismatch, aggressive cleanup and reload
-                if (serverVersion !== versionRef.current) {
-                    console.log('[AutoUpdate] New version detected! Refreshing...');
-
-                    // 1. Send SKIP_WAITING to SW
-                    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-                        navigator.serviceWorker.controller.postMessage({ type: 'SKIP_WAITING' });
+                    // AGGRESSIVE CACHE CLEARING
+                    if ('serviceWorker' in navigator) {
+                        const registrations = await navigator.serviceWorker.getRegistrations();
+                        for (const registration of registrations) {
+                            await registration.unregister();
+                        }
                     }
 
-                    // 2. Clear Storage (Session & Logic)
                     localStorage.clear();
                     sessionStorage.clear();
 
-                    // 3. Trigger SW update via hook
-                    await updateServiceWorker(true);
-
-                    // 4. Update Reference
-                    versionRef.current = serverVersion;
-
-                    // 5. Hard Reload
+                    // Force Hard Reload from Server (bypass cache)
                     window.location.reload();
                 }
-            } catch (err) {
-                console.error('[AutoUpdate] Check failed:', err);
+
+                lastVersionRef.current = currentVersion;
+            } catch (error) {
+                console.error("Version check failed", error);
             }
         };
 
         // Check immediately
         checkVersion();
 
-        // Poll every 60 seconds
-        const interval = setInterval(checkVersion, 60 * 1000);
+        // Check every 30 seconds
+        const interval = setInterval(checkVersion, 30000);
         return () => clearInterval(interval);
-    }, [updateServiceWorker]);
+    }, [toast]);
 
-    return null; // Renderless component
+    return null;
 };
