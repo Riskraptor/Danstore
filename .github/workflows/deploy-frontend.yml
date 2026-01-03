@@ -24,13 +24,11 @@ jobs:
 
       - name: Pull Vercel Environment Information
         run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-        working-directory: ./StoreWeb
 
       - name: Remove Git Metadata (Bypass Author Check)
         run: rm -rf .git
 
       - name: Deploy Project Artifacts to Vercel
         run: vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
-        working-directory: ./StoreWeb
 
 # Trigger deployment
