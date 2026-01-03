@@ -1,5 +1,6 @@
 import axios from 'axios';
 
+// CI Trigger Test: Frontend
 export default async function handler(req, res) {
     // 1. Get the path from the filename wildcard [...path]
     const { path } = req.query;
