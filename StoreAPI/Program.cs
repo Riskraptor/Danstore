@@ -18,7 +18,7 @@ var cache = app.Services.GetRequiredService<IMemoryCache>();
 
 app.UseCors(policy => 
     policy.WithOrigins(
-        "https://danstore.vercel.app", 
+        "https://danstore-ms.vercel.app", 
         "http://localhost:8080", 
         "http://localhost:5173"
     )
