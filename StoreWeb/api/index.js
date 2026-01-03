@@ -14,7 +14,7 @@ export default async function handler(req, res) {
 
     // 1. Block Direct Browser Navigation (User typing URL)
     if (mode === 'navigate') {
-        return res.status(403).send('Forbidden: Direct access via browser is not allowed.');
+        return res.status(403).send('Forbidden');
     }
 
     // 2. Block External Consumers (Hotlinking)
