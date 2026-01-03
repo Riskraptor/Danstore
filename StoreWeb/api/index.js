@@ -2,12 +2,35 @@ import axios from 'axios';
 
 export default async function handler(req, res) {
     // 1. Manual Path Parsing (Most Robust)
-    // Request URL comes in as "/api/search?query=..."
-    // Backend expects "https://.../api/search?query=..."
     const backendHost = 'https://coxward-001-site1.ltempurl.com';
     const targetUrl = backendHost + req.url;
 
     const SHARED_SECRET = 'DanStore_Secure_Token_2026_X9Z';
+
+    // --- SECURITY PROTECTION ---
+    const referer = req.headers['referer'] || '';
+    const origin = req.headers['origin'] || '';
+    const mode = req.headers['sec-fetch-mode'];
+
+    // 1. Block Direct Browser Navigation (User typing URL)
+    if (mode === 'navigate') {
+        return res.status(403).send('Forbidden: Direct access via browser is not allowed.');
+    }
+
+    // 2. Block External Consumers (Hotlinking)
+    // Allow if Referer OR Origin contains our domain
+    const allowedDomains = ['danstore-ms.vercel.app', 'localhost', '127.0.0.1'];
+    const isAuthorized = allowedDomains.some(d => referer.includes(d) || origin.includes(d));
+
+    if (!isAuthorized) {
+        // If no referer/origin is present (e.g. cURL), we block it too for safety.
+        return res.status(403).json({
+            error: 'Forbidden',
+            message: 'Access denied. Invalid Origin/Referer.',
+            debug_ref: referer
+        });
+    }
+    // ---------------------------
 
     try {
         const response = await axios({
@@ -21,7 +44,6 @@ export default async function handler(req, res) {
                 'Origin': 'https://danstore-ms.vercel.app'
             },
             data: req.body,
-            // Do NOT pass params here, they are already in req.url
             validateStatus: () => true,
         });
 
