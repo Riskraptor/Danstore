@@ -38,7 +38,7 @@ app.Use(async (context, next) =>
     if (!isValidOrigin && !isValidReferer)
     {
         context.Response.StatusCode = 403; // Forbidden
-        await context.Response.WriteAsync("Forbidden: Direct API access is not allowed. Requests must come from the official frontend.");
+        await context.Response.WriteAsync("Forbidden");
         return;
     }
 
