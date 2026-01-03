@@ -11,8 +11,9 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: 'https://coxward-001-site1.ltempurl.com',
         changeOrigin: true,
+        secure: false, // In case of SSL issues with temp URL
       }
     }
   },

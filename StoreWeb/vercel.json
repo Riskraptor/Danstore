@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "https://coxward-001-site1.ltempurl.com/api/$1"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

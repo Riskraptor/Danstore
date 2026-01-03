@@ -2,20 +2,9 @@ import axios from 'axios';
 
 // Helper to ensure correct API URL format
 const getBaseUrl = () => {
-  let url;
-
-  if (import.meta.env.VITE_API_URL) {
-    url = import.meta.env.VITE_API_URL;
-  } else {
-    // Fallback to SmarterASP (Temp URL)
-    url = 'https://coxward-001-site1.ltempurl.com';
-  }
-
-  // Remove trailing slash if present
-  if (url.endsWith('/')) url = url.slice(0, -1);
-
-  // Ensure it ends with /api
-  return url.endsWith('/api') ? url : `${url}/api`;
+  // Always use relative path to route through Vercel/Vite proxy
+  // This hides the actual backend URL from the client
+  return '/api';
 };
 
 const API_BASE = getBaseUrl();
