@@ -141,10 +141,33 @@ app.MapGet("/api/search", async (string query, string? environment, string? pack
                 var l = p.LocalizedProperties?[0];
                 var rawImages = l?.Images;
                 
-                // Superior Image Selection from Query Data
-                var thumbnail = ImageHelpers.GetImageUri(ImagePurpose.Poster, detailHandler.ProductListing)?.ToString()
-                    ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Poster" || i.ImagePurpose == "BoxArt")?.Uri 
-                    ?? rawImages?.FirstOrDefault()?.Uri;
+                // ENHANCED: Multi-fallback image selection for all environments (Xbox, Production, etc.)
+                string? thumbnail = null;
+                
+                // Try 1: Use ImageHelpers
+                thumbnail = ImageHelpers.GetImageUri(ImagePurpose.Poster, detailHandler.ProductListing)?.ToString();
+                
+                // Try 2: Look for specific image purposes  
+                if (string.IsNullOrEmpty(thumbnail) && rawImages != null)
+                {
+                    thumbnail = rawImages.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri
+                             ?? rawImages.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+                             ?? rawImages.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+                             ?? rawImages.FirstOrDefault(i => i.ImagePurpose == "Logo")?.Uri
+                             ?? rawImages.FirstOrDefault(i => i.ImagePurpose == "Hero")?.Uri
+                             ?? rawImages.FirstOrDefault(i => i.ImagePurpose == "Screenshot")?.Uri
+                             ?? rawImages.FirstOrDefault()?.Uri;
+                }
+                
+                // Try 3: Use original search data images as last fallback
+                if (string.IsNullOrEmpty(thumbnail))
+                {
+                    var searchImages = prod.LocalizedProperties?[0]?.Images;
+                    thumbnail = searchImages?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri
+                             ?? searchImages?.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+                             ?? searchImages?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+                             ?? searchImages?.FirstOrDefault()?.Uri;
+                }
 
                 enrichedResults.Add(new
                 {
@@ -160,14 +183,19 @@ app.MapGet("/api/search", async (string query, string? environment, string? pack
             }
             else
             {
-                 // Fallback to search data if query fails
+                 // Fallback to search data if query fails - ENHANCED image fallback
                  var images = prod.LocalizedProperties?[0]?.Images;
+                 var thumbnail = images?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri
+                              ?? images?.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+                              ?? images?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+                              ?? images?.FirstOrDefault(i => i.ImagePurpose == "Logo")?.Uri
+                              ?? images?.FirstOrDefault()?.Uri;
                  enrichedResults.Add(new {
                     productId = prod.ProductId,
                     title = prod.Title,
                     developer = prod.LocalizedProperties?[0]?.DeveloperName,
                     publisher = prod.LocalizedProperties?[0]?.PublisherName,
-                    thumbnail = images?.FirstOrDefault(i => i.ImagePurpose == "Poster" || i.ImagePurpose == "BoxArt")?.Uri ?? images?.FirstOrDefault()?.Uri,
+                    thumbnail = thumbnail,
                     productKind = prod.ProductKind,
                     description = prod.LocalizedProperties?[0]?.ShortDescription,
                     packageFamilyName = prod.Properties?.PackageFamilyName
@@ -176,27 +204,37 @@ app.MapGet("/api/search", async (string query, string? environment, string? pack
         }
         catch 
         {
-             // Fallback on error
+             // Fallback on error - try to get ANY image
+             var images = prod.LocalizedProperties?[0]?.Images;
              enrichedResults.Add(new {
                 productId = prod.ProductId ?? "",
                 title = prod.Title ?? "",
-                thumbnail = prod.LocalizedProperties?[0]?.Images?.FirstOrDefault()?.Uri,
+                thumbnail = images?.FirstOrDefault()?.Uri,
                 productKind = prod.ProductKind
              });
         }
     });
     
-    // Add remaining results without enrichment
+    // Add remaining results without enrichment - ENHANCED image fallback
     foreach(var r in remainingResults)
     {
         var prod = r.Products?[0];
         var images = prod?.LocalizedProperties?[0]?.Images;
+        
+        // Multi-fallback for all environments
+        var thumbnail = images?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri
+                     ?? images?.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+                     ?? images?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+                     ?? images?.FirstOrDefault(i => i.ImagePurpose == "Logo")?.Uri
+                     ?? images?.FirstOrDefault(i => i.ImagePurpose == "Hero")?.Uri
+                     ?? images?.FirstOrDefault()?.Uri;
+                     
         enrichedResults.Add(new {
             productId = prod?.ProductId ?? "",
             title = prod?.Title ?? "",
             developer = prod?.LocalizedProperties?[0]?.DeveloperName,
             publisher = prod?.LocalizedProperties?[0]?.PublisherName,
-            thumbnail = images?.FirstOrDefault(i => i.ImagePurpose == "Poster" || i.ImagePurpose == "BoxArt")?.Uri ?? images?.FirstOrDefault()?.Uri,
+            thumbnail = thumbnail,
             productKind = prod?.ProductKind,
             description = prod?.LocalizedProperties?[0]?.ShortDescription,
             packageFamilyName = prod?.Properties?.PackageFamilyName
