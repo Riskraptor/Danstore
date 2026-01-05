@@ -39,6 +39,21 @@ export const BulkTab = () => {
     const inputRef = useRef<HTMLInputElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    // Track expanded cards
+    const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+
+    const toggleExpand = (id: string) => {
+        const newExpanded = new Set(expandedItems);
+        if (newExpanded.has(id)) newExpanded.delete(id);
+        else newExpanded.add(id);
+        setExpandedItems(newExpanded);
+    };
+
+    const copyPackageUrl = (url: string) => {
+        copyToClipboard(url);
+        toast.success("Link copied!");
+    };
+
     // Save chips to session when they change
     useEffect(() => {
         updateTab('bulk', { chips });
@@ -493,9 +508,9 @@ export const BulkTab = () => {
                                         <div
                                             key={result.id}
                                             className={`p-4 rounded-lg border-2 ${result.status === 'success' ? 'border-green-500/50 bg-green-500/5' :
-                                                    result.status === 'error' ? 'border-red-500/50 bg-red-500/5' :
-                                                        result.status === 'loading' ? 'border-yellow-500/50 bg-yellow-500/5' :
-                                                            'border-border'
+                                                result.status === 'error' ? 'border-red-500/50 bg-red-500/5' :
+                                                    result.status === 'loading' ? 'border-yellow-500/50 bg-yellow-500/5' :
+                                                        'border-border'
                                                 }`}
                                         >
                                             <div className="flex items-start justify-between mb-2">
@@ -507,9 +522,58 @@ export const BulkTab = () => {
                                                 {result.status === 'error' && <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0" />}
                                                 {result.status === 'loading' && <Loader2 className="h-5 w-5 animate-spin text-yellow-500 flex-shrink-0" />}
                                             </div>
-                                            {result.data && (
-                                                <div className="text-sm text-muted-foreground">
-                                                    {result.packages?.length || 0} packages found
+                                            {result.data && result.packages && result.packages.length > 0 && (
+                                                <div className="mt-2 space-y-2">
+                                                    <div className="flex items-center justify-between">
+                                                        <span className="text-sm text-muted-foreground">{result.packages.length} packages found</span>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            onClick={() => toggleExpand(result.id)}
+                                                            className="h-6 text-xs"
+                                                        >
+                                                            {expandedItems.has(result.id) ? (
+                                                                <>Hide Files <ChevronUp className="ml-1 h-3 w-3" /></>
+                                                            ) : (
+                                                                <>Show Files <ChevronDown className="ml-1 h-3 w-3" /></>
+                                                            )}
+                                                        </Button>
+                                                    </div>
+
+                                                    {expandedItems.has(result.id) && (
+                                                        <div className="space-y-1.5 mt-2 max-h-60 overflow-y-auto pr-1 custom-scrollbar">
+                                                            {result.packages.map((pkg, pIdx) => (
+                                                                <div key={pIdx} className="flex items-center justify-between bg-muted/30 p-2 rounded text-xs gap-2 group hover:bg-muted/50 transition-colors">
+                                                                    <div className="flex-1 min-w-0">
+                                                                        <div className="font-medium truncate" title={pkg.name}>{pkg.name}</div>
+                                                                        <div className="text-muted-foreground truncate opacity-70">{pkg.architecture || 'neutral'} • {pkg.version}</div>
+                                                                    </div>
+                                                                    <div className="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            size="icon-sm"
+                                                                            title="Copy URL"
+                                                                            onClick={() => copyPackageUrl(pkg.url)}
+                                                                            className="h-6 w-6"
+                                                                        >
+                                                                            <Copy className="h-3 w-3" />
+                                                                        </Button>
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            size="icon-sm"
+                                                                            asChild
+                                                                            className="h-6 w-6"
+                                                                            title="Download"
+                                                                        >
+                                                                            <a href={pkg.url} download>
+                                                                                <Download className="h-3 w-3" />
+                                                                            </a>
+                                                                        </Button>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
                                             {result.error && (
@@ -536,9 +600,9 @@ export const BulkTab = () => {
                                                     <td className="p-3 text-sm">{result.detectedType}</td>
                                                     <td className="p-3">
                                                         <span className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs ${result.status === 'success' ? 'bg-green-500/20 text-green-500' :
-                                                                result.status === 'error' ? 'bg-red-500/20 text-red-500' :
-                                                                    result.status === 'loading' ? 'bg-yellow-500/20 text-yellow-500' :
-                                                                        'bg-muted'
+                                                            result.status === 'error' ? 'bg-red-500/20 text-red-500' :
+                                                                result.status === 'loading' ? 'bg-yellow-500/20 text-yellow-500' :
+                                                                    'bg-muted'
                                                             }`}>
                                                             {result.status}
                                                         </span>

@@ -63,25 +63,37 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     return matchesText && matchesType;
   });
 
-  // NEW: History State
-  const [history, setHistory] = useState<{ id: string, name: string, date: string }[]>([]);
+  // NEW: History State - Updated to include type
+  const [history, setHistory] = useState<{ id: string, name: string, date: string, type: IdType }[]>([]);
 
   useEffect(() => {
     const saved = localStorage.getItem('danstore_history');
-    if (saved) setHistory(JSON.parse(saved));
+    if (saved) {
+      try {
+        setHistory(JSON.parse(saved));
+      } catch (e) {
+        console.error("Failed to parse history", e);
+      }
+    }
   }, []);
 
   const addToHistory = (id: string, type: string) => {
-    const newEntry = { id, name: `${type}: ${id}`, date: new Date().toLocaleDateString() };
+    // Cast type to IdType to satisfy TS
+    const safeType = type as IdType;
+    const newEntry = { id, name: `${type}: ${id}`, date: new Date().toLocaleDateString(), type: safeType };
     const newHistory = [newEntry, ...history.filter(h => h.id !== id)].slice(0, 5);
     setHistory(newHistory);
     localStorage.setItem('danstore_history', JSON.stringify(newHistory));
   };
 
-  // Auto-trigger search if initialProductId is provided
+  // Auto-trigger search if initialProductId is provided  
   useEffect(() => {
     if (initialProductId) {
       setInputId(initialProductId);
+      // FIX: Synchonize dropdowns to match the incoming request (usually ProductId)
+      setSelectedType('ProductId');
+      setSelectedEnv('Production');
+
       mutate({ id: initialProductId, type: 'ProductId', environment: 'Production' }, {
         onSuccess: () => addToHistory(initialProductId, 'ProductId')
       });
@@ -249,7 +261,13 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             {history.map((item, i) => (
               <button
                 key={i}
-                onClick={() => { setInputId(item.id); mutate({ id: item.id, type: 'ProductId', environment: 'Production' }); }}
+                onClick={() => {
+                  setInputId(item.id);
+                  // Use saved type, fallback to ProductId if missing (legacy history)
+                  const typeToUse = item.type || 'ProductId';
+                  setSelectedType(typeToUse);
+                  mutate({ id: item.id, type: typeToUse, environment: 'Production' });
+                }}
                 className="flex items-center justify-between p-3 rounded-lg border border-border bg-card/50 hover:bg-muted/50 transition-all text-left text-sm"
               >
                 <span className="font-mono text-xs">{item.name}</span>
