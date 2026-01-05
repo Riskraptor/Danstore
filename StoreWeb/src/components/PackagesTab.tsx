@@ -65,9 +65,13 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
   // NEW: History State - Updated to include type
   const [history, setHistory] = useState<{ id: string, name: string, date: string, type: IdType }[]>([]);
+  const [historyLimit, setHistoryLimit] = useState(10);
 
   useEffect(() => {
     const saved = localStorage.getItem('danstore_history');
+    const savedLimit = localStorage.getItem('danstore_history_limit');
+    if (savedLimit) setHistoryLimit(parseInt(savedLimit));
+
     if (saved) {
       try {
         setHistory(JSON.parse(saved));
@@ -92,8 +96,8 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       type: safeType
     };
 
-    // Keep up to 10 items (increased from 5)
-    const newHistory = [newEntry, ...filtered].slice(0, 10);
+    // Keep up to limit
+    const newHistory = [newEntry, ...filtered].slice(0, historyLimit);
     setHistory(newHistory);
     localStorage.setItem('danstore_history', JSON.stringify(newHistory));
   };
@@ -101,13 +105,16 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   // Auto-trigger search if initialProductId is provided  
   useEffect(() => {
     if (initialProductId) {
+      // Read type from URL (passed by Index.tsx) or default to ProductId
+      const params = new URLSearchParams(window.location.search);
+      const typeFromUrl = params.get('type') as IdType || 'ProductId';
+
       setInputId(initialProductId);
-      // FIX: Synchonize dropdowns to match the incoming request (usually ProductId)
-      setSelectedType('ProductId');
+      setSelectedType(typeFromUrl); // FIX: Use the actual type from navigation
       setSelectedEnv('Production');
 
-      mutate({ id: initialProductId, type: 'ProductId', environment: 'Production' }, {
-        onSuccess: (data) => addToHistory(initialProductId, 'ProductId', data.name)
+      mutate({ id: initialProductId, type: typeFromUrl, environment: 'Production' }, {
+        onSuccess: (data) => addToHistory(initialProductId, typeFromUrl, data.name)
       });
     }
   }, [initialProductId]);
@@ -269,7 +276,21 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       {history.length > 0 && !data && (
         <div className="max-w-xl mx-auto space-y-2 animate-fade-in">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</p>
+            <div className="flex items-center gap-2">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</p>
+              <button
+                onClick={() => {
+                  const newLimit = historyLimit === 10 ? 50 : 10;
+                  setHistoryLimit(newLimit);
+                  localStorage.setItem('danstore_history_limit', newLimit.toString());
+                  toast.success(`History limit set to ${newLimit} items`);
+                }}
+                className="text-[10px] bg-muted/50 hover:bg-muted px-1.5 py-0.5 rounded transition-colors text-muted-foreground"
+                title="Toggle history retention"
+              >
+                {historyLimit === 10 ? 'Standard (10)' : 'Extended (50)'}
+              </button>
+            </div>
             <button
               onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); }}
               className="text-[10px] text-destructive hover:underline"
@@ -278,7 +299,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             </button>
           </div>
           <div className="grid grid-cols-1 gap-2">
-            {history.map((item, i) => (
+            {history.slice(0, historyLimit).map((item, i) => (
               <button
                 key={i}
                 onClick={() => {

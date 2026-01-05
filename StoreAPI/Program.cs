@@ -306,9 +306,14 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
     if (!handler.IsFound) return Results.NotFound();
     
     var pkgs = await handler.GetPackagesForProductAsync();
+    // EXTRACT TITLE for History/UX
+    var title = handler.ProductListing.Product.LocalizedProperties?.FirstOrDefault()?.ProductTitle 
+             ?? handler.ProductListing.Product.Title;
+
     var response = new
     {
         productId = cleanId,
+        name = title, // ADDED: Product Name
         totalPackages = pkgs.Count,
         packages = pkgs.Select(p => new
         {

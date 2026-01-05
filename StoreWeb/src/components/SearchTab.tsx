@@ -9,7 +9,7 @@ import { useSession } from '@/contexts/SessionContext';
 
 interface SearchTabProps {
   onViewProduct: (productId: string) => void;
-  onViewPackages: (productId: string) => void;
+  onViewPackages: (productId: string, type?: string) => void;
 }
 
 const iconMap: Record<string, React.ElementType> = {

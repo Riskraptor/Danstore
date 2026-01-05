@@ -8,7 +8,7 @@ import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment } from '@/service
 import { useSession } from '@/contexts/SessionContext';
 
 interface QueryTabProps {
-  onViewPackages: (productId: string) => void;
+  onViewPackages: (productId: string, type?: string) => void;
   initialProductId?: string;
 }
 
@@ -250,7 +250,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
               {/* Action Buttons */}
               <div className="flex gap-3 mt-6">
-                <Button variant="gradient" className="flex-1" onClick={() => onViewPackages(data.productId)}>
+                <Button variant="gradient" className="flex-1" onClick={() => onViewPackages(data.productId, selectedType)}>
                   <Package className="h-4 w-4 mr-2" />
                   View Packages
                 </Button>

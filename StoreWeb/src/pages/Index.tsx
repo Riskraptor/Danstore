@@ -21,8 +21,9 @@ const Index = () => {
   else if (path.startsWith('/convert')) activeTab = 'convert';
 
   // Handle internal navigation ("View Packages" button click etc)
-  const handleViewPackages = (productId: string) => {
-    navigate(`/packages/${productId}`);
+  // Handle internal navigation ("View Packages" button click etc)
+  const handleViewPackages = (productId: string, type: string = 'ProductId') => {
+    navigate(`/packages/${productId}?type=${type}`);
   };
 
   const handleViewProduct = (productId: string) => {
