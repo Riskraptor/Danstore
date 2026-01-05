@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server, History } from 'lucide-react';
+import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, ChevronRight, Link, Server, History, Trash2, Calendar } from 'lucide-react';
 import { SkeletonPackage } from './ui/SkeletonPackage';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -488,46 +488,104 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           )}
         </div>
 
-        {/* Right Side Panel - Recent History */}
+        {/* Right Side Panel - Premium History */}
         {history.length > 0 && (
-          <div className="hidden lg:block w-56 shrink-0">
-            <div className="sticky top-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  <History className="h-3 w-3" />
-                  Recent ({history.length})
-                </div>
-                <button
-                  onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); }}
-                  className="text-[10px] text-destructive hover:underline"
-                >
-                  Clear
-                </button>
-              </div>
+          <div className="hidden lg:block w-64 shrink-0">
+            <div className="sticky top-4">
+              {/* Glassmorphic Container */}
+              <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-card/80 via-card/60 to-card/40 backdrop-blur-xl shadow-2xl">
+                {/* Decorative gradient orb */}
+                <div className="absolute -top-12 -right-12 w-32 h-32 bg-primary/20 rounded-full blur-3xl" />
+                <div className="absolute -bottom-8 -left-8 w-24 h-24 bg-accent/20 rounded-full blur-2xl" />
 
-              <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
-                {history.slice(0, 10).map((item, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      setInputId(item.id);
-                      const typeToUse = item.type || 'ProductId';
-                      setSelectedType(typeToUse);
-                      mutate({ id: item.id, type: typeToUse, environment: selectedEnv });
-                    }}
-                    className="w-full flex flex-col gap-0.5 p-2 rounded-lg border border-border bg-card/50 hover:bg-muted/50 hover:border-primary/30 transition-all text-left group"
-                  >
-                    <span className="font-medium text-xs line-clamp-2 group-hover:text-primary transition-colors">
-                      {item.name || item.id}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground font-mono truncate">
-                      {item.id.slice(0, 12)}...
-                    </span>
-                    <span className="text-[10px] text-muted-foreground">
-                      {item.date}
-                    </span>
-                  </button>
-                ))}
+                {/* Header */}
+                <div className="relative p-4 border-b border-white/5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 rounded-lg bg-primary/20">
+                        <History className="h-3.5 w-3.5 text-primary" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold">Recent</h3>
+                        <p className="text-[10px] text-muted-foreground">{history.length} items</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); toast.success('History cleared'); }}
+                      className="p-1.5 rounded-lg bg-destructive/10 hover:bg-destructive/20 text-destructive transition-colors"
+                      title="Clear all history"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* History List */}
+                <div className="relative p-3 space-y-2 max-h-[55vh] overflow-y-auto scrollbar-thin">
+                  {history.slice(0, 10).map((item, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        setInputId(item.id);
+                        const typeToUse = item.type || 'ProductId';
+                        setSelectedType(typeToUse);
+                        mutate({ id: item.id, type: typeToUse, environment: selectedEnv });
+                      }}
+                      className="w-full relative group overflow-hidden rounded-xl p-3 text-left transition-all duration-300 hover:scale-[1.02] hover:shadow-lg"
+                      style={{
+                        background: 'linear-gradient(135deg, hsl(var(--muted)/0.3), hsl(var(--muted)/0.1))',
+                      }}
+                    >
+                      {/* Hover glow effect */}
+                      <div className="absolute inset-0 bg-gradient-to-r from-primary/0 via-primary/10 to-primary/0 opacity-0 group-hover:opacity-100 transition-opacity" />
+
+                      {/* Left accent bar */}
+                      <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-8 bg-gradient-to-b from-primary/50 to-accent/50 rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
+
+                      <div className="relative flex items-start gap-2">
+                        {/* Icon */}
+                        <div className="shrink-0 mt-0.5 p-1 rounded-md bg-background/50 group-hover:bg-primary/20 transition-colors">
+                          <Package className="h-3 w-3 text-muted-foreground group-hover:text-primary transition-colors" />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          {/* App Name */}
+                          <p className="font-medium text-xs text-foreground line-clamp-2 group-hover:text-primary transition-colors leading-tight">
+                            {item.name || 'Unknown App'}
+                          </p>
+
+                          {/* ID Badge */}
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono bg-background/50 text-muted-foreground">
+                              {item.id.slice(0, 10)}...
+                            </span>
+                          </div>
+
+                          {/* Date & Type */}
+                          <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground">
+                            <span className="flex items-center gap-1">
+                              <Calendar className="h-2.5 w-2.5" />
+                              {item.date}
+                            </span>
+                            {item.type && (
+                              <span className="px-1 py-0.5 rounded bg-accent/10 text-accent text-[8px] font-medium">
+                                {item.type}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Arrow indicator */}
+                        <ChevronRight className="shrink-0 h-4 w-4 text-muted-foreground/30 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Footer gradient fade */}
+                {history.length > 5 && (
+                  <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-card/80 to-transparent pointer-events-none" />
+                )}
               </div>
             </div>
           </div>

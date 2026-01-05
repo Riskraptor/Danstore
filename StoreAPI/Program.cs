@@ -168,6 +168,26 @@ app.MapGet("/api/search", async (string query, string? environment, string? pack
                              ?? searchImages?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
                              ?? searchImages?.FirstOrDefault()?.Uri;
                 }
+                
+                // Try 4: FALLBACK TO PRODUCTION for images if still empty (non-Production environments)
+                if (string.IsNullOrEmpty(thumbnail) && endpoint != DCatEndpoint.Production)
+                {
+                    try
+                    {
+                        var prodHandler = DisplayCatalogHandler.ProductionConfig();
+                        await prodHandler.QueryDCATAsync(p.ProductId);
+                        if (prodHandler.IsFound)
+                        {
+                            var prodImages = prodHandler.ProductListing.Product.LocalizedProperties?[0]?.Images;
+                            thumbnail = ImageHelpers.GetImageUri(ImagePurpose.Poster, prodHandler.ProductListing)?.ToString()
+                                     ?? prodImages?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri
+                                     ?? prodImages?.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+                                     ?? prodImages?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+                                     ?? prodImages?.FirstOrDefault()?.Uri;
+                        }
+                    }
+                    catch { /* Production fallback failed, continue without image */ }
+                }
 
                 enrichedResults.Add(new
                 {
