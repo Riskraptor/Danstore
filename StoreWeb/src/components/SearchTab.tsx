@@ -22,7 +22,6 @@ const iconMap: Record<string, React.ElementType> = {
 const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   const { session, updateTab } = useSession();
   const [query, setQuery] = useState(session.search.query);
-  const [family, setFamily] = useState<DeviceFamily>(session.search.family as DeviceFamily);
   const [selectedEnv, setSelectedEnv] = useState<Environment>(session.search.selectedEnv as Environment || 'Production');
   const [selectedPackageFamily, setSelectedPackageFamily] = useState<PackageFamily>(session.search.selectedPackageFamily as PackageFamily || 'Desktop');
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
@@ -44,12 +43,13 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   // ⚡ Live Search Logic
   const debouncedQuery = useDebounce(query, 400); // 400ms delay
 
-  const { data, isLoading, error, refetch } = useSearch(debouncedQuery, family, selectedEnv, selectedPackageFamily);
+  // Use packageFamily as the device filter (no separate family param)
+  const { data, isLoading, error, refetch } = useSearch(debouncedQuery, selectedEnv, selectedPackageFamily);
 
   // Save to session when filters change
   useEffect(() => {
-    updateTab('search', { query, family, selectedEnv, selectedPackageFamily });
-  }, [query, family, selectedEnv, selectedPackageFamily]);
+    updateTab('search', { query, selectedEnv, selectedPackageFamily });
+  }, [query, selectedEnv, selectedPackageFamily]);
 
 
 

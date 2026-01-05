@@ -4,13 +4,12 @@ import type { DeviceFamily, IdType, Environment, PackageFamily } from '../servic
 
 export const useSearch = (
   query: string,
-  family: DeviceFamily,
   environment?: Environment,
   packageFamily?: PackageFamily
 ) => {
   return useQuery({
-    queryKey: ['search', query, family, environment, packageFamily],
-    queryFn: () => api.searchProducts(query, family, environment, packageFamily),
+    queryKey: ['search', query, environment, packageFamily],
+    queryFn: () => api.searchProducts(query, environment, packageFamily),
     enabled: query.length > 0,
     staleTime: 30 * 60 * 1000,
     retry: 2,

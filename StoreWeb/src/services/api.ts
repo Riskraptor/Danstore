@@ -158,12 +158,11 @@ export interface ConvertResponse {
  */
 export const searchProducts = async (
   query: string,
-  family: DeviceFamily = 'Desktop',
   environment?: Environment,
   packageFamily?: PackageFamily
 ): Promise<SearchResponse> => {
   const { data } = await api.get('/search', {
-    params: { query, family, environment, packageFamily }
+    params: { query, environment, packageFamily }
   });
   return data;
 };

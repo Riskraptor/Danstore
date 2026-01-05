@@ -98,13 +98,13 @@ DCatEndpoint ParseEnvironment(string? envStr)
 }
 
 // Search API - WITH THUMBNAILS & PFN + FULL PARAM SUPPORT
-app.MapGet("/api/search", async (string query, string? family, string? environment, string? packageFamily) =>
+// Note: 'family' param removed - using 'packageFamily' for device filtering
+app.MapGet("/api/search", async (string query, string? environment, string? packageFamily) =>
 {
-    family ??= "Desktop";
     environment ??= "Production";
     packageFamily ??= "Desktop";
     
-    var cacheKey = $"search_{query}_{family}_{environment}_{packageFamily}";
+    var cacheKey = $"search_{query}_{environment}_{packageFamily}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
@@ -113,9 +113,10 @@ app.MapGet("/api/search", async (string query, string? family, string? environme
     var endpoint = ParseEnvironment(environment);
     var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
     
-    if (!Enum.TryParse<DeviceFamily>(family, true, out var df)) df = DeviceFamily.Desktop;
+    // Use packageFamily for DeviceFamily - this is what actually filters results
+    if (!Enum.TryParse<DeviceFamily>(packageFamily, true, out var df)) df = DeviceFamily.Desktop;
     
-    // Performance: Run search request
+    // Performance: Run search request with the correct device family
     var results = await handler.SearchDCATAsync(query, df);
     
     // "Power Search" - Enrich top results with full query details for images
@@ -307,9 +308,19 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
-    var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
-    await handler.QueryDCATAsync(cleanId, idType);
-    if (!handler.IsFound) return Results.NotFound();
+    try
+    {
+        var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
+        await handler.QueryDCATAsync(cleanId, idType);
+        if (!handler.IsFound)
+        {
+            return Results.Json(new { 
+                error = true, 
+                message = $"Product not found in {environment ?? "Production"} environment. Try a different environment or check the ID.",
+                environment = environment ?? "Production",
+                productId = cleanId
+            }, statusCode: 404);
+        }
     
     var pkgs = await handler.GetPackagesForProductAsync();
     // EXTRACT TITLE for History/UX
@@ -341,6 +352,16 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
     
     cache.Set(cacheKey, response, TimeSpan.FromHours(2));
     return Results.Json(response);
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { 
+            error = true, 
+            message = $"Error fetching packages from {environment ?? "Production"}: {ex.Message}",
+            environment = environment ?? "Production",
+            productId = cleanId
+        }, statusCode: 500);
+    }
 });
 
 // Get Addons

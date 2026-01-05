@@ -4,7 +4,6 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 interface SessionState {
     search: {
         query: string;
-        family: string;
         selectedEnv: string;
         selectedPackageFamily: string;
         results?: any;
@@ -35,7 +34,7 @@ interface SessionState {
 }
 
 const defaultState: SessionState = {
-    search: { query: '', family: 'Desktop', selectedEnv: 'Production', selectedPackageFamily: 'Desktop' },
+    search: { query: '', selectedEnv: 'Production', selectedPackageFamily: 'Desktop' },
     query: { inputId: '', selectedType: 'ProductId', selectedEnv: 'Production' },
     packages: { inputId: '', selectedType: 'ProductId', selectedEnv: 'Production', filterText: '', selectedTypeFilter: 'All' },
     convert: { inputId: '', selectedType: 'ProductId' },
