@@ -66,6 +66,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   // NEW: History State - Updated to include type
   const [history, setHistory] = useState<{ id: string, name: string, date: string, type: IdType }[]>([]);
   const [historyLimit, setHistoryLimit] = useState(10);
+  const [showHistory, setShowHistory] = useState(true);
 
   useEffect(() => {
     const saved = localStorage.getItem('danstore_history');
@@ -272,50 +273,63 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
         </Button>
       </form>
 
-      {/* Recent History */}
-      {history.length > 0 && !data && (
+      {/* Recent History - ALWAYS VISIBLE */}
+      {history.length > 0 && (
         <div className="max-w-xl mx-auto space-y-2 animate-fade-in">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</p>
               <button
-                onClick={() => {
-                  const newLimit = historyLimit === 10 ? 50 : 10;
-                  setHistoryLimit(newLimit);
-                  localStorage.setItem('danstore_history_limit', newLimit.toString());
-                  toast.success(`History limit set to ${newLimit} items`);
-                }}
-                className="text-[10px] bg-muted/50 hover:bg-muted px-1.5 py-0.5 rounded transition-colors text-muted-foreground"
-                title="Toggle history retention"
+                onClick={() => setShowHistory(!showHistory)}
+                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
               >
-                {historyLimit === 10 ? 'Standard (10)' : 'Extended (50)'}
+                <History className="h-3 w-3" />
+                Recent ({history.length})
+                <ChevronDown className={`h-3 w-3 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
               </button>
+              {showHistory && (
+                <button
+                  onClick={() => {
+                    const newLimit = historyLimit === 10 ? 50 : 10;
+                    setHistoryLimit(newLimit);
+                    localStorage.setItem('danstore_history_limit', newLimit.toString());
+                    toast.success(`History limit set to ${newLimit} items`);
+                  }}
+                  className="text-[10px] bg-muted/50 hover:bg-muted px-1.5 py-0.5 rounded transition-colors text-muted-foreground"
+                  title="Toggle history retention"
+                >
+                  {historyLimit === 10 ? 'Standard (10)' : 'Extended (50)'}
+                </button>
+              )}
             </div>
-            <button
-              onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); }}
-              className="text-[10px] text-destructive hover:underline"
-            >
-              Clear History
-            </button>
-          </div>
-          <div className="grid grid-cols-1 gap-2">
-            {history.slice(0, historyLimit).map((item, i) => (
+            {showHistory && (
               <button
-                key={i}
-                onClick={() => {
-                  setInputId(item.id);
-                  // Use saved type, fallback to ProductId if missing (legacy history)
-                  const typeToUse = item.type || 'ProductId';
-                  setSelectedType(typeToUse);
-                  mutate({ id: item.id, type: typeToUse, environment: 'Production' });
-                }}
-                className="flex items-center justify-between p-3 rounded-lg border border-border bg-card/50 hover:bg-muted/50 transition-all text-left text-sm"
+                onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); }}
+                className="text-[10px] text-destructive hover:underline"
               >
-                <span className="font-mono text-xs">{item.name}</span>
-                <span className="text-xs text-muted-foreground">{item.date}</span>
+                Clear History
               </button>
-            ))}
+            )}
           </div>
+          {showHistory && (
+            <div className="grid grid-cols-1 gap-2">
+              {history.slice(0, historyLimit).map((item, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    setInputId(item.id);
+                    // Use saved type, fallback to ProductId if missing (legacy history)
+                    const typeToUse = item.type || 'ProductId';
+                    setSelectedType(typeToUse);
+                    mutate({ id: item.id, type: typeToUse, environment: 'Production' });
+                  }}
+                  className="flex items-center justify-between p-3 rounded-lg border border-border bg-card/50 hover:bg-muted/50 transition-all text-left text-sm"
+                >
+                  <span className="font-mono text-xs">{item.name}</span>
+                  <span className="text-xs text-muted-foreground">{item.date}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
