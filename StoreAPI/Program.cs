@@ -260,6 +260,7 @@ app.MapGet("/api/query", async (string id, string? type, string? environment) =>
     
     var idType = ParseIdType(type);
     var endpoint = ParseEnvironment(environment);
+    var envName = environment ?? "Production";
     var cacheKey = $"query_{cleanId}_{idType}_{endpoint}";
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
@@ -271,11 +272,22 @@ app.MapGet("/api/query", async (string id, string? type, string? environment) =>
     }
     catch (Exception ex)
     {
-         return Results.BadRequest(new { error = ex.Message });
+         return Results.BadRequest(new { 
+             error = $"Failed to query {envName} environment: {ex.Message}",
+             environment = envName,
+             productId = cleanId,
+             idType = type ?? "ProductId"
+         });
     }
     
     if (!handler.IsFound) 
-        return Results.NotFound(new { error = "Product not found" });
+        return Results.Json(new { 
+            found = false,
+            error = $"Product not found in {envName} environment. Try 'Production' or check the ID.",
+            environment = envName,
+            productId = cleanId,
+            idType = type ?? "ProductId"
+        }, statusCode: 404);
     
     var p = handler.ProductListing.Product;
     var l = p.LocalizedProperties?[0];
@@ -289,16 +301,30 @@ app.MapGet("/api/query", async (string id, string? type, string? environment) =>
         url = img.Uri
     }).ToList();
 
-    // Robust Image Selection
+    // ENHANCED: Robust Image Selection for all environments
     var rawImages = l?.Images;
-    var heroUri = ImageHelpers.GetImageUri(ImagePurpose.SuperHeroArt, handler.ProductListing)?.ToString()
-        ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "SuperHeroArt" || i.ImagePurpose == "Hero")?.Uri;
     
+    // Hero image with fallbacks
+    var heroUri = ImageHelpers.GetImageUri(ImagePurpose.SuperHeroArt, handler.ProductListing)?.ToString()
+        ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "SuperHeroArt")?.Uri
+        ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Hero")?.Uri
+        ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "FeaturePromotionalSquareArt")?.Uri
+        ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri;
+    
+    // Logo image with fallbacks
     var logoUri = ImageHelpers.GetImageUri(ImagePurpose.Logo, handler.ProductListing)?.ToString()
-         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Logo" || i.ImagePurpose == "BoxArt" || i.ImagePurpose == "Tile" || i.ImagePurpose == "Icon")?.Uri;
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Logo")?.Uri
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Icon")?.Uri
+         ?? rawImages?.FirstOrDefault()?.Uri;
          
+    // Poster image with fallbacks
     var posterUri = ImageHelpers.GetImageUri(ImagePurpose.Poster, handler.ProductListing)?.ToString()
-         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri;
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Poster")?.Uri
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "BoxArt")?.Uri
+         ?? rawImages?.FirstOrDefault(i => i.ImagePurpose == "Tile")?.Uri
+         ?? rawImages?.FirstOrDefault()?.Uri;
     
     var response = new
     {
