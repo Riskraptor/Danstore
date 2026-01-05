@@ -463,15 +463,33 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
     }
     catch (Exception ex)
     {
-        // More descriptive error messages
+        // More descriptive error messages - strip HTML and provide user-friendly text
         var errorMessage = ex.Message;
-        if (ex.Message.Contains("Object reference"))
+        
+        // Detect common error patterns and provide cleaner messages
+        if (ex.Message.Contains("GatewayTimeout") || ex.Message.Contains("504"))
+        {
+            errorMessage = $"The {environment ?? "Production"} service is temporarily unavailable (timeout). Please try again or use a different environment.";
+        }
+        else if (ex.Message.Contains("<!DOCTYPE") || ex.Message.Contains("<html"))
+        {
+            errorMessage = $"The {environment ?? "Production"} service returned an error page. It may be temporarily unavailable.";
+        }
+        else if (ex.Message.Contains("Object reference"))
         {
             errorMessage = "Product data could not be loaded. This product may not support package downloads.";
         }
         else if (ex.Message.Contains("generation"))
         {
             errorMessage = "This service does not support package generation for this product.";
+        }
+        else if (ex.Message.Contains("ServiceUnavailable") || ex.Message.Contains("503"))
+        {
+            errorMessage = $"The {environment ?? "Production"} service is currently unavailable. Please try Production or wait and retry.";
+        }
+        else if (ex.Message.Contains("NotFound") || ex.Message.Contains("404"))
+        {
+            errorMessage = "Product not found in this environment. Try Production.";
         }
         
         return Results.Json(new { 
