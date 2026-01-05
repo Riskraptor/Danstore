@@ -97,16 +97,22 @@ DCatEndpoint ParseEnvironment(string? envStr)
     };
 }
 
-// Search API - WITH THUMBNAILS & PFN
-app.MapGet("/api/search", async (string query, string? family) =>
+// Search API - WITH THUMBNAILS & PFN + FULL PARAM SUPPORT
+app.MapGet("/api/search", async (string query, string? family, string? environment, string? packageFamily) =>
 {
     family ??= "Desktop";
-    var cacheKey = $"search_{query}_{family}";
+    environment ??= "Production";
+    packageFamily ??= "Desktop";
+    
+    var cacheKey = $"search_{query}_{family}_{environment}_{packageFamily}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
-    var handler = DisplayCatalogHandler.ProductionConfig();
+    // Create handler with proper environment
+    var endpoint = ParseEnvironment(environment);
+    var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
+    
     if (!Enum.TryParse<DeviceFamily>(family, true, out var df)) df = DeviceFamily.Desktop;
     
     // Performance: Run search request
@@ -124,8 +130,8 @@ app.MapGet("/api/search", async (string query, string? family) =>
         
         try 
         {
-            // Create a dedicated handler for this query
-            var detailHandler = DisplayCatalogHandler.ProductionConfig();
+            // Create a dedicated handler for this query - using same environment
+            var detailHandler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
             await detailHandler.QueryDCATAsync(prod.ProductId);
             
             if (detailHandler.IsFound)
