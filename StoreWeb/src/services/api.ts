@@ -155,15 +155,14 @@ export interface ConvertResponse {
 
 /**
  * Search products in Microsoft Store
+ * Note: Backend only supports query and family parameters
  */
 export const searchProducts = async (
   query: string,
-  family: DeviceFamily = 'Desktop',
-  environment?: Environment,
-  packageFamily?: PackageFamily
+  family: DeviceFamily = 'Desktop'
 ): Promise<SearchResponse> => {
   const { data } = await api.get('/search', {
-    params: { query, family, environment, packageFamily }
+    params: { query, family }
   });
   return data;
 };

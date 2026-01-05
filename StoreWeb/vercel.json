@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/share/:id",
+      "destination": "/api/share/:id"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index.js"
     },

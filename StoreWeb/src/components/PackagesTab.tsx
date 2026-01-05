@@ -27,6 +27,10 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const [selectedTypeFilter, setSelectedTypeFilter] = useState(session.packages.selectedTypeFilter);
   const [showTypeFilterDropdown, setShowTypeFilterDropdown] = useState(false);
 
+  // ADVANCED FILTERS
+  const [archFilter, setArchFilter] = useState<string>('All');
+  const [sortBy, setSortBy] = useState<'name' | 'size' | 'type'>('name');
+
   // Save to session when state changes
   useEffect(() => {
     updateTab('packages', { inputId, selectedType, selectedEnv, filterText, selectedTypeFilter });
@@ -53,15 +57,32 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     ? ['All', ...Array.from(new Set(data.packages.map(p => p.type)))]
     : ['All'];
 
-  const filteredPackages = data?.packages.filter(pkg => {
-    const matchesText = !filterText ||
-      pkg.name.toLowerCase().includes(filterText.toLowerCase()) ||
-      pkg.type.toLowerCase().includes(filterText.toLowerCase());
+  const uniqueArchs = data?.packages
+    ? ['All', ...Array.from(new Set(data.packages.map(p => p.architecture || 'neutral')))]
+    : ['All'];
 
-    const matchesType = selectedTypeFilter === 'All' || pkg.type === selectedTypeFilter;
+  const filteredPackages = data?.packages
+    .filter(pkg => {
+      const matchesText = !filterText ||
+        pkg.name.toLowerCase().includes(filterText.toLowerCase()) ||
+        pkg.type.toLowerCase().includes(filterText.toLowerCase());
 
-    return matchesText && matchesType;
-  });
+      const matchesType = selectedTypeFilter === 'All' || pkg.type === selectedTypeFilter;
+      const matchesArch = archFilter === 'All' || (pkg.architecture || 'neutral') === archFilter;
+
+      return matchesText && matchesType && matchesArch;
+    })
+    .sort((a, b) => {
+      switch (sortBy) {
+        case 'size':
+          return (b.size || 0) - (a.size || 0);
+        case 'type':
+          return a.type.localeCompare(b.type);
+        case 'name':
+        default:
+          return a.name.localeCompare(b.name);
+      }
+    });
 
   // NEW: History State - Updated to include type
   const [history, setHistory] = useState<{ id: string, name: string, date: string, type: IdType }[]>([]);
@@ -350,19 +371,38 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       {/* Results */}
       {data && data.packages && (
         <div className="max-w-4xl mx-auto space-y-4 animate-fade-in-up">
+          {/* Header with count */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <FileArchive className="h-4 w-4 text-primary" />
               <h3 className="font-semibold">Found {data.totalPackages} Packages</h3>
+              {filteredPackages && filteredPackages.length !== data.totalPackages && (
+                <span className="text-xs text-muted-foreground">
+                  (showing {filteredPackages.length})
+                </span>
+              )}
             </div>
-            <div className="flex items-center gap-2">
+
+            {/* Filters Row */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Sort Dropdown */}
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'name' | 'size' | 'type')}
+                className="h-9 px-2 rounded-lg border border-border bg-card text-sm cursor-pointer hover:border-primary/50 transition-colors"
+              >
+                <option value="name">Sort: Name</option>
+                <option value="size">Sort: Size</option>
+                <option value="type">Sort: Type</option>
+              </select>
+
               {/* Type Filter Dropdown */}
               <div className="relative" ref={typeFilterRef}>
                 <button
                   onClick={() => setShowTypeFilterDropdown(!showTypeFilterDropdown)}
-                  className="h-9 px-3 flex items-center gap-2 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm min-w-[120px] justify-between"
+                  className="h-9 px-3 flex items-center gap-2 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm min-w-[100px] justify-between"
                 >
-                  <span className="truncate max-w-[100px]">{selectedTypeFilter}</span>
+                  <span className="truncate max-w-[80px]">{selectedTypeFilter}</span>
                   <ChevronDown className="h-3.5 w-3.5 opacity-50 flex-shrink-0" />
                 </button>
 
@@ -382,12 +422,39 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
               </div>
 
               <Input
-                placeholder="Filter by name..."
+                placeholder="Search..."
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
-                className="max-w-xs h-9 text-sm"
+                className="w-32 h-9 text-sm"
               />
             </div>
+          </div>
+
+          {/* Architecture Filter Pills */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs text-muted-foreground font-medium">Arch:</span>
+            {uniqueArchs.map(arch => (
+              <button
+                key={arch}
+                onClick={() => setArchFilter(arch)}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${archFilter === arch
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+              >
+                {arch}
+              </button>
+            ))}
+
+            {/* Quick Reset */}
+            {(archFilter !== 'All' || selectedTypeFilter !== 'All' || filterText) && (
+              <button
+                onClick={() => { setArchFilter('All'); setSelectedTypeFilter('All'); setFilterText(''); }}
+                className="px-2 py-1 rounded-full text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
 
           {filteredPackages && filteredPackages.length > 0 ? (

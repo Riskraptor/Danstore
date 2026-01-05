@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, ChevronDown } from 'lucide-react';
+import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, ChevronDown, Info } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
-import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
+import { DEVICE_FAMILIES, type DeviceFamily, type SearchResult } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 
 interface SearchTabProps {
@@ -23,28 +23,12 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   const { session, updateTab } = useSession();
   const [query, setQuery] = useState(session.search.query);
   const [family, setFamily] = useState<DeviceFamily>(session.search.family as DeviceFamily);
-  const [selectedEnv, setSelectedEnv] = useState<Environment>('Production');
-  const [selectedPackageFamily, setSelectedPackageFamily] = useState<PackageFamily>('Desktop');
-  const [showEnvDropdown, setShowEnvDropdown] = useState(false);
-  const [showPkgFamilyDropdown, setShowPkgFamilyDropdown] = useState(false);
-
-  const envRef = useRef<HTMLDivElement>(null);
-  const pkgFamilyRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdowns on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (envRef.current && !envRef.current.contains(e.target as Node)) setShowEnvDropdown(false);
-      if (pkgFamilyRef.current && !pkgFamilyRef.current.contains(e.target as Node)) setShowPkgFamilyDropdown(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   // ⚡ Live Search Logic
   const debouncedQuery = useDebounce(query, 400); // 400ms delay
 
-  const { data, isLoading, error, refetch } = useSearch(debouncedQuery, family, selectedEnv, selectedPackageFamily);
+  // Search uses ONLY query and family (that's all the backend supports)
+  const { data, isLoading, error, refetch } = useSearch(debouncedQuery, family);
 
   // Save to session when query or family changes
   useEffect(() => {
@@ -83,61 +67,9 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
         </div>
       </div>
 
-      {/* Environment and PackageFamily Dropdowns */}
-      <div className="max-w-2xl mx-auto flex gap-3">
-        {/* Environment Dropdown */}
-        <div className="flex-1 relative" ref={envRef}>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment:</label>
-          <button
-            onClick={() => setShowEnvDropdown(!showEnvDropdown)}
-            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
-          >
-            <span>{selectedEnv}</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showEnvDropdown ? 'rotate-180' : ''}`} />
-          </button>
-          {showEnvDropdown && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-60 overflow-y-auto">
-              {ENVIRONMENTS.map((env) => (
-                <button
-                  key={env.id}
-                  onClick={() => { setSelectedEnv(env.id); setShowEnvDropdown(false); }}
-                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedEnv === env.id ? 'bg-primary/10 text-primary' : ''}`}
-                >
-                  {env.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* PackageFamily Dropdown */}
-        <div className="flex-1 relative" ref={pkgFamilyRef}>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">PackageFamily:</label>
-          <button
-            onClick={() => setShowPkgFamilyDropdown(!showPkgFamilyDropdown)}
-            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
-          >
-            <span>{selectedPackageFamily}</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPkgFamilyDropdown ? 'rotate-180' : ''}`} />
-          </button>
-          {showPkgFamilyDropdown && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-60 overflow-y-auto">
-              {PACKAGE_FAMILIES.map((pkgFamily) => (
-                <button
-                  key={pkgFamily.id}
-                  onClick={() => { setSelectedPackageFamily(pkgFamily.id); setShowPkgFamilyDropdown(false); }}
-                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedPackageFamily === pkgFamily.id ? 'bg-primary/10 text-primary' : ''}`}
-                >
-                  {pkgFamily.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Device Filters */}
+      {/* Device Family Filters - MAIN FILTER */}
       <div className="flex flex-wrap gap-2 justify-center">
+        <span className="text-xs text-muted-foreground mr-2 self-center">Filter by platform:</span>
         {DEVICE_FAMILIES.map((device) => {
           const Icon = iconMap[device.icon] || Package;
           const isActive = family === device.id;

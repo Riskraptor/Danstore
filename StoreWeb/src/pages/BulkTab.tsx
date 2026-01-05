@@ -59,6 +59,46 @@ export const BulkTab = () => {
         updateTab('bulk', { chips });
     }, [chips]);
 
+    // DRAG & DROP STATE
+    const [isDragging, setIsDragging] = useState(false);
+
+    // Handle drag events
+    const handleDragOver = (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(true);
+    };
+
+    const handleDragLeave = (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+    };
+
+    const handleDrop = (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            const file = files[0];
+            if (file.type === 'text/plain' || file.name.endsWith('.txt') || file.name.endsWith('.csv')) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const text = event.target?.result as string;
+                    const extracted = extractIds(text);
+                    const newChips = [...chips, ...extracted].filter((v, i, a) => a.indexOf(v) === i);
+                    setChips(newChips);
+                    toast.success(`Dropped! Added ${extracted.length} IDs from ${file.name}`);
+                };
+                reader.readAsText(file);
+            } else {
+                toast.error('Please drop a .txt or .csv file');
+            }
+        }
+    };
+
     // Smart ID type detection
     const detectIdType = (id: string): string => {
         // ProductId: 12 chars starting with 9
@@ -290,10 +330,32 @@ export const BulkTab = () => {
                         </p>
                     </div>
 
-                    {/* Input Section */}
-                    <Card className="p-6 space-y-4">
+                    {/* Input Section with Drag & Drop */}
+                    <Card
+                        className={`p-6 space-y-4 transition-all relative ${isDragging
+                                ? 'border-2 border-dashed border-primary bg-primary/5 scale-[1.01]'
+                                : ''
+                            }`}
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleDragLeave}
+                        onDrop={handleDrop}
+                    >
+                        {/* Drag overlay */}
+                        {isDragging && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-primary/10 rounded-lg z-10 pointer-events-none">
+                                <div className="text-center">
+                                    <Upload className="h-12 w-12 text-primary mx-auto mb-2 animate-bounce" />
+                                    <p className="text-lg font-semibold text-primary">Drop your file here!</p>
+                                    <p className="text-sm text-muted-foreground">Supports .txt and .csv files</p>
+                                </div>
+                            </div>
+                        )}
+
                         <div className="flex items-center justify-between">
-                            <h3 className="font-semibold">Add IDs</h3>
+                            <div>
+                                <h3 className="font-semibold">Add IDs</h3>
+                                <p className="text-xs text-muted-foreground">Type, paste, or drag & drop a file</p>
+                            </div>
                             <div className="flex gap-2">
                                 <Button
                                     variant="outline"

@@ -30,9 +30,16 @@ export default defineConfig(({ mode }) => ({
       filename: 'sw.js',
       includeAssets: ['favicon.ico', 'robots.txt', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        name: 'DanStore',
+        name: 'DanStore - Microsoft Store Explorer',
         short_name: 'DanStore',
-        theme_color: '#000000',
+        description: 'The most powerful way to browse and download from the Microsoft Store. Advanced search, package management, and direct downloads.',
+        theme_color: '#3b82f6',
+        background_color: '#0f172a',
+        display: 'standalone',
+        orientation: 'portrait-primary',
+        categories: ['utilities', 'productivity', 'developer tools'],
+        start_url: '/',
+        scope: '/',
         icons: [
           {
             src: '/pwa-192x192.png',
@@ -51,6 +58,15 @@ export default defineConfig(({ mode }) => ({
             purpose: 'any maskable',
           },
         ],
+        screenshots: [
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            form_factor: 'wide',
+            label: 'DanStore Home'
+          }
+        ]
       },
       workbox: {
         cleanupOutdatedCaches: true,
