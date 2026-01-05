@@ -444,7 +444,7 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
         {
             name = !string.IsNullOrEmpty(p.PackageMoniker) && p.PackageMoniker.Contains('_') ? p.PackageMoniker.Split('_')[0] : p.PackageMoniker ?? "Unknown",
             fileName = p.PackageMoniker ?? "",
-            type = p.RawPackageType ?? p.PackageType?.ToString() ?? "Unknown",
+            type = p.RawPackageType ?? p.PackageType.ToString(),
             architecture =  p.PackageMoniker?.ToLower().Contains("x64") == true ? "x64" :
                            p.PackageMoniker?.ToLower().Contains("x86") == true ? "x86" :
                            p.PackageMoniker?.ToLower().Contains("arm64") == true ? "arm64" :
