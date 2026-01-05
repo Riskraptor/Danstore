@@ -405,11 +405,35 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
                 productId = cleanId
             }, statusCode: 404);
         }
+        
+        // Null safety checks
+        if (handler.ProductListing == null || handler.ProductListing.Product == null)
+        {
+            return Results.Json(new { 
+                error = true, 
+                message = $"Product data unavailable in {environment ?? "Production"} environment. This product may not support package downloads.",
+                environment = environment ?? "Production",
+                productId = cleanId
+            }, statusCode: 404);
+        }
     
     var pkgs = await handler.GetPackagesForProductAsync();
-    // EXTRACT TITLE for History/UX
-    var title = handler.ProductListing.Product.LocalizedProperties?.FirstOrDefault()?.ProductTitle 
-             ?? handler.ProductListing.Product.Title;
+    
+    // Handle null or empty packages
+    if (pkgs == null || pkgs.Count == 0)
+    {
+        return Results.Json(new { 
+            error = true, 
+            message = $"No downloadable packages found for this product in {environment ?? "Production"}. This product may not support package downloads or may require a different environment.",
+            environment = environment ?? "Production",
+            productId = cleanId
+        }, statusCode: 404);
+    }
+    
+    // EXTRACT TITLE for History/UX with null safety
+    var title = handler.ProductListing?.Product?.LocalizedProperties?.FirstOrDefault()?.ProductTitle 
+             ?? handler.ProductListing?.Product?.Title
+             ?? "Unknown Product";
 
     var response = new
     {
@@ -419,18 +443,18 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
         packages = pkgs.Select(p => new
         {
             name = !string.IsNullOrEmpty(p.PackageMoniker) && p.PackageMoniker.Contains('_') ? p.PackageMoniker.Split('_')[0] : p.PackageMoniker ?? "Unknown",
-            fileName = p.PackageMoniker,
-            type = p.RawPackageType ?? p.PackageType.ToString(),
+            fileName = p.PackageMoniker ?? "",
+            type = p.RawPackageType ?? p.PackageType?.ToString() ?? "Unknown",
             architecture =  p.PackageMoniker?.ToLower().Contains("x64") == true ? "x64" :
                            p.PackageMoniker?.ToLower().Contains("x86") == true ? "x86" :
                            p.PackageMoniker?.ToLower().Contains("arm64") == true ? "arm64" :
                            p.PackageMoniker?.ToLower().Contains("arm") == true ? "arm" : "neutral",
-            url = p.PackageUri?.ToString(),
-            updateId = p.UpdateId,
-            resourceId = p.ResourceId,
-            version = p.Version?.ToString(),
+            url = p.PackageUri?.ToString() ?? "",
+            updateId = p.UpdateId ?? "",
+            resourceId = p.ResourceId ?? "",
+            version = p.Version?.ToString() ?? "",
             size = p.SizeInBytes,
-            digest = p.FileDigest
+            digest = p.FileDigest ?? ""
         }).ToList()
     };
     
@@ -439,9 +463,20 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment)
     }
     catch (Exception ex)
     {
+        // More descriptive error messages
+        var errorMessage = ex.Message;
+        if (ex.Message.Contains("Object reference"))
+        {
+            errorMessage = "Product data could not be loaded. This product may not support package downloads.";
+        }
+        else if (ex.Message.Contains("generation"))
+        {
+            errorMessage = "This service does not support package generation for this product.";
+        }
+        
         return Results.Json(new { 
             error = true, 
-            message = $"Error fetching packages from {environment ?? "Production"}: {ex.Message}",
+            message = $"Error fetching packages from {environment ?? "Production"}: {errorMessage}",
             environment = environment ?? "Production",
             productId = cleanId
         }, statusCode: 500);
