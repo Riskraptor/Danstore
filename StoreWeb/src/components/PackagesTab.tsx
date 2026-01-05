@@ -77,11 +77,23 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     }
   }, []);
 
-  const addToHistory = (id: string, type: string) => {
+  const addToHistory = (id: string, type: string, extraName?: string) => {
     // Cast type to IdType to satisfy TS
     const safeType = type as IdType;
-    const newEntry = { id, name: `${type}: ${id}`, date: new Date().toLocaleDateString(), type: safeType };
-    const newHistory = [newEntry, ...history.filter(h => h.id !== id)].slice(0, 5);
+    const displayName = extraName ? `${extraName} (${id})` : `${type}: ${id}`;
+
+    // Remove existing entry for this ID to move it to top
+    const filtered = history.filter(h => h.id !== id);
+
+    const newEntry = {
+      id,
+      name: displayName,
+      date: new Date().toLocaleDateString(),
+      type: safeType
+    };
+
+    // Keep up to 10 items (increased from 5)
+    const newHistory = [newEntry, ...filtered].slice(0, 10);
     setHistory(newHistory);
     localStorage.setItem('danstore_history', JSON.stringify(newHistory));
   };
@@ -95,7 +107,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       setSelectedEnv('Production');
 
       mutate({ id: initialProductId, type: 'ProductId', environment: 'Production' }, {
-        onSuccess: () => addToHistory(initialProductId, 'ProductId')
+        onSuccess: (data) => addToHistory(initialProductId, 'ProductId', data.name)
       });
     }
   }, [initialProductId]);
@@ -104,7 +116,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     e.preventDefault();
     if (!inputId.trim()) return;
     mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv }, {
-      onSuccess: () => addToHistory(inputId.trim(), selectedType)
+      onSuccess: (data) => addToHistory(inputId.trim(), selectedType, data.name)
     });
   };
 
@@ -256,7 +268,15 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       {/* Recent History */}
       {history.length > 0 && !data && (
         <div className="max-w-xl mx-auto space-y-2 animate-fade-in">
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</p>
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</p>
+            <button
+              onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); }}
+              className="text-[10px] text-destructive hover:underline"
+            >
+              Clear History
+            </button>
+          </div>
           <div className="grid grid-cols-1 gap-2">
             {history.map((item, i) => (
               <button

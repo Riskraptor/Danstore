@@ -120,6 +120,7 @@ export interface Package {
 
 export interface PackagesResponse {
   productId: string;
+  name?: string; // Product name if available
   totalPackages: number;
   packages: Package[];
 }
