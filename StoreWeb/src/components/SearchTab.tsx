@@ -136,27 +136,6 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
         </div>
       </div>
 
-      {/* Device Filters - Controls the 'family' parameter for device-specific search */}
-      <div className="flex flex-wrap gap-2 justify-center">
-        {DEVICE_FAMILIES.map((device) => {
-          const Icon = iconMap[device.icon] || Package;
-          const isActive = family === device.id;
-          return (
-            <button
-              key={device.id}
-              onClick={() => setFamily(device.id)}
-              className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${isActive
-                ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/25 scale-105'
-                : 'bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              <Icon className="h-4 w-4" />
-              {device.label}
-            </button>
-          );
-        })}
-      </div>
-
 
 
       {/* Results */}
