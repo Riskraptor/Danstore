@@ -359,16 +359,12 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
           {/* Error - Show detailed message from API */}
           {error && (
-            <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm animate-scale-in space-y-2">
+            <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm animate-scale-in">
               <p className="text-destructive font-medium">
                 {(error as any)?.response?.data?.message
                   || (error as any)?.response?.data?.error
                   || (error as any)?.message
-                  || 'Failed to fetch packages'}
-              </p>
-              <p className="text-destructive/70 text-xs">
-                {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
-                check the ID and try again.
+                  || 'Failed to fetch packages. Check your input and try again.'}
               </p>
             </div>
           )}
