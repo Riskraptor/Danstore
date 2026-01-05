@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, ChevronRight, Link, Server, History, Trash2, Calendar, Settings } from 'lucide-react';
+import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, ChevronRight, Link, Server, History, Trash2, Calendar, Settings, X } from 'lucide-react';
 import { SkeletonPackage } from './ui/SkeletonPackage';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -161,9 +161,16 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       localStorage.setItem('danstore_history', JSON.stringify(trimmed));
       return trimmed;
     });
+    // Settings panel stays open for more changes
+  };
 
-    toast.success(`History: ${limit} items, ${days} days`);
-    setShowHistorySettings(false);
+  const deleteHistoryItem = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation(); // Don't trigger the parent button click
+    setHistory(prev => {
+      const filtered = prev.filter(h => h.id !== id);
+      localStorage.setItem('danstore_history', JSON.stringify(filtered));
+      return filtered;
+    });
   };
 
   // Auto-trigger search if initialProductId is provided  
@@ -350,10 +357,19 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             </div>
           )}
 
-          {/* Error */}
+          {/* Error - Show detailed message from API */}
           {error && (
-            <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm animate-scale-in">
-              <p className="text-destructive">Failed to fetch packages. Check your input and try again.</p>
+            <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm animate-scale-in space-y-2">
+              <p className="text-destructive font-medium">
+                {(error as any)?.response?.data?.message
+                  || (error as any)?.response?.data?.error
+                  || (error as any)?.message
+                  || 'Failed to fetch packages'}
+              </p>
+              <p className="text-destructive/70 text-xs">
+                {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
+                check the ID and try again.
+              </p>
             </div>
           )}
 
@@ -598,26 +614,36 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                 {/* Compact History List */}
                 <div className="p-2 space-y-1 max-h-[50vh] overflow-y-auto">
                   {history.slice(0, historyLimit).map((item, i) => (
-                    <button
+                    <div
                       key={i}
-                      onClick={() => {
-                        setInputId(item.id);
-                        setSelectedType(item.type || 'ProductId');
-                        mutate({ id: item.id, type: item.type || 'ProductId', environment: selectedEnv });
-                      }}
                       className="w-full flex items-center gap-2 p-2 rounded-lg hover:bg-muted/50 transition-all text-left group"
                     >
-                      <Package className="shrink-0 h-3 w-3 text-muted-foreground group-hover:text-primary transition-colors" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-medium truncate group-hover:text-primary transition-colors">
-                          {item.name || item.id}
-                        </p>
-                        <p className="text-[9px] text-muted-foreground font-mono truncate">
-                          {item.id.slice(0, 12)}
-                        </p>
-                      </div>
-                      <ChevronRight className="shrink-0 h-3 w-3 text-muted-foreground/30 group-hover:text-primary transition-colors" />
-                    </button>
+                      <button
+                        onClick={() => {
+                          setInputId(item.id);
+                          setSelectedType(item.type || 'ProductId');
+                          mutate({ id: item.id, type: item.type || 'ProductId', environment: selectedEnv });
+                        }}
+                        className="flex items-center gap-2 flex-1 min-w-0"
+                      >
+                        <Package className="shrink-0 h-3 w-3 text-muted-foreground group-hover:text-primary transition-colors" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-medium truncate group-hover:text-primary transition-colors">
+                            {item.name || item.id}
+                          </p>
+                          <p className="text-[9px] text-muted-foreground font-mono truncate">
+                            {item.id.slice(0, 12)}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        onClick={(e) => deleteHistoryItem(item.id, e)}
+                        className="shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
+                        title="Remove from history"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -630,4 +656,3 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 };
 
 export default PackagesTab;
-

@@ -176,10 +176,19 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
         </div>
       )}
 
-      {/* Error */}
+      {/* Error - Detailed message from API */}
       {error && (
-        <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm">
-          <p className="text-destructive">Failed to find product. Check the ID and try again.</p>
+        <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm space-y-2">
+          <p className="text-destructive font-medium">
+            {(error as any)?.response?.data?.message
+              || (error as any)?.response?.data?.error
+              || (error as any)?.message
+              || 'Failed to find product'}
+          </p>
+          <p className="text-destructive/70 text-xs">
+            {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
+            check the ID and try again.
+          </p>
         </div>
       )}
 
