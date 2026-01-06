@@ -23,7 +23,7 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Request.Headers["X-Forwarded-For"].FirstOrDefault() ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            context.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim() ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 10,             // 10 requests
@@ -90,6 +90,16 @@ app.Use(async (context, next) =>
     // Default: Block if secret is missing or wrong
     context.Response.StatusCode = 403; 
     await context.Response.WriteAsJsonAsync(new { error = "Forbidden", message = "Invalid or missing API secret" });
+});
+
+// DEBUG: Add IP to headers so user can verify
+app.Use(async (context, next) =>
+{
+    var ip = context.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim() 
+             ?? context.Connection.RemoteIpAddress?.ToString() 
+             ?? "anonymous";
+    context.Response.Headers.TryAdd("X-Debug-IP", ip);
+    await next();
 });
 
 // Apply rate limiting
