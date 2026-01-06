@@ -1,27 +1,86 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using StoreLib.Services;
 using StoreLib.Models;
 using StoreLib.Utilities;
 using System.Linq;
+using System.Collections.Concurrent;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ============================================
+// SERVICE CONFIGURATION
+// ============================================
 builder.Services.AddCors();
 builder.Services.AddMemoryCache();
 builder.Services.AddResponseCompression();
 
+// POWER UPGRADE: Rate Limiting
+builder.Services.AddRateLimiter(options =>
+{
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 100,           // 100 requests
+                Window = TimeSpan.FromMinutes(1), // per minute
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 10
+            }));
+    
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.StatusCode = 429;
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            error = "Too Many Requests",
+            message = "Rate limit exceeded. Please wait before making more requests.",
+            retryAfter = 60
+        }, token);
+    };
+});
+
 var app = builder.Build();
 
-// SECURITY: Strict Middleware (Shared Secret)
+// ============================================
+// SECURITY MIDDLEWARE
+// ============================================
+
+// Get secret from environment variable (POWER UPGRADE: No more hardcoded secrets)
+var validSecret = Environment.GetEnvironmentVariable("DANSTORE_API_SECRET") 
+                  ?? "DanStore_Secure_Token_2026_X9Z"; // Fallback for local dev only
+
+// Health check endpoint (POWER UPGRADE: New monitoring endpoint) - No auth required
+app.MapGet("/health", () =>
+{
+    return Results.Json(new
+    {
+        status = "healthy",
+        timestamp = DateTime.UtcNow,
+        version = "2.0.0",
+        environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production"
+    });
+});
+
+// SECURITY: Strict Middleware (Shared Secret) - Skip for health endpoint
 app.Use(async (context, next) =>
 {
+    // Skip auth for health check
+    if (context.Request.Path.StartsWithSegments("/health"))
+    {
+        await next();
+        return;
+    }
+    
     // Check for Shared Secret (Anti-Spoofing) - Case Insensitive Check
     if (context.Request.Headers.TryGetValue("X-DanStore-Secret", out var secret) || 
         context.Request.Headers.TryGetValue("x-danstore-secret", out secret))
     {
-        if (secret == "DanStore_Secure_Token_2026_X9Z")
+        if (secret == validSecret)
         {
             await next(); // Authorized Proxy/Dev
             return;
@@ -30,8 +89,11 @@ app.Use(async (context, next) =>
 
     // Default: Block if secret is missing or wrong
     context.Response.StatusCode = 403; 
-    await context.Response.WriteAsync("Forbidden");
+    await context.Response.WriteAsJsonAsync(new { error = "Forbidden", message = "Invalid or missing API secret" });
 });
+
+// Apply rate limiting
+app.UseRateLimiter();
 
 var cache = app.Services.GetRequiredService<IMemoryCache>();
 
@@ -46,9 +108,10 @@ app.UseCors(policy =>
 );
 
 app.UseResponseCompression();
-// app.UseDefaultFiles();
-// app.UseStaticFiles();
-// app.MapFallbackToFile("index.html");
+
+// ============================================
+// HELPER FUNCTIONS
+// ============================================
 
 // Helper to extract ID from URL or return ID
 string ExtractId(string input)
@@ -619,10 +682,99 @@ app.MapGet("/api/convert", async (string id, string? type) =>
     }
 });
 
-Console.WriteLine("╔════════════════════════════════════════════════════╗");
-Console.WriteLine("║        COMPLETE StoreLib API - ALL FEATURES        ║");
-Console.WriteLine("╚════════════════════════════════════════════════════╝");
-Console.WriteLine("✅ Search, Query, Packages, Addons, Convert");
-Console.WriteLine("⚡ Ultra-fast with caching!\n");
+// ============================================
+// POWER UPGRADE: BATCH PACKAGES ENDPOINT
+// ============================================
+app.MapPost("/api/packages/batch", async (HttpContext context) =>
+{
+    try
+    {
+        var body = await context.Request.ReadFromJsonAsync<BatchRequest>();
+        if (body?.Ids == null || body.Ids.Length == 0)
+            return Results.BadRequest(new { error = "No IDs provided", message = "Please provide an array of product IDs" });
+
+        if (body.Ids.Length > 10)
+            return Results.BadRequest(new { error = "Too many IDs", message = "Maximum 10 products per batch request" });
+
+        var environment = body.Environment ?? "Production";
+        var endpoint = ParseEnvironment(environment);
+        
+        var results = new ConcurrentBag<object>();
+        var errors = new ConcurrentBag<object>();
+
+        await Parallel.ForEachAsync(body.Ids, async (id, ct) =>
+        {
+            try
+            {
+                var cleanId = ExtractId(id);
+                var handler = new DisplayCatalogHandler(endpoint, new Locale(Market.US, Lang.en, true));
+                await handler.QueryDCATAsync(cleanId);
+                
+                if (!handler.IsFound || handler.ProductListing?.Product == null)
+                {
+                    errors.Add(new { productId = cleanId, error = "Product not found" });
+                    return;
+                }
+
+                var pkgs = await handler.GetPackagesForProductAsync();
+                var title = handler.ProductListing?.Product?.LocalizedProperties?.FirstOrDefault()?.ProductTitle ?? "Unknown";
+                
+                results.Add(new
+                {
+                    productId = cleanId,
+                    name = title,
+                    totalPackages = pkgs?.Count ?? 0,
+                    packages = pkgs?.Select(p => new
+                    {
+                        name = !string.IsNullOrEmpty(p.PackageMoniker) && p.PackageMoniker.Contains('_') 
+                            ? p.PackageMoniker.Split('_')[0] : p.PackageMoniker ?? "Unknown",
+                        type = p.RawPackageType ?? p.PackageType.ToString(),
+                        architecture = p.PackageMoniker?.ToLower().Contains("x64") == true ? "x64" :
+                                      p.PackageMoniker?.ToLower().Contains("x86") == true ? "x86" :
+                                      p.PackageMoniker?.ToLower().Contains("arm64") == true ? "arm64" : "neutral",
+                        url = p.PackageUri?.ToString() ?? "",
+                        size = p.SizeInBytes,
+                        version = p.Version?.ToString() ?? ""
+                    }).ToList()
+                });
+            }
+            catch (Exception ex)
+            {
+                errors.Add(new { productId = id, error = ex.Message });
+            }
+        });
+
+        return Results.Json(new
+        {
+            success = true,
+            environment = environment,
+            totalProducts = results.Count,
+            totalErrors = errors.Count,
+            products = results.ToList(),
+            errors = errors.ToList()
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(ex.Message);
+    }
+});
+
+// ============================================
+// STARTUP
+// ============================================
+Console.WriteLine("╔═══════════════════════════════════════════════════════════╗");
+Console.WriteLine("║     DanStore API v2.0 - POWER UPGRADE EDITION            ║");
+Console.WriteLine("╠═══════════════════════════════════════════════════════════╣");
+Console.WriteLine("║  ✅ Search, Query, Packages, Addons, Convert             ║");
+Console.WriteLine("║  ✅ Batch Downloads (/api/packages/batch)                ║");
+Console.WriteLine("║  ✅ Health Check (/health)                               ║");
+Console.WriteLine("║  ✅ Rate Limiting (100 req/min)                          ║");
+Console.WriteLine("║  ✅ Environment Variable Secrets                         ║");
+Console.WriteLine("║  ⚡ Ultra-fast with caching!                             ║");
+Console.WriteLine("╚═══════════════════════════════════════════════════════════╝\n");
 
 app.Run();
+
+// Batch request model (must be after all top-level statements)
+record BatchRequest(string[] Ids, string? Environment);

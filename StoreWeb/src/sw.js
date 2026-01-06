@@ -1,5 +1,13 @@
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
 import { clientsClaim } from 'workbox-core';
+import { registerRoute } from 'workbox-routing';
+import { CacheFirst, NetworkFirst, StaleWhileRevalidate } from 'workbox-strategies';
+import { ExpirationPlugin } from 'workbox-expiration';
+import { CacheableResponsePlugin } from 'workbox-cacheable-response';
+
+// ============================================
+// POWER UPGRADE: Enhanced Service Worker v2.0
+// ============================================
 
 // Cleanup old caches
 cleanupOutdatedCaches();
@@ -11,9 +19,107 @@ precacheAndRoute(self.__WB_MANIFEST);
 self.skipWaiting();
 clientsClaim();
 
+// ============================================
+// Runtime Caching Strategies
+// ============================================
+
+// Cache images with CacheFirst strategy (long expiration)
+registerRoute(
+    ({ request }) => request.destination === 'image',
+    new CacheFirst({
+        cacheName: 'danstore-images-v2',
+        plugins: [
+            new CacheableResponsePlugin({ statuses: [0, 200] }),
+            new ExpirationPlugin({
+                maxEntries: 100,
+                maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+            }),
+        ],
+    })
+);
+
+// Cache fonts
+registerRoute(
+    ({ request }) => request.destination === 'font',
+    new CacheFirst({
+        cacheName: 'danstore-fonts-v2',
+        plugins: [
+            new CacheableResponsePlugin({ statuses: [0, 200] }),
+            new ExpirationPlugin({
+                maxEntries: 10,
+                maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
+            }),
+        ],
+    })
+);
+
+// Cache CSS and JS with StaleWhileRevalidate
+registerRoute(
+    ({ request }) =>
+        request.destination === 'script' ||
+        request.destination === 'style',
+    new StaleWhileRevalidate({
+        cacheName: 'danstore-static-v2',
+        plugins: [
+            new CacheableResponsePlugin({ statuses: [0, 200] }),
+        ],
+    })
+);
+
+// Cache API responses with NetworkFirst (fresh data preferred)
+registerRoute(
+    ({ url }) => url.pathname.startsWith('/api/'),
+    new NetworkFirst({
+        cacheName: 'danstore-api-v2',
+        networkTimeoutSeconds: 10,
+        plugins: [
+            new CacheableResponsePlugin({ statuses: [0, 200] }),
+            new ExpirationPlugin({
+                maxEntries: 50,
+                maxAgeSeconds: 5 * 60, // 5 minutes
+            }),
+        ],
+    })
+);
+
 // Listen for messages from the client
 self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'SKIP_WAITING') {
         self.skipWaiting();
     }
+});
+
+// Push notification support (infrastructure ready)
+self.addEventListener('push', (event) => {
+    if (event.data) {
+        const data = event.data.json();
+        const options = {
+            body: data.body || 'New update available',
+            icon: '/logo.svg',
+            badge: '/logo.svg',
+            vibrate: [100, 50, 100],
+            data: {
+                url: data.url || '/',
+            },
+        };
+        event.waitUntil(
+            self.registration.showNotification(data.title || 'DanStore', options)
+        );
+    }
+});
+
+// Handle notification clicks
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const url = event.notification.data?.url || '/';
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window' }).then((clients) => {
+            for (const client of clients) {
+                if (client.url === url && 'focus' in client) {
+                    return client.focus();
+                }
+            }
+            return self.clients.openWindow(url);
+        })
+    );
 });

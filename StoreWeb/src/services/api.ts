@@ -263,3 +263,68 @@ export const PACKAGE_FAMILIES: { id: PackageFamily; label: string }[] = [
   { id: 'Universal', label: 'Universal' },
   { id: 'WCOS', label: 'WCOS' },
 ];
+
+// ============================================
+// POWER UPGRADE: Multi-Market Support
+// ============================================
+
+export type Market =
+  | 'US' | 'GB' | 'CA' | 'AU' | 'NZ'  // English-speaking
+  | 'DE' | 'AT' | 'CH'                 // German-speaking
+  | 'FR' | 'BE'                        // French-speaking
+  | 'ES' | 'MX' | 'AR'                 // Spanish-speaking
+  | 'IT' | 'PT' | 'BR'                 // Romance languages
+  | 'NL' | 'PL' | 'RU' | 'TR'          // Other European
+  | 'JP' | 'KR' | 'CN' | 'TW' | 'HK'   // Asian markets
+  | 'IN' | 'ID' | 'TH' | 'SG' | 'MY'   // South/Southeast Asian
+  | 'SA' | 'AE' | 'IL';                // Middle East
+
+export type Language =
+  | 'en' | 'de' | 'fr' | 'es' | 'it' | 'pt'
+  | 'nl' | 'pl' | 'ru' | 'tr'
+  | 'ja' | 'ko' | 'zh' | 'ar' | 'he'
+  | 'hi' | 'th' | 'id' | 'ms';
+
+export const MARKETS: { id: Market; label: string; flag: string }[] = [
+  { id: 'US', label: 'United States', flag: '🇺🇸' },
+  { id: 'GB', label: 'United Kingdom', flag: '🇬🇧' },
+  { id: 'CA', label: 'Canada', flag: '🇨🇦' },
+  { id: 'AU', label: 'Australia', flag: '🇦🇺' },
+  { id: 'DE', label: 'Germany', flag: '🇩🇪' },
+  { id: 'FR', label: 'France', flag: '🇫🇷' },
+  { id: 'ES', label: 'Spain', flag: '🇪🇸' },
+  { id: 'IT', label: 'Italy', flag: '🇮🇹' },
+  { id: 'NL', label: 'Netherlands', flag: '🇳🇱' },
+  { id: 'JP', label: 'Japan', flag: '🇯🇵' },
+  { id: 'KR', label: 'South Korea', flag: '🇰🇷' },
+  { id: 'CN', label: 'China', flag: '🇨🇳' },
+  { id: 'TW', label: 'Taiwan', flag: '🇹🇼' },
+  { id: 'BR', label: 'Brazil', flag: '🇧🇷' },
+  { id: 'MX', label: 'Mexico', flag: '🇲🇽' },
+  { id: 'IN', label: 'India', flag: '🇮🇳' },
+  { id: 'RU', label: 'Russia', flag: '🇷🇺' },
+  { id: 'PL', label: 'Poland', flag: '🇵🇱' },
+  { id: 'TR', label: 'Turkey', flag: '🇹🇷' },
+  { id: 'SA', label: 'Saudi Arabia', flag: '🇸🇦' },
+  { id: 'AE', label: 'UAE', flag: '🇦🇪' },
+  { id: 'SG', label: 'Singapore', flag: '🇸🇬' },
+];
+
+export const LANGUAGES: { id: Language; label: string }[] = [
+  { id: 'en', label: 'English' },
+  { id: 'de', label: 'Deutsch' },
+  { id: 'fr', label: 'Français' },
+  { id: 'es', label: 'Español' },
+  { id: 'it', label: 'Italiano' },
+  { id: 'pt', label: 'Português' },
+  { id: 'nl', label: 'Nederlands' },
+  { id: 'pl', label: 'Polski' },
+  { id: 'ru', label: 'Русский' },
+  { id: 'tr', label: 'Türkçe' },
+  { id: 'ja', label: '日本語' },
+  { id: 'ko', label: '한국어' },
+  { id: 'zh', label: '中文' },
+  { id: 'ar', label: 'العربية' },
+  { id: 'hi', label: 'हिन्दी' },
+  { id: 'th', label: 'ไทย' },
+];

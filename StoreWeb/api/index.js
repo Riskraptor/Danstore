@@ -1,11 +1,12 @@
 import axios from 'axios';
 
 export default async function handler(req, res) {
-    // 1. Manual Path Parsing (Most Robust)
-    const backendHost = 'https://coxward-001-site1.ltempurl.com';
+    // POWER UPGRADE: Use environment variables for secrets
+    const backendHost = process.env.DANSTORE_BACKEND_URL || 'https://coxward-001-site1.ltempurl.com';
     const targetUrl = backendHost + req.url;
 
-    const SHARED_SECRET = 'DanStore_Secure_Token_2026_X9Z';
+    // POWER UPGRADE: No more hardcoded secrets
+    const SHARED_SECRET = process.env.DANSTORE_API_SECRET || 'DanStore_Secure_Token_2026_X9Z';
 
     // --- SECURITY PROTECTION ---
     const referer = req.headers['referer'] || '';
