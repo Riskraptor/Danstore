@@ -73,16 +73,6 @@ const Header = () => {
                 </Link>
               );
             })}
-            <div className="w-px h-6 bg-border mx-1" />
-            <Link
-              to="/bulk"
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${location.pathname === '/bulk'
-                ? 'bg-primary/20 text-primary'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                }`}
-            >
-              Bulk
-            </Link>
           </nav>
 
           {/* Theme Toggle */}
