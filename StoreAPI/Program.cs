@@ -26,7 +26,7 @@ builder.Services.AddRateLimiter(options =>
             context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 10,             // 5 requests
+                PermitLimit = 10,             // 10 requests
                 Window = TimeSpan.FromMinutes(60), // per hour
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 QueueLimit = 10
