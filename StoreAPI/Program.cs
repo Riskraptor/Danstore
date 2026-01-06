@@ -18,7 +18,7 @@ builder.Services.AddCors();
 builder.Services.AddMemoryCache();
 builder.Services.AddResponseCompression();
 
-// POWER UPGRADE: Rate Limiting
+//Rate Limiting
 builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
@@ -26,7 +26,7 @@ builder.Services.AddRateLimiter(options =>
             context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 100,           // 100 requests
+                PermitLimit = 10,             // 10 requests
                 Window = TimeSpan.FromMinutes(1), // per minute
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 QueueLimit = 10
