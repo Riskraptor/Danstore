@@ -8,7 +8,6 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { SEO } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
 import Index from "./pages/Index";
-import { BulkTab } from "./pages/BulkTab";
 import NotFound from "./pages/NotFound";
 
 import { AutoUpdate } from "@/components/AutoUpdate";
@@ -30,7 +29,6 @@ const App = () => (
             <AppShell>
               <Routes>
                 <Route path="/" element={<Index />} />
-                <Route path="/bulk" element={<BulkTab />} />
                 <Route path="/packages" element={<Index />} />
                 <Route path="/packages/:id" element={<Index />} />
                 <Route path="/query" element={<Index />} />
@@ -48,4 +46,3 @@ const App = () => (
 );
 
 export default App;
-

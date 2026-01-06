@@ -246,9 +246,121 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       </div>
 
       {/* Main Layout: Side Panel + Content */}
-      <div className="flex gap-6">
-        {/* Left Spacer (for symmetry on large screens) */}
-        <div className="hidden xl:block w-48 shrink-0" />
+      <div className="flex gap-6 justify-center">
+        {/* Left History Panel (always reserve space for symmetry) */}
+        <div className="hidden xl:block w-64 shrink-0">
+          {history.length > 0 && (
+            <div className="sticky top-4">
+              {/* Glassmorphic Container */}
+              <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-card/95 to-card/80 backdrop-blur-xl shadow-xl">
+                {/* Header with gradient */}
+                <div className="relative p-4 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 rounded-lg bg-primary/10">
+                        <History className="h-4 w-4 text-primary" />
+                      </div>
+                      <div>
+                        <span className="text-sm font-semibold">Recent Lookups</span>
+                        <span className="ml-2 text-xs text-muted-foreground">({history.length})</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setShowHistorySettings(!showHistorySettings)}
+                        className="p-1.5 rounded-lg hover:bg-muted transition-colors"
+                        title="History settings"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-muted-foreground" />
+                      </button>
+                      <button
+                        onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); toast.success('History cleared'); }}
+                        className="p-1.5 rounded-lg hover:bg-destructive/20 text-destructive/70 hover:text-destructive transition-colors"
+                        title="Clear history"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Settings Panel */}
+                {showHistorySettings && (
+                  <div className="p-4 border-b border-border/50 bg-muted/30 space-y-4 animate-fade-in">
+                    <div className="space-y-2">
+                      <label className="text-xs text-muted-foreground font-medium">Max items</label>
+                      <div className="flex gap-2">
+                        {[10, 20, 50].map(n => (
+                          <button
+                            key={n}
+                            onClick={() => updateHistorySettings(n, historyDays)}
+                            className={`flex-1 py-1.5 text-xs rounded-lg ${historyLimit === n ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'} transition-colors`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs text-muted-foreground font-medium">Keep for days</label>
+                      <div className="flex gap-2">
+                        {[7, 30, 90].map(n => (
+                          <button
+                            key={n}
+                            onClick={() => updateHistorySettings(historyLimit, n)}
+                            className={`flex-1 py-1.5 text-xs rounded-lg ${historyDays === n ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'} transition-colors`}
+                          >
+                            {n}d
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* History List */}
+                <div className="p-3 max-h-80 overflow-y-auto">
+                  <div className="space-y-1">
+                    {history.slice(0, historyLimit).map((item, idx) => (
+                      <div
+                        key={item.id + idx}
+                        className="group flex items-center gap-2 p-2.5 rounded-xl hover:bg-muted/60 transition-all cursor-pointer border border-transparent hover:border-border/50"
+                      >
+                        <button
+                          onClick={() => {
+                            setInputId(item.id);
+                            setSelectedType(item.type || 'ProductId');
+                            mutate({ id: item.id, type: item.type || 'ProductId', environment: selectedEnv });
+                          }}
+                          className="flex items-center gap-3 flex-1 min-w-0"
+                        >
+                          <div className="p-1.5 rounded-lg bg-muted/50 group-hover:bg-primary/10 transition-colors">
+                            <Package className="shrink-0 h-3.5 w-3.5 text-muted-foreground group-hover:text-primary transition-colors" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium truncate group-hover:text-primary transition-colors">
+                              {item.name || item.id}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground font-mono truncate">
+                              {item.id.slice(0, 14)}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          onClick={(e) => deleteHistoryItem(item.id, e)}
+                          className="shrink-0 p-1 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
+                          title="Remove from history"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Main Content Column */}
         <div className="flex-1 min-w-0 space-y-6">
@@ -359,13 +471,30 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
           {/* Error - Show detailed message from API */}
           {error && (
-            <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm animate-scale-in">
-              <p className="text-destructive font-medium">
-                {(error as any)?.response?.data?.message
-                  || (error as any)?.response?.data?.error
-                  || (error as any)?.message
-                  || 'Failed to fetch packages. Check your input and try again.'}
-              </p>
+            <div className="max-w-xl mx-auto rounded-xl border border-destructive/30 bg-destructive/10 p-5 text-center animate-scale-in">
+              {(error as any)?.response?.status === 429 ? (
+                <>
+                  <div className="flex items-center justify-center gap-2 mb-2">
+                    <div className="p-2 rounded-full bg-destructive/20">
+                      <Server className="h-5 w-5 text-destructive" />
+                    </div>
+                  </div>
+                  <p className="text-destructive font-semibold text-base mb-1">Rate Limit Reached</p>
+                  <p className="text-destructive/80 text-sm">
+                    You've made too many requests. Please wait a moment before trying again.
+                  </p>
+                  <p className="text-muted-foreground text-xs mt-3">
+                    Limit resets in ~{(error as any)?.response?.data?.retryAfter || 60} seconds
+                  </p>
+                </>
+              ) : (
+                <p className="text-destructive font-medium">
+                  {(error as any)?.response?.data?.message
+                    || (error as any)?.response?.data?.error
+                    || (error as any)?.message
+                    || 'Failed to fetch packages. Check your input and try again.'}
+                </p>
+              )}
             </div>
           )}
 
@@ -541,114 +670,10 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             </div>
           )}
         </div>
-
-        {/* Right Side Panel - Compact History with Settings */}
-        {history.length > 0 && (
-          <div className="hidden lg:block w-52 shrink-0">
-            <div className="sticky top-4">
-              {/* Glassmorphic Container */}
-              <div className="relative overflow-hidden rounded-xl border border-white/10 bg-card/90 backdrop-blur-md shadow-lg">
-                {/* Header */}
-                <div className="relative p-3 border-b border-border/50 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <History className="h-3.5 w-3.5 text-primary" />
-                    <span className="text-xs font-medium">Recent</span>
-                    <span className="text-[10px] text-muted-foreground">({history.length})</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setShowHistorySettings(!showHistorySettings)}
-                      className="p-1 rounded hover:bg-muted transition-colors"
-                      title="History settings"
-                    >
-                      <Settings className="h-3 w-3 text-muted-foreground" />
-                    </button>
-                    <button
-                      onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); toast.success('Cleared'); }}
-                      className="p-1 rounded hover:bg-destructive/20 text-destructive/70 hover:text-destructive transition-colors"
-                      title="Clear history"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Settings Panel */}
-                {showHistorySettings && (
-                  <div className="p-3 border-b border-border/50 bg-muted/30 space-y-3 animate-fade-in">
-                    <div className="space-y-1">
-                      <label className="text-[10px] text-muted-foreground font-medium">Max items</label>
-                      <div className="flex gap-1">
-                        {[10, 20, 50].map(n => (
-                          <button
-                            key={n}
-                            onClick={() => updateHistorySettings(n, historyDays)}
-                            className={`flex-1 py-1 text-[10px] rounded ${historyLimit === n ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10px] text-muted-foreground font-medium">Keep for days</label>
-                      <div className="flex gap-1">
-                        {[7, 30, 90].map(d => (
-                          <button
-                            key={d}
-                            onClick={() => updateHistorySettings(historyLimit, d)}
-                            className={`flex-1 py-1 text-[10px] rounded ${historyDays === d ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
-                          >
-                            {d}d
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Compact History List */}
-                <div className="p-2 space-y-1 max-h-[50vh] overflow-y-auto">
-                  {history.slice(0, historyLimit).map((item, i) => (
-                    <div
-                      key={i}
-                      className="w-full flex items-center gap-2 p-2 rounded-lg hover:bg-muted/50 transition-all text-left group"
-                    >
-                      <button
-                        onClick={() => {
-                          setInputId(item.id);
-                          setSelectedType(item.type || 'ProductId');
-                          mutate({ id: item.id, type: item.type || 'ProductId', environment: selectedEnv });
-                        }}
-                        className="flex items-center gap-2 flex-1 min-w-0"
-                      >
-                        <Package className="shrink-0 h-3 w-3 text-muted-foreground group-hover:text-primary transition-colors" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[11px] font-medium truncate group-hover:text-primary transition-colors">
-                            {item.name || item.id}
-                          </p>
-                          <p className="text-[9px] text-muted-foreground font-mono truncate">
-                            {item.id.slice(0, 12)}
-                          </p>
-                        </div>
-                      </button>
-                      <button
-                        onClick={(e) => deleteHistoryItem(item.id, e)}
-                        className="shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
-                        title="Remove from history"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
 };
 
 export default PackagesTab;
+

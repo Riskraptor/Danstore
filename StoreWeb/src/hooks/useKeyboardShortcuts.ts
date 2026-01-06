@@ -66,10 +66,6 @@ export const useKeyboardShortcuts = (
                         onNavigate?.('/convert');
                     }
                     break;
-                case 'b':
-                    event.preventDefault();
-                    onNavigate?.('/bulk');
-                    break;
             }
         }
 
@@ -115,7 +111,6 @@ export const SHORTCUT_DESCRIPTIONS = [
     { keys: ['Ctrl', 'P'], description: 'Go to Packages' },
     { keys: ['Ctrl', 'Q'], description: 'Go to Query' },
     { keys: ['Ctrl', 'C'], description: 'Go to Convert (when not selecting)' },
-    { keys: ['Ctrl', 'B'], description: 'Go to Bulk' },
     { keys: ['/'], description: 'Focus search' },
     { keys: ['Esc'], description: 'Unfocus / Close' },
 ];

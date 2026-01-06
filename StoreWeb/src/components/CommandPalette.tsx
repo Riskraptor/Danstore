@@ -45,7 +45,6 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
                 { icon: Package, label: 'Packages', shortcut: 'Ctrl+P', action: () => navigate('/packages') },
                 { icon: FileText, label: 'Query', shortcut: 'Ctrl+Q', action: () => navigate('/query') },
                 { icon: RefreshCw, label: 'Convert', shortcut: 'Ctrl+C', action: () => navigate('/convert') },
-                { icon: Layers, label: 'Bulk', shortcut: 'Ctrl+B', action: () => navigate('/bulk') },
             ]
         },
         {
