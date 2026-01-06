@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
-import { FileQuestion, Loader2, Package, Star, Calendar, User, Building2, Tag, ExternalLink, ArrowRight, ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
+import { FileQuestion, Loader2, Package, Star, Calendar, User, Building2, Tag, ExternalLink, ArrowRight, ChevronDown, ChevronUp, Copy, Check, Server } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useProductMutation } from '@/hooks/useStoreApi';
 import { copyToClipboard } from '@/lib/utils';
 import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
+import { RateLimitTimer } from './RateLimitTimer';
 
 interface QueryTabProps {
   onViewPackages: (productId: string, type?: string) => void;
@@ -46,7 +47,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
       setProductId(initialProductId);
       mutate({ id: initialProductId, type: selectedType, environment: selectedEnv });
     }
-  }, [initialProductId]); // Remove mutate from deps to prevent re-run
+  }, [initialProductId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,16 +180,35 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
       {/* Error - Detailed message from API */}
       {error && (
         <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm space-y-2">
-          <p className="text-destructive font-medium">
-            {(error as any)?.response?.data?.message
-              || (error as any)?.response?.data?.error
-              || (error as any)?.message
-              || 'Failed to find product'}
-          </p>
-          <p className="text-destructive/70 text-xs">
-            {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
-            check the ID and try again.
-          </p>
+          {(error as any)?.response?.status === 429 ? (
+            <>
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <div className="p-2 rounded-full bg-destructive/20">
+                  <Server className="h-5 w-5 text-destructive" />
+                </div>
+              </div>
+              <p className="text-destructive font-semibold text-base mb-1">Rate Limit Reached</p>
+              <div className="mt-2 text-muted-foreground text-xs">
+                <RateLimitTimer
+                  initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
+                  label="Limit resets in"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-destructive font-medium">
+                {(error as any)?.response?.data?.message
+                  || (error as any)?.response?.data?.error
+                  || (error as any)?.message
+                  || 'Failed to find product'}
+              </p>
+              <p className="text-destructive/70 text-xs">
+                {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
+                check the ID and try again.
+              </p>
+            </>
+          )}
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { RateLimitTimer } from './RateLimitTimer';
 import { ArrowLeftRight, Loader2, Copy, Check, ChevronDown, ArrowRight } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -124,7 +125,17 @@ const ConvertTab = () => {
       {/* Error */}
       {error && (
         <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm">
-          <p className="text-destructive">Failed to convert. Check your input and try again.</p>
+          {(error as any)?.response?.status === 429 ? (
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-destructive font-semibold">Rate Limit Reached 🛑</span>
+              <RateLimitTimer
+                initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
+                className="text-destructive/80 text-xs"
+              />
+            </div>
+          ) : (
+            <p className="text-destructive">Failed to convert. Check your input and try again.</p>
+          )}
         </div>
       )}
 

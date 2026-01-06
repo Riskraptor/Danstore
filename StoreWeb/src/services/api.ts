@@ -14,6 +14,21 @@ const api = axios.create({
   timeout: 60000,
 });
 
+// Global Error Handler
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 429) {
+      // Import toast dynamically or use a custom event if strictly avoiding UI deps in service
+      // asking window to dispatch event for app-level handling
+      window.dispatchEvent(new CustomEvent('rate-limit-reached', {
+        detail: { retryAfter: error.response.data?.retryAfter || 60 }
+      }));
+    }
+    return Promise.reject(error);
+  }
+);
+
 // ============================================
 // TYPE DEFINITIONS
 // ============================================

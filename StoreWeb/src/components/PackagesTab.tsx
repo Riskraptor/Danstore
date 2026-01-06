@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, ChevronRight, ChevronUp, Link, Server, History, Trash2, Calendar, Settings, X } from 'lucide-react';
+import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server } from 'lucide-react';
 import { SkeletonPackage } from './ui/SkeletonPackage';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { usePackagesMutation } from '@/hooks/useStoreApi';
 import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment, type Package as PackageType } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
+import { RateLimitTimer } from './RateLimitTimer';
 
 
 interface PackagesTabProps {
@@ -84,95 +85,6 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       }
     });
 
-  // ENHANCED History State with timestamp for expiry
-  interface HistoryItem {
-    id: string;
-    name: string;
-    date: string;
-    type: IdType;
-    timestamp: number; // For date-based cleanup
-  }
-
-  const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [historyLimit, setHistoryLimit] = useState(20);
-  const [historyDays, setHistoryDays] = useState(30); // Days to keep history
-  const [showHistory, setShowHistory] = useState(false); // Collapsed by default
-  const [showHistorySettings, setShowHistorySettings] = useState(false);
-
-  // Load history and settings from localStorage
-  useEffect(() => {
-    const saved = localStorage.getItem('danstore_history');
-    const savedLimit = localStorage.getItem('danstore_history_limit');
-    const savedDays = localStorage.getItem('danstore_history_days');
-
-    if (savedLimit) setHistoryLimit(parseInt(savedLimit));
-    if (savedDays) setHistoryDays(parseInt(savedDays));
-
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as HistoryItem[];
-        // Filter out expired items
-        const now = Date.now();
-        const daysMs = (parseInt(savedDays || '30')) * 24 * 60 * 60 * 1000;
-        const filtered = parsed.filter(h => h.timestamp && (now - h.timestamp) < daysMs);
-        setHistory(filtered);
-        // Save cleaned up history
-        if (filtered.length !== parsed.length) {
-          localStorage.setItem('danstore_history', JSON.stringify(filtered));
-        }
-      } catch (e) {
-        console.error("Failed to parse history", e);
-      }
-    }
-  }, []);
-
-  const addToHistory = (id: string, type: string, extraName?: string) => {
-    const safeType = type as IdType;
-    const displayName = extraName || id;
-
-    setHistory(prevHistory => {
-      // Remove existing entry for this ID to move it to top
-      const filtered = prevHistory.filter(h => h.id !== id);
-
-      const newEntry: HistoryItem = {
-        id,
-        name: displayName,
-        date: new Date().toLocaleDateString(),
-        type: safeType,
-        timestamp: Date.now()
-      };
-
-      // Keep up to limit
-      const newHistory = [newEntry, ...filtered].slice(0, historyLimit);
-      localStorage.setItem('danstore_history', JSON.stringify(newHistory));
-      return newHistory;
-    });
-  };
-
-  const updateHistorySettings = (limit: number, days: number) => {
-    setHistoryLimit(limit);
-    setHistoryDays(days);
-    localStorage.setItem('danstore_history_limit', limit.toString());
-    localStorage.setItem('danstore_history_days', days.toString());
-
-    // Apply new limit to current history
-    setHistory(prev => {
-      const trimmed = prev.slice(0, limit);
-      localStorage.setItem('danstore_history', JSON.stringify(trimmed));
-      return trimmed;
-    });
-    // Settings panel stays open for more changes
-  };
-
-  const deleteHistoryItem = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation(); // Don't trigger the parent button click
-    setHistory(prev => {
-      const filtered = prev.filter(h => h.id !== id);
-      localStorage.setItem('danstore_history', JSON.stringify(filtered));
-      return filtered;
-    });
-  };
-
   // Auto-trigger search if initialProductId is provided  
   useEffect(() => {
     if (initialProductId) {
@@ -184,18 +96,14 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       setSelectedType(typeFromUrl); // FIX: Use the actual type from navigation
       setSelectedEnv('Production');
 
-      mutate({ id: initialProductId, type: typeFromUrl, environment: 'Production' }, {
-        onSuccess: (data) => addToHistory(initialProductId, typeFromUrl, data.name)
-      });
+      mutate({ id: initialProductId, type: typeFromUrl, environment: 'Production' });
     }
   }, [initialProductId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputId.trim()) return;
-    mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv }, {
-      onSuccess: (data) => addToHistory(inputId.trim(), selectedType, data.name)
-    });
+    mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv });
   };
 
   const copyUrl = async (url: string, name: string) => {
@@ -245,8 +153,8 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
         </p>
       </div>
 
-      {/* Main Content - Always Centered */}
-      <div className="max-w-xl mx-auto space-y-6">
+      {/* Main Content */}
+      <div className="space-y-6">
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Type Selector */}
@@ -363,12 +271,12 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                   </div>
                 </div>
                 <p className="text-destructive font-semibold text-base mb-1">Rate Limit Reached</p>
-                <p className="text-destructive/80 text-sm">
-                  You've made too many requests. Please wait a moment before trying again.
-                </p>
-                <p className="text-muted-foreground text-xs mt-3">
-                  Limit resets in ~{(error as any)?.response?.data?.retryAfter || 60} seconds
-                </p>
+                <div className="mt-2 text-muted-foreground text-xs">
+                  <RateLimitTimer
+                    initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
+                    label="Limit resets in"
+                  />
+                </div>
               </>
             ) : (
               <p className="text-destructive font-medium">
@@ -553,128 +461,6 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           </div>
         )}
       </div>
-
-      {/* Floating Bottom History Panel */}
-      {history.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-full max-w-2xl px-4">
-          <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-card/98 to-card/95 backdrop-blur-xl shadow-2xl">
-            {/* Header - Always Visible */}
-            <button
-              onClick={() => setShowHistory(!showHistory)}
-              className="w-full flex items-center justify-between p-3 hover:bg-muted/30 transition-colors"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5">
-                  <History className="h-4 w-4 text-primary" />
-                </div>
-                <div className="text-left">
-                  <span className="text-sm font-semibold">Recent Lookups</span>
-                  <span className="ml-2 text-xs text-muted-foreground">({history.length} items)</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {!showHistory && history.length > 0 && (
-                  <span className="text-xs text-muted-foreground bg-muted/50 px-2 py-0.5 rounded">
-                    Last: {history[0]?.name?.slice(0, 20) || history[0]?.id?.slice(0, 12)}...
-                  </span>
-                )}
-                <ChevronUp className={`h-4 w-4 text-muted-foreground transition-transform duration-300 ${showHistory ? '' : 'rotate-180'}`} />
-              </div>
-            </button>
-
-            {/* Expanded Content */}
-            <div className={`transition-all duration-300 ease-in-out overflow-hidden ${showHistory ? 'max-h-80' : 'max-h-0'}`}>
-              {/* Actions Bar */}
-              <div className="flex items-center justify-between px-3 py-2 border-t border-border/30 bg-muted/20">
-                <div className="flex gap-1">
-                  <button
-                    onClick={() => setShowHistorySettings(!showHistorySettings)}
-                    className="p-1.5 rounded-lg hover:bg-muted transition-colors"
-                    title="Settings"
-                  >
-                    <Settings className="h-3.5 w-3.5 text-muted-foreground" />
-                  </button>
-                </div>
-                <button
-                  onClick={() => { setHistory([]); localStorage.removeItem('danstore_history'); toast.success('History cleared'); }}
-                  className="text-xs text-destructive/70 hover:text-destructive px-2 py-1 rounded hover:bg-destructive/10 transition-colors"
-                >
-                  Clear All
-                </button>
-              </div>
-
-              {/* Settings Panel */}
-              {showHistorySettings && (
-                <div className="px-3 py-3 border-t border-border/30 bg-muted/10 flex gap-6 animate-fade-in">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Max:</span>
-                    {[10, 20, 50].map(n => (
-                      <button
-                        key={n}
-                        onClick={() => updateHistorySettings(n, historyDays)}
-                        className={`px-2 py-1 text-xs rounded ${historyLimit === n ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'} transition-colors`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Keep:</span>
-                    {[7, 30, 90].map(n => (
-                      <button
-                        key={n}
-                        onClick={() => updateHistorySettings(historyLimit, n)}
-                        className={`px-2 py-1 text-xs rounded ${historyDays === n ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'} transition-colors`}
-                      >
-                        {n}d
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* History Grid */}
-              <div className="p-3 max-h-52 overflow-y-auto border-t border-border/30">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {history.slice(0, historyLimit).map((item, idx) => (
-                    <div
-                      key={item.id + idx}
-                      className="group flex items-center gap-2 p-2.5 rounded-xl bg-muted/30 hover:bg-muted/60 transition-all cursor-pointer border border-transparent hover:border-primary/20"
-                    >
-                      <button
-                        onClick={() => {
-                          setInputId(item.id);
-                          setSelectedType(item.type || 'ProductId');
-                          mutate({ id: item.id, type: item.type || 'ProductId', environment: selectedEnv });
-                          setShowHistory(false);
-                        }}
-                        className="flex items-center gap-2 flex-1 min-w-0"
-                      >
-                        <Package className="shrink-0 h-3.5 w-3.5 text-muted-foreground group-hover:text-primary transition-colors" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-medium truncate group-hover:text-primary transition-colors">
-                            {item.name || item.id}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground font-mono truncate">
-                            {item.id.slice(0, 12)}
-                          </p>
-                        </div>
-                      </button>
-                      <button
-                        onClick={(e) => deleteHistoryItem(item.id, e)}
-                        className="shrink-0 p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
-                        title="Remove"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

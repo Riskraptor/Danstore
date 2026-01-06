@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { RateLimitTimer } from './RateLimitTimer';
 import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, ChevronDown } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -142,7 +143,25 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
       {debouncedQuery && (
         <div className="mt-8">
           {isLoading && <div className="text-center py-8"><Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" /></div>}
-          {error && <div className="text-center py-8 text-destructive">Failed to search. Please try again.</div>}
+
+
+          {error && (
+            <div className="text-center py-8 text-destructive animate-fade-in">
+              {(error as any)?.response?.status === 429 ? (
+                <>
+                  <p className="font-semibold text-lg">Rate Limit Reached 🛑</p>
+                  <div className="mt-1 opacity-80">
+                    <RateLimitTimer
+                      initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
+                      label="Please wait"
+                    />
+                  </div>
+                </>
+              ) : (
+                <p>Failed to search. Please try again.</p>
+              )}
+            </div>
+          )}
           {data?.results && data.results.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
               {data.results.map((product: SearchResult) => (
