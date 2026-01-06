@@ -156,7 +156,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       {/* Main Content */}
       <div className="space-y-6">
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
           {/* Type Selector */}
           <div className="relative" ref={typeRef}>
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">Type</label>
