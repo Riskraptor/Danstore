@@ -205,7 +205,6 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
               </p>
               <p className="text-destructive/70 text-xs">
                 {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
-                check the ID and try again.
               </p>
             </>
           )}

@@ -158,7 +158,15 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                   </div>
                 </>
               ) : (
-                <p>Failed to search. Please try again.</p>
+                <>
+                  <p className="font-semibold text-lg mb-1">Search Failed</p>
+                  <p className="text-sm opacity-90">
+                    {(error as any)?.response?.data?.message
+                      || (error as any)?.response?.data?.error
+                      || (error as any)?.message
+                      || 'An unknown error occurred. Please check your connection.'}
+                  </p>
+                </>
               )}
             </div>
           )}
