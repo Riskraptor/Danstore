@@ -359,3 +359,12 @@ MigrationBackup/
 .vercel/
 
 auto_save.ps1
+
+# Frontend build artifacts
+/StoreWeb/dist/
+/StoreWeb/dev-dist/
+/StoreAPI/wwwroot/assets/
+/StoreAPI/wwwroot/index.html
+/StoreAPI/wwwroot/sw.js
+/StoreAPI/wwwroot/version.json
+/StoreAPI/publish/
