@@ -10,7 +10,7 @@ export default async function handler(req, res) {
 
     try {
         // Fetch product info from our API
-        const apiUrl = process.env.API_URL || 'https://danstore-api.onrender.com';
+        const apiUrl = process.env.API_URL || 'https://danstore-218d.onrender.com';
         const response = await fetch(`${apiUrl}/api/query?id=${id}&type=ProductId`, {
             headers: {
                 'X-DanStore-Secret': process.env.API_SECRET || 'DanStore_Secure_Token_2026_X9Z'

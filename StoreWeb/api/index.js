@@ -2,7 +2,7 @@ import axios from 'axios';
 
 export default async function handler(req, res) {
     // POWER UPGRADE: Use environment variables for secrets
-    const backendHost = process.env.DANSTORE_BACKEND_URL || 'https://danstore-api.onrender.com';
+    const backendHost = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
     const targetUrl = backendHost + req.url;
 
     // POWER UPGRADE: No more hardcoded secrets

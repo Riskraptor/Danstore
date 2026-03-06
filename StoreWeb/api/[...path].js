@@ -6,7 +6,7 @@ export default async function handler(req, res) {
     const pathString = Array.isArray(path) ? path.join('/') : path;
 
     // 2. Define Backend URL
-    const backendBase = (process.env.DANSTORE_BACKEND_URL || 'https://danstore-api.onrender.com') + '/api';
+    const backendBase = (process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com') + '/api';
     const targetUrl = `${backendBase}/${pathString}`;
 
     // 3. Define the Shared Secret

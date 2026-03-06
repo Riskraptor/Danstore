@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
     proxy: {
       '/api': {
-        target: 'https://danstore-api.onrender.com',
+        target: 'https://danstore-218d.onrender.com',
         changeOrigin: true,
         secure: false, // In case of SSL issues with temp URL
         headers: {
