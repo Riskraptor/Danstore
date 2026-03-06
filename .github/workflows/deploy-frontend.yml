@@ -29,7 +29,20 @@ jobs:
         run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy Project Artifacts to Vercel
-        run: vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: |
+          # Vercel CLI snoops on GitHub Actions environment variables. 
+          # We must aggressively delete them from this step to prevent Vercel 
+          # from rejecting the build due to unlinked Git accounts.
+          unset GITHUB_ACTIONS
+          unset GITHUB_ACTOR
+          unset GITHUB_REPOSITORY
+          unset GITHUB_SHA
+          unset GITHUB_EVENT_NAME
+          unset GITHUB_WORKFLOW
+          unset GITHUB_RUN_ID
+          unset GITHUB_RUN_NUMBER
+          
+          vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
         env:
           VERCEL_FORCE_NO_GIT: '1'
 
