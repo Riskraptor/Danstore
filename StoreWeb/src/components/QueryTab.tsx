@@ -4,7 +4,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useProductMutation } from '@/hooks/useStoreApi';
 import { copyToClipboard } from '@/lib/utils';
-import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment } from '@/services/api';
+import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 import { RateLimitTimer } from './RateLimitTimer';
 import { SkeletonProductDetail } from './ui/SkeletonSearchResults';
@@ -180,26 +180,24 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
       {/* Error - Detailed message from API */}
       {error && (
-        <EmptyState
-          type={(error as any)?.response?.status === 429 ? 'rateLimit' : 'error'}
-          description={(
-            (error as any)?.response?.status === 429 ? (
-              <div className="mt-2 text-muted-foreground text-xs">
-                <RateLimitTimer
-                  initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
-                  label="Limit resets in"
-                />
-              </div>
-            ) : (
-              (error as any)?.response?.data?.message
-                || (error as any)?.response?.data?.error
-                || (error as any)?.message
-                || 'Failed to find product'
-            )
-          )}
-          onRetry={() => reset()}
-          retryText="Try Again"
-        />
+        () => {
+          const apiErr = getApiError(error);
+          return (
+            <EmptyState
+              type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+              description={apiErr.status === 429 ? (
+                <div className="mt-2 text-muted-foreground text-xs">
+                  <RateLimitTimer
+                    initialSeconds={apiErr.retryAfter || 60}
+                    label="Limit resets in"
+                  />
+                </div>
+              ) : apiErr.message || apiErr.error || 'Failed to find product'}
+              onRetry={() => reset()}
+              retryText="Try Again"
+            />
+          );
+        }()
       )}
 
       {/* Result */}

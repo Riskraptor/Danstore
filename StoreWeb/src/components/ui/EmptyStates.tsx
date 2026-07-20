@@ -4,7 +4,7 @@ import { Button } from './button';
 interface EmptyStateProps {
   type?: 'search' | 'packages' | 'query' | 'convert' | 'error' | 'rateLimit' | 'general';
   title?: string;
-  description?: string;
+  description?: string | React.ReactNode;
   icon?: React.ElementType;
   actionText?: string;
   onAction?: () => void;

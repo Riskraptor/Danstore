@@ -6,7 +6,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { toast } from 'sonner';
 import { usePackagesMutation } from '@/hooks/useStoreApi';
-import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment, type Package as PackageType } from '@/services/api';
+import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment, type Package as PackageType } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 import { RateLimitTimer } from './RateLimitTimer';
 import { EmptyState, FullPageLoading } from './ui/EmptyStates';
@@ -19,8 +19,8 @@ interface PackagesTabProps {
 const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const { session, updateTab } = useSession();
   const [inputId, setInputId] = useState(initialProductId || session.packages.inputId);
-  const [selectedType, setSelectedType] = useState<IdType>(session.packages.selectedType as IdType);
-  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.packages.selectedEnv as Environment);
+  const [selectedType, setSelectedType] = useState<IdType>(session.packages.selectedType as IdType || 'ProductId');
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.packages.selectedEnv as Environment || 'Production');
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
@@ -264,26 +264,24 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
         {/* Error - Show detailed message from API */}
         {error && (
-          <EmptyState
-            type={(error as any)?.response?.status === 429 ? 'rateLimit' : 'error'}
-            description={(
-              (error as any)?.response?.status === 429 ? (
-                <div className="mt-2 text-muted-foreground text-xs">
-                  <RateLimitTimer
-                    initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
-                    label="Limit resets in"
-                  />
-                </div>
-              ) : (
-                (error as any)?.response?.data?.message
-                  || (error as any)?.response?.data?.error
-                  || (error as any)?.message
-                  || 'Failed to fetch packages. Check your input and try again.'
-              )
-            )}
-            onRetry={() => reset()}
-            retryText="Try Again"
-          />
+          () => {
+            const apiErr = getApiError(error);
+            return (
+              <EmptyState
+                type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+                description={apiErr.status === 429 ? (
+                  <div className="mt-2 text-muted-foreground text-xs">
+                    <RateLimitTimer
+                      initialSeconds={apiErr.retryAfter || 60}
+                      label="Limit resets in"
+                    />
+                  </div>
+                ) : apiErr.message || apiErr.error || 'Failed to fetch packages. Check your input and try again.'}
+                onRetry={() => reset()}
+                retryText="Try Again"
+              />
+            );
+          }()
         )}
 
         {/* Results */}

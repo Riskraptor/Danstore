@@ -5,7 +5,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { toast } from 'sonner';
 import { useConvertMutation } from '@/hooks/useStoreApi';
-import { ID_TYPES, type IdType } from '@/services/api';
+import { ID_TYPES, getApiError, type IdType } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 import { copyToClipboard } from '@/lib/utils';
 import { SkeletonConvertResults } from './ui/SkeletonSearchResults';
@@ -133,19 +133,22 @@ const ConvertTab = () => {
 
       {/* Error */}
       {error && (
-        <EmptyState
-          type={(error as any)?.response?.status === 429 ? 'rateLimit' : 'error'}
-          description={(
-            (error as any)?.response?.status === 429 ? (
-              <RateLimitTimer
-                initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
-                className="text-destructive/80 text-xs justify-center"
-              />
-            ) : 'Failed to convert. Check your input and try again.'
-          )}
-          onRetry={() => reset()}
-          retryText="Try Again"
-        />
+        () => {
+          const apiErr = getApiError(error);
+          return (
+            <EmptyState
+              type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+              description={apiErr.status === 429 ? (
+                <RateLimitTimer
+                  initialSeconds={apiErr.retryAfter || 60}
+                  className="text-destructive/80 text-xs justify-center"
+                />
+              ) : 'Failed to convert. Check your input and try again.'}
+              onRetry={() => reset()}
+              retryText="Try Again"
+            />
+          );
+        }()
       )}
 
       {/* Results */}
