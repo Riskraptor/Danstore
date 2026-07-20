@@ -132,24 +132,22 @@ const ConvertTab = () => {
       )}
 
       {/* Error */}
-      {error && (
-        () => {
-          const apiErr = getApiError(error);
-          return (
-            <EmptyState
-              type={apiErr.status === 429 ? 'rateLimit' : 'error'}
-              description={apiErr.status === 429 ? (
-                <RateLimitTimer
-                  initialSeconds={apiErr.retryAfter || 60}
-                  className="text-destructive/80 text-xs justify-center"
-                />
-              ) : 'Failed to convert. Check your input and try again.'}
-              onRetry={() => reset()}
-              retryText="Try Again"
-            />
-          );
-        }()
-      )}
+      {error && (() => {
+        const apiErr = getApiError(error);
+        return (
+          <EmptyState
+            type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+            description={apiErr.status === 429 ? (
+              <RateLimitTimer
+                initialSeconds={apiErr.retryAfter || 60}
+                className="text-destructive/80 text-xs justify-center"
+              />
+            ) : 'Failed to convert. Check your input and try again.'}
+            onRetry={() => reset()}
+            retryText="Try Again"
+          />
+        );
+      })()}
 
       {/* Results */}
       {data && (

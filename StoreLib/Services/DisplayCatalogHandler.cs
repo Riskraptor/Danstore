@@ -189,7 +189,7 @@ namespace StoreLib.Services
                     catch (OperationCanceledException)
                     {
                         // Timeout - skip this package
-                        _httpClient.Logger.LogDebug(
+                        _httpClient.Logger.LogInformation(
                             "HEAD enrichment timed out for {PackageUri}", currentPkg.PackageUri);
                     }
                     catch (Exception ex)
@@ -209,7 +209,7 @@ namespace StoreLib.Services
             catch (OperationCanceledException)
             {
                 // Overall timeout reached - some packages may not be enriched
-                _httpClient.Logger.LogDebug("Package HEAD enrichment timed out after 15s");
+                _httpClient.Logger.LogInformation("Package HEAD enrichment timed out after 15s");
             }
         }
 

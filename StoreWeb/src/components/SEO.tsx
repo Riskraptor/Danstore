@@ -24,6 +24,117 @@ export const SEO = ({ title, description, path = "" }: SEOProps) => {
     const fullUrl = `${baseUrl}${path}`;
     const image = `${baseUrl}/pwa-512x512.png`;
 
+    // Software Application Schema
+    const softwareAppSchema = {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "DanStore",
+      "headline": "Microsoft Store Explorer",
+      "description": fullDesc,
+      "url": fullUrl,
+      "applicationCategory": "Utility",
+      "operatingSystem": ["Windows", "Mac OS", "Linux", "Android", "iOS"],
+      "applicationSubCategory": ["Developer Tools", "Productivity", "System Utilities"],
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD",
+        "category": "Free",
+        "availability": "https://schema.org/InStock"
+      },
+      "author": {
+        "@type": "Person",
+        "name": "Daniel Mwendwa",
+        "url": "https://danstore-ms.vercel.app"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "DanStore",
+        "logo": {
+          "@type": "ImageObject",
+          "url": image,
+          "width": "512",
+          "height": "512"
+        }
+      },
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": "5",
+        "bestRating": "5",
+        "worstRating": "1",
+        "ratingCount": "100",
+        "reviewCount": "50"
+      },
+      "review": {
+        "@type": "Review",
+        "reviewRating": {
+          "@type": "Rating",
+          "ratingValue": "5",
+          "bestRating": "5"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Happy User"
+        },
+        "datePublished": "2026-01-01",
+        "reviewBody": "DanStore is the best way to explore and download Microsoft Store packages. Highly recommended!"
+      },
+      "potentialAction": [
+        {
+          "@type": "Action",
+          "name": "Search Microsoft Store Apps",
+          "target": `${fullUrl}/?q={search_term}`,
+          "expects": {
+            "@type": "Expectation",
+            "expectsProperty": "query",
+            "expectsValue": "search_term"
+          }
+        },
+        {
+          "@type": "Action",
+          "name": "Browse Packages",
+          "target": `${fullUrl}/packages`
+        }
+      ]
+    };
+
+    // Web Application Schema
+    const webAppSchema = {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "DanStore",
+      "url": fullUrl,
+      "description": fullDesc,
+      "applicationCategory": "UtilityApplication",
+      "operatingSystem": "All",
+      "browserRequirements": "Requires JavaScript. Works with Chrome, Firefox, Safari, Edge.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    };
+
+    // Breadcrumbs Schema
+    const breadcrumbsSchema = {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": `${baseUrl}/`
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "DanStore - Microsoft Store Explorer",
+          "item": fullUrl
+        }
+      ]
+    };
+
     return (
         <Helmet>
             {/* Standard Metadata */}
@@ -71,119 +182,17 @@ export const SEO = ({ title, description, path = "" }: SEOProps) => {
             
             {/* Schema.org Structured Data - Software Application */}
             <script type="application/ld+json">
-            {{
-              "@context": "https://schema.org",
-              "@type": "SoftwareApplication",
-              "name": "DanStore",
-              "headline": "Microsoft Store Explorer",
-              "description": "{fullDesc.replace(/\\/g, '\\\\').replace(/\"/g, '\\\"')}",
-              "url": "{fullUrl}",
-              "applicationCategory": "Utility",
-              "operatingSystem": ["Windows", "Mac OS", "Linux", "Android", "iOS"],
-              "applicationSubCategory": ["Developer Tools", "Productivity", "System Utilities"],
-              "offers": {{
-                "@type": "Offer",
-                "price": "0",
-                "priceCurrency": "USD",
-                "category": "Free",
-                "availability": "https://schema.org/InStock"
-              }},
-              "author": {{
-                "@type": "Person",
-                "name": "Daniel Mwendwa",
-                "url": "https://danstore-ms.vercel.app"
-              }},
-              "publisher": {{
-                "@type": "Organization",
-                "name": "DanStore",
-                "logo": {{
-                  "@type": "ImageObject",
-                  "url": "{image}",
-                  "width": "512",
-                  "height": "512"
-                }}
-              }},
-              "aggregateRating": {{
-                "@type": "AggregateRating",
-                "ratingValue": "5",
-                "bestRating": "5",
-                "worstRating": "1",
-                "ratingCount": "100",
-                "reviewCount": "50"
-              }},
-              "review": {{
-                "@type": "Review",
-                "reviewRating": {{
-                  "@type": "Rating",
-                  "ratingValue": "5",
-                  "bestRating": "5"
-                }},
-                "author": {{
-                  "@type": "Person",
-                  "name": "Happy User"
-                }},
-                "datePublished": "2026-01-01",
-                "reviewBody": "DanStore is the best way to explore and download Microsoft Store packages. Highly recommended!"
-              }},
-              "potentialAction": [
-                {{
-                  "@type": "Action",
-                  "name": "Search Microsoft Store Apps",
-                  "target": "{fullUrl}/?q={{search_term}}",
-                  "expects": {{
-                    "@type": "Expectation",
-                    "expectsProperty": "query",
-                    "expectsValue": "search_term"
-                  }}
-                }},
-                {{
-                  "@type": "Action",
-                  "name": "Browse Packages",
-                  "target": "{fullUrl}/packages"
-                }}
-              ]
-            }}
+                {JSON.stringify(softwareAppSchema)}
             </script>
             
             {/* Additional Schema.org - Web Application */}
             <script type="application/ld+json">
-            {{
-              "@context": "https://schema.org",
-              "@type": "WebApplication",
-              "name": "DanStore",
-              "url": "{fullUrl}",
-              "description": "{fullDesc.replace(/\\/g, '\\\\').replace(/\"/g, '\\\"')}",
-              "applicationCategory": "UtilityApplication",
-              "operatingSystem": "All",
-              "browserRequirements": "Requires JavaScript. Works with Chrome, Firefox, Safari, Edge.",
-              "offers": {{
-                "@type": "Offer",
-                "price": "0",
-                "priceCurrency": "USD"
-              }}
-            }}
+                {JSON.stringify(webAppSchema)}
             </script>
             
             {/* Breadcrumbs Schema */}
             <script type="application/ld+json">
-            {{
-              "@context": "https://schema.org",
-              "@type": "BreadcrumbList",
-              "itemListElement": [
-                {{
-                  "@type": "ListItem",
-                  "position": 1,
-                  "name": "Home",
-                  "item": "{baseUrl}/"
-                }},
-                {{
-                  "@type": "ListItem",
-                  "position": 2,
-                  "name": "DanStore - Microsoft Store Explorer",
-                  "item": "{fullUrl}"
-                }}
-              ]
-            }}
+                {JSON.stringify(breadcrumbsSchema)}
             </script>
         </Helmet>
     );

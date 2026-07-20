@@ -263,26 +263,24 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
         )}
 
         {/* Error - Show detailed message from API */}
-        {error && (
-          () => {
-            const apiErr = getApiError(error);
-            return (
-              <EmptyState
-                type={apiErr.status === 429 ? 'rateLimit' : 'error'}
-                description={apiErr.status === 429 ? (
-                  <div className="mt-2 text-muted-foreground text-xs">
-                    <RateLimitTimer
-                      initialSeconds={apiErr.retryAfter || 60}
-                      label="Limit resets in"
-                    />
-                  </div>
-                ) : apiErr.message || apiErr.error || 'Failed to fetch packages. Check your input and try again.'}
-                onRetry={() => reset()}
-                retryText="Try Again"
-              />
-            );
-          }()
-        )}
+        {error && (() => {
+          const apiErr = getApiError(error);
+          return (
+            <EmptyState
+              type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+              description={apiErr.status === 429 ? (
+                <div className="mt-2 text-muted-foreground text-xs">
+                  <RateLimitTimer
+                    initialSeconds={apiErr.retryAfter || 60}
+                    label="Limit resets in"
+                  />
+                </div>
+              ) : apiErr.message || apiErr.error || 'Failed to fetch packages. Check your input and try again.'}
+              onRetry={() => reset()}
+              retryText="Try Again"
+            />
+          );
+        })()}
 
         {/* Results */}
         {data && data.packages && (
