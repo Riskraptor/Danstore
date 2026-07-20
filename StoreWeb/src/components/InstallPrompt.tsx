@@ -76,7 +76,7 @@ export const InstallPrompt = () => {
                         </div>
                         <div>
                             <h3 className="font-semibold text-sm">Install DanStore</h3>
-                            <p className="text-xs text-muted-foreground">Add to your home screen</p>
+                            <p className="text-xs text-muted-foreground">Microsoft Store Explorer</p>
                         </div>
                     </div>
                     <button

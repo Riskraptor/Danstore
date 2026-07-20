@@ -52,7 +52,7 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-background mobile-scroll">
       {/* Subtle background glow */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -left-40 w-80 h-80 bg-primary/5 rounded-full blur-3xl" />
@@ -61,7 +61,7 @@ const Index = () => {
 
       <Header />
 
-      <main className="flex-1 container py-8 relative">
+      <main className="flex-1 container py-4 sm:py-8 relative">
         <Suspense fallback={<TabFallback />}>
           {renderContent()}
         </Suspense>

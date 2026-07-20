@@ -38,34 +38,43 @@ export default defineConfig(({ mode }) => {
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
-      includeAssets: ['favicon.ico', 'robots.txt', 'pwa-192x192.png', 'pwa-512x512.png'],
+      manifestFilename: 'manifest.webmanifest',
+      includeAssets: ['favicon.ico', 'robots.txt', 'pwa-192x192.png', 'pwa-512x512.png', 'sitemap.xml'],
       manifest: {
-        name: 'DanStore - Microsoft Store Explorer',
+        name: 'DanStore',
         short_name: 'DanStore',
         description: 'The most powerful way to browse and download from the Microsoft Store. Advanced search, package management, and direct downloads.',
         theme_color: '#3b82f6',
         background_color: '#0f172a',
         display: 'standalone',
+        display_override: ['window-controls-overlay', 'standalone'],
         orientation: 'portrait-primary',
         categories: ['utilities', 'productivity', 'developer tools'],
         start_url: '/',
         scope: '/',
+        lang: 'en-US',
+        dir: 'ltr',
+        iarc_rating_id: '',
+        related_applications: [],
+        prefer_related_applications: false,
         icons: [
           {
             src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
-          },
-          {
-            src: '/pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
+            purpose: 'any maskable',
           },
           {
             src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any maskable',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
         screenshots: [
@@ -74,9 +83,54 @@ export default defineConfig(({ mode }) => {
             sizes: '512x512',
             type: 'image/png',
             form_factor: 'wide',
-            label: 'DanStore Home'
+            label: 'DanStore - Microsoft Store Explorer'
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            form_factor: 'narrow',
+            label: 'DanStore Mobile'
           }
-        ]
+        ],
+        shortcuts: [
+          {
+            name: 'Search Apps',
+            short_name: 'Search',
+            description: 'Search Microsoft Store apps',
+            url: '/?tab=search',
+            icons: [
+              {
+                src: '/pwa-192x192.png',
+                sizes: '192x192',
+                type: 'image/png',
+              }
+            ]
+          },
+          {
+            name: 'Packages',
+            short_name: 'Packages',
+            description: 'Browse and download packages',
+            url: '/packages',
+            icons: [
+              {
+                src: '/pwa-192x192.png',
+                sizes: '192x192',
+                type: 'image/png',
+              }
+            ]
+          }
+        ],
+        share_target: {
+          action: '/share',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'name',
+            text: 'description',
+            url: 'link',
+          }
+        }
       },
       workbox: {
         cleanupOutdatedCaches: true,

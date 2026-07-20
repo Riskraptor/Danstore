@@ -38,10 +38,10 @@ const Header = () => {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur-sm">
-      <div className="container flex h-14 items-center justify-between">
-        <Link to="/" className="flex items-center gap-2.5 cursor-pointer group">
+      <div className="container flex h-14 items-center justify-between mobile-header">
+        <Link to="/" className="flex items-center gap-2 cursor-pointer group touchable no-tap-zoom">
           <img src="/pwa-192x192.png" alt="DanStore Logo" className="h-8 w-8 rounded-lg shadow-md group-hover:shadow-glow transition-shadow" />
-          <div>
+          <div className="hidden sm:block">
             <h1 className="text-sm font-bold flex items-center gap-1.5">
               DanStore
               <Zap className="h-3 w-3 text-accent" />
@@ -50,8 +50,8 @@ const Header = () => {
           </div>
         </Link>
 
-        <div className="flex items-center gap-3">
-          <nav className="flex items-center gap-0.5 rounded-lg bg-muted/50 p-1 border border-border/50">
+        <div className="flex items-center gap-2">
+          <nav className="flex items-center gap-0.5 rounded-lg bg-muted/50 p-1 border border-border/50 mobile-nav">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               // Active logic: exact match for root, startsWith for others
@@ -63,13 +63,13 @@ const Header = () => {
                 <Link
                   key={tab.id}
                   to={tab.path}
-                  className={`relative flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all ${isActive
+                  className={`relative flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all touch-target ${isActive
                     ? 'bg-gradient-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                     }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{tab.label}</span>
+                  <Icon className="h-4 w-4" />
+                  <span className="hidden md:inline">{tab.label}</span>
                 </Link>
               );
             })}
@@ -79,15 +79,16 @@ const Header = () => {
           <div className="relative" ref={themeRef}>
             <button
               onClick={() => setShowThemeDropdown(!showThemeDropdown)}
-              className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-border bg-card hover:bg-muted/50 transition-colors text-sm"
+              className="flex items-center justify-center gap-1 h-9 px-2 rounded-lg border border-border bg-card hover:bg-muted/50 transition-colors touch-target no-tap-zoom"
               title="Change theme"
+              aria-label="Change theme"
             >
               {resolvedTheme === 'dark' ? (
                 <Moon className="h-4 w-4 text-primary" />
               ) : (
                 <Sun className="h-4 w-4 text-warning" />
               )}
-              <ChevronDown className={`h-3 w-3 opacity-50 transition-transform ${showThemeDropdown ? 'rotate-180' : ''}`} />
+              <span className="hidden md:inline text-sm">Theme</span>
             </button>
 
             {showThemeDropdown && (
@@ -98,7 +99,7 @@ const Header = () => {
                     <button
                       key={option.id}
                       onClick={() => { setTheme(option.id); setShowThemeDropdown(false); }}
-                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${theme === option.id ? 'bg-primary/10 text-primary' : ''}`}
+                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50 transition-colors touch-target ${theme === option.id ? 'bg-primary/10 text-primary' : ''}`}
                     >
                       <Icon className="h-3.5 w-3.5" />
                       {option.label}

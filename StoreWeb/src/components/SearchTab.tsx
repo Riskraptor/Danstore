@@ -7,6 +7,8 @@ import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, getApiError, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
+import { SkeletonSearchResults, InlineLoading } from './ui/SkeletonSearchResults';
+import { EmptyState } from './ui/EmptyStates';
 
 interface SearchTabProps {
   onViewProduct: (productId: string) => void;
@@ -143,41 +145,31 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
 
       {/* Results */}
       {debouncedQuery && (
-        <div className="mt-8">
-          {isLoading && <div className="text-center py-8"><Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" /></div>}
-
+        <div className="mt-8 mobile-tab-content">
+          {isLoading && <SkeletonSearchResults count={8} />}
 
           {error && (() => {
             const apiErr = getApiError(error);
             return (
-            <div className="text-center py-8 text-destructive animate-fade-in">
-              {apiErr.status === 429 ? (
-                <>
-                  <p className="font-semibold text-lg">Rate Limit Reached 🛑</p>
+              <EmptyState
+                type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+                description={apiErr.status === 429 ? (
                   <div className="mt-1 opacity-80">
                     <RateLimitTimer
                       initialSeconds={apiErr.retryAfter ?? 60}
                       label="Please wait"
                     />
                   </div>
-                </>
-              ) : (
-                <>
-                  <p className="font-semibold text-lg mb-1">Search Failed</p>
-                  <p className="text-sm opacity-90">
-                    {apiErr.message
-                      || apiErr.error
-                      || 'An unknown error occurred. Please check your connection.'}
-                  </p>
-                </>
-              )}
-            </div>
+                ) : apiErr.message || apiErr.error || 'An unknown error occurred. Please check your connection.'}
+                onRetry={() => refetch()}
+                retryText="Try Again"
+              />
             );
           })()}
           {data?.results && data.results.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
               {data.results.map((product: SearchResult) => (
-                <div key={product.productId} className="group rounded-xl border border-border bg-card p-2 hover:border-primary/50 transition-all hover:shadow-lg hover:-translate-y-1 flex flex-col">
+                <div key={product.productId} className="group rounded-xl border border-border bg-card p-2 hover:border-primary/50 transition-all hover:shadow-lg hover:-translate-y-1 flex flex-col touchable no-tap-zoom">
                   <div className="aspect-square rounded-lg bg-muted/50 overflow-hidden mb-3 relative p-2">
                     {product.thumbnail ? (
                       <img
@@ -213,14 +205,14 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <Button
                       onClick={() => onViewProduct(product.productId)}
-                      className="h-8 text-xs bg-background hover:bg-accent border border-input"
+                      className="h-9 text-xs bg-background hover:bg-accent border border-input touch-target"
                       variant="ghost"
                     >
                       Details
                     </Button>
                     <Button
                       onClick={() => onViewPackages(product.productId)}
-                      className="h-8 text-xs bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+                      className="h-9 text-xs bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary touch-target"
                       variant="ghost"
                     >
                       Get
@@ -230,10 +222,12 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
               ))}
             </div>
           ) : debouncedQuery ? (
-            <div className="text-center py-12">
-              <Package className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
-              <p className="text-sm text-muted-foreground">No results found for "{debouncedQuery}"</p>
-            </div>
+            <EmptyState 
+              type="search" 
+              description={`No results found for "${debouncedQuery}"`}
+              actionText="Try Different Search"
+              onAction={() => setQuery('')}
+            />
           ) : null}
         </div>
       )}

@@ -7,6 +7,8 @@ import { copyToClipboard } from '@/lib/utils';
 import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 import { RateLimitTimer } from './RateLimitTimer';
+import { SkeletonProductDetail } from './ui/SkeletonSearchResults';
+import { EmptyState } from './ui/EmptyStates';
 
 interface QueryTabProps {
   onViewPackages: (productId: string, type?: string) => void;
@@ -76,7 +78,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
       </div>
 
       {/* Form */}
-      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4 mobile-form">
         {/* Dropdowns Row */}
         <div className="grid grid-cols-2 gap-3">
           {/* ID Type Dropdown */}
@@ -153,7 +155,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
         </div>
 
         {/* Submit Button */}
-        <Button type="submit" variant="gradient" size="lg" className="w-full" disabled={isPending || !productId.trim()}>
+        <Button type="submit" variant="gradient" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !productId.trim()}>
           {isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -171,49 +173,38 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
       {/* Loading */}
       {isPending && (
-        <div className="text-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" />
-          <p className="text-sm text-muted-foreground mt-3">Looking up product...</p>
+        <div className="mobile-tab-content">
+          <SkeletonProductDetail />
         </div>
       )}
 
       {/* Error - Detailed message from API */}
       {error && (
-        <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm space-y-2">
-          {(error as any)?.response?.status === 429 ? (
-            <>
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <div className="p-2 rounded-full bg-destructive/20">
-                  <Server className="h-5 w-5 text-destructive" />
-                </div>
-              </div>
-              <p className="text-destructive font-semibold text-base mb-1">Rate Limit Reached</p>
+        <EmptyState
+          type={(error as any)?.response?.status === 429 ? 'rateLimit' : 'error'}
+          description={(
+            (error as any)?.response?.status === 429 ? (
               <div className="mt-2 text-muted-foreground text-xs">
                 <RateLimitTimer
                   initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
                   label="Limit resets in"
                 />
               </div>
-            </>
-          ) : (
-            <>
-              <p className="text-destructive font-medium">
-                {(error as any)?.response?.data?.message
-                  || (error as any)?.response?.data?.error
-                  || (error as any)?.message
-                  || 'Failed to find product'}
-              </p>
-              <p className="text-destructive/70 text-xs">
-                {selectedEnv !== 'Production' && 'Try switching to Production environment, or '}
-              </p>
-            </>
+            ) : (
+              (error as any)?.response?.data?.message
+                || (error as any)?.response?.data?.error
+                || (error as any)?.message
+                || 'Failed to find product'
+            )
           )}
-        </div>
+          onRetry={() => reset()}
+          retryText="Try Again"
+        />
       )}
 
       {/* Result */}
       {data && data.found && (
-        <div className="max-w-2xl mx-auto animate-fade-in-up mt-12 mb-20">
+        <div className="max-w-2xl mx-auto animate-fade-in-up mt-8 mb-16 mobile-tab-content">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             {data.heroImage && (
               <div className="h-40 relative overflow-hidden">
@@ -278,11 +269,11 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
               {/* Action Buttons */}
               <div className="flex gap-3 mt-6">
-                <Button variant="gradient" className="flex-1" onClick={() => onViewPackages(data.productId, selectedType)}>
+                <Button variant="gradient" className="flex-1 touch-target no-tap-zoom" onClick={() => onViewPackages(data.productId, selectedType)}>
                   <Package className="h-4 w-4 mr-2" />
                   View Packages
                 </Button>
-                <Button variant="outline" asChild>
+                <Button variant="outline" asChild className="touch-target no-tap-zoom">
                   <a href={`https://www.microsoft.com/store/apps/${data.productId}`} target="_blank" rel="noopener noreferrer">
                     <ExternalLink className="h-4 w-4 mr-2" />
                     Open Store
@@ -320,11 +311,12 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
       {/* Not Found */}
       {data && !data.found && (
-        <div className="max-w-xl mx-auto rounded-xl border border-border bg-card p-8 text-center">
-          <Package className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
-          <p className="font-medium mb-1">Product Not Found</p>
-          <p className="text-sm text-muted-foreground">No product found with ID: {productId}</p>
-        </div>
+        <EmptyState 
+          type="query" 
+          description={`No product found with ID: ${productId}`}
+          actionText="Try Again"
+          onAction={() => mutate({ id: productId.trim(), type: selectedType, environment: selectedEnv })}
+        />
       )}
     </div>
   );

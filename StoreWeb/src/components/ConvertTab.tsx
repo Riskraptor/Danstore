@@ -8,6 +8,8 @@ import { useConvertMutation } from '@/hooks/useStoreApi';
 import { ID_TYPES, type IdType } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 import { copyToClipboard } from '@/lib/utils';
+import { SkeletonConvertResults } from './ui/SkeletonSearchResults';
+import { EmptyState } from './ui/EmptyStates';
 
 const ConvertTab = () => {
   const { session, updateTab } = useSession();
@@ -64,7 +66,7 @@ const ConvertTab = () => {
       </div>
 
       {/* Form */}
-      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4 mobile-form">
         {/* Type Selector */}
         <div className="relative" ref={dropdownRef}>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">Input Type</label>
@@ -106,7 +108,7 @@ const ConvertTab = () => {
         </div>
 
         {/* Submit */}
-        <Button type="submit" variant="gradient" size="lg" className="w-full" disabled={isPending || !inputId.trim()}>
+        <Button type="submit" variant="gradient" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !inputId.trim()}>
           {isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -122,26 +124,33 @@ const ConvertTab = () => {
         </Button>
       </form>
 
+      {/* Loading */}
+      {isPending && (
+        <div className="mobile-tab-content">
+          <SkeletonConvertResults />
+        </div>
+      )}
+
       {/* Error */}
       {error && (
-        <div className="max-w-xl mx-auto rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-sm">
-          {(error as any)?.response?.status === 429 ? (
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-destructive font-semibold">Rate Limit Reached 🛑</span>
+        <EmptyState
+          type={(error as any)?.response?.status === 429 ? 'rateLimit' : 'error'}
+          description={(
+            (error as any)?.response?.status === 429 ? (
               <RateLimitTimer
                 initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
-                className="text-destructive/80 text-xs"
+                className="text-destructive/80 text-xs justify-center"
               />
-            </div>
-          ) : (
-            <p className="text-destructive">Failed to convert. Check your input and try again.</p>
+            ) : 'Failed to convert. Check your input and try again.'
           )}
-        </div>
+          onRetry={() => reset()}
+          retryText="Try Again"
+        />
       )}
 
       {/* Results */}
       {data && (
-        <div className="max-w-2xl mx-auto rounded-xl border border-border bg-card overflow-hidden animate-scale-in mt-8 shadow-lg">
+        <div className="max-w-2xl mx-auto rounded-xl border border-border bg-card overflow-hidden animate-scale-in mt-8 shadow-lg mobile-tab-content mobile-scroll">
           <div className="bg-muted/50 px-6 py-4 border-b border-border flex items-center justify-between">
             <h3 className="font-semibold flex items-center gap-2">
               <Check className="h-4 w-4 text-green-500" />

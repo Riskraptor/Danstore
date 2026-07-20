@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server } from 'lucide-react';
 import { SkeletonPackage } from './ui/SkeletonPackage';
+import { SkeletonPackageTable } from './ui/SkeletonSearchResults';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { toast } from 'sonner';
@@ -8,6 +9,7 @@ import { usePackagesMutation } from '@/hooks/useStoreApi';
 import { ID_TYPES, ENVIRONMENTS, type IdType, type Environment, type Package as PackageType } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 import { RateLimitTimer } from './RateLimitTimer';
+import { EmptyState, FullPageLoading } from './ui/EmptyStates';
 
 
 interface PackagesTabProps {
@@ -156,7 +158,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
       {/* Main Content */}
       <div className="space-y-6">
         {/* Form */}
-        <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+        <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4 mobile-form">
           {/* Type Selector */}
           <div className="relative" ref={typeRef}>
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">Type</label>
@@ -236,7 +238,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             type="submit"
             variant="gradient"
             size="lg"
-            className="w-full"
+            className="w-full touch-target no-tap-zoom"
             disabled={isPending || !inputId.trim()}
           >
             {isPending ? (
@@ -255,38 +257,33 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
         {/* Loading Skeleton */}
         {isPending && (
-          <div className="max-w-4xl mx-auto">
-            <SkeletonPackage />
+          <div className="max-w-4xl mx-auto mobile-tab-content">
+            <SkeletonPackageTable rows={5} />
           </div>
         )}
 
         {/* Error - Show detailed message from API */}
         {error && (
-          <div className="max-w-xl mx-auto rounded-xl border border-destructive/30 bg-destructive/10 p-5 text-center animate-scale-in">
-            {(error as any)?.response?.status === 429 ? (
-              <>
-                <div className="flex items-center justify-center gap-2 mb-2">
-                  <div className="p-2 rounded-full bg-destructive/20">
-                    <Server className="h-5 w-5 text-destructive" />
-                  </div>
-                </div>
-                <p className="text-destructive font-semibold text-base mb-1">Rate Limit Reached</p>
+          <EmptyState
+            type={(error as any)?.response?.status === 429 ? 'rateLimit' : 'error'}
+            description={(
+              (error as any)?.response?.status === 429 ? (
                 <div className="mt-2 text-muted-foreground text-xs">
                   <RateLimitTimer
                     initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
                     label="Limit resets in"
                   />
                 </div>
-              </>
-            ) : (
-              <p className="text-destructive font-medium">
-                {(error as any)?.response?.data?.message
+              ) : (
+                (error as any)?.response?.data?.message
                   || (error as any)?.response?.data?.error
                   || (error as any)?.message
-                  || 'Failed to fetch packages. Check your input and try again.'}
-              </p>
+                  || 'Failed to fetch packages. Check your input and try again.'
+              )
             )}
-          </div>
+            onRetry={() => reset()}
+            retryText="Try Again"
+          />
         )}
 
         {/* Results */}
@@ -379,7 +376,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             </div>
 
             {filteredPackages && filteredPackages.length > 0 ? (
-              <div className="rounded-xl border border-border bg-card overflow-hidden">
+              <div className="rounded-xl border border-border bg-card overflow-hidden mobile-scroll">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="border-b border-border bg-muted/30">
@@ -425,7 +422,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                           <td className="px-4 py-2.5">
                             {pkg.url && (
                               <div className="flex items-center justify-end gap-1.5">
-                                <Button variant="gradient" size="sm" asChild className="h-7 px-2.5 text-xs">
+                                <Button variant="gradient" size="sm" asChild className="h-8 px-3 text-xs touch-target no-tap-zoom">
                                   <a href={pkg.url} download>
                                     <Download className="h-3 w-3" />
                                     Download
@@ -435,7 +432,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                                   variant="ghost"
                                   size="icon-sm"
                                   onClick={() => copyUrl(pkg.url!, pkg.name)}
-                                  className="h-7 w-7"
+                                  className="h-8 w-8 touch-target no-tap-zoom"
                                 >
                                   {copiedUrl === pkg.name ? (
                                     <Check className="h-3 w-3 text-success" />
@@ -453,10 +450,11 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-border bg-card p-8 text-center">
-                <Package className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
-                <p className="text-sm text-muted-foreground">No packages available</p>
-              </div>
+              <EmptyState 
+                type="packages" 
+                actionText="Try Again"
+                onAction={() => mutate({ id: inputId, type: selectedType, environment: selectedEnv })}
+              />
             )}
           </div>
         )}

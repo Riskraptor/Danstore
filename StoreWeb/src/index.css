@@ -231,6 +231,149 @@
   50% { opacity: 0.6; }
 }
 
+/* ========== MOBILE LAYOUT ENHANCEMENTS ========== */
+@layer utilities {
+  /* Mobile-specific touch targets */
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  
+  .touch-target-lg {
+    min-height: 48px;
+    min-width: 48px;
+  }
+  
+  /* Mobile input improvements */
+  .mobile-input {
+    @apply text-base py-3;
+  }
+  
+  /* Mobile button improvements */
+  .mobile-btn {
+    @apply px-4 py-3 text-base;
+  }
+  
+  /* Prevent double tap zoom on buttons */
+  .no-tap-zoom {
+    touch-action: manipulation;
+  }
+  
+  /* Mobile card spacing */
+  .mobile-card {
+    @apply p-4 space-y-3;
+  }
+  
+  /* Mobile grid adjustments */
+  .mobile-grid-2 {
+    @apply grid-cols-2 gap-2;
+  }
+  
+  .mobile-grid-1 {
+    @apply grid-cols-1 gap-3;
+  }
+  
+  /* Mobile form improvements */
+  .mobile-form {
+    @apply space-y-4;
+  }
+  
+  /* Mobile text scaling */
+  .mobile-text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* Mobile-specific styles */
+@media (max-width: 767px) {
+  /* Adjust container padding on mobile */
+  .container {
+    @apply px-3;
+  }
+  
+  /* Mobile header adjustments */
+  .mobile-header {
+    @apply py-3 px-2;
+  }
+  
+  /* Mobile navigation improvements */
+  .mobile-nav {
+    @apply gap-1;
+  }
+  
+  /* Mobile tab content */
+  .mobile-tab-content {
+    @apply -mx-3 px-3;
+  }
+  
+  /* Ensure touch targets for interactive elements */
+  button,
+  [role="button"],
+  .touchable {
+    @apply min-h-[44px] min-w-[44px];
+  }
+  
+  /* Mobile form input improvements */
+  input,
+  select,
+  textarea {
+    @apply text-base;
+  }
+  
+  /* Mobile dropdown improvements */
+  .dropdown-menu {
+    @apply min-w-full;
+  }
+  
+  /* Mobile modal dialog improvements */
+  .dialog-content {
+    @apply w-[calc(100%-2rem)] max-w-lg;
+  }
+  
+  /* Mobile toast/notification improvements */
+  .toast {
+    @apply mx-2;
+  }
+  
+  /* Mobile tooltip positioning */
+  .tooltip-content {
+    @apply max-w-xs text-sm;
+  }
+  
+  /* Prevent horizontal overflow */
+  html, body {
+    overflow-x: hidden;
+  }
+  
+  /* Better mobile scrolling */
+  .mobile-scroll {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  
+  .mobile-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Tablet styles (768px - 1023px) */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .tablet-grid {
+    @apply grid-cols-3;
+  }
+  
+  .tablet-form {
+    @apply max-w-md;
+  }
+}
+
+/* Small desktop (1024px - 1279px) */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .sm-desktop-grid {
+    @apply grid-cols-4;
+  }
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
