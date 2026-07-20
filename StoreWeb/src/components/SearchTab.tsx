@@ -5,7 +5,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
-import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
+import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, getApiError, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
 
 interface SearchTabProps {
@@ -47,10 +47,12 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   // Use packageFamily as the device filter (no separate family param)
   const { data, isLoading, error, refetch } = useSearch(debouncedQuery, selectedEnv, selectedPackageFamily);
 
-  // Save to session when filters change
+  // Save to session when filters change.
+  // `updateTab` is memoized with useCallback in SessionContext, so it's safe
+  // in the dependency array.
   useEffect(() => {
     updateTab('search', { query, selectedEnv, selectedPackageFamily });
-  }, [query, selectedEnv, selectedPackageFamily]);
+  }, [query, selectedEnv, selectedPackageFamily, updateTab]);
 
 
 
@@ -145,14 +147,16 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
           {isLoading && <div className="text-center py-8"><Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" /></div>}
 
 
-          {error && (
+          {error && (() => {
+            const apiErr = getApiError(error);
+            return (
             <div className="text-center py-8 text-destructive animate-fade-in">
-              {(error as any)?.response?.status === 429 ? (
+              {apiErr.status === 429 ? (
                 <>
                   <p className="font-semibold text-lg">Rate Limit Reached 🛑</p>
                   <div className="mt-1 opacity-80">
                     <RateLimitTimer
-                      initialSeconds={(error as any)?.response?.data?.retryAfter || 60}
+                      initialSeconds={apiErr.retryAfter ?? 60}
                       label="Please wait"
                     />
                   </div>
@@ -161,15 +165,15 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                 <>
                   <p className="font-semibold text-lg mb-1">Search Failed</p>
                   <p className="text-sm opacity-90">
-                    {(error as any)?.response?.data?.message
-                      || (error as any)?.response?.data?.error
-                      || (error as any)?.message
+                    {apiErr.message
+                      || apiErr.error
                       || 'An unknown error occurred. Please check your connection.'}
                   </p>
                 </>
               )}
             </div>
-          )}
+            );
+          })()}
           {data?.results && data.results.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
               {data.results.map((product: SearchResult) => (

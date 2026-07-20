@@ -14,15 +14,45 @@ const api = axios.create({
   timeout: 60000,
 });
 
+// ============================================
+// Error helpers
+// ============================================
+
+export interface ApiErrorShape {
+  message?: string;
+  error?: string;
+  retryAfter?: number;
+  status?: number;
+}
+
+/**
+ * Extracts a typed error description from an unknown thrown value.
+ * Use this instead of `(error as any)?.response?...` throughout the UI.
+ */
+export const getApiError = (err: unknown): ApiErrorShape => {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: string; error?: string; retryAfter?: number } | undefined;
+    return {
+      status: err.response?.status,
+      message: data?.message ?? err.message,
+      error: data?.error,
+      retryAfter: data?.retryAfter,
+    };
+  }
+  if (err instanceof Error) {
+    return { message: err.message };
+  }
+  return { message: 'Unknown error' };
+};
+
 // Global Error Handler
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 429) {
-      // Import toast dynamically or use a custom event if strictly avoiding UI deps in service
-      // asking window to dispatch event for app-level handling
+    if (axios.isAxiosError(error) && error.response?.status === 429) {
+      const data = error.response.data as { retryAfter?: number } | undefined;
       window.dispatchEvent(new CustomEvent('rate-limit-reached', {
-        detail: { retryAfter: error.response.data?.retryAfter || 60 }
+        detail: { retryAfter: data?.retryAfter ?? 60 }
       }));
     }
     return Promise.reject(error);

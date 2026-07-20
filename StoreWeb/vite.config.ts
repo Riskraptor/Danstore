@@ -1,22 +1,32 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from 'vite-plugin-pwa';
 import path from "path";
 
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  // Load env from .env / .env.local / .env.<mode>.local etc.
+  const env = loadEnv(mode, process.cwd(), '');
+
+  // Backend URL (defaults to deployed Render instance for convenience).
+  const proxyTarget = env.VITE_DEV_PROXY_TARGET || 'https://danstore-218d.onrender.com';
+
+  // Shared secret MUST come from the developer's local env; never ship it.
+  // If absent during dev, the proxy will still work (backend will 403),
+  // and the developer is expected to set VITE_DEV_API_SECRET in a local .env.
+  const devSecret = env.VITE_DEV_API_SECRET || '';
+
+  return {
   server: {
     host: "::",
-    port: 8080,
+    port: 5173,
     proxy: {
       '/api': {
-        target: 'https://danstore-218d.onrender.com',
+        target: proxyTarget,
         changeOrigin: true,
-        secure: false, // In case of SSL issues with temp URL
-        headers: {
-          'X-DanStore-Secret': 'DanStore_Secure_Token_2026_X9Z'
-        }
+        secure: true,
+        headers: devSecret ? { 'X-DanStore-Secret': devSecret } : {},
       }
     }
   },
@@ -84,4 +94,5 @@ export default defineConfig(({ mode }) => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-}));
+  };
+});

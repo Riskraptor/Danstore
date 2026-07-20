@@ -48,7 +48,9 @@ export const useKeyboardShortcuts = (
         // Don't trigger shortcuts when typing in inputs (except Ctrl+K)
         if (isInputField) return;
 
-        // Navigation shortcuts
+        // Navigation shortcuts.
+        // NOTE: We intentionally do NOT bind Ctrl+C — it is reserved for Copy
+        // and stealing it confuses users even when no selection is active.
         if (event.ctrlKey || event.metaKey) {
             switch (event.key) {
                 case 'p':
@@ -59,13 +61,7 @@ export const useKeyboardShortcuts = (
                     event.preventDefault();
                     onNavigate?.('/query');
                     break;
-                case 'c':
-                    // Only if not in selection mode
-                    if (!window.getSelection()?.toString()) {
-                        event.preventDefault();
-                        onNavigate?.('/convert');
-                    }
-                    break;
+                // Convert tab is reachable via Ctrl+K command palette.
             }
         }
 
@@ -110,7 +106,6 @@ export const SHORTCUT_DESCRIPTIONS = [
     { keys: ['Ctrl', 'K'], description: 'Open command palette' },
     { keys: ['Ctrl', 'P'], description: 'Go to Packages' },
     { keys: ['Ctrl', 'Q'], description: 'Go to Query' },
-    { keys: ['Ctrl', 'C'], description: 'Go to Convert (when not selecting)' },
     { keys: ['/'], description: 'Focus search' },
     { keys: ['Esc'], description: 'Unfocus / Close' },
 ];

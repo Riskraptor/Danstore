@@ -1,47 +1,76 @@
 import axios from 'axios';
 
+// Catch-all proxy. Defers all real logic to api/index.js to avoid drift.
+// Kept here only because Vercel's filesystem router otherwise misses
+// nested paths under /api/* that don't have their own handler.
+
+const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
+const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
+
+const ALLOWED_HOSTS = [
+    'danstore-ms.vercel.app',
+    'localhost',
+    '127.0.0.1',
+];
+
+function isHostAllowed(value) {
+    if (!value) return false;
+    try {
+        const url = new URL(value);
+        // Strict hostname matching only - exact match or subdomain
+        return ALLOWED_HOSTS.some(d => url.hostname === d || url.hostname.endsWith('.' + d));
+    } catch {
+        // SECURITY: If we can't parse as URL, it's NOT allowed (no loose string matching)
+        return false;
+    }
+}
+
 export default async function handler(req, res) {
-    // 1. Get the path from the filename wildcard [...path]
-    const { path, ...queryParams } = req.query; // SEPARATE path from other params
-    const pathString = Array.isArray(path) ? path.join('/') : path;
+    if (!SHARED_SECRET) {
+        return res.status(500).json({
+            error: 'Server Misconfigured',
+            message: 'DANSTORE_API_SECRET is not set on the proxy.',
+        });
+    }
 
-    // 2. Define Backend URL
-    const backendBase = (process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com') + '/api';
-    const targetUrl = `${backendBase}/${pathString}`;
+    const { path, ...queryParams } = req.query;
+    const pathString = Array.isArray(path) ? path.join('/') : (path || '');
 
-    // 3. Define the Shared Secret
-    const SHARED_SECRET = 'DanStore_Secure_Token_2026_X9Z';
+    const referer = req.headers['referer'] || '';
+    const origin = req.headers['origin'] || '';
+    if (!(isHostAllowed(referer) || isHostAllowed(origin))) {
+        return res.status(403).json({ error: 'Forbidden', message: 'Invalid Origin/Referer' });
+    }
+
+    const targetUrl = `${BACKEND_HOST}/api/${pathString}`;
 
     try {
         const response = await axios({
             method: req.method,
             url: targetUrl,
             headers: {
-                ...req.headers,
-                host: new URL(backendBase).host,
                 'x-danstore-secret': SHARED_SECRET,
-                // Mimic a browser to avoid bot blocks
-                'User-Agent': req.headers['user-agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DanStore-Proxy/1.0',
-                'Origin': 'https://danstore-ms.vercel.app' // Explicitly set origin
+                'user-agent': req.headers['user-agent'] || 'DanStore-Proxy/2.0',
+                'accept': req.headers['accept'] || 'application/json',
+                'origin': 'https://danstore-ms.vercel.app',
             },
+            params: queryParams,
             data: req.body,
-            params: queryParams, // Send CLEANED params (no 'path')
+            timeout: 60000,
             validateStatus: () => true,
+            responseType: 'arraybuffer',
         });
 
-        // 4. Debug Headers (Temporary: Check these in Network Tab)
-        res.setHeader('X-DanStore-Debug-Status', response.status);
-        res.setHeader('X-DanStore-Debug-Url', targetUrl);
+        res.status(response.status);
+        const contentType = response.headers?.['content-type'];
+        if (contentType) res.setHeader('content-type', contentType);
+        const cacheControl = response.headers?.['cache-control'];
+        if (cacheControl) res.setHeader('cache-control', cacheControl);
 
-        // 5. Forward Response
-        Object.entries(response.headers).forEach(([key, value]) => {
-            res.setHeader(key, value);
-        });
-
-        res.status(response.status).send(response.data);
-
+        res.send(Buffer.from(response.data));
     } catch (error) {
+        // SECURITY: Don't leak error details that might contain sensitive information
         console.error('Proxy Error:', error.message);
-        res.status(502).json({ error: 'Bad Gateway', details: error.message });
+        res.status(502).json({ error: 'Bad Gateway', message: 'An error occurred while processing your request' });
     }
 }

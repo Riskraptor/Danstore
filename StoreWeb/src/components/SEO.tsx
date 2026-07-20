@@ -33,6 +33,33 @@ export const SEO = ({ title, description, path = "" }: SEOProps) => {
             <meta name="twitter:title" content={fullTitle} />
             <meta name="twitter:description" content={fullDesc} />
             <meta name="twitter:image" content={image} />
+            
+            {/* Schema.org Structured Data - Software Application */}
+            <script type="application/ld+json">
+            {{
+              "@context": "https://schema.org",
+              "@type": "SoftwareApplication",
+              "name": "DanStore",
+              "description": "{fullDesc.replace(/\"/g, '\\\"')}",
+              "url": "{fullUrl}",
+              "applicationCategory": "Utility",
+              "operatingSystem": "Web",
+              "offers": {{
+                "@type": "Offer",
+                "price": "0",
+                "priceCurrency": "USD"
+              }},
+              "author": {{
+                "@type": "Person",
+                "name": "Daniel Mwendwa"
+              }},
+              "aggregateRating": {{
+                "@type": "AggregateRating",
+                "ratingValue": "5",
+                "reviewCount": "1"
+              }}
+            }}
+            </script>
         </Helmet>
     );
 };

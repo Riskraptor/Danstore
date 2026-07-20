@@ -12,7 +12,8 @@
     <PackageProjectUrl>https://github.com/StoreDev/StoreLib</PackageProjectUrl>
     <RepositoryUrl>https://github.com/StoreDev/StoreLib</RepositoryUrl>
     <PackageLicenseExpression></PackageLicenseExpression>
-    <LangVersion>8.0</LangVersion>
+    <LangVersion>latest</LangVersion>
+    <Nullable>annotations</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,7 +35,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+
+    <!-- Resilience: Polly v8 + Microsoft.Extensions.Http.Resilience wraps the
+         standard retry / circuit-breaker / timeout / hedging pipeline. -->
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.1.0" />
+
+    <!-- OpenTelemetry: tracing + metrics. The exporter is plugged in by the
+         host (StoreAPI). StoreLib only emits activities via its ActivitySource. -->
+    <PackageReference Include="OpenTelemetry.Api" Version="1.17.0" />
+
+    <!-- Structured logging interface for the resilience events. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.10" />
   </ItemGroup>
 
 </Project>

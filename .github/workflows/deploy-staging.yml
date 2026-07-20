@@ -4,17 +4,13 @@ on:
   push:
     branches: [develop, staging]
   pull_request:
-    branches: [main]
+    branches: [main, master]
 
 jobs:
-  deploy-staging:
+  verify:
     runs-on: ubuntu-latest
-    # Note: Create a 'staging' environment in GitHub repo settings if you want environment protection
-    #environment: staging
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,11 +23,27 @@ jobs:
         working-directory: StoreWeb
         run: npm ci
 
+      - name: Lint
+        working-directory: StoreWeb
+        run: npm run lint
+
+      - name: Type check
+        working-directory: StoreWeb
+        run: npx tsc -b --pretty
+
       - name: Build for staging
         working-directory: StoreWeb
         env:
           VITE_ENVIRONMENT: staging
         run: npm run build
+
+  deploy-staging:
+    needs: verify
+    runs-on: ubuntu-latest
+    # Only deploy on push to develop/staging — PRs from forks can't access secrets.
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Deploy to Vercel Preview
         uses: amondnet/vercel-action@v25
@@ -40,4 +52,3 @@ jobs:
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
           vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
           working-directory: StoreWeb
-          vercel-args: '--prebuilt'

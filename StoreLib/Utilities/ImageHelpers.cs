@@ -50,21 +50,28 @@ namespace StoreLib.Utilities
             string hasheduri = HashHelpers.GetHashString(ImageUri.ToString()); //Each uri will be hashed, the hashed output will be used as the filename for the local cached image. This is to prevent any collision. 
             if (OverwriteCache | !File.Exists($"{CachePath}\\{hasheduri}"))
             {
-                HttpClient ImageClient = new HttpClient();
+                // Reuse the process-wide HttpClient instead of creating a new one per call.
+                var ImageClient = StoreLib.Services.MSHttpClient.Shared;
                 using(var response = await ImageClient.GetAsync(ImageUri))
                 {
                     response.EnsureSuccessStatusCode();
                     byte[] image = await response.Content.ReadAsByteArrayAsync();
-                    FileStream fs = new FileStream($"{CachePath}\\{hasheduri}", FileMode.Create);
+                    using var fs = new FileStream($"{CachePath}\\{hasheduri}", FileMode.Create);
                     await fs.WriteAsync(image, 0, image.Length);
                     return image;
                 }
             }
             else
             {
-                FileStream fs = new FileStream($"{CachePath}\\{hasheduri}", FileMode.Open);
+                using var fs = new FileStream($"{CachePath}\\{hasheduri}", FileMode.Open);
                 byte[] cachedimage = new byte[fs.Length];
-                await fs.ReadAsync(cachedimage, 0, cachedimage.Length);
+                int read = 0;
+                while (read < cachedimage.Length)
+                {
+                    int n = await fs.ReadAsync(cachedimage, read, cachedimage.Length - read);
+                    if (n == 0) break;
+                    read += n;
+                }
                 return cachedimage;
             }
         }

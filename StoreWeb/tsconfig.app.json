@@ -14,12 +14,16 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Linting */
-    "strict": false,
+    /* Strictness — incremental:
+       strict + strictNullChecks ON to catch real bugs;
+       noImplicitAny intentionally OFF for now to avoid a huge refactor
+       of `error as any` / API surface; tighten in a follow-up pass. */
+    "strict": true,
+    "strictNullChecks": true,
+    "noImplicitAny": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noImplicitAny": false,
-    "noFallthroughCasesInSwitch": false,
+    "noFallthroughCasesInSwitch": true,
 
     "baseUrl": ".",
     "paths": {

@@ -13,15 +13,44 @@ env:
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: StoreWeb/package-lock.json
+
+      - name: Install dependencies
+        working-directory: StoreWeb
+        run: npm ci
+
+      - name: Lint
+        working-directory: StoreWeb
+        run: npm run lint
+
+      - name: TypeScript check
+        working-directory: StoreWeb
+        run: npx tsc -b --pretty
+
+      - name: Build
+        working-directory: StoreWeb
+        run: npm run build
+
   deploy:
+    needs: verify
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v2
-      
+      - uses: actions/checkout@v4
+
       - name: Remove Git Metadata (Bypass Vercel Author Check)
         run: rm -rf .git
-      
+
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
 
@@ -30,8 +59,8 @@ jobs:
 
       - name: Deploy Project Artifacts to Vercel
         run: |
-          # Vercel CLI snoops on GitHub Actions environment variables. 
-          # We must aggressively delete them from this step to prevent Vercel 
+          # Vercel CLI snoops on GitHub Actions environment variables.
+          # We aggressively delete them from this step to prevent Vercel
           # from rejecting the build due to unlinked Git accounts.
           unset GITHUB_ACTIONS
           unset GITHUB_ACTOR
@@ -41,10 +70,9 @@ jobs:
           unset GITHUB_WORKFLOW
           unset GITHUB_RUN_ID
           unset GITHUB_RUN_NUMBER
-          
+
           vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
         env:
           VERCEL_FORCE_NO_GIT: '1'
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-

@@ -66,9 +66,11 @@ registerRoute(
     })
 );
 
-// Cache API responses with NetworkFirst (fresh data preferred)
+// Cache API GET responses with NetworkFirst (fresh data preferred).
+// Mutations (POST /api/packages/batch) bypass workbox by default but we
+// match explicitly for safety.
 registerRoute(
-    ({ url }) => url.pathname.startsWith('/api/'),
+    ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/'),
     new NetworkFirst({
         cacheName: 'danstore-api-v2',
         networkTimeoutSeconds: 10,

@@ -1,17 +1,25 @@
-import { useState, useEffect } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
-import PackagesTab from '@/components/PackagesTab';
-import SearchTab from '@/components/SearchTab';
-import QueryTab from '@/components/QueryTab';
-import ConvertTab from '@/components/ConvertTab';
+import { Loader2 } from 'lucide-react';
+
+// Code-split the tab components so the initial bundle is smaller.
+const SearchTab = lazy(() => import('@/components/SearchTab'));
+const PackagesTab = lazy(() => import('@/components/PackagesTab'));
+const QueryTab = lazy(() => import('@/components/QueryTab'));
+const ConvertTab = lazy(() => import('@/components/ConvertTab'));
+
+const TabFallback = () => (
+  <div className="flex items-center justify-center py-16">
+    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+  </div>
+);
 
 const Index = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
 
   // Determine active tab based on path
   const path = location.pathname;
@@ -20,8 +28,6 @@ const Index = () => {
   else if (path.startsWith('/query') || path.startsWith('/product')) activeTab = 'query';
   else if (path.startsWith('/convert')) activeTab = 'convert';
 
-  // Handle internal navigation ("View Packages" button click etc)
-  // Handle internal navigation ("View Packages" button click etc)
   const handleViewPackages = (productId: string, type: string = 'ProductId') => {
     navigate(`/packages/${productId}?type=${type}`);
   };
@@ -35,7 +41,6 @@ const Index = () => {
       case 'packages':
         return <PackagesTab initialProductId={id} />;
       case 'search':
-        // SearchTab typically handles its own internal state or URL search params
         return <SearchTab onViewProduct={handleViewProduct} onViewPackages={handleViewPackages} />;
       case 'query':
         return <QueryTab onViewPackages={handleViewPackages} initialProductId={id} />;
@@ -57,7 +62,9 @@ const Index = () => {
       <Header />
 
       <main className="flex-1 container py-8 relative">
-        {renderContent()}
+        <Suspense fallback={<TabFallback />}>
+          {renderContent()}
+        </Suspense>
       </main>
 
       <Footer />

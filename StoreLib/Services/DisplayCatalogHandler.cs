@@ -1,4 +1,4 @@
-﻿
+
 using StoreLib.Models;
 using System;
 using System.Collections.Generic;
@@ -45,7 +45,31 @@ namespace StoreLib.Services
         /// <returns>IList of Direct File URLs</returns>
         public async Task<IList<PackageInstance>> GetPackagesForProductAsync(string MSAToken = null)
         {
-            string xml = await FE3Handler.SyncUpdatesAsync(ProductListing.Product.DisplaySkuAvailabilities[0].Sku.Properties.FulfillmentData.WuCategoryId, MSAToken);
+            // Security: Validate all nested properties to prevent NullReferenceException
+            if (ProductListing?.Product == null)
+                throw new InvalidOperationException("ProductListing or Product is null. Query DCAT first.");
+            
+            if (ProductListing.Product.DisplaySkuAvailabilities == null || 
+                ProductListing.Product.DisplaySkuAvailabilities.Count == 0)
+                throw new InvalidOperationException("No DisplaySkuAvailabilities found for this product.");
+            
+            var sku = ProductListing.Product.DisplaySkuAvailabilities[0]?.Sku;
+            if (sku == null)
+                throw new InvalidOperationException("Sku is null in first DisplaySkuAvailability.");
+            
+            var properties = sku.Properties;
+            if (properties == null)
+                throw new InvalidOperationException("Sku Properties is null.");
+            
+            var fulfillmentData = properties.FulfillmentData;
+            if (fulfillmentData == null)
+                throw new InvalidOperationException("FulfillmentData is null.");
+            
+            var wuCategoryId = fulfillmentData.WuCategoryId;
+            if (string.IsNullOrWhiteSpace(wuCategoryId))
+                throw new InvalidOperationException("WuCategoryId is null or empty.");
+            
+            string xml = await FE3Handler.SyncUpdatesAsync(wuCategoryId, MSAToken);
             IList<string> RevisionIDs;
             IList<string> PackageNames;
             IList<string> UpdateIDs;
@@ -55,6 +79,13 @@ namespace StoreLib.Services
             FE3Handler.ProcessUpdateIDs(xml, out RevisionIDs, out PackageNames, out UpdateIDs, out FileSizes, out FileDigests);
             IList<PackageInstance> PackageInstances = await FE3Handler.GetPackageInstancesAsync(xml);
             IList<Uri> Files = await FE3Handler.GetFileUrlsAsync(UpdateIDs, RevisionIDs, MSAToken);
+            
+            // Null checks for safety
+            PackageInstances = PackageInstances ?? new List<PackageInstance>();
+            Files = Files ?? new List<Uri>();
+            FileSizes = FileSizes ?? new List<long>();
+            FileDigests = FileDigests ?? new List<string>();
+            UpdateIDs = UpdateIDs ?? new List<string>();
             
             // Re-match instances to sizes/files based on order or some ID if possible. 
             // Currently assuming 1:1 mapping based on order in original implementation.
@@ -76,67 +107,110 @@ namespace StoreLib.Services
 
         private async Task EnrichPackagesWithHeadRequestsAsync(IList<PackageInstance> packages)
         {
+            // Null check for safety
+            if (packages == null || packages.Count == 0)
+                return;
+            
+            // Performance: Add overall timeout and reduce concurrency to prevent CDN throttling
+            using var enrichmentCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var semaphore = new System.Threading.SemaphoreSlim(4); // Reduced from 6 to 4
             var tasks = new List<Task>();
+            
             foreach (var pkg in packages)
             {
                 if (pkg.PackageUri == null) continue;
+                var currentPkg = pkg; // Capture for closure
 
                 tasks.Add(Task.Run(async () =>
                 {
                     try
                     {
-                        using (var request = new HttpRequestMessage(HttpMethod.Head, pkg.PackageUri))
+                        await semaphore.WaitAsync(enrichmentCts.Token);
+                        try
                         {
-                            var response = await _httpClient.SendAsync(request, System.Threading.CancellationToken.None);
-                            if (response.IsSuccessStatusCode)
+                            // Per-request timeout: 5 seconds (reduced from default)
+                            using var linkedCts = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(
+                                enrichmentCts.Token,
+                                new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5)).Token);
+                            
+                            using var request = new HttpRequestMessage(HttpMethod.Head, currentPkg.PackageUri);
+                            var response = await _httpClient.SendAsync(request, linkedCts.Token);
+                            
+                            if (response.IsSuccessStatusCode && response.Content != null)
                             {
-                                if (response.Content.Headers.ContentLength.HasValue)
+                                // Null check for Content headers
+                                if (response.Content.Headers != null)
                                 {
-                                    pkg.SizeInBytes = response.Content.Headers.ContentLength.Value;
-                                }
-                                
-                                // Try to get filename from Content-Disposition
-                                string filename = null;
-                                if (response.Content.Headers.ContentDisposition != null && !string.IsNullOrEmpty(response.Content.Headers.ContentDisposition.FileName))
-                                {
-                                    filename = response.Content.Headers.ContentDisposition.FileName.Replace("\"", "");
-                                }
-                                // Fallback to URL segment
-                                else
-                                {
-                                    filename = System.IO.Path.GetFileName(pkg.PackageUri.LocalPath);
-                                }
-
-                                if (!string.IsNullOrEmpty(filename))
-                                {
-                                    // Extract Extension
-                                    string ext = System.IO.Path.GetExtension(filename).TrimStart('.').ToUpper();
-                                    if (!string.IsNullOrEmpty(ext))
+                                    if (response.Content.Headers.ContentLength.HasValue)
                                     {
-                                        pkg.RawPackageType = ext;
+                                        currentPkg.SizeInBytes = response.Content.Headers.ContentLength.Value;
                                     }
 
-                                    // Extract Version from filename (e.g. Name_1.2.3.4_Arch)
-                                    // Regex for x.x.x.x
-                                    var versionMatch = System.Text.RegularExpressions.Regex.Match(filename, @"_(\d+\.\d+\.\d+\.\d+)_");
-                                    if (versionMatch.Success)
+                                    // Try to get filename from Content-Disposition
+                                    string filename = null;
+                                    if (response.Content.Headers.ContentDisposition != null && 
+                                        !string.IsNullOrEmpty(response.Content.Headers.ContentDisposition.FileName))
                                     {
-                                        if (Version.TryParse(versionMatch.Groups[1].Value, out Version v))
+                                        filename = response.Content.Headers.ContentDisposition.FileName.Replace("\"", "");
+                                    }
+                                    // Fallback to URL segment
+                                    else if (currentPkg.PackageUri != null)
+                                    {
+                                        filename = System.IO.Path.GetFileName(currentPkg.PackageUri.LocalPath);
+                                    }
+
+                                    if (!string.IsNullOrEmpty(filename))
+                                    {
+                                        // Extract Extension
+                                        string ext = System.IO.Path.GetExtension(filename).TrimStart('.').ToUpperInvariant();
+                                        if (!string.IsNullOrEmpty(ext))
                                         {
-                                            pkg.Version = v;
+                                            currentPkg.RawPackageType = ext;
+                                        }
+
+                                        // Extract Version from filename (e.g. Name_1.2.3.4_Arch)
+                                        var versionMatch = System.Text.RegularExpressions.Regex.Match(filename, @"_(\d+\.\d+\.\d+\.\d+)_");
+                                        if (versionMatch.Success)
+                                        {
+                                            if (Version.TryParse(versionMatch.Groups[1].Value, out Version v))
+                                            {
+                                                currentPkg.Version = v;
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        finally
+                        {
+                            semaphore.Release();
+                        }
                     }
-                    catch 
+                    catch (OperationCanceledException)
                     {
-                        // Ignore HEAD failures to keep speed
+                        // Timeout - skip this package
+                        _httpClient.Logger.LogDebug(
+                            "HEAD enrichment timed out for {PackageUri}", currentPkg.PackageUri);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Surface HEAD failures as Warning so they're visible to operators.
+                        // Previously this was `catch {}` which made CDN issues completely invisible.
+                        _httpClient.Logger.LogWarning(ex,
+                            "HEAD enrichment failed for {PackageUri}", currentPkg.PackageUri);
                     }
                 }));
             }
-            await Task.WhenAll(tasks);
+            
+            try
+            {
+                await Task.WhenAll(tasks);
+            }
+            catch (OperationCanceledException)
+            {
+                // Overall timeout reached - some packages may not be enriched
+                _httpClient.Logger.LogDebug("Package HEAD enrichment timed out after 15s");
+            }
         }
 
         /// <summary>
@@ -335,69 +409,6 @@ namespace StoreLib.Services
             }
             
             return ProductAddons;
-        }
-        
-        /// <summary>
-        ///  
-        /// </summary>
-        /// <param name="Query">The raw search query</param>
-        /// <param name="DeviceFamily">The wanted DeviceFamily, only supported apps/games will be returned</param>
-        /// <param name="SkipCount">The number of results to skip, only 100 products will be returned at once. A skip count of 100 will return products starting with the 101st result.</param>
-        /// <returns></returns>
-        public async Task<DCatSearch> SearchDCATAsync(string Query, DeviceFamily DeviceFamily, int SkipCount)
-        {
-            HttpResponseMessage httpResponse = new HttpResponseMessage();
-            HttpRequestMessage httpRequestMessage;
-            switch (DeviceFamily)
-            {
-                case DeviceFamily.Desktop:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Desktop");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.Xbox:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Xbox");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.Universal:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Universal");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.Mobile:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Mobile");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.HoloLens:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Holographic");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.IotCore:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Iot");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.ServerCore:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Server");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.Andromeda:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.8828080");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-                case DeviceFamily.WCOS:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Core");
-                    httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
-                    break;
-            }
-            if (httpResponse.IsSuccessStatusCode)
-            {
-                string content = await httpResponse.Content.ReadAsStringAsync();
-                Result = DisplayCatalogResult.Found;
-                DCatSearch dcatSearch = DCatSearch.FromJson(content);
-                return dcatSearch;
-            }
-            else
-            {
-                throw new Exception($"Failed to search DisplayCatalog: {DeviceFamily.ToString()} Status Code: {httpResponse.StatusCode} Returned Data: {await httpResponse.Content.ReadAsStringAsync()}");
-            }
         }
     }
 

@@ -1,14 +1,23 @@
+User-agent: *
+Allow: /
+
+# Sitemap location
+Sitemap: https://danstore-ms.vercel.app/sitemap.xml
+
+# Crawl delay to prevent server overload
+Crawl-delay: 5
+
+# Specific bot configurations
 User-agent: Googlebot
 Allow: /
+Crawl-delay: 2
 
 User-agent: Bingbot
 Allow: /
+Crawl-delay: 2
 
 User-agent: Twitterbot
 Allow: /
 
 User-agent: facebookexternalhit
-Allow: /
-
-User-agent: *
 Allow: /

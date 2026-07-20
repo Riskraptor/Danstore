@@ -1,4 +1,4 @@
-﻿
+
 using StoreLib.Models;
 using System;
 using System.Collections.Generic;
@@ -159,8 +159,8 @@ namespace StoreLib.Services
                 }
                 catch (Exception ex)
                 {
-                    // Fallback or ignore
-                    Console.WriteLine($"Error parsing size: {ex.Message}");
+                    // Log error for visibility but continue with fallback values
+                    _httpClient.Logger.LogDebug(ex, "Error parsing package size/digest from XML");
                 }
                 FileSizes.Add(size);
                 FileDigests.Add(digest);

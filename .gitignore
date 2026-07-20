@@ -360,11 +360,26 @@ MigrationBackup/
 
 auto_save.ps1
 
+# Environment files — never commit real secrets.
+.env
+.env.local
+.env.*.local
+StoreWeb/.env
+StoreWeb/.env.local
+StoreWeb/.env.*.local
+
 # Frontend build artifacts
 /StoreWeb/dist/
 /StoreWeb/dev-dist/
 /StoreAPI/wwwroot/assets/
 /StoreAPI/wwwroot/index.html
 /StoreAPI/wwwroot/sw.js
+/StoreAPI/wwwroot/registerSW.js
 /StoreAPI/wwwroot/version.json
 /StoreAPI/publish/
+
+# Playwright
+/StoreWeb/test-results/
+/StoreWeb/playwright-report/
+/StoreWeb/blob-report/
+/StoreWeb/playwright/.cache/

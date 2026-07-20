@@ -1,73 +1,110 @@
 import axios from 'axios';
 
+// ============================================
+// Vercel Proxy -> Render Backend
+// ============================================
+// SECURITY: The shared secret is intentionally NOT defaulted.
+// Configure DANSTORE_API_SECRET in Vercel project env vars.
+
+const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
+const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
+
+const ALLOWED_HOSTS = [
+    'danstore-ms.vercel.app',
+    'localhost',
+    '127.0.0.1',
+];
+
+// Strip hop-by-hop and otherwise unsafe headers before forwarding either way.
+const STRIP_REQUEST_HEADERS = new Set([
+    'host', 'connection', 'content-length', 'cookie',
+    'x-forwarded-host', 'x-forwarded-server', 'x-real-ip',
+    'x-vercel-deployment-url', 'x-vercel-forwarded-for', 'x-vercel-id',
+    'x-vercel-ip-country', 'x-vercel-ip-city', 'x-vercel-proxied-for',
+    'x-vercel-sc-host', 'x-vercel-sc-headers',
+]);
+
+const STRIP_RESPONSE_HEADERS = new Set([
+    'transfer-encoding', 'connection', 'content-encoding',
+    'content-length', 'keep-alive',
+]);
+
+function isHostAllowed(value) {
+    if (!value) return false;
+    try {
+        const url = new URL(value);
+        // Strict hostname matching only - exact match or subdomain
+        return ALLOWED_HOSTS.some(d => url.hostname === d || url.hostname.endsWith('.' + d));
+    } catch {
+        // SECURITY: If we can't parse as URL, it's NOT allowed (no loose string matching)
+        return false;
+    }
+}
+
 export default async function handler(req, res) {
-    // POWER UPGRADE: Use environment variables for secrets
-    const backendHost = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
-    const targetUrl = backendHost + req.url;
+    if (!SHARED_SECRET) {
+        return res.status(500).json({
+            error: 'Server Misconfigured',
+            message: 'DANSTORE_API_SECRET is not set on the proxy.',
+        });
+    }
 
-    // POWER UPGRADE: No more hardcoded secrets
-    const SHARED_SECRET = process.env.DANSTORE_API_SECRET || 'DanStore_Secure_Token_2026_X9Z';
-
-    // --- SECURITY PROTECTION ---
     const referer = req.headers['referer'] || '';
     const origin = req.headers['origin'] || '';
     const mode = req.headers['sec-fetch-mode'];
-
-    // 1. Block Direct Browser Navigation (User typing URL)
-    if (mode === 'navigate') {
-        return res.status(403).send('Forbidden');
-    }
-
-    // 1b. Strict Browser Integrity Check (Sec-Fetch-Site)
     const site = req.headers['sec-fetch-site'];
-    // If site is 'cross-origin', it means another website is trying to use your API. Block it.
-    if (site === 'cross-origin' || site === 'none') {
-        return res.status(403).json({ error: 'Forbidden', reason: 'Cross-Origin Request Blocked' });
+
+    // Block direct browser navigation
+    if (mode === 'navigate') {
+        return res.status(403).json({ error: 'Forbidden', reason: 'Direct navigation blocked' });
     }
 
-    // 2. Block External Consumers (Hotlinking)
-    // Allow if Referer OR Origin contains our domain
-    const allowedDomains = ['danstore-ms.vercel.app', 'localhost', '127.0.0.1'];
-    const isAuthorized = allowedDomains.some(d => referer.includes(d) || origin.includes(d));
+    if (site === 'cross-origin') {
+        return res.status(403).json({ error: 'Forbidden', reason: 'Cross-origin request blocked' });
+    }
 
+    // Allow same-origin browser fetch (Origin or Referer matches our domains).
+    const isAuthorized = isHostAllowed(referer) || isHostAllowed(origin);
     if (!isAuthorized) {
-        // If no referer/origin is present (e.g. cURL), we block it too for safety.
         return res.status(403).json({
             error: 'Forbidden',
-            message: 'Access denied. Invalid Origin/Referer.',
-            debug_ref: referer
+            message: 'Invalid Origin/Referer',
         });
     }
-    // ---------------------------
+
+    const targetUrl = BACKEND_HOST + req.url;
+
+    // Build a clean header set: drop forbidden + replace secret/host/origin.
+    const forwardedHeaders = {};
+    for (const [key, value] of Object.entries(req.headers)) {
+        if (STRIP_REQUEST_HEADERS.has(key.toLowerCase())) continue;
+        forwardedHeaders[key] = value;
+    }
+    forwardedHeaders['x-danstore-secret'] = SHARED_SECRET;
+    forwardedHeaders['user-agent'] = req.headers['user-agent'] || 'DanStore-Proxy/2.0';
+    forwardedHeaders['origin'] = 'https://danstore-ms.vercel.app';
 
     try {
         const response = await axios({
             method: req.method,
             url: targetUrl,
-            headers: {
-                ...req.headers,
-                host: new URL(backendHost).host,
-                'x-danstore-secret': SHARED_SECRET,
-                'User-Agent': req.headers['user-agent'] || 'DanStore-Proxy',
-                'Origin': 'https://danstore-ms.vercel.app'
-            },
+            headers: forwardedHeaders,
             data: req.body,
+            timeout: 60000,
             validateStatus: () => true,
+            // Receive the body as a raw buffer so we can pass it through verbatim.
+            responseType: 'arraybuffer',
         });
 
-        // Debug Headers
-        res.setHeader('X-DanStore-Debug-Url', targetUrl);
-        res.setHeader('X-DanStore-Debug-Status', response.status);
-
-        // Forward Headers
-        Object.entries(response.headers).forEach(([key, value]) => {
+        for (const [key, value] of Object.entries(response.headers || {})) {
+            if (STRIP_RESPONSE_HEADERS.has(key.toLowerCase())) continue;
             res.setHeader(key, value);
-        });
+        }
 
-        res.status(response.status).send(response.data);
-
+        res.status(response.status).send(Buffer.from(response.data));
     } catch (error) {
+        // SECURITY: Don't leak error details that might contain sensitive information
         console.error('Proxy Error:', error.message);
-        res.status(502).json({ error: 'Bad Gateway', details: error.message, target: targetUrl });
+        res.status(502).json({ error: 'Bad Gateway', message: 'An error occurred while processing your request' });
     }
 }

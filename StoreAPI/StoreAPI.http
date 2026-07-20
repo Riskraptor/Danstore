@@ -1,6 +1,96 @@
 @StoreAPI_HostAddress = http://localhost:5120
+@Secret = test-secret-12345
 
-GET {{StoreAPI_HostAddress}}/weatherforecast/
+### ============================================
+### HEALTH CHECKS (no auth required)
+### ============================================
+
+### Liveness probe — process is alive
+GET {{StoreAPI_HostAddress}}/health/live
 Accept: application/json
 
 ###
+
+### Readiness probe — process is alive AND ready
+GET {{StoreAPI_HostAddress}}/health/ready
+Accept: application/json
+
+###
+
+### Legacy /health (backward compat)
+GET {{StoreAPI_HostAddress}}/health
+Accept: application/json
+
+### ============================================
+### AUTH NEGATIVE PATHS
+### ============================================
+
+### Missing secret -> 403
+GET {{StoreAPI_HostAddress}}/api/query?id=9WZDNCRFJ3TJ
+Accept: application/json
+
+###
+
+### Wrong secret -> 403
+GET {{StoreAPI_HostAddress}}/api/query?id=9WZDNCRFJ3TJ
+X-DanStore-Secret: wrong-secret
+Accept: application/json
+
+###
+
+### CORS preflight (OPTIONS) should succeed WITHOUT a secret header
+OPTIONS {{StoreAPI_HostAddress}}/api/packages/batch
+Origin: http://localhost:5173
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: content-type,x-danstore-secret
+
+### ============================================
+### CORE ENDPOINTS (with valid secret)
+### ============================================
+
+### Search Microsoft Store
+GET {{StoreAPI_HostAddress}}/api/search?query=helldivers
+X-DanStore-Secret: {{Secret}}
+Accept: application/json
+
+###
+
+### Query a product by id
+GET {{StoreAPI_HostAddress}}/api/query?id=9WZDNCRFJ3TJ
+X-DanStore-Secret: {{Secret}}
+Accept: application/json
+
+###
+
+### Get packages for a product
+GET {{StoreAPI_HostAddress}}/api/packages?id=9WZDNCRFJ3TJ
+X-DanStore-Secret: {{Secret}}
+Accept: application/json
+
+###
+
+### Get addons for a product
+GET {{StoreAPI_HostAddress}}/api/addons?id=9WZDNCRFJ3TJ
+X-DanStore-Secret: {{Secret}}
+Accept: application/json
+
+###
+
+### Convert a URL to a product id
+GET {{StoreAPI_HostAddress}}/api/convert?id=https://www.microsoft.com/store/productId/9WZDNCRFJ3TJ
+X-DanStore-Secret: {{Secret}}
+Accept: application/json
+
+###
+
+### Batch packages (POST — the endpoint the CORS bug was breaking)
+POST {{StoreAPI_HostAddress}}/api/packages/batch
+X-DanStore-Secret: {{Secret}}
+Content-Type: application/json
+
+{
+  "ids": ["9WZDNCRFJ3TJ", "9NBLGGH5L9T9"],
+  "environment": "Production",
+  "market": "US",
+  "lang": "en"
+}

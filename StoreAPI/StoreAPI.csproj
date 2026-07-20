@@ -4,20 +4,30 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\StoreLib\StoreLib.csproj" />
   </ItemGroup>
 
-  <Target Name="BuildFrontend" BeforeTargets="Build" Condition="'$(SkipFrontendBuild)' != 'true'">
-    <!-- Ensure Node is installed or handle error? Assumed installed. -->
-    <Exec Command="npm install" WorkingDirectory="../StoreWeb" Condition="!Exists('../StoreWeb/node_modules')" />
-    <Exec Command="npm run build" WorkingDirectory="../StoreWeb" />
-    <ItemGroup>
-      <DistFiles Include="../StoreWeb/dist/**/*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(DistFiles)" DestinationFolder="wwwroot/%(RecursiveDir)" />
-  </Target>
+  <ItemGroup>
+    <!-- OpenTelemetry: tracing, metrics, ASP.NET Core + HttpClient instrumentation. -->
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.17.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.17.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.17.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.17.0" />
+    <!-- Default exporter = console (dev). Replace with OTLP for prod via env vars. -->
+    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.17.0" />
+
+    <!-- Named HttpClient with Polly v8 resilience pipeline. -->
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.1.0" />
+  </ItemGroup>
+
+  <!--
+    Frontend build is intentionally NOT triggered from this csproj.
+    StoreWeb deploys independently via Vercel (see .github/workflows/deploy-frontend.yml).
+    The backend image only serves API endpoints + /health and does not host the SPA.
+  -->
 
 </Project>
