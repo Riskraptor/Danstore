@@ -7,8 +7,8 @@ import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, getApiError, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
-import { SkeletonSearchResults, InlineLoading } from './ui/SkeletonSearchResults';
-import { EmptyState } from './ui/EmptyStates';
+import { SkeletonSearchResults } from './ui/SkeletonSearchResults';
+import { EmptyState, InlineLoading } from './ui/EmptyStates';
 
 interface SearchTabProps {
   onViewProduct: (productId: string) => void;

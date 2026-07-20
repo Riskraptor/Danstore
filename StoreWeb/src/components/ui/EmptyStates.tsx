@@ -96,9 +96,9 @@ export const EmptyState = ({
             variant={onAction ? "outline" : "gradient"} 
             onClick={onRetry}
             className="min-w-[140px]"
-            disabled={retryAfter && retryAfter > 0}
+            disabled={retryAfter !== undefined && retryAfter > 0}
           >
-            {retryAfter && retryAfter > 0 ? `Try again in ${Math.ceil(retryAfter)}s` : retryText}
+            {retryAfter !== undefined && retryAfter > 0 ? `Try again in ${Math.ceil(retryAfter)}s` : retryText}
           </Button>
         )}
       </div>

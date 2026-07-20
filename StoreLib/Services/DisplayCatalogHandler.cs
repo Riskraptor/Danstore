@@ -189,14 +189,14 @@ namespace StoreLib.Services
                     catch (OperationCanceledException)
                     {
                         // Timeout - skip this package
-                        _httpClient.Logger.LogInformation(
+                        _httpClient.Logger.Log(LogLevel.Information,
                             "HEAD enrichment timed out for {PackageUri}", currentPkg.PackageUri);
                     }
                     catch (Exception ex)
                     {
                         // Surface HEAD failures as Warning so they're visible to operators.
                         // Previously this was `catch {}` which made CDN issues completely invisible.
-                        _httpClient.Logger.LogWarning(ex,
+                        _httpClient.Logger.Log(LogLevel.Warning, ex,
                             "HEAD enrichment failed for {PackageUri}", currentPkg.PackageUri);
                     }
                 }));
@@ -209,7 +209,7 @@ namespace StoreLib.Services
             catch (OperationCanceledException)
             {
                 // Overall timeout reached - some packages may not be enriched
-                _httpClient.Logger.LogInformation("Package HEAD enrichment timed out after 15s");
+                _httpClient.Logger.Log(LogLevel.Information, "Package HEAD enrichment timed out after 15s");
             }
         }
 
