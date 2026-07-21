@@ -5,7 +5,7 @@
     { "source": "/share/:id", "destination": "/api/share/:id" },
     { "source": "/api/share/:id", "destination": "/api/share/:id" },
     { "source": "/api/:path*", "destination": "/api/[...path]" },
-    { "source": "/((?!api/|assets/|robots.txt|manifest.webmanifest|favicon.ico|sw.js|registerSW.js|version.json|pwa-.*\\.png|apple-touch-icon\\.png|placeholder\\.svg).*)", "destination": "/index.html" }
+    { "source": "/((?!api(?:/|$)|assets/|robots.txt|manifest.webmanifest|favicon.ico|sw.js|registerSW.js|version.json|pwa-.*\\.png|apple-touch-icon\\.png|placeholder\\.svg).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
