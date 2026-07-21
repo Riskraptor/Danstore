@@ -530,26 +530,6 @@ async Task<T> CoalesceAsync<T>(string key, Func<Task<T>> factory) where T : clas
     }
 }
 
-// Coalesce with timeout support for operations that need overall timeout
-async Task<T> CoalesceAsync<T>(string key, Func<CancellationToken, Task<T>> factory, TimeSpan timeout) where T : class
-{
-    var cts = new CancellationTokenSource(timeout);
-    var lazy = inflight.GetOrAdd(key, _ => new Lazy<Task<object>>(async () => (object)(await factory(cts.Token))!));
-    try
-    {
-        return (T)await lazy.Value;
-    }
-    catch (OperationCanceledException) when (cts.IsCancellationRequested)
-    {
-        cts.Dispose();
-        throw new TimeoutException($"Search operation timed out after {timeout.TotalSeconds} seconds");
-    }
-    finally
-    {
-        inflight.TryRemove(key, out _);
-    }
-}
-
 // All donation config is env-driven so the user can set their actual
 // Binance Pay ID + crypto addresses in Render (the backend host) without
 // ever touching source. The frontend just calls /api/donate and renders
@@ -1335,8 +1315,8 @@ app.MapGet("/sitemap.xml", () =>
     var baseUrl = "https://danstore-ms.vercel.app";
     var lastMod = DateTime.UtcNow.ToString("yyyy-MM-dd");
     
-    var xml = $@"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">
+    var xml = $@"<?xml version=""1.0"" encoding=""UTF-8""?>
+<urlset xmlns=""http://www.sitemaps.org/schemas/sitemap/0.9"">
   <url>
     <loc>{baseUrl}</loc>
     <lastmod>{lastMod}</lastmod>
