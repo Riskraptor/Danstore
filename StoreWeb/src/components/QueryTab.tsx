@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { FileQuestion, Loader2, Package, Star, Calendar, User, Building2, Tag, ExternalLink, ArrowRight, ChevronDown, ChevronUp, Copy, Check, Server } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { useSearchParams } from 'react-router-dom';
 import { useProductMutation } from '@/hooks/useStoreApi';
 import { copyToClipboard } from '@/lib/utils';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment } from '@/services/api';
@@ -17,9 +18,20 @@ interface QueryTabProps {
 
 const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
   const { session, updateTab } = useSession();
-  const [productId, setProductId] = useState(initialProductId || session.query.inputId);
-  const [selectedType, setSelectedType] = useState<IdType>(session.query.selectedType as IdType);
-  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.query.selectedEnv as Environment);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlId = searchParams.get('id') ?? '';
+  const urlType = searchParams.get('type');
+  const urlEnv = searchParams.get('environment');
+  const initialType = (urlType && ID_TYPES.some((type) => type.id === urlType))
+    ? urlType as IdType
+    : (session.query.selectedType as IdType);
+  const initialEnv = (urlEnv && ENVIRONMENTS.some((env) => env.id === urlEnv))
+    ? urlEnv as Environment
+    : (session.query.selectedEnv as Environment);
+
+  const [productId, setProductId] = useState(initialProductId || urlId || session.query.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(initialType);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(initialEnv);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
 
@@ -45,15 +57,23 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
   // Auto-query if initial ID provided
   useEffect(() => {
-    if (initialProductId) {
-      setProductId(initialProductId);
-      mutate({ id: initialProductId, type: selectedType, environment: selectedEnv });
-    }
-  }, [initialProductId]);
+    const idToQuery = initialProductId || urlId;
+    if (!idToQuery) return;
+
+    setProductId(idToQuery);
+    mutate({ id: idToQuery, type: initialType, environment: initialEnv });
+  }, [initialProductId, initialEnv, initialType, mutate, urlId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (productId.trim()) mutate({ id: productId.trim(), type: selectedType, environment: selectedEnv });
+    const trimmedId = productId.trim();
+    if (!trimmedId) return;
+    const next = new URLSearchParams();
+    next.set('id', trimmedId);
+    next.set('type', selectedType);
+    if (selectedEnv !== 'Production') next.set('environment', selectedEnv);
+    setSearchParams(next);
+    mutate({ id: trimmedId, type: selectedType, environment: selectedEnv });
   };
 
   const formatDate = (dateString?: string) => {

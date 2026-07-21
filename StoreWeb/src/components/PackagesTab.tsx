@@ -5,6 +5,7 @@ import { SkeletonPackageTable } from './ui/SkeletonSearchResults';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { toast } from 'sonner';
+import { useSearchParams } from 'react-router-dom';
 import { usePackagesMutation } from '@/hooks/useStoreApi';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment, type Package as PackageType } from '@/services/api';
 import { useSession } from '@/contexts/SessionContext';
@@ -18,9 +19,20 @@ interface PackagesTabProps {
 
 const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const { session, updateTab } = useSession();
-  const [inputId, setInputId] = useState(initialProductId || session.packages.inputId);
-  const [selectedType, setSelectedType] = useState<IdType>(session.packages.selectedType as IdType || 'ProductId');
-  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.packages.selectedEnv as Environment || 'Production');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlId = searchParams.get('id') ?? '';
+  const urlType = searchParams.get('type');
+  const urlEnv = searchParams.get('environment');
+  const initialType = (urlType && ID_TYPES.some((type) => type.id === urlType))
+    ? urlType as IdType
+    : (session.packages.selectedType as IdType || 'ProductId');
+  const initialEnv = (urlEnv && ENVIRONMENTS.some((env) => env.id === urlEnv))
+    ? urlEnv as Environment
+    : (session.packages.selectedEnv as Environment || 'Production');
+
+  const [inputId, setInputId] = useState(initialProductId || urlId || session.packages.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(initialType);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(initialEnv);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
@@ -89,23 +101,27 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
   // Auto-trigger search if initialProductId is provided  
   useEffect(() => {
-    if (initialProductId) {
-      // Read type from URL (passed by Index.tsx) or default to ProductId
-      const params = new URLSearchParams(window.location.search);
-      const typeFromUrl = params.get('type') as IdType || 'ProductId';
+    const idToQuery = initialProductId || urlId;
+    if (!idToQuery) return;
 
-      setInputId(initialProductId);
-      setSelectedType(typeFromUrl); // FIX: Use the actual type from navigation
-      setSelectedEnv('Production');
+    setInputId(idToQuery);
+    setSelectedType(initialType);
+    setSelectedEnv(initialEnv);
 
-      mutate({ id: initialProductId, type: typeFromUrl, environment: 'Production' });
-    }
-  }, [initialProductId]);
+    mutate({ id: idToQuery, type: initialType, environment: initialEnv });
+  }, [initialEnv, initialProductId, initialType, mutate, urlId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputId.trim()) return;
-    mutate({ id: inputId.trim(), type: selectedType, environment: selectedEnv });
+    const trimmedId = inputId.trim();
+    if (!trimmedId) return;
+
+    const next = new URLSearchParams();
+    next.set('id', trimmedId);
+    next.set('type', selectedType);
+    if (selectedEnv !== 'Production') next.set('environment', selectedEnv);
+    setSearchParams(next);
+    mutate({ id: trimmedId, type: selectedType, environment: selectedEnv });
   };
 
   const copyUrl = async (url: string, name: string) => {

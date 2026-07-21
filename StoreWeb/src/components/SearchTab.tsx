@@ -3,6 +3,7 @@ import { RateLimitTimer } from './RateLimitTimer';
 import { Search, Loader2, Star, Package, Monitor, Gamepad2, Smartphone, Glasses, Users, Cpu, ChevronDown } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { useSearchParams } from 'react-router-dom';
 import { useSearch } from '@/hooks/useStoreApi';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, getApiError, type DeviceFamily, type SearchResult, type Environment, type PackageFamily } from '@/services/api';
@@ -24,9 +25,20 @@ const iconMap: Record<string, React.ElementType> = {
 
 const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   const { session, updateTab } = useSession();
-  const [query, setQuery] = useState(session.search.query);
-  const [selectedEnv, setSelectedEnv] = useState<Environment>(session.search.selectedEnv as Environment || 'Production');
-  const [selectedPackageFamily, setSelectedPackageFamily] = useState<PackageFamily>(session.search.selectedPackageFamily as PackageFamily || 'Desktop');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = searchParams.get('q') ?? '';
+  const urlEnv = searchParams.get('environment');
+  const urlPackageFamily = searchParams.get('packageFamily');
+  const defaultEnv = (urlEnv && ENVIRONMENTS.some((env) => env.id === urlEnv))
+    ? urlEnv as Environment
+    : (session.search.selectedEnv as Environment || 'Production');
+  const defaultPackageFamily = (urlPackageFamily && PACKAGE_FAMILIES.some((family) => family.id === urlPackageFamily))
+    ? urlPackageFamily as PackageFamily
+    : (session.search.selectedPackageFamily as PackageFamily || 'Desktop');
+
+  const [query, setQuery] = useState(urlQuery || session.search.query);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(defaultEnv);
+  const [selectedPackageFamily, setSelectedPackageFamily] = useState<PackageFamily>(defaultPackageFamily);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
   const [showPkgFamilyDropdown, setShowPkgFamilyDropdown] = useState(false);
 
@@ -55,6 +67,14 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
   useEffect(() => {
     updateTab('search', { query, selectedEnv, selectedPackageFamily });
   }, [query, selectedEnv, selectedPackageFamily, updateTab]);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (query.trim()) next.set('q', query.trim());
+    if (selectedEnv !== 'Production') next.set('environment', selectedEnv);
+    if (selectedPackageFamily !== 'Desktop') next.set('packageFamily', selectedPackageFamily);
+    setSearchParams(next, { replace: true });
+  }, [query, selectedEnv, selectedPackageFamily, setSearchParams]);
 
 
 

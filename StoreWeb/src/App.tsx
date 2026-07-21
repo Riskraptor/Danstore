@@ -66,6 +66,10 @@ const AppContent = () => {
           <Route path="/query" element={<Index />} />
           <Route path="/product/:id" element={<Index />} />
           <Route path="/convert" element={<Index />} />
+          <Route path="/donation" element={<Index />} />
+          <Route path="/donate" element={<Index />} />
+          <Route path="/user/:id" element={<Index />} />
+          <Route path="/users/:id" element={<Index />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>
