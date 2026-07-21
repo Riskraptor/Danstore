@@ -148,7 +148,7 @@ namespace StoreLib.Services
             }
             catch (BrokenCircuitException ex)
             {
-                _logger.Log(LogLevel.Warning, ex,
+                _logger.Log(Microsoft.Extensions.Logging.LogLevel.Warning, ex,
                     "MSStore circuit breaker is open — failing fast for {Method} {Url}",
                     request.Method, request.RequestUri);
                 activity?.SetStatus(ActivityStatusCode.Error, "Circuit breaker open");
@@ -156,7 +156,7 @@ namespace StoreLib.Services
             }
             catch (TimeoutRejectedException ex)
             {
-                _logger.Log(LogLevel.Warning, ex,
+                _logger.Log(Microsoft.Extensions.Logging.LogLevel.Warning, ex,
                     "MSStore attempt timed out after 10s for {Method} {Url}",
                     request.Method, request.RequestUri);
                 activity?.SetStatus(ActivityStatusCode.Error, "Per-attempt timeout");
@@ -164,7 +164,7 @@ namespace StoreLib.Services
             }
             catch (Exception ex)
             {
-                _logger.Log(LogLevel.Error, ex,
+                _logger.Log(Microsoft.Extensions.Logging.LogLevel.Error, ex,
                     "MSStore request failed for {Method} {Url}",
                     request.Method, request.RequestUri);
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Message);

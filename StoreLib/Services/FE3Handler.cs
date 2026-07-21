@@ -160,7 +160,7 @@ namespace StoreLib.Services
                 catch (Exception ex)
                 {
                     // Log error for visibility but continue with fallback values
-                    _httpClient.Logger.Log(LogLevel.Information, ex, "Error parsing package size/digest from XML");
+                    _httpClient.Logger.Log(Microsoft.Extensions.Logging.LogLevel.Information, ex, "Error parsing package size/digest from XML");
                 }
                 FileSizes.Add(size);
                 FileDigests.Add(digest);
