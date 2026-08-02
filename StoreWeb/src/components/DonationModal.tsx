@@ -44,7 +44,11 @@ export const DonationModal = () => {
     return network === 'ERC20' || network === 'ETH';
   }, [selectedWallet?.network]);
 
-  const txHashUrl = txHash ? `${ETHERSCAN_BASE_URL.replace(/\/$/, '')}/tx/${txHash}` : '';
+  const normalizedTxHash = useMemo(
+    () => (/^0x[a-fA-F0-9]{64}$/.test(txHash) ? txHash : ''),
+    [txHash]
+  );
+  const txHashUrl = normalizedTxHash ? `${ETHERSCAN_BASE_URL.replace(/\/$/, '')}/tx/${normalizedTxHash}` : '';
 
   useEffect(() => {
     if (!isDonationOpen) return;
@@ -61,7 +65,7 @@ export const DonationModal = () => {
   }, [isDonationOpen, wallets]);
 
   const verifyTransaction = useCallback(async (silent = false) => {
-    if (!txHash || !ETHERSCAN_API_KEY) return;
+    if (!normalizedTxHash || !ETHERSCAN_API_KEY) return;
     if (!silent) {
       setVerifyState('pending');
       setVerifyMessage('Checking transaction status…');
@@ -70,7 +74,7 @@ export const DonationModal = () => {
       const params = new URLSearchParams({
         module: 'transaction',
         action: 'gettxreceiptstatus',
-        txhash: txHash,
+        txhash: normalizedTxHash,
         apikey: ETHERSCAN_API_KEY,
       });
       const response = await fetch(`${ETHERSCAN_API_URL}?${params.toString()}`);
@@ -86,15 +90,15 @@ export const DonationModal = () => {
       setVerifyState('failed');
       setVerifyMessage('Could not verify on Etherscan right now.');
     }
-  }, [txHash]);
+  }, [normalizedTxHash]);
 
   useEffect(() => {
-    if (!isDonationOpen || step !== 'status' || !txHash || !isEvmNetwork || !ETHERSCAN_API_KEY) return;
+    if (!isDonationOpen || step !== 'status' || !normalizedTxHash || !isEvmNetwork || !ETHERSCAN_API_KEY) return;
     const interval = window.setInterval(() => {
       verifyTransaction(true);
     }, 15000);
     return () => window.clearInterval(interval);
-  }, [isDonationOpen, step, txHash, isEvmNetwork, verifyTransaction]);
+  }, [isDonationOpen, step, normalizedTxHash, isEvmNetwork, verifyTransaction]);
 
   if (!isDonationOpen) return null;
 
@@ -107,10 +111,10 @@ export const DonationModal = () => {
       await trackDonation.mutateAsync({
         amountUsd: validAmount ? resolvedAmount : undefined,
         method: selectedWallet ? `${selectedWallet.currency}${selectedWallet.network ? `-${selectedWallet.network}` : ''}` : 'unknown',
-        message: txHash ? `tx:${txHash}` : undefined,
+        message: normalizedTxHash ? `tx:${normalizedTxHash}` : undefined,
       });
       setStep('status');
-      if (txHash && isEvmNetwork && ETHERSCAN_API_KEY) {
+      if (normalizedTxHash && isEvmNetwork && ETHERSCAN_API_KEY) {
         await verifyTransaction();
       }
     } catch {
@@ -310,6 +314,9 @@ export const DonationModal = () => {
                       {verifyState === 'pending' ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : null}
                       Verify on-chain status
                     </Button>
+                    {!normalizedTxHash && (
+                      <p className="mt-2 text-xs text-warning-foreground">Enter a valid EVM tx hash (0x + 64 hex characters) to verify status.</p>
+                    )}
                     {verifyMessage && (
                       <p className={`mt-2 text-xs ${verifyState === 'confirmed' ? 'text-success' : verifyState === 'failed' ? 'text-warning-foreground' : 'text-muted-foreground'}`}>
                         {verifyMessage}
