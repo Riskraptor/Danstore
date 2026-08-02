@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('Donation flow and top-panel responsiveness', () => {
+  test('header and footer launch the same donation flow', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
+    await expect(page.getByText(/step 1 of 4/i)).toBeVisible();
+
+    await page.mouse.click(8, 8);
+    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).not.toBeVisible();
+
+    await page.getByRole('button', { name: /support this project/i }).click();
+    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
+    await expect(page.getByText(/step 1 of 4/i)).toBeVisible();
+  });
+
+  test('donation route opens donation modal on refresh-safe deep link', async ({ page }) => {
+    await page.goto('/donation');
+    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
+  });
+
+  test('top panel controls remain visible on mobile widths', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+
+    const donateButton = page.getByRole('button', { name: /support danstore/i }).first();
+    await expect(donateButton).toBeVisible();
+
+    const box = await donateButton.boundingBox();
+    expect(box).toBeTruthy();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
+  });
+});

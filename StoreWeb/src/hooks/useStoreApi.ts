@@ -77,3 +77,18 @@ export const useProductMutation = () => {
       api.getProduct(id, type, environment),
   });
 };
+
+export const useDonationConfig = () => {
+  return useQuery({
+    queryKey: ['donation-config'],
+    queryFn: () => api.getDonationConfig(),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+};
+
+export const useTrackDonation = () => {
+  return useMutation({
+    mutationFn: api.trackDonation,
+  });
+};
