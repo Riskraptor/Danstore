@@ -1,13 +1,15 @@
 import { useState, useRef, useEffect } from 'react';
-import { Package, Search, ArrowLeftRight, FileQuestion, Zap, Sun, Moon, Monitor, ChevronDown } from 'lucide-react';
+import { Package, Search, ArrowLeftRight, FileQuestion, Zap, Sun, Moon, Monitor, ChevronDown, Heart } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
+import { DonationModal } from './DonationModal';
 
 const Header = () => {
   const location = useLocation();
   const currentPath = location.pathname;
   const { theme, setTheme, resolvedTheme } = useTheme();
   const [showThemeDropdown, setShowThemeDropdown] = useState(false);
+  const [showDonationModal, setShowDonationModal] = useState(false);
   const themeRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on outside click
@@ -75,6 +77,17 @@ const Header = () => {
             })}
           </nav>
 
+          {/* Donate Button */}
+          <button
+            onClick={() => setShowDonationModal(true)}
+            className="flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-border bg-gradient-primary/10 hover:bg-gradient-primary/20 transition-all touch-target no-tap-zoom group"
+            title="Support DanStore"
+            aria-label="Support DanStore"
+          >
+            <Heart className="h-4 w-4 text-destructive group-hover:scale-110 transition-transform" />
+            <span className="hidden md:inline text-sm font-medium text-destructive">Donate</span>
+          </button>
+
           {/* Theme Toggle */}
           <div className="relative" ref={themeRef}>
             <button
@@ -111,7 +124,13 @@ const Header = () => {
           </div>
         </div>
       </div>
-    </header>
+
+      {/* Donation Modal */}
+      <DonationModal 
+        isOpen={showDonationModal} 
+        onClose={() => setShowDonationModal(false)} 
+      />
+    </>
   );
 };
 
