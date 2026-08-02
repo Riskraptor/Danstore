@@ -194,6 +194,44 @@ export interface ConvertResponse {
   wuCategoryId?: string;
 }
 
+export interface DonationWallet {
+  currency: string;
+  address: string;
+  network?: string;
+}
+
+export interface DonationMilestone {
+  amountUsd: number;
+  title: string;
+  description: string;
+  icon?: string;
+}
+
+export interface DonationConfigResponse {
+  enabled: boolean;
+  binance?: {
+    payId?: string | null;
+    payLink?: string | null;
+  };
+  paypal?: {
+    username?: string | null;
+    url?: string | null;
+  };
+  kofi?: {
+    username?: string | null;
+    url?: string | null;
+  };
+  wallets: DonationWallet[];
+  milestones: DonationMilestone[];
+  customMessage?: string | null;
+}
+
+export interface DonationTrackRequest {
+  amountUsd?: number;
+  method?: string;
+  message?: string;
+}
+
 // ============================================
 // API FUNCTIONS
 // ============================================
@@ -259,6 +297,20 @@ export const convertId = async (
 ): Promise<ConvertResponse> => {
   const { data } = await api.get('/convert', {
     params: { id, type }
+  });
+  return data;
+};
+
+export const getDonationConfig = async (): Promise<DonationConfigResponse> => {
+  const { data } = await api.get('/donate');
+  return data;
+};
+
+export const trackDonation = async (payload: DonationTrackRequest): Promise<{ ok: boolean; totalCount?: number; totalUsd?: number }> => {
+  const { data } = await api.post('/donate/track', payload, {
+    headers: {
+      'X-CSRF-TOKEN': 'donation-flow',
+    },
   });
   return data;
 };

@@ -12,7 +12,7 @@ test.describe('Routing refresh and URL state', () => {
         await expect(page.getByRole('heading', { name: /Query Product Details/i })).toBeVisible();
 
         await page.goto('/donation');
-        await expect(page.getByRole('heading', { level: 2, name: /DanStore/i })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /Fast, secure donation flow/i })).toBeVisible();
 
         await page.goto('/user/demo');
         await expect(page.getByRole('heading', { level: 2, name: /DanStore/i })).toBeVisible();

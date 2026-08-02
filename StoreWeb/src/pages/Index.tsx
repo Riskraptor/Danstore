@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { Loader2 } from 'lucide-react';
+import { useDonation } from '@/contexts/DonationContext';
 
 // Code-split the tab components so the initial bundle is smaller.
 const SearchTab = lazy(() => import('@/components/SearchTab'));
@@ -20,6 +21,7 @@ const Index = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
+  const { openDonation } = useDonation();
 
   // Determine active tab based on path
   const path = location.pathname;
@@ -27,6 +29,12 @@ const Index = () => {
   if (path.startsWith('/packages')) activeTab = 'packages';
   else if (path.startsWith('/query') || path.startsWith('/product')) activeTab = 'query';
   else if (path.startsWith('/convert')) activeTab = 'convert';
+
+  useEffect(() => {
+    if (path === '/donation' || path === '/donate') {
+      openDonation('route');
+    }
+  }, [path, openDonation]);
 
   const handleViewPackages = (productId: string, type: string = 'ProductId') => {
     navigate(`/packages/${productId}?type=${type}`);

@@ -357,17 +357,26 @@
   
   /* Mobile header adjustments */
   .mobile-header {
-    @apply py-3 px-2;
+    @apply py-2 px-0;
   }
   
   /* Mobile navigation improvements */
   .mobile-nav {
-    @apply gap-1;
+    @apply gap-1 max-w-full;
   }
   
   /* Mobile tab content */
   .mobile-tab-content {
     @apply -mx-3 px-3;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
   
   /* Ensure touch targets for interactive elements */

@@ -8,6 +8,7 @@ import { SessionProvider } from "@/contexts/SessionContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { SEO } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
+import { DonationProvider } from "@/contexts/DonationContext";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import { AutoUpdate } from "@/components/AutoUpdate";
@@ -58,22 +59,24 @@ const AppContent = () => {
 
   return (
     <BrowserRouter>
-      <AppShell>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          <Route path="/packages" element={<Index />} />
-          <Route path="/packages/:id" element={<Index />} />
-          <Route path="/query" element={<Index />} />
-          <Route path="/product/:id" element={<Index />} />
-          <Route path="/convert" element={<Index />} />
-          <Route path="/donation" element={<Index />} />
-          <Route path="/donate" element={<Index />} />
-          <Route path="/user/:id" element={<Index />} />
-          <Route path="/users/:id" element={<Index />} />
-          {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </AppShell>
+      <DonationProvider>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<Index />} />
+            <Route path="/packages" element={<Index />} />
+            <Route path="/packages/:id" element={<Index />} />
+            <Route path="/query" element={<Index />} />
+            <Route path="/product/:id" element={<Index />} />
+            <Route path="/convert" element={<Index />} />
+            <Route path="/donation" element={<Index />} />
+            <Route path="/donate" element={<Index />} />
+            <Route path="/user/:id" element={<Index />} />
+            <Route path="/users/:id" element={<Index />} />
+            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </AppShell>
+      </DonationProvider>
     </BrowserRouter>
   );
 };
