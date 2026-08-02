@@ -130,7 +130,7 @@ const Header = () => {
         isOpen={showDonationModal} 
         onClose={() => setShowDonationModal(false)} 
       />
-    </>
+    </header>
   );
 };
 
