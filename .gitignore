@@ -1,4 +1,3 @@
-```
 # Dependencies
 node_modules/
 
@@ -70,4 +69,10 @@ lib-cov/
 # System
 .DS_Store
 Thumbs.db
-```
+
+# .NET build outputs
+bin/
+obj/
+
+# Vite PWA dev output
+dev-dist/
