@@ -44,16 +44,24 @@ export default async function handler(req, res) {
 
     const targetUrl = `${BACKEND_HOST}/api/${pathString}`;
 
+    // Forward the application headers the backend actually inspects.
+    // X-CSRF-TOKEN in particular is required by POST /api/donate/* —
+    // dropping it here made donation tracking 403 in production while
+    // the Vite dev proxy (which passes headers through) worked fine.
+    const forwardedHeaders = {
+        'x-danstore-secret': SHARED_SECRET,
+        'user-agent': req.headers['user-agent'] || 'DanStore-Proxy/2.0',
+        'accept': req.headers['accept'] || 'application/json',
+        'origin': 'https://danstore-ms.vercel.app',
+    };
+    if (req.headers['content-type']) forwardedHeaders['content-type'] = req.headers['content-type'];
+    if (req.headers['x-csrf-token']) forwardedHeaders['x-csrf-token'] = req.headers['x-csrf-token'];
+
     try {
         const response = await axios({
             method: req.method,
             url: targetUrl,
-            headers: {
-                'x-danstore-secret': SHARED_SECRET,
-                'user-agent': req.headers['user-agent'] || 'DanStore-Proxy/2.0',
-                'accept': req.headers['accept'] || 'application/json',
-                'origin': 'https://danstore-ms.vercel.app',
-            },
+            headers: forwardedHeaders,
             params: queryParams,
             data: req.body,
             timeout: 60000,

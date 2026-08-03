@@ -128,7 +128,7 @@ builder.Services.AddCors(opt =>
     opt.AddDefaultPolicy(policy =>
         policy.WithOrigins(corsOrigins)
               .WithMethods("GET", "POST", "OPTIONS")
-              .WithHeaders("Content-Type", "X-DanStore-Secret", "Accept", "Origin")
+              .WithHeaders("Content-Type", "X-DanStore-Secret", "X-CSRF-TOKEN", "Accept", "Origin")
               .SetPreflightMaxAge(TimeSpan.FromMinutes(10)));
 });
 
@@ -232,36 +232,41 @@ var cache = app.Services.GetRequiredService<IMemoryCache>();
 // Add security headers to all responses to mitigate XSS, clickjacking, etc.
 app.Use(async (context, next) =>
 {
-    await next();
-    
-    // Only add headers to successful responses (not redirects or client errors that may have their own headers)
-    if (context.Response.StatusCode >= 200 && context.Response.StatusCode < 300)
+    // Headers must be queued via OnStarting: once the endpoint writes the
+    // response body the headers are frozen, and mutating them after
+    // `await next()` throws "response has already started".
+    context.Response.OnStarting(() =>
     {
+        var headers = context.Response.Headers;
+
         // Prevent MIME type sniffing
-        if (!context.Response.Headers.ContainsKey("X-Content-Type-Options"))
-            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        
+        if (!headers.ContainsKey("X-Content-Type-Options"))
+            headers["X-Content-Type-Options"] = "nosniff";
+
         // Prevent clickjacking
-        if (!context.Response.Headers.ContainsKey("X-Frame-Options"))
-            context.Response.Headers["X-Frame-Options"] = "DENY";
-            
+        if (!headers.ContainsKey("X-Frame-Options"))
+            headers["X-Frame-Options"] = "DENY";
+
         // Control referrer information
-        if (!context.Response.Headers.ContainsKey("Referrer-Policy"))
-            context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            
+        if (!headers.ContainsKey("Referrer-Policy"))
+            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+
         // Permissions policy (formerly Feature-Policy)
-        if (!context.Response.Headers.ContainsKey("Permissions-Policy"))
-            context.Response.Headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(), payment=()";
-            
-        // Content Security Policy - start with report-only to monitor, then enforce
-        // This is a baseline; adjust based on your application's needs
-        if (!context.Response.Headers.ContainsKey("Content-Security-Policy"))
-            context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https:; connect-src 'self' https:; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
-            
+        if (!headers.ContainsKey("Permissions-Policy"))
+            headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(), payment=()";
+
+        // Content Security Policy — baseline; adjust per application needs
+        if (!headers.ContainsKey("Content-Security-Policy"))
+            headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https:; connect-src 'self' https:; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
+
         // Strict Transport Security (HSTS) - only for HTTPS
-        if (context.Request.IsHttps && !context.Response.Headers.ContainsKey("Strict-Transport-Security"))
-            context.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload";
-    }
+        if (context.Request.IsHttps && !headers.ContainsKey("Strict-Transport-Security"))
+            headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload";
+
+        return Task.CompletedTask;
+    });
+
+    await next();
 });
 
 // In-flight request coalescing: identical concurrent requests share one task
@@ -563,6 +568,23 @@ static List<(int AmountUsd, string Title, string Description, string? Icon)> Rea
         list.Add((amount, title, desc, icon));
     }
     return list;
+}
+
+// Sanitize a self-reported donation amount: reject NaN/Infinity/negatives
+// and cap at a sane maximum so one malicious POST can't poison the totals.
+static double? SanitizeAmount(double? amountUsd)
+{
+    if (!amountUsd.HasValue) return null;
+    var v = amountUsd.Value;
+    if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) return null;
+    return Math.Min(Math.Round(v, 2), 100_000);
+}
+
+static string? Truncate(string? value, int maxLength)
+{
+    if (string.IsNullOrWhiteSpace(value)) return null;
+    var trimmed = value.Trim();
+    return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
 }
 
 static string HumanizeTimeAgo(DateTime utc)
@@ -1226,9 +1248,9 @@ app.MapPost("/api/donate/track", async (HttpContext ctx) =>
         var body = await ctx.Request.ReadFromJsonAsync<TrackRequest>();
         if (body is not null)
         {
-            amountUsd = body.AmountUsd;
-            method = body.Method;
-            message = body.Message;
+            amountUsd = SanitizeAmount(body.AmountUsd);
+            method = Truncate(body.Method, 50);
+            message = Truncate(body.Message, 280);
         }
     }
     catch
@@ -1237,10 +1259,13 @@ app.MapPost("/api/donate/track", async (HttpContext ctx) =>
     }
 
     var entry = ("anonymous", amountUsd, method, message, DateTime.UtcNow);
+    long totalCount;
+    double totalUsd;
     lock (supporterLock)
     {
-        Interlocked.Increment(ref donationCounter);
+        totalCount = Interlocked.Increment(ref donationCounter);
         if (amountUsd.HasValue) donationTotalUsd += amountUsd.Value;
+        totalUsd = donationTotalUsd;
         recentSupporters.Enqueue(entry);
         while (recentSupporters.Count > 200) recentSupporters.TryDequeue(out _);
     }
@@ -1248,8 +1273,8 @@ app.MapPost("/api/donate/track", async (HttpContext ctx) =>
     return Results.Json(new
     {
         ok = true,
-        totalCount = Interlocked.Read(ref donationCounter),
-        totalUsd = Math.Round(donationTotalUsd, 2),
+        totalCount,
+        totalUsd = Math.Round(totalUsd, 2),
     });
 });
 
@@ -1266,11 +1291,19 @@ app.MapGet("/api/donate/leaderboard", () =>
             method = e.Method,
             message = e.Message,
             timeAgo = HumanizeTimeAgo(e.AtUtc),
-        });
+        })
+        .ToList();
+    long totalCount;
+    double totalUsd;
+    lock (supporterLock)
+    {
+        totalCount = Interlocked.Read(ref donationCounter);
+        totalUsd = donationTotalUsd;
+    }
     return Results.Json(new
     {
-        totalCount = Interlocked.Read(ref donationCounter),
-        totalUsd = Math.Round(donationTotalUsd, 2),
+        totalCount,
+        totalUsd = Math.Round(totalUsd, 2),
         recent = entries,
     });
 });
@@ -1288,11 +1321,12 @@ app.MapPost("/api/donate/leaderboard", async (HttpContext ctx) =>
         if (!string.IsNullOrEmpty(body.Message) && body.Message.Length > 280)
             return Results.BadRequest(new { error = "Message too long (max 280 chars)" });
 
-        var entry = (body.Name.Trim(), body.AmountUsd, body.Method, body.Message?.Trim(), DateTime.UtcNow);
+        var amount = SanitizeAmount(body.AmountUsd);
+        var entry = (body.Name.Trim(), amount, Truncate(body.Method, 50), Truncate(body.Message, 280), DateTime.UtcNow);
         lock (supporterLock)
         {
             Interlocked.Increment(ref donationCounter);
-            if (body.AmountUsd.HasValue) donationTotalUsd += body.AmountUsd.Value;
+            if (amount.HasValue) donationTotalUsd += amount.Value;
             recentSupporters.Enqueue(entry);
             while (recentSupporters.Count > 200) recentSupporters.TryDequeue(out _);
         }
