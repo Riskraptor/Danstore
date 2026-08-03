@@ -21,6 +21,29 @@ test.describe('Donation flow and top-panel responsiveness', () => {
     await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
   });
 
+  test('modal closes via the close button and Escape key', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await page.getByRole('button', { name: /close donation dialog/i }).click();
+    await expect(dialog).not.toBeVisible();
+
+    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+  });
+
+  test('closing a deep-linked donation modal leaves the donate URL', async ({ page }) => {
+    await page.goto('/donate');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: /close donation dialog/i }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
   test('top panel controls remain visible on mobile widths', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/');
