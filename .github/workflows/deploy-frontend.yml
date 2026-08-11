@@ -94,8 +94,9 @@ jobs:
 
           # ...and the donation config API must answer through the proxy.
           # (Allow generous retries: the Render backend may be cold-starting.)
+          BODY_FILE=$(mktemp); HDR_FILE=$(mktemp)
           for i in 1 2 3 4 5 6; do
-            API_STATUS=$(curl -sS -m 60 -o /dev/null -w "%{http_code}" \
+            API_STATUS=$(curl -sS -m 60 -D "$HDR_FILE" -o "$BODY_FILE" -w "%{http_code}" \
               -H "Referer: $SITE_URL/" \
               -H "Sec-Fetch-Site: same-origin" \
               -H "Sec-Fetch-Mode: cors" \
@@ -105,7 +106,15 @@ jobs:
             sleep 15
           done
           if [ "$API_STATUS" != "200" ]; then
-            echo "::error::/api/donate did not return 200 after deploy. Check DANSTORE_API_SECRET on Vercel and the Render backend state."
+            # Dump diagnostics: the routing headers distinguish "Vercel never
+            # matched the function" from "the Render backend answered an error".
+            echo "--- Response headers (last attempt) ---"
+            grep -iE 'x-matched-path|x-vercel|x-render|server|content-type|^HTTP' "$HDR_FILE" || cat "$HDR_FILE"
+            echo "--- Response body (last attempt, first 500 chars) ---"
+            head -c 500 "$BODY_FILE"; echo
+            echo "--- Backend directly ---"
+            curl -sS -m 60 -i "https://danstore-218d.onrender.com/health" | head -30 || true
+            echo "::error::/api/donate did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-218d.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
             exit 1
           fi
           echo "Smoke test passed."

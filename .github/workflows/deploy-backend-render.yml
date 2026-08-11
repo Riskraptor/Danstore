@@ -63,7 +63,14 @@ jobs:
               400|401|404|410)
                 # Permanent failures — retrying the same URL will never work.
                 echo "Response body: $(cat "$BODY_FILE")"
-                echo "::error::Render rejected the deploy hook (HTTP $HTTP_STATUS). The RENDER_DEPLOY_HOOK_URL secret is invalid or stale, or the Render service is suspended/deleted. Fix: open the Render Dashboard -> your service -> Settings -> Deploy Hook, copy the FULL hook URL (it looks like https://api.render.com/deploy/srv-xxx?key=yyy), and update the RENDER_DEPLOY_HOOK_URL secret in GitHub repo Settings -> Secrets and variables -> Actions. Also confirm the service is not suspended."
+                if grep -q 'api.github.com/repositories' "$BODY_FILE"; then
+                  # Render reached the service but cannot fetch the GitHub repo:
+                  # the Render<->GitHub connection has lost access (common after
+                  # making the repo private or reinstalling the GitHub App).
+                  echo "::error::Render accepted the hook but CANNOT ACCESS THIS GITHUB REPOSITORY. Fix it in Render, not GitHub Actions: (1) Render Dashboard -> your service -> Settings -> Build & Deploy -> Repository -> reconnect the repo; (2) GitHub -> Settings -> Applications -> Render -> Configure -> grant Repository access to this repo. The deploy hook URL itself is fine."
+                else
+                  echo "::error::Render rejected the deploy hook (HTTP $HTTP_STATUS). The RENDER_DEPLOY_HOOK_URL secret is invalid or stale, or the Render service is suspended/deleted. Fix: open the Render Dashboard -> your service -> Settings -> Deploy Hook, copy the FULL hook URL (it looks like https://api.render.com/deploy/srv-xxx?key=yyy), and update the RENDER_DEPLOY_HOOK_URL secret in GitHub repo Settings -> Secrets and variables -> Actions. Also confirm the service is not suspended."
+                fi
                 exit 1
                 ;;
               *)
