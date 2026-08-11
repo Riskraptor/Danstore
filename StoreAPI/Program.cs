@@ -14,7 +14,7 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.3.5";
+const string ApiVersion = "2.3.6";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -898,12 +898,44 @@ app.MapGet("/api/query", async (string id, string? type, string? environment, st
 });
 
 // /api/packages — downloadable packages.
-app.MapGet("/api/packages", async (string id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type, string? environment, string? market, string? lang) =>
 {
+    // Inline FE3 handshake diagnostic: /api/packages?id=diag&diag=cookie.
+    // Piggybacks on this always-routable path (a dedicated /api/diag/* path
+    // 404'd at the Vercel edge). Returns the exact FE3 GetCookie outcome —
+    // TLS chain status, upstream status — so packages failures are precisely
+    // diagnosable. Protected by the same shared-secret middleware as the rest.
+    if (string.Equals(httpCtx.Request.Query["diag"], "cookie", StringComparison.OrdinalIgnoreCase))
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var cookie = await StoreLib.Services.FE3Handler.GetCookieAsync();
+            sw.Stop();
+            return Results.Json(new { ok = true, step = "GetCookie", elapsedMs = sw.ElapsedMilliseconds, cookieLength = cookie?.Length ?? 0, version = ApiVersion });
+        }
+        catch (Exception dex)
+        {
+            sw.Stop();
+            var baseEx = dex.GetBaseException();
+            return Results.Json(new
+            {
+                ok = false,
+                step = "GetCookie",
+                elapsedMs = sw.ElapsedMilliseconds,
+                reason = baseEx.GetType().FullName,
+                message = baseEx.Message,
+                inner = dex.InnerException?.GetType().FullName,
+                innerMessage = dex.InnerException?.Message,
+                version = ApiVersion,
+            }, statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
     if (!TryValidateId(id, out var cleanId, "id"))
-        return Results.BadRequest(new ProblemDetails { 
-            Title = "Invalid id", 
-            Detail = "ID must be 1-100 characters and contain valid characters." 
+        return Results.BadRequest(new ProblemDetails {
+            Title = "Invalid id",
+            Detail = "ID must be 1-100 characters and contain valid characters."
         });
     var idType = ParseIdType(type);
     var endpoint = ParseEnvironment(environment);
