@@ -49,7 +49,7 @@ jobs:
             -H "Referer: https://danstore-ms.vercel.app/" \
             -H "Sec-Fetch-Site: same-origin" \
             -H "Sec-Fetch-Mode: cors" \
-            "https://danstore-ms.vercel.app/api/packages?id=diag&diag=cookie" | head -c 800; echo
+            "https://danstore-ms.vercel.app/api/packages?id=diag&diag=cookie" | head -c 1200; echo
 
   # PRs are the only place backend changes get built before hitting master,
   # so verify the .NET solution here too — not just the frontend.

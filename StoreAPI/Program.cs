@@ -14,7 +14,7 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.3.6";
+const string ApiVersion = "2.3.7";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -927,6 +927,9 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type,
                 message = baseEx.Message,
                 inner = dex.InnerException?.GetType().FullName,
                 innerMessage = dex.InnerException?.Message,
+                // Exact TLS validation snapshot from inside the cert callback:
+                // roots loaded, chain status flags, cert subjects/issuers.
+                tls = StoreLib.Services.MSHttpClient.LastHandshakeDiagnostic,
                 version = ApiVersion,
             }, statusCode: StatusCodes.Status502BadGateway);
         }
