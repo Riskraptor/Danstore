@@ -14,7 +14,7 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.3.2";
+const string ApiVersion = "2.3.3";
 
 var builder = WebApplication.CreateBuilder(args);
 
