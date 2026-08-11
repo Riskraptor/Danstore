@@ -14,7 +14,7 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.3.4";
+const string ApiVersion = "2.3.5";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -1045,6 +1045,43 @@ app.MapGet("/api/addons", async (string id, string? type, string? environment, s
             return Results.Json(new { productId = cleanId, totalAddons = 0, addons = Array.Empty<object>() });
         }
     });
+});
+
+// /api/diag/fe3 — protected by the shared-secret middleware (only the proxy
+// can reach it, never end users). Runs the exact FE3 handshake that powers
+// /api/packages and returns the precise failure — TLS chain status, upstream
+// HTTP status, etc. — so packages problems are diagnosable without guessing.
+app.MapGet("/api/diag/fe3", async () =>
+{
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    try
+    {
+        var cookie = await StoreLib.Services.FE3Handler.GetCookieAsync();
+        sw.Stop();
+        return Results.Json(new
+        {
+            ok = true,
+            step = "GetCookie",
+            elapsedMs = sw.ElapsedMilliseconds,
+            cookieLength = cookie?.Length ?? 0,
+            version = ApiVersion,
+        });
+    }
+    catch (Exception ex)
+    {
+        sw.Stop();
+        var baseEx = ex.GetBaseException();
+        return Results.Json(new
+        {
+            ok = false,
+            step = "GetCookie",
+            elapsedMs = sw.ElapsedMilliseconds,
+            reason = baseEx.GetType().FullName,
+            message = baseEx.Message,
+            inner = ex.InnerException?.GetType().FullName,
+            version = ApiVersion,
+        }, statusCode: StatusCodes.Status502BadGateway);
+    }
 });
 
 // /api/convert — id ↔ id conversions.
