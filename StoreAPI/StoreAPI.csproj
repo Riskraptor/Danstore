@@ -5,6 +5,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- PERF: Render free tier gives ~0.1 CPU / 512MB RAM. Workstation GC
+         uses far less memory than Server GC on tiny instances, and tiered
+         compilation + ReadyToRun (see Dockerfile publish) cut cold-start
+         time, which is the dominant latency users actually feel. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPgo>true</TieredPgo>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,8 +24,10 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.17.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.17.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.17.0" />
-    <!-- Default exporter = console (dev). Replace with OTLP for prod via env vars. -->
+    <!-- Console exporter is Development-only; production uses OTLP when
+         OTEL_EXPORTER_OTLP_ENDPOINT is configured. -->
     <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.17.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.17.0" />
 
     <!-- Named HttpClient with Polly v8 resilience pipeline. -->
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.1.0" />

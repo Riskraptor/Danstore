@@ -24,3 +24,8 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# Build/test artifacts
+*.tsbuildinfo
+test-results
+playwright-report

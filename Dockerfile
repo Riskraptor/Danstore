@@ -9,13 +9,20 @@ WORKDIR /src
 # Restore deps with a small initial copy for layer caching.
 COPY ["StoreLib/StoreLib.csproj", "StoreLib/"]
 COPY ["StoreAPI/StoreAPI.csproj", "StoreAPI/"]
-RUN dotnet restore "StoreAPI/StoreAPI.csproj"
+# PublishReadyToRun must be set at restore time too, so the crossgen2
+# tool pack is available for the --no-restore publish below.
+RUN dotnet restore "StoreAPI/StoreAPI.csproj" -r linux-x64 /p:PublishReadyToRun=true
 
 # Build & publish.
+# PERF: ReadyToRun pre-compiles IL to native code so the app boots much
+# faster — critical on Render's free tier where every cold start is
+# user-visible latency in the frontend.
 COPY StoreLib/ StoreLib/
 COPY StoreAPI/ StoreAPI/
 WORKDIR /src/StoreAPI
-RUN dotnet publish "StoreAPI.csproj" -c Release -o /app/publish --no-restore /p:UseAppHost=false
+RUN dotnet publish "StoreAPI.csproj" -c Release -o /app/publish --no-restore \
+    -r linux-x64 --self-contained false \
+    /p:UseAppHost=false /p:PublishReadyToRun=true
 
 # ============================================
 # Runtime stage

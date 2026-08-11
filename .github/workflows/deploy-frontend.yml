@@ -11,6 +11,7 @@ on:
 env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  SITE_URL: https://danstore-ms.vercel.app
 
 jobs:
   verify:
@@ -23,11 +24,11 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-          cache-dependency-path: StoreWeb/package.json
+          cache-dependency-path: StoreWeb/package-lock.json
 
       - name: Install dependencies
         working-directory: StoreWeb
-        run: npm install
+        run: npm ci
 
       - name: Lint
         working-directory: StoreWeb
@@ -76,3 +77,35 @@ jobs:
           VERCEL_FORCE_NO_GIT: '1'
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Smoke test deployed site
+        run: |
+          # The SPA shell must load...
+          for i in 1 2 3 4 5; do
+            STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL/" || echo "000")
+            echo "Attempt $i: $SITE_URL/ -> HTTP $STATUS"
+            [ "$STATUS" = "200" ] && break
+            sleep 10
+          done
+          if [ "$STATUS" != "200" ]; then
+            echo "::error::Deployed site did not return 200 for the app shell."
+            exit 1
+          fi
+
+          # ...and the donation config API must answer through the proxy.
+          # (Allow generous retries: the Render backend may be cold-starting.)
+          for i in 1 2 3 4 5 6; do
+            API_STATUS=$(curl -sS -m 60 -o /dev/null -w "%{http_code}" \
+              -H "Referer: $SITE_URL/" \
+              -H "Sec-Fetch-Site: same-origin" \
+              -H "Sec-Fetch-Mode: cors" \
+              "$SITE_URL/api/donate" || echo "000")
+            echo "Attempt $i: $SITE_URL/api/donate -> HTTP $API_STATUS"
+            [ "$API_STATUS" = "200" ] && break
+            sleep 15
+          done
+          if [ "$API_STATUS" != "200" ]; then
+            echo "::error::/api/donate did not return 200 after deploy. Check DANSTORE_API_SECRET on Vercel and the Render backend state."
+            exit 1
+          fi
+          echo "Smoke test passed."
