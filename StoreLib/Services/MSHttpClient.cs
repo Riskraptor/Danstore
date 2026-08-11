@@ -7,6 +7,8 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -54,16 +56,100 @@ namespace StoreLib.Services
         private static readonly ResiliencePipeline _pipeline = BuildPipeline();
 
         public MSHttpClient()
-            : base(new SocketsHttpHandler
-            {
-                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-                PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
-                AutomaticDecompression = System.Net.DecompressionMethods.All,
-            })
+            : base(BuildHandler())
         {
             _cv.Init();
             Timeout = TimeSpan.FromSeconds(45);
             DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "StoreLib");
+        }
+
+        private static SocketsHttpHandler BuildHandler()
+        {
+            var handler = new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            };
+
+            // TLS to Microsoft's Windows Update (FE3) endpoints fails on Linux
+            // containers with AuthenticationException. Two independent causes,
+            // both fixed here:
+            //   1. The server often does not send the full intermediate chain,
+            //      so .NET can't build a path to the trusted root -> PartialChain.
+            //   2. The container can't reach Microsoft's OCSP/CRL endpoints, so
+            //      revocation status is unknown -> RevocationStatusUnknown.
+            // We do NOT blindly trust every certificate. We accept the handshake
+            // only when the presented chain roots in a certificate our process
+            // trusts (the OS store PLUS the Microsoft roots we bundle), with
+            // revocation treated as non-fatal. Anything else is rejected.
+            handler.SslOptions.CertificateRevocationCheckMode = X509RevocationMode.NoCheck;
+            handler.SslOptions.RemoteCertificateValidationCallback = ValidateMicrosoftCertificate;
+            return handler;
+        }
+
+        // Extra trust anchors: the Microsoft roots baked into the image (also
+        // installed into the OS store, but kept here so validation succeeds
+        // even if the OS store lookup misses them).
+        private static readonly Lazy<X509Certificate2Collection> _extraRoots =
+            new Lazy<X509Certificate2Collection>(LoadBundledRoots);
+
+        private static X509Certificate2Collection LoadBundledRoots()
+        {
+            var collection = new X509Certificate2Collection();
+            try
+            {
+                foreach (var path in new[] { "/etc/ssl/certs", "/usr/local/share/ca-certificates" })
+                {
+                    if (!System.IO.Directory.Exists(path)) continue;
+                    foreach (var file in System.IO.Directory.EnumerateFiles(path, "microsoft*root*ca*.crt"))
+                    {
+                        try { collection.Add(X509CertificateLoader.LoadCertificateFromFile(file)); }
+                        catch { /* skip unreadable/legacy files */ }
+                    }
+                }
+            }
+            catch { /* directory access issues -> rely on OS store only */ }
+            return collection;
+        }
+
+        private static bool ValidateMicrosoftCertificate(
+            object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+        {
+            // Perfectly valid per the OS store — accept immediately.
+            if (errors == SslPolicyErrors.None) return true;
+
+            // A missing hostname match is never acceptable, even for MS hosts.
+            if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) return false;
+            if (certificate is null) return false;
+
+            // Rebuild the chain ourselves: revocation non-fatal, and our
+            // bundled Microsoft roots added as custom trust anchors.
+            using var leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
+            using var rebuilt = new X509Chain();
+            rebuilt.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            rebuilt.ChainPolicy.VerificationFlags = X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown
+                | X509VerificationFlags.IgnoreEndRevocationUnknown
+                | X509VerificationFlags.IgnoreRootRevocationUnknown;
+            if (_extraRoots.Value.Count > 0)
+            {
+                rebuilt.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                rebuilt.ChainPolicy.CustomTrustStore.AddRange(_extraRoots.Value);
+            }
+
+            bool built = rebuilt.Build(leaf);
+            if (built) return true;
+
+            // Accept if the only remaining defects are revocation-unknown
+            // (offline CRL/OCSP) — everything else is a real failure.
+            foreach (var status in rebuilt.ChainStatus)
+            {
+                if (status.Status == X509ChainStatusFlags.NoError) continue;
+                if (status.Status == X509ChainStatusFlags.RevocationStatusUnknown) continue;
+                if (status.Status == X509ChainStatusFlags.OfflineRevocation) continue;
+                return false;
+            }
+            return true;
         }
 
         private static ResiliencePipeline BuildPipeline()
