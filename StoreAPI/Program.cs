@@ -14,7 +14,7 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.3.1";
+const string ApiVersion = "2.3.2";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -975,6 +975,13 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment,
             {
                 error = true,
                 message = $"Error fetching packages from {envName}. Please try again or use a different environment.",
+                // Machine-readable failure class (exception type only, no
+                // internals) so operators can diagnose from the client side:
+                // HttpRequestException = upstream rejected/unreachable,
+                // XmlException = upstream returned non-XML,
+                // TimeoutRejectedException = upstream too slow,
+                // BrokenCircuitException = circuit breaker open.
+                reason = ex.GetBaseException().GetType().Name,
                 environment = envName,
                 productId = cleanId,
             }, statusCode: StatusCodes.Status502BadGateway);
