@@ -19,8 +19,8 @@ namespace StoreLib.Services
     /// on every outgoing request.
     ///
     /// Every upstream call goes through a Polly v8 resilience pipeline:
-    ///   - per-attempt timeout (10s) so a slow MS endpoint cannot wedge the batch
-    ///   - exponential-backoff retry on transient failures (3 attempts)
+    ///   - per-attempt timeout (25s) so a slow MS endpoint cannot wedge the batch
+    ///   - exponential-backoff retry on transient failures (2 retries, fresh request clone per attempt)
     ///   - circuit breaker (5 failures in 30s -> open for 30s) so a sustained
     ///     MS Store outage fails fast instead of melting the CPU
     ///   - OpenTelemetry Activity so traces show the upstream call shape
@@ -87,7 +87,7 @@ namespace StoreLib.Services
                 })
                 .AddRetry(new RetryStrategyOptions
                 {
-                    MaxRetryAttempts = 3,
+                    MaxRetryAttempts = 2,
                     BackoffType = DelayBackoffType.Exponential,
                     UseJitter = true,
                     Delay = TimeSpan.FromMilliseconds(500),
@@ -100,7 +100,11 @@ namespace StoreLib.Services
                 })
                 .AddTimeout(new TimeoutStrategyOptions
                 {
-                    Timeout = TimeSpan.FromSeconds(10),
+                    // FE3 SOAP responses (SyncUpdates) are multi-megabyte and
+                    // regularly exceed 10s on small instances — a too-tight
+                    // per-attempt budget turns every packages request into a
+                    // retry storm. 25s per attempt, 2 retries, 45s total cap.
+                    Timeout = TimeSpan.FromSeconds(25),
                 })
                 .Build();
         }
@@ -129,10 +133,21 @@ namespace StoreLib.Services
                 activity.SetTag("danstore.upstream", "ms_store");
             }
 
+            // CORRECTNESS: an HttpRequestMessage can only be sent ONCE — .NET
+            // throws InvalidOperationException("The request message was already
+            // sent") on reuse. The retry strategy therefore must send a fresh
+            // clone per attempt; buffer the content bytes up front so the body
+            // can be replayed.
+            byte[]? contentBytes = null;
+            if (request.Content is not null)
+            {
+                contentBytes = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            }
+
             try
             {
                 var response = await _pipeline.ExecuteAsync(
-                    async ct => await base.SendAsync(request, ct),
+                    async ct => await base.SendAsync(BuildAttemptRequest(request, contentBytes), ct),
                     cancellationToken);
 
                 if (activity is not null)
@@ -157,7 +172,7 @@ namespace StoreLib.Services
             catch (TimeoutRejectedException ex)
             {
                 _logger.Log(Microsoft.Extensions.Logging.LogLevel.Warning, ex,
-                    "MSStore attempt timed out after 10s for {Method} {Url}",
+                    "MSStore attempt timed out after 25s for {Method} {Url}",
                     request.Method, request.RequestUri);
                 activity?.SetStatus(ActivityStatusCode.Error, "Per-attempt timeout");
                 throw;
@@ -170,6 +185,37 @@ namespace StoreLib.Services
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Builds a sendable clone of the caller's request for one attempt.
+        /// The original message is used purely as a template so retries never
+        /// reuse an already-sent HttpRequestMessage.
+        /// </summary>
+        private static HttpRequestMessage BuildAttemptRequest(HttpRequestMessage template, byte[]? contentBytes)
+        {
+            var clone = new HttpRequestMessage(template.Method, template.RequestUri)
+            {
+                Version = template.Version,
+                VersionPolicy = template.VersionPolicy,
+            };
+            foreach (var header in template.Headers)
+            {
+                clone.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+            if (contentBytes is not null)
+            {
+                var content = new ByteArrayContent(contentBytes);
+                if (template.Content is not null)
+                {
+                    foreach (var header in template.Content.Headers)
+                    {
+                        content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    }
+                }
+                clone.Content = content;
+            }
+            return clone;
         }
 
         private static string HostFromUri(Uri? uri)
