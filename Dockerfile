@@ -30,6 +30,16 @@ RUN dotnet publish "StoreAPI.csproj" -c Release -o /app/publish --no-restore \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
+# Trust Microsoft's Windows Update root CAs. The FE3 endpoints that serve
+# package downloads chain to Microsoft-internal roots ("Microsoft Update
+# Secure Server CA") that Windows trusts but the Debian CA bundle does NOT
+# — without these, every FE3 TLS handshake fails with
+# AuthenticationException and /api/packages 502s on Linux hosts.
+# The PEMs are committed in-repo (public root certs) so the build has no
+# network dependency.
+COPY certs/*.crt /usr/local/share/ca-certificates/
+RUN update-ca-certificates
+
 # Run as non-root for defense in depth. The .NET 8+ base images already
 # ship a non-root `app` user — creating our own `groupadd -r app` collides
 # with it and fails the build (exit code 9: group already exists).
