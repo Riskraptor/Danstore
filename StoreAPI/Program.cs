@@ -14,7 +14,7 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.3.3";
+const string ApiVersion = "2.3.4";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -45,6 +45,11 @@ var rateLimitPerMinute = int.TryParse(Environment.GetEnvironmentVariable("DANSTO
 var cacheEntryLimit = int.TryParse(Environment.GetEnvironmentVariable("DANSTORE_CACHE_ENTRIES"), out var ce) ? ce : 2048;
 var skipSecretCheck = string.Equals(
     Environment.GetEnvironmentVariable("DANSTORE_ALLOW_NO_SECRET"), "true",
+    StringComparison.OrdinalIgnoreCase);
+// When true, upstream error responses include the exception message for
+// diagnostics. Off by default so internals never leak to users.
+var diagEnabled = string.Equals(
+    Environment.GetEnvironmentVariable("DANSTORE_DIAG"), "true",
     StringComparison.OrdinalIgnoreCase);
 
 // ============================================
@@ -980,8 +985,13 @@ app.MapGet("/api/packages", async (string id, string? type, string? environment,
                 // HttpRequestException = upstream rejected/unreachable,
                 // XmlException = upstream returned non-XML,
                 // TimeoutRejectedException = upstream too slow,
-                // BrokenCircuitException = circuit breaker open.
+                // BrokenCircuitException = circuit breaker open,
+                // AuthenticationException = TLS handshake failure.
                 reason = ex.GetBaseException().GetType().Name,
+                // Full exception detail only when DANSTORE_DIAG=true. TLS chain
+                // errors ("PartialChain", "RevocationStatusUnknown", …) are
+                // generic and safe, but keep them behind a flag by default.
+                detail = diagEnabled ? ex.GetBaseException().Message : null,
                 environment = envName,
                 productId = cleanId,
             }, statusCode: StatusCodes.Status502BadGateway);
