@@ -372,11 +372,14 @@ app.Use(async (context, next) =>
     if (string.IsNullOrEmpty(apiSecret))
     {
         // Fail closed: no secret configured -> deny all traffic except /health.
+        // SECURITY: never leak internal config details (env var names) to
+        // end users — the real cause is logged server-side at startup and here.
+        logger.LogError("Rejecting {Path}: DANSTORE_API_SECRET is not configured", path);
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await context.Response.WriteAsJsonAsync(new
         {
-            error = "Service Misconfigured",
-            message = "DANSTORE_API_SECRET environment variable is not set.",
+            error = "Service Unavailable",
+            message = "The service is temporarily unavailable. Please try again shortly.",
         });
         return;
     }
