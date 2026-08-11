@@ -18,6 +18,7 @@ const ENTRY_POINT_LABELS: Record<string, string> = {
   header: 'via header',
   footer: 'via footer',
   route: 'via direct link',
+  limit: 'server upgrade fund',
 };
 
 export const DonationModal = () => {

@@ -292,7 +292,13 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                   />
                 </div>
               ) : apiErr.message || apiErr.error || 'Failed to fetch packages. Check your input and try again.'}
-              onRetry={() => reset()}
+              onRetry={() => {
+                // Actually re-run the request — reset() alone only cleared
+                // the error UI, so "Try Again" used to do nothing.
+                reset();
+                const retryId = inputId.trim();
+                if (retryId) mutate({ id: retryId, type: selectedType, environment: selectedEnv });
+              }}
               retryText="Try Again"
             />
           );

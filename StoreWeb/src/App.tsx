@@ -46,10 +46,18 @@ const AppContent = () => {
               className="text-destructive font-bold block"
               label="Try again in:"
             />
+            <p className="text-xs opacity-80">
+              Limits keep the free server alive — donations fund the upgrade to an unlimited one 💜
+            </p>
           </div>
         ),
-        duration: retryAfter * 1000 > 10000 ? 10000 : retryAfter * 1000,
-        icon: "🛑"
+        duration: Math.max(retryAfter * 1000 > 10000 ? 10000 : retryAfter * 1000, 8000),
+        icon: "🛑",
+        action: {
+          label: "Support ⚡",
+          onClick: () =>
+            window.dispatchEvent(new CustomEvent('danstore:open-donation', { detail: { entryPoint: 'limit' } })),
+        },
       });
     };
 

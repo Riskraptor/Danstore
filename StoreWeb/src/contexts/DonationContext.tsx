@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DonationModal } from '@/components/DonationModal';
 
-type DonationEntryPoint = 'header' | 'footer' | 'route' | 'unknown';
+type DonationEntryPoint = 'header' | 'footer' | 'route' | 'limit' | 'unknown';
 
 interface DonationContextValue {
   openDonation: (entryPoint?: DonationEntryPoint) => void;
@@ -24,6 +24,17 @@ export const DonationProvider = ({ children }: { children: React.ReactNode }) =>
   const closeDonation = useCallback(() => {
     setIsDonationOpen(false);
   }, []);
+
+  // Allow any code outside the React tree (toasts, error banners) to open
+  // the donation modal via a window event.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ entryPoint?: DonationEntryPoint }>).detail;
+      openDonation(detail?.entryPoint ?? 'unknown');
+    };
+    window.addEventListener('danstore:open-donation', handler);
+    return () => window.removeEventListener('danstore:open-donation', handler);
+  }, [openDonation]);
 
   const value = useMemo(() => ({
     openDonation,
