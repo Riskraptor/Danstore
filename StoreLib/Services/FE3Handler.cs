@@ -83,19 +83,44 @@ namespace StoreLib.Services
         /// Gets a FE3 Cookie, required for all FE3 requests.
         /// </summary>
         /// <returns>Cookie extracted from returned XML</returns>
-        public static async Task<String> GetCookieAsync() //Encrypted Cookie Data is needed for FE3 requests. It doesn't expire for a very long time but I still refresh it as the Store does. 
+        // The FE3 cookie is valid for a long time; caching it saves a full
+        // upstream roundtrip on every packages request (it used to be
+        // re-fetched every single time).
+        private static string _cachedCookie;
+        private static DateTime _cookieExpiresUtc = DateTime.MinValue;
+        private static readonly System.Threading.SemaphoreSlim _cookieLock = new System.Threading.SemaphoreSlim(1, 1);
+
+        public static async Task<String> GetCookieAsync() //Encrypted Cookie Data is needed for FE3 requests. It doesn't expire for a very long time but I still refresh it as the Store does.
         {
-            XmlDocument doc = new XmlDocument();
-            HttpContent httpContent = new StringContent(GetResourceTextFile("GetCookie.xml"), Encoding.UTF8, "application/soap+xml");//Loading the request xml from a file to keep things nice and tidy.
-            HttpRequestMessage httpRequest = new HttpRequestMessage();
-            httpRequest.RequestUri = Endpoints.FE3Delivery;
-            httpRequest.Content = httpContent;
-            httpRequest.Method = HttpMethod.Post;
-            HttpResponseMessage httpResponse = await _httpClient.SendAsync(httpRequest, new System.Threading.CancellationToken()); 
-            doc.LoadXml(await httpResponse.Content.ReadAsStringAsync());
-            XmlNodeList xmlNodeList = doc.GetElementsByTagName("EncryptedData");
-            string cookie = xmlNodeList[0].InnerText;
-            return cookie;
+            if (_cachedCookie != null && DateTime.UtcNow < _cookieExpiresUtc)
+            {
+                return _cachedCookie;
+            }
+            await _cookieLock.WaitAsync();
+            try
+            {
+                if (_cachedCookie != null && DateTime.UtcNow < _cookieExpiresUtc)
+                {
+                    return _cachedCookie;
+                }
+                XmlDocument doc = new XmlDocument();
+                HttpContent httpContent = new StringContent(GetResourceTextFile("GetCookie.xml"), Encoding.UTF8, "application/soap+xml");//Loading the request xml from a file to keep things nice and tidy.
+                HttpRequestMessage httpRequest = new HttpRequestMessage();
+                httpRequest.RequestUri = Endpoints.FE3Delivery;
+                httpRequest.Content = httpContent;
+                httpRequest.Method = HttpMethod.Post;
+                HttpResponseMessage httpResponse = await _httpClient.SendAsync(httpRequest, new System.Threading.CancellationToken());
+                doc.LoadXml(await httpResponse.Content.ReadAsStringAsync());
+                XmlNodeList xmlNodeList = doc.GetElementsByTagName("EncryptedData");
+                string cookie = xmlNodeList[0].InnerText;
+                _cachedCookie = cookie;
+                _cookieExpiresUtc = DateTime.UtcNow.AddMinutes(30);
+                return cookie;
+            }
+            finally
+            {
+                _cookieLock.Release();
+            }
         }
         /// <summary>
         /// This function takes in the xml returned via SyncUpdatesAsync and parses out the Revision IDs, Package Names, and Update IDs. The resulting Update IDs and Revisions IDs are used for GetFileUrlsAsync.
@@ -175,28 +200,61 @@ namespace StoreLib.Services
         /// <returns>IList of App Package Download Uris</returns>
         public static async Task<IList<Uri>> GetFileUrlsAsync(IList<string> UpdateIDs, IList<string> RevisionIDs, string MSAToken = null)
         {
-            XmlDocument doc = new XmlDocument();
-            IList<Uri> uris = new List<Uri>();
-            foreach (string ID in UpdateIDs)
+            // One SOAP roundtrip per update ID; big products have dozens.
+            // Fetch them with bounded parallelism instead of strictly
+            // sequentially (which took 10-60s), preserving the original
+            // per-ID ordering of the combined result.
+            var perIdUris = new List<Uri>[UpdateIDs.Count];
+            using var gate = new System.Threading.SemaphoreSlim(4);
+            var tasks = new List<Task>(UpdateIDs.Count);
+            for (int i = 0; i < UpdateIDs.Count; i++)
             {
-                HttpContent httpContent = new StringContent(String.Format(GetResourceTextFile("FE3FileUrl.xml"), ID, RevisionIDs[UpdateIDs.IndexOf(ID)], MSAToken ?? _msaToken), Encoding.UTF8, "application/soap+xml");//Loading the request xml from a file to keep things nice and tidy.
-                HttpRequestMessage httpRequest = new HttpRequestMessage();
-                httpRequest.RequestUri = Endpoints.FE3DeliverySecured;
-                httpRequest.Content = httpContent;
-                httpRequest.Method = HttpMethod.Post;
-                HttpResponseMessage httpResponse = await _httpClient.SendAsync(httpRequest, new System.Threading.CancellationToken()); 
-                doc.LoadXml(await httpResponse.Content.ReadAsStringAsync());
-                XmlNodeList XmlUrls = doc.GetElementsByTagName("FileLocation");
-                foreach (XmlNode node in XmlUrls)
+                int index = i;
+                tasks.Add(Task.Run(async () =>
                 {
-                    foreach (XmlNode child in node.ChildNodes)
+                    await gate.WaitAsync();
+                    try
                     {
-                        if (child.Name == "Url")
+                        perIdUris[index] = await GetFileUrlsForUpdateAsync(UpdateIDs[index], RevisionIDs[index], MSAToken);
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                }));
+            }
+            await Task.WhenAll(tasks);
+
+            IList<Uri> uris = new List<Uri>();
+            foreach (var list in perIdUris)
+            {
+                if (list == null) continue;
+                foreach (var uri in list) uris.Add(uri);
+            }
+            return uris;
+        }
+
+        private static async Task<List<Uri>> GetFileUrlsForUpdateAsync(string updateId, string revisionId, string MSAToken)
+        {
+            var uris = new List<Uri>();
+            HttpContent httpContent = new StringContent(String.Format(GetResourceTextFile("FE3FileUrl.xml"), updateId, revisionId, MSAToken ?? _msaToken), Encoding.UTF8, "application/soap+xml");//Loading the request xml from a file to keep things nice and tidy.
+            HttpRequestMessage httpRequest = new HttpRequestMessage();
+            httpRequest.RequestUri = Endpoints.FE3DeliverySecured;
+            httpRequest.Content = httpContent;
+            httpRequest.Method = HttpMethod.Post;
+            HttpResponseMessage httpResponse = await _httpClient.SendAsync(httpRequest, new System.Threading.CancellationToken());
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(await httpResponse.Content.ReadAsStringAsync());
+            XmlNodeList XmlUrls = doc.GetElementsByTagName("FileLocation");
+            foreach (XmlNode node in XmlUrls)
+            {
+                foreach (XmlNode child in node.ChildNodes)
+                {
+                    if (child.Name == "Url")
+                    {
+                        if (child.InnerText.Length != 99)//We need to make sure we grab the package url and not the blockmap. The blockmap will always be 99 in length. A cheap hack but it works.
                         {
-                            if (child.InnerText.Length != 99)//We need to make sure we grab the package url and not the blockmap. The blockmap will always be 99 in length. A cheap hack but it works. 
-                            {
-                                uris.Add(new Uri(child.InnerText));
-                            }
+                            uris.Add(new Uri(child.InnerText));
                         }
                     }
                 }
