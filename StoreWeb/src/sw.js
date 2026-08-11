@@ -1,6 +1,6 @@
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { clientsClaim } from 'workbox-core';
-import { registerRoute } from 'workbox-routing';
+import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { CacheFirst, NetworkFirst, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
@@ -18,6 +18,16 @@ precacheAndRoute(self.__WB_MANIFEST);
 // Construct a new service worker and claim clients immediately
 self.skipWaiting();
 clientsClaim();
+
+// SPA navigation fallback: serve the precached index.html for page
+// navigations (deep links, refreshes) so the app shell loads instantly
+// and keeps working offline. /api/* must hit the server, and /share/*
+// must reach the OG-preview function, so both are excluded.
+registerRoute(
+    new NavigationRoute(createHandlerBoundToURL('/index.html'), {
+        denylist: [/^\/api\//, /^\/share\//],
+    })
+);
 
 // ============================================
 // Runtime Caching Strategies

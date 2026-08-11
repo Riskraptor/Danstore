@@ -121,7 +121,10 @@ export default async function handleProxy(req, res) {
     // never see a cold-start failure.
     const isIdempotent = req.method === 'GET' || req.method === 'HEAD';
     const maxAttempts = isIdempotent ? 3 : 1;
-    const perTryTimeoutMs = isIdempotent ? 20000 : 55000;
+    // 3 × 17s + backoff sleeps (1.5s + 3s) = ~55.5s, safely inside the
+    // 60s function budget — a longer per-try timeout would let the
+    // platform kill the final attempt mid-flight.
+    const perTryTimeoutMs = isIdempotent ? 17000 : 55000;
 
     let response = null;
     let lastError = null;

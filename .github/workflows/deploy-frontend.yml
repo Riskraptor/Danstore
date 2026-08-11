@@ -92,6 +92,20 @@ jobs:
             exit 1
           fi
 
+          # Every SPA route must survive a hard refresh (deep link).
+          # This is the regression guard for the "Vercel 404 on refresh"
+          # bug: a broken rewrite pattern silently 404s all deep links.
+          FAILED_ROUTES=""
+          for ROUTE in /packages /query /convert /donate /donation /product/9wzdncrfj3tj; do
+            ROUTE_STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")
+            echo "$SITE_URL$ROUTE -> HTTP $ROUTE_STATUS"
+            [ "$ROUTE_STATUS" != "200" ] && FAILED_ROUTES="$FAILED_ROUTES $ROUTE"
+          done
+          if [ -n "$FAILED_ROUTES" ]; then
+            echo "::error::SPA routes returned non-200 on hard refresh:$FAILED_ROUTES — check the vercel.json rewrites."
+            exit 1
+          fi
+
           # ...and the donation config API must answer through the proxy.
           # (Allow generous retries: the Render backend may be cold-starting.)
           BODY_FILE=$(mktemp); HDR_FILE=$(mktemp)
