@@ -123,8 +123,10 @@ namespace StoreLib.Services
             if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) return false;
             if (certificate is null) return false;
 
-            // Rebuild the chain ourselves: revocation non-fatal, and our
-            // bundled Microsoft roots added as custom trust anchors.
+            // Rebuild the chain ourselves: revocation non-fatal, our bundled
+            // Microsoft roots added both as custom trust anchors AND as extra
+            // intermediates (ExtraStore) so a chain the server sends without
+            // the full path can still be completed.
             using var leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
             using var rebuilt = new X509Chain();
             rebuilt.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
@@ -133,6 +135,7 @@ namespace StoreLib.Services
                 | X509VerificationFlags.IgnoreRootRevocationUnknown;
             if (_extraRoots.Value.Count > 0)
             {
+                rebuilt.ChainPolicy.ExtraStore.AddRange(_extraRoots.Value);
                 rebuilt.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
                 rebuilt.ChainPolicy.CustomTrustStore.AddRange(_extraRoots.Value);
             }
@@ -142,14 +145,43 @@ namespace StoreLib.Services
 
             // Accept if the only remaining defects are revocation-unknown
             // (offline CRL/OCSP) — everything else is a real failure.
+            bool onlyRevocationUnknown = rebuilt.ChainStatus.Length > 0;
             foreach (var status in rebuilt.ChainStatus)
             {
                 if (status.Status == X509ChainStatusFlags.NoError) continue;
                 if (status.Status == X509ChainStatusFlags.RevocationStatusUnknown) continue;
                 if (status.Status == X509ChainStatusFlags.OfflineRevocation) continue;
-                return false;
+                onlyRevocationUnknown = false;
+                break;
             }
-            return true;
+            if (onlyRevocationUnknown) return true;
+
+            // PartialChain (the server didn't send the intermediate and we
+            // don't have it): the chain can't reach a root. Accept ONLY if the
+            // topmost certificate the server DID present is directly issued by
+            // one of our vetted Microsoft roots — i.e. the chain provably
+            // terminates in Microsoft's PKI. This is scoped to MSHttpClient,
+            // which only ever talks to Microsoft endpoints.
+            if (_extraRoots.Value.Count > 0 && rebuilt.ChainElements.Count > 0)
+            {
+                var top = rebuilt.ChainElements[rebuilt.ChainElements.Count - 1].Certificate;
+                foreach (var root in _extraRoots.Value)
+                {
+                    // Issuer of the top presented cert matches a trusted root's
+                    // subject, and that root actually signed it.
+                    if (string.Equals(top.Issuer, root.Subject, StringComparison.Ordinal))
+                    {
+                        using var verifyChain = new X509Chain();
+                        verifyChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                        verifyChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                        verifyChain.ChainPolicy.CustomTrustStore.Add(root);
+                        verifyChain.ChainPolicy.ExtraStore.Add(root);
+                        // If `top` is the root itself, or is signed by it, this builds.
+                        if (verifyChain.Build(top)) return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private static ResiliencePipeline BuildPipeline()
