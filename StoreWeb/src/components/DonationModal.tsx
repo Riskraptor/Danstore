@@ -31,7 +31,7 @@ export const DonationModal = () => {
   const [trackError, setTrackError] = useState('');
   const [verifyState, setVerifyState] = useState<'idle' | 'pending' | 'confirmed' | 'failed'>('idle');
   const [verifyMessage, setVerifyMessage] = useState('');
-  const { data, isLoading, isError, refetch } = useDonationConfig();
+  const { data, isLoading, isError, isFetching, refetch } = useDonationConfig();
   const trackDonation = useTrackDonation();
   const dialogRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number>();
@@ -266,13 +266,22 @@ export const DonationModal = () => {
         {!isLoading && step === 'amount' && (
           <div className="space-y-4 animate-fade-in-up">
             {isError && (
-              <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs flex items-start gap-2" role="status">
+                {isFetching
+                  ? <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
+                  : <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />}
                 <div>
-                  Could not load donation options from the server.
-                  <button onClick={() => refetch()} className="ml-1 underline">Retry</button>
+                  {isFetching
+                    ? 'The server is waking up — retrying automatically…'
+                    : 'Could not load donation options from the server.'}
+                  {!isFetching && (
+                    <button onClick={() => refetch()} className="ml-1 underline font-medium">Retry now</button>
+                  )}
                 </div>
               </div>
+            )}
+            {data?.customMessage && (
+              <p className="text-xs text-muted-foreground italic">“{data.customMessage}”</p>
             )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {PRESET_AMOUNTS.map((preset) => (
@@ -280,7 +289,7 @@ export const DonationModal = () => {
                   key={preset}
                   type="button"
                   variant={amountUsd === preset && !customAmount ? 'default' : 'outline'}
-                  className="h-11 rounded-xl"
+                  className="relative h-11 rounded-xl transition-transform hover:-translate-y-0.5"
                   aria-pressed={amountUsd === preset && !customAmount}
                   onClick={() => {
                     setCustomAmount('');
@@ -288,6 +297,11 @@ export const DonationModal = () => {
                   }}
                 >
                   ${preset}
+                  {preset === 15 && (
+                    <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-gradient-primary px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-white shadow-sm">
+                      Popular
+                    </span>
+                  )}
                 </Button>
               ))}
             </div>
@@ -313,10 +327,10 @@ export const DonationModal = () => {
             )}
             <Button
               onClick={() => setStep('wallet')}
-              disabled={!validAmount || (wallets.length === 0 && !isError)}
-              className="w-full h-11 rounded-xl bg-gradient-primary hover:opacity-95"
+              disabled={!validAmount || wallets.length === 0}
+              className="w-full h-11 rounded-xl bg-gradient-primary hover:opacity-95 disabled:opacity-60"
             >
-              Continue
+              {wallets.length === 0 && isError ? 'Waiting for donation options…' : 'Continue'}
             </Button>
           </div>
         )}
@@ -341,9 +355,17 @@ export const DonationModal = () => {
                     className={`w-full rounded-xl border p-3 text-left transition-all focus:outline-none focus:ring-2 focus:ring-ring ${active ? 'border-primary bg-primary/10' : 'border-border hover:border-primary/50'}`}
                   >
                     <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold">{wallet.currency}</p>
-                        <p className="text-xs text-muted-foreground">{wallet.network ?? 'Native network'}</p>
+                      <div className="flex items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-bold ${active ? 'bg-gradient-primary text-white' : 'bg-muted text-muted-foreground'}`}
+                        >
+                          {wallet.currency.slice(0, 4)}
+                        </span>
+                        <div>
+                          <p className="text-sm font-semibold">{wallet.currency}</p>
+                          <p className="text-xs text-muted-foreground">{wallet.network ?? 'Native network'}</p>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         {active && <Check className="h-4 w-4 text-primary" />}

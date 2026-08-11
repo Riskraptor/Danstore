@@ -14,7 +14,12 @@ using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
+const string ApiVersion = "2.3.0";
+
 var builder = WebApplication.CreateBuilder(args);
+
+// PERF: never advertise the server, and shave a header off every response.
+builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 
 // ============================================
 // CONFIG (env-driven, never hardcoded)
@@ -102,23 +107,35 @@ if (!builder.Environment.IsDevelopment())
 // .NET runtime. The exporter is console by default; flip to OTLP via env
 // vars (OTEL_EXPORTER_OTLP_ENDPOINT) for production.
 var otelServiceName = Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME") ?? "DanStoreAPI";
+// PERF: the console exporter serializes every span/metric to stdout, which
+// is measurable overhead per request in production. Only wire it up in
+// Development; production exports via OTLP when an endpoint is configured
+// (OTEL_EXPORTER_OTLP_ENDPOINT), otherwise instrumentation stays passive.
+var otlpEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+var useConsoleExporter = builder.Environment.IsDevelopment();
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r
-        .AddService(serviceName: otelServiceName, serviceVersion: "2.2.0")
+        .AddService(serviceName: otelServiceName, serviceVersion: ApiVersion)
         .AddAttributes(new KeyValuePair<string, object>[]
         {
             new("deployment.environment", Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production"),
         }))
-    .WithTracing(t => t
-        .AddSource(StoreLib.Services.MSHttpClient.ActivitySource.Name)
-        .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation()
-        .AddConsoleExporter())
-    .WithMetrics(m => m
-        .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation()
-        .AddRuntimeInstrumentation()
-        .AddConsoleExporter());
+    .WithTracing(t =>
+    {
+        t.AddSource(StoreLib.Services.MSHttpClient.ActivitySource.Name)
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation();
+        if (useConsoleExporter) t.AddConsoleExporter();
+        if (!string.IsNullOrEmpty(otlpEndpoint)) t.AddOtlpExporter();
+    })
+    .WithMetrics(m =>
+    {
+        m.AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddRuntimeInstrumentation();
+        if (useConsoleExporter) m.AddConsoleExporter();
+        if (!string.IsNullOrEmpty(otlpEndpoint)) m.AddOtlpExporter();
+    });
 
 // ============================================
 // SERVICE CONFIGURATION
@@ -143,7 +160,19 @@ builder.Services.AddAntiforgery(options =>
 });
 
 builder.Services.AddMemoryCache(o => o.SizeLimit = cacheEntryLimit);
-builder.Services.AddResponseCompression();
+
+// PERF: Brotli + Gzip at the fastest level — JSON payloads compress 5-10x,
+// which matters a lot on Render's constrained egress.
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(
+    o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(
+    o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
 
 // Wire MSHttpClient.Shared as a singleton AND plug in the host logger so
 // the resilience pipeline emits structured logs.
@@ -396,7 +425,7 @@ app.MapGet("/health", () => Results.Json(new
 {
     status = "healthy",
     timestamp = DateTime.UtcNow,
-    version = "2.2.0",
+    version = ApiVersion,
     environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production",
 }));
 
@@ -433,7 +462,7 @@ static async Task HealthResponseWriter(Microsoft.AspNetCore.Http.HttpContext con
             error = e.Value.Exception?.Message,
         }),
         timestamp = DateTime.UtcNow,
-        version = "2.2.0",
+        version = ApiVersion,
     });
 }
 
@@ -1163,8 +1192,15 @@ app.MapPost("/api/packages/batch", async (HttpContext context) =>
 
 // /api/donate — returns everything the frontend needs to render the
 // donate UI. All values come from env vars (single source of truth).
-app.MapGet("/api/donate", () =>
+app.MapGet("/api/donate", (HttpContext ctx) =>
 {
+    // The config only changes when env vars change (i.e. on redeploy), so
+    // cache the computed payload and let CDNs cache it too. This keeps the
+    // donation modal instant and resilient to backend cold starts.
+    ctx.Response.Headers.CacheControl = "public, max-age=60, s-maxage=300, stale-while-revalidate=86400";
+    if (cache.TryGetValue("donate_config", out object? cachedDonateConfig) && cachedDonateConfig is not null)
+        return Results.Json(cachedDonateConfig);
+
     var binancePayId = Environment.GetEnvironmentVariable("DANSTORE_BINANCE_PAY_ID");
     var binancePayLink = Environment.GetEnvironmentVariable("DANSTORE_BINANCE_PAY_LINK");
     var paypalUsername = Environment.GetEnvironmentVariable("DANSTORE_PAYPAL_USERNAME");
@@ -1211,7 +1247,7 @@ app.MapGet("/api/donate", () =>
                   !string.IsNullOrEmpty(kofiUsername) ||
                   milestones.Count > 0;
 
-    return Results.Json(new
+    var donateConfig = new
     {
         enabled,
         binance = new
@@ -1232,7 +1268,9 @@ app.MapGet("/api/donate", () =>
         wallets,
         milestones,
         customMessage = Environment.GetEnvironmentVariable("DANSTORE_DONATION_MESSAGE"),
-    });
+    };
+    cache.Set("donate_config", (object)donateConfig, CacheOptions(TimeSpan.FromSeconds(60)));
+    return Results.Json(donateConfig);
 });
 
 // /api/donate/track — honor-system counter. Anyone can POST to increment.
@@ -1279,8 +1317,9 @@ app.MapPost("/api/donate/track", async (HttpContext ctx) =>
 });
 
 // /api/donate/leaderboard — public list of recent supporters (anonymous + opt-in).
-app.MapGet("/api/donate/leaderboard", () =>
+app.MapGet("/api/donate/leaderboard", (HttpContext ctx) =>
 {
+    ctx.Response.Headers.CacheControl = "public, max-age=15, s-maxage=30, stale-while-revalidate=300";
     var entries = recentSupporters
         .OrderByDescending(e => e.AtUtc)
         .Take(20)
@@ -1395,9 +1434,9 @@ static string DetectArchitecture(string? moniker)
 }
 
 logger.LogInformation(
-    "DanStore API v2.2 starting (rate limit: {Rate}/min, cache entries: {Cache}, " +
+    "DanStore API v{Version} starting (rate limit: {Rate}/min, cache entries: {Cache}, " +
     "secret configured: {HasSecret}, CORS origins: {Origins}, OTel: enabled)",
-    rateLimitPerMinute, cacheEntryLimit,
+    ApiVersion, rateLimitPerMinute, cacheEntryLimit,
     !string.IsNullOrEmpty(apiSecret),
     string.Join(", ", corsOrigins));
 

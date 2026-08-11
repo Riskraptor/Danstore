@@ -82,8 +82,13 @@ export const useDonationConfig = () => {
   return useQuery({
     queryKey: ['donation-config'],
     queryFn: () => api.getDonationConfig(),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
+    // The backend can cold-start (~30-60s on Render's free tier), so retry
+    // generously with backoff instead of surfacing a scary error right away.
+    staleTime: 10 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 3,
+    retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15000),
+    refetchOnWindowFocus: false,
   });
 };
 
