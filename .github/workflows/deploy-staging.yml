@@ -7,6 +7,25 @@ on:
     branches: [main, master]
 
 jobs:
+  # Informational probe of the production stack. Never fails the build —
+  # it exists so a PR run shows the live state of the backend and proxy
+  # (cold starts, dead services, misrouted functions) without a deploy.
+  probe-production:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Probe backend and proxy
+        run: |
+          echo "=== Render backend /health (direct) ==="
+          curl -sS -m 70 -i "https://danstore-218d.onrender.com/health" | head -30 || echo "(unreachable)"
+          echo
+          echo "=== Vercel proxy /api/donate ==="
+          curl -sS -m 70 -i \
+            -H "Referer: https://danstore-ms.vercel.app/" \
+            -H "Sec-Fetch-Site: same-origin" \
+            -H "Sec-Fetch-Mode: cors" \
+            "https://danstore-ms.vercel.app/api/donate" | head -40 || echo "(unreachable)"
+
   # PRs are the only place backend changes get built before hitting master,
   # so verify the .NET solution here too — not just the frontend.
   verify-backend:
