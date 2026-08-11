@@ -29,8 +29,9 @@ const STRIP_REQUEST_HEADERS = new Set([
     'x-vercel-deployment-url', 'x-vercel-forwarded-for', 'x-vercel-id',
     'x-vercel-ip-country', 'x-vercel-ip-city', 'x-vercel-proxied-for',
     'x-vercel-sc-host', 'x-vercel-sc-headers',
-    // Never let a client smuggle its own secret upstream.
+    // Never let a client smuggle its own secret or a spoofed IP upstream.
     'x-danstore-secret',
+    'x-danstore-client-ip',
 ]);
 
 const STRIP_RESPONSE_HEADERS = new Set([
@@ -114,17 +115,30 @@ export default async function handleProxy(req, res) {
     forwardedHeaders['x-danstore-secret'] = SHARED_SECRET;
     forwardedHeaders['user-agent'] = req.headers['user-agent'] || 'DanStore-Proxy/2.0';
     forwardedHeaders['origin'] = CANONICAL_ORIGIN;
+    // Real end-user IP, as attested by Vercel's edge. The backend trusts
+    // this header only when it arrives with the valid shared secret, so
+    // per-user rate limiting works even though all proxied traffic exits
+    // from a handful of Vercel egress IPs.
+    const clientIp = req.headers['x-real-ip']
+        || (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (clientIp) forwardedHeaders['x-danstore-client-ip'] = clientIp;
 
     // Render's free tier cold-starts in ~30-60s. A single long request dies at
     // the function limit, so instead: retry idempotent GETs on gateway errors
     // with a short backoff. Combined with edge caching above, users almost
     // never see a cold-start failure.
+    //
+    // EXCEPTION: /api/packages legitimately takes 20-45s (it walks the
+    // Windows Update FE3 SOAP API upstream). Short per-try timeouts abort
+    // and RESTART that long operation, guaranteeing a 502 for large
+    // products — so heavy endpoints get one long attempt instead. The
+    // backend coalesces and caches, so a follow-up request is instant.
     const isIdempotent = req.method === 'GET' || req.method === 'HEAD';
-    const maxAttempts = isIdempotent ? 3 : 1;
-    // 3 × 17s + backoff sleeps (1.5s + 3s) = ~55.5s, safely inside the
-    // 60s function budget — a longer per-try timeout would let the
-    // platform kill the final attempt mid-flight.
-    const perTryTimeoutMs = isIdempotent ? 17000 : 55000;
+    const isHeavy = /^\/api\/packages(\/|$)/.test(requestPath) || /^\/api\/query(\/|$)/.test(requestPath);
+    const maxAttempts = isIdempotent && !isHeavy ? 3 : 1;
+    // Fast endpoints: 3 × 17s + backoff sleeps (1.5s + 3s) = ~55.5s.
+    // Heavy endpoints: one 55s attempt. Both fit the 60s function budget.
+    const perTryTimeoutMs = isIdempotent && !isHeavy ? 17000 : 55000;
 
     let response = null;
     let lastError = null;

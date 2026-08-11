@@ -41,7 +41,7 @@ var corsOrigins = (Environment.GetEnvironmentVariable("DANSTORE_CORS_ORIGINS")
     .Distinct()
     .ToArray();
 
-var rateLimitPerMinute = int.TryParse(Environment.GetEnvironmentVariable("DANSTORE_RATE_LIMIT_PER_MIN"), out var rl) ? rl : 60;
+var rateLimitPerMinute = int.TryParse(Environment.GetEnvironmentVariable("DANSTORE_RATE_LIMIT_PER_MIN"), out var rl) ? rl : 120;
 var cacheEntryLimit = int.TryParse(Environment.GetEnvironmentVariable("DANSTORE_CACHE_ENTRIES"), out var ce) ? ce : 2048;
 var skipSecretCheck = string.Equals(
     Environment.GetEnvironmentVariable("DANSTORE_ALLOW_NO_SECRET"), "true",
@@ -205,8 +205,26 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        // After UseForwardedHeaders, RemoteIpAddress is the real client IP.
-        var key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+        // Partition by END USER, not by proxy egress IP. All browser traffic
+        // arrives via the Vercel proxy from a handful of egress IPs, so
+        // partitioning by RemoteIpAddress made every user share the same
+        // bucket — one busy user rate-limited everyone. The proxy attests
+        // the real client IP in X-DanStore-Client-Ip; trust it only when
+        // the request also carries the valid shared secret so direct
+        // callers can't spoof themselves fresh buckets.
+        string key;
+        if (!string.IsNullOrEmpty(apiSecret)
+            && context.Request.Headers.TryGetValue("X-DanStore-Client-Ip", out var attestedIp)
+            && attestedIp.Count > 0
+            && context.Request.Headers.TryGetValue("X-DanStore-Secret", out var providedSecret)
+            && CryptographicEquals(providedSecret.ToString(), apiSecret))
+        {
+            key = attestedIp.ToString();
+        }
+        else
+        {
+            key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+        }
 
         // Health check is unauthenticated AND unmetered.
         if (context.Request.Path.StartsWithSegments("/health"))

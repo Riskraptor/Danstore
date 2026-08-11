@@ -31,6 +31,15 @@ jobs:
             STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "https://danstore-ms.vercel.app$ROUTE" || echo "000")
             echo "$ROUTE -> HTTP $STATUS"
           done
+          echo
+          echo "=== Heavy endpoint timing: /api/packages (via proxy) ==="
+          curl -sS -m 70 -o /dev/null \
+            -w "HTTP %{http_code} in %{time_total}s\n" \
+            -H "Referer: https://danstore-ms.vercel.app/" \
+            -H "Sec-Fetch-Site: same-origin" \
+            -H "Sec-Fetch-Mode: cors" \
+            "https://danstore-ms.vercel.app/api/packages?id=9wzdncrfj3tj&type=ProductId&environment=Production" \
+            || echo "(unreachable)"
 
   # PRs are the only place backend changes get built before hitting master,
   # so verify the .NET solution here too — not just the frontend.
