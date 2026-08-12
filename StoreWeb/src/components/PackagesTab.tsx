@@ -124,10 +124,13 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     mutate({ id: trimmedId, type: selectedType, environment: selectedEnv });
   };
 
-  const copyUrl = async (url: string, name: string) => {
+  const copyUrl = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedUrl(name);
+      // Key the "copied" state by the unique download URL, not the package
+      // name — architecture variants (arm64/x64/x86) share the same name, so
+      // keying by name lit up the checkmark on every matching row at once.
+      setCopiedUrl(url);
       toast.success('URL copied!');
       setTimeout(() => setCopiedUrl(null), 2000);
     } catch (err) {
@@ -449,10 +452,10 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                                 <Button
                                   variant="ghost"
                                   size="icon-sm"
-                                  onClick={() => copyUrl(pkg.url!, pkg.name)}
+                                  onClick={() => copyUrl(pkg.url!)}
                                   className="h-8 w-8 touch-target no-tap-zoom"
                                 >
-                                  {copiedUrl === pkg.name ? (
+                                  {copiedUrl === pkg.url ? (
                                     <Check className="h-3 w-3 text-success" />
                                   ) : (
                                     <Copy className="h-3 w-3" />
