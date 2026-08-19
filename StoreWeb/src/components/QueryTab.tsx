@@ -83,22 +83,8 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
   return (
     <div className="space-y-6 animate-fade-in-up">
-      {/* Hero */}
-      <div className="text-center space-y-3">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-success/20 text-success text-xs font-medium">
-          <FileQuestion className="h-3 w-3" />
-          Product Query
-        </div>
-        <h2 className="text-2xl md:text-3xl font-bold">
-          Query <span className="text-gradient">Product Details</span>
-        </h2>
-        <p className="text-sm text-muted-foreground max-w-lg mx-auto">
-          Look up detailed information about any product by ID
-        </p>
-      </div>
-
-      {/* Form */}
-      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4 mobile-form">
+      {/* Form — page heading/intro is provided by Index.tsx. */}
+      <form onSubmit={handleSubmit} className="max-w-xl space-y-4 mobile-form">
         {/* Dropdowns Row */}
         <div className="grid grid-cols-2 gap-3">
           {/* ID Type Dropdown */}
@@ -220,7 +206,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
       {/* Result */}
       {data && data.found && (
-        <div className="max-w-2xl mx-auto animate-fade-in-up mt-8 mb-16 mobile-tab-content">
+        <div className="max-w-2xl animate-fade-in-up mt-8 mb-16 mobile-tab-content">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             {data.heroImage && (
               <div className="h-40 relative overflow-hidden">
