@@ -1,68 +1,12 @@
+# DanStore — https://danstore-ms.vercel.app
+# Independent Windows app discovery & package-information platform.
+
 User-agent: *
 Allow: /
+# API + proxy endpoints are not content; keep them out of the index.
 Disallow: /api/
-Disallow: /internal/
+# Deep-linked donation modal routes have no standalone content value.
+Disallow: /donate
+Disallow: /donation
 
-# Sitemap location
-Sitemap: https://danstore-ms.vercel.app/sitemap.xml
-
-# Crawl delay to prevent server overload
-Crawl-delay: 2
-
-# Specific bot configurations
-User-agent: Googlebot
-Allow: /
-Disallow: /api/
-Disallow: /internal/
-Crawl-delay: 1
-Host: danstore-ms.vercel.app
-
-User-agent: Googlebot-Image
-Allow: /
-Crawl-delay: 5
-
-User-agent: Bingbot
-Allow: /
-Disallow: /api/
-Disallow: /internal/
-Crawl-delay: 1
-Host: danstore-ms.vercel.app
-
-User-agent: Twitterbot
-Allow: /
-Disallow: /api/
-
-User-agent: facebookexternalhit
-Allow: /
-Disallow: /api/
-
-User-agent: Applebot
-Allow: /
-Disallow: /api/
-
-User-agent: DuckDuckBot
-Allow: /
-Disallow: /api/
-
-# Additional SEO bots
-User-agent: Baiduspider
-Allow: /
-Disallow: /api/
-
-User-agent: YandexBot
-Allow: /
-Disallow: /api/
-
-# Allow all images, CSS, and JS files
-Allow: /*.png$
-Allow: /*.jpg$
-Allow: /*.jpeg$
-Allow: /*.gif$
-Allow: /*.svg$
-Allow: /*.css$
-Allow: /*.js$
-
-# Priority pages for search engines
-User-agent: *
-Crawl-delay: 1
 Sitemap: https://danstore-ms.vercel.app/sitemap.xml

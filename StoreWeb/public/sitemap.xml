@@ -1,59 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9 http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
-  
-  <!-- Main pages -->
-  <url>
-    <loc>https://danstore-ms.vercel.app/</loc>
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>
-  
-  <url>
-    <loc>https://danstore-ms.vercel.app/packages</loc>
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  
-  <url>
-    <loc>https://danstore-ms.vercel.app/query</loc>
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  
-  <url>
-    <loc>https://danstore-ms.vercel.app/convert</loc>
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  
-  <!-- Static assets -->
-  <url>
-    <loc>https://danstore-ms.vercel.app/pwa-192x192.png</loc>
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>yearly</changefreq>
-    <priority>0.5</priority>
-  </url>
-  
-  <url>
-    <loc>https://danstore-ms.vercel.app/pwa-512x512.png</loc>
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>yearly</changefreq>
-    <priority>0.5</priority>
-  </url>
-  
-  <!-- Alternate hreflang entries -->
-  <url>
-    <loc>https://danstore-ms.vercel.app/</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="https://danstore-ms.vercel.app/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://danstore-ms.vercel.app/" />
-    <lastmod>2026-07-21</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- Tools -->
+  <url><loc>https://danstore-ms.vercel.app/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/packages</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/query</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/convert</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+
+  <!-- Guides -->
+  <url><loc>https://danstore-ms.vercel.app/guides</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/guides/what-is-msix</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/guides/appx-vs-msix</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/guides/find-microsoft-store-product-id</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/guides/x64-vs-arm64</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+
+  <!-- Company / legal -->
+  <url><loc>https://danstore-ms.vercel.app/about</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/contact</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/disclaimer</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/copyright</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/affiliate-disclosure</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
 </urlset>
