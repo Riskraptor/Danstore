@@ -43,11 +43,13 @@ const Header = () => {
           <Link to="/" className="flex items-center gap-2 cursor-pointer group touchable no-tap-zoom min-w-0">
           <img src="/pwa-192x192.png" alt="DanStore Logo" className="h-8 w-8 rounded-lg shadow-md group-hover:shadow-glow transition-shadow" />
           <div className="hidden sm:block">
-            <h1 className="text-sm font-bold flex items-center gap-1.5">
+            {/* Brand wordmark — not a heading, so each page keeps a single,
+                content-specific <h1> for correct heading hierarchy/SEO. */}
+            <span className="text-sm font-bold flex items-center gap-1.5">
               DanStore
               <Zap className="h-3 w-3 text-accent" />
-            </h1>
-            <p className="text-[10px] text-muted-foreground">Store Explorer</p>
+            </span>
+            <p className="text-[10px] text-muted-foreground">App Explorer</p>
           </div>
           </Link>
 

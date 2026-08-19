@@ -4,6 +4,40 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { Loader2 } from 'lucide-react';
 import { useDonation } from '@/contexts/DonationContext';
+import { SEO } from '@/components/SEO';
+
+// Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
+// unique SEO title/description/canonical (instead of every route sharing one).
+const TOOL_META: Record<string, { h1: string; intro: string; title: string; description: string; path: string }> = {
+  search: {
+    h1: 'DanStore — Independent Windows App Explorer & Package Tools',
+    intro: 'Search Windows applications, inspect package details, and find links to official sources. DanStore is an independent tool and does not host application files.',
+    title: 'DanStore — Independent Windows App Explorer & Package Tools',
+    description: 'Search Windows apps, look up package details, resolve Product IDs, and find official sources. An independent Windows app discovery and package-information platform.',
+    path: '/',
+  },
+  packages: {
+    h1: 'Windows Package Lookup',
+    intro: 'Look up downloadable package information for a Windows app — package family name, type, architecture (x64, ARM64, x86), and version — sourced from Microsoft.',
+    title: 'Windows Package Lookup',
+    description: 'Look up Windows app package details: package family name, type, architecture (x64/ARM64/x86) and version, with links to official sources.',
+    path: '/packages',
+  },
+  query: {
+    h1: 'Windows App Product Query',
+    intro: 'Retrieve details for a specific Microsoft Store Product ID — publisher, description, and identifiers.',
+    title: 'Windows App Product Query',
+    description: 'Query a Microsoft Store Product ID to view an app’s publisher, description and identifiers.',
+    path: '/query',
+  },
+  convert: {
+    h1: 'Microsoft Store ID Converter',
+    intro: 'Convert between Microsoft Store identifier formats such as Product ID and Package Family Name.',
+    title: 'Microsoft Store ID Converter',
+    description: 'Convert between Microsoft Store identifier formats — Product ID, Package Family Name and more.',
+    path: '/convert',
+  },
+};
 
 // Code-split the tab components so the initial bundle is smaller.
 const SearchTab = lazy(() => import('@/components/SearchTab'));
@@ -80,6 +114,18 @@ const Index = () => {
       <Header />
 
       <main className="flex-1 container py-4 sm:py-8 relative">
+        {(() => {
+          const meta = TOOL_META[activeTab] ?? TOOL_META.search;
+          return (
+            <>
+              <SEO title={meta.title} description={meta.description} path={meta.path} />
+              <div className="mb-5 sm:mb-6">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">{meta.h1}</h1>
+                <p className="mt-1 text-sm text-muted-foreground max-w-2xl">{meta.intro}</p>
+              </div>
+            </>
+          );
+        })()}
         <Suspense fallback={<TabFallback />}>
           {renderContent()}
         </Suspense>
