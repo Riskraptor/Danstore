@@ -82,9 +82,10 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      {/* Form — page heading/intro is provided by Index.tsx. */}
-      <form onSubmit={handleSubmit} className="max-w-xl space-y-4 mobile-form">
+    <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
+      {/* Form — page heading/intro is provided by Index.tsx. On large screens
+          it sticks in a left column while the result panel fills the rest. */}
+      <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
         {/* Dropdowns Row */}
         <div className="grid grid-cols-2 gap-3">
           {/* ID Type Dropdown */}
@@ -177,6 +178,20 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
         </Button>
       </form>
 
+      {/* Result column — fills the remaining width on large screens. */}
+      <div className="min-w-0 space-y-4">
+      {/* Idle hint so the result column never reads as an empty half-page. */}
+      {!isPending && !error && !data && (
+        <div className="hidden lg:flex flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center">
+          <FileQuestion className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
+          <p className="mt-3 text-sm font-medium text-foreground">No product queried yet</p>
+          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+            Enter a Microsoft Store Product ID (or another identifier type) to see its
+            publisher, description and identifiers.
+          </p>
+        </div>
+      )}
+
       {/* Loading */}
       {isPending && (
         <div className="mobile-tab-content">
@@ -206,7 +221,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
       {/* Result */}
       {data && data.found && (
-        <div className="max-w-2xl animate-fade-in-up mt-8 mb-16 mobile-tab-content">
+        <div className="max-w-3xl animate-fade-in-up mobile-tab-content">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             {data.heroImage && (
               <div className="h-40 relative overflow-hidden">
@@ -313,13 +328,14 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
       {/* Not Found */}
       {data && !data.found && (
-        <EmptyState 
-          type="query" 
+        <EmptyState
+          type="query"
           description={`No product found with ID: ${productId}`}
           actionText="Try Again"
           onAction={() => mutate({ id: productId.trim(), type: selectedType, environment: selectedEnv })}
         />
       )}
+      </div>
     </div>
   );
 };

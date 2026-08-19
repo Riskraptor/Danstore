@@ -83,7 +83,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
     <div className="space-y-4 animate-fade-in-up">
       {/* 🔍 Search Bar — compact, sits directly under the page heading so
           results move higher up the page (no oversized hero). */}
-      <div className="relative flex items-center max-w-3xl bg-card border border-border rounded-xl shadow-sm focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
+      <div className="relative flex items-center bg-card border border-border rounded-xl shadow-sm focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
         <Search className="ml-3.5 h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
         <Input
           type="text"
@@ -98,9 +98,9 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
       </div>
 
       {/* Environment and PackageFamily Dropdowns */}
-      <div className="flex gap-3 max-w-3xl">
+      <div className="flex flex-wrap gap-3">
         {/* Environment Dropdown */}
-        <div className="flex-1 relative" ref={envRef}>
+        <div className="w-full sm:w-56 relative" ref={envRef}>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment:</label>
           <button
             onClick={() => setShowEnvDropdown(!showEnvDropdown)}
@@ -125,7 +125,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
         </div>
 
         {/* PackageFamily Dropdown */}
-        <div className="flex-1 relative" ref={pkgFamilyRef}>
+        <div className="w-full sm:w-56 relative" ref={pkgFamilyRef}>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">PackageFamily:</label>
           <button
             onClick={() => setShowPkgFamilyDropdown(!showPkgFamilyDropdown)}
@@ -175,57 +175,64 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
               />
             );
           })()}
+          {/* Compact result cards: a small app icon beside the text, so many
+              more results fit on screen than the old full-width art tiles. */}
           {data?.results && data.results.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {data.results.map((product: SearchResult) => (
-                <div key={product.productId} className="group rounded-xl border border-border bg-card p-2 hover:border-primary/50 transition-all hover:shadow-lg hover:-translate-y-1 flex flex-col touchable no-tap-zoom">
-                  <div className="aspect-square rounded-lg bg-muted/50 overflow-hidden mb-3 relative p-2">
+                <div
+                  key={product.productId}
+                  className="group flex gap-3 rounded-xl border border-border bg-card p-3 hover:border-primary/50 hover:shadow-md transition-all duration-200 touchable no-tap-zoom"
+                >
+                  <div className="h-[72px] w-[72px] shrink-0 rounded-lg bg-muted/50 overflow-hidden p-1.5">
                     {product.thumbnail ? (
                       <img
                         src={product.thumbnail}
-                        alt={product.title}
-                        className="h-full w-full object-contain drop-shadow-sm transition-transform group-hover:scale-110 duration-500"
+                        alt=""
+                        className="h-full w-full object-contain drop-shadow-sm"
                         loading="lazy"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center">
-                        <Package className="h-8 w-8 text-muted-foreground/20" />
-                      </div>
-                    )}
-                    {product.averageRating && (
-                      <div className="absolute bottom-1 left-1 bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded text-[10px] text-white flex items-center gap-0.5">
-                        <Star className="h-2.5 w-2.5 fill-yellow-400 text-yellow-400" />
-                        {product.averageRating.toFixed(1)}
+                        <Package className="h-7 w-7 text-muted-foreground/20" aria-hidden="true" />
                       </div>
                     )}
                   </div>
 
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <h3 className="font-semibold text-sm leading-tight line-clamp-2" title={product.title}>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <h3 className="font-semibold text-sm leading-snug line-clamp-2" title={product.title}>
                       {product.title}
                     </h3>
-                    {product.developer && (
-                      <p className="text-[11px] text-muted-foreground truncate" title={product.developer}>
-                        {product.developer}
-                      </p>
-                    )}
-                  </div>
+                    <div className="mt-0.5 flex items-center gap-2 min-w-0">
+                      {product.developer && (
+                        <p className="text-[11px] text-muted-foreground truncate" title={product.developer}>
+                          {product.developer}
+                        </p>
+                      )}
+                      {product.averageRating && (
+                        <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground">
+                          <Star className="h-3 w-3 fill-warning text-warning" aria-hidden="true" />
+                          {product.averageRating.toFixed(1)}
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <Button
-                      onClick={() => onViewProduct(product.productId)}
-                      className="h-9 text-xs bg-background hover:bg-accent border border-input touch-target"
-                      variant="ghost"
-                    >
-                      Details
-                    </Button>
-                    <Button
-                      onClick={() => onViewPackages(product.productId)}
-                      className="h-9 text-xs bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary touch-target"
-                      variant="ghost"
-                    >
-                      Get
-                    </Button>
+                    <div className="mt-auto flex gap-2 pt-2">
+                      <Button
+                        onClick={() => onViewProduct(product.productId)}
+                        className="h-8 flex-1 text-xs bg-background hover:bg-accent border border-input touch-target"
+                        variant="ghost"
+                      >
+                        Details
+                      </Button>
+                      <Button
+                        onClick={() => onViewPackages(product.productId)}
+                        className="h-8 flex-1 text-xs bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary touch-target"
+                        variant="ghost"
+                      >
+                        Get
+                      </Button>
+                    </div>
                   </div>
                 </div>
               ))}
