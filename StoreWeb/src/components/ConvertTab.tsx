@@ -51,22 +51,8 @@ const ConvertTab = () => {
 
   return (
     <div className="space-y-6 animate-fade-in-up">
-      {/* Hero */}
-      <div className="text-center space-y-3">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-warning/20 text-warning text-xs font-medium">
-          <ArrowLeftRight className="h-3 w-3" />
-          ID Converter
-        </div>
-        <h2 className="text-2xl md:text-3xl font-bold">
-          Convert <span className="text-gradient">Product IDs</span>
-        </h2>
-        <p className="text-sm text-muted-foreground max-w-lg mx-auto">
-          Convert between different identifier types
-        </p>
-      </div>
-
-      {/* Form */}
-      <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4 mobile-form">
+      {/* Form — page heading/intro is provided by Index.tsx. */}
+      <form onSubmit={handleSubmit} className="max-w-xl space-y-4 mobile-form">
         {/* Type Selector */}
         <div className="relative" ref={dropdownRef}>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">Input Type</label>
@@ -151,7 +137,7 @@ const ConvertTab = () => {
 
       {/* Results */}
       {data && (
-        <div className="max-w-2xl mx-auto rounded-xl border border-border bg-card overflow-hidden animate-scale-in mt-8 shadow-lg mobile-tab-content mobile-scroll">
+        <div className="max-w-2xl rounded-xl border border-border bg-card overflow-hidden animate-scale-in mt-8 shadow-lg mobile-tab-content mobile-scroll">
           <div className="bg-muted/50 px-6 py-4 border-b border-border flex items-center justify-between">
             <h3 className="font-semibold flex items-center gap-2">
               <Check className="h-4 w-4 text-green-500" />

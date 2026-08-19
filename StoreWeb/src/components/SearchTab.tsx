@@ -80,36 +80,25 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
 
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      {/* Search Header */}
-      <div className="text-center space-y-3 pt-4">
-        <h2 className="text-3xl md:text-5xl font-bold tracking-tight">
-          Dan<span className="text-primary">Store</span>
-        </h2>
-        <p className="text-muted-foreground max-w-lg mx-auto text-lg">
-          The premium unofficial store for Microsoft apps.
-        </p>
-      </div>
-
-      {/* 🔍 Search Bar */}
-      <div className="max-w-2xl mx-auto relative group">
-        <div className="absolute inset-0 bg-primary/20 rounded-xl blur-xl group-hover:bg-primary/30 transition-all" />
-        <div className="relative flex items-center bg-card border border-primary/20 rounded-xl shadow-2xl p-1">
-          <Search className="ml-4 h-5 w-5 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="Search for apps, games, packages..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="border-0 shadow-none focus-visible:ring-0 text-lg h-12 bg-transparent"
-            autoFocus
-          />
-          {isLoading && <Loader2 className="mr-4 h-5 w-5 animate-spin text-primary" />}
-        </div>
+    <div className="space-y-4 animate-fade-in-up">
+      {/* 🔍 Search Bar — compact, sits directly under the page heading so
+          results move higher up the page (no oversized hero). */}
+      <div className="relative flex items-center max-w-3xl bg-card border border-border rounded-xl shadow-sm focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
+        <Search className="ml-3.5 h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+        <Input
+          type="text"
+          placeholder="Search for apps, games, packages..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="border-0 shadow-none focus-visible:ring-0 text-base h-11 bg-transparent"
+          aria-label="Search Windows apps"
+          autoFocus
+        />
+        {isLoading && <Loader2 className="mr-3.5 h-4 w-4 animate-spin text-primary shrink-0" />}
       </div>
 
       {/* Environment and PackageFamily Dropdowns */}
-      <div className="max-w-2xl mx-auto flex gap-3">
+      <div className="flex gap-3 max-w-3xl">
         {/* Environment Dropdown */}
         <div className="flex-1 relative" ref={envRef}>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment:</label>
@@ -187,7 +176,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
             );
           })()}
           {data?.results && data.results.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {data.results.map((product: SearchResult) => (
                 <div key={product.productId} className="group rounded-xl border border-border bg-card p-2 hover:border-primary/50 transition-all hover:shadow-lg hover:-translate-y-1 flex flex-col touchable no-tap-zoom">
                   <div className="aspect-square rounded-lg bg-muted/50 overflow-hidden mb-3 relative p-2">

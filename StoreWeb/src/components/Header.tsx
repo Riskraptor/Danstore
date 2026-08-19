@@ -111,7 +111,8 @@ const Header = () => {
                   <Link
                     key={tab.id}
                     to={tab.path}
-                    className={`relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all touch-target whitespace-nowrap ${isActive
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200 touch-target whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background ${isActive
                       ? 'bg-gradient-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                       }`}

@@ -160,24 +160,11 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
   return (
     <div className="animate-fade-in-up">
-      {/* Hero - Always at top, centered */}
-      <div className="text-center space-y-3 mb-6">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-medium">
-          <Package className="h-3 w-3" />
-          Package Lookup
-        </div>
-        <h2 className="text-2xl md:text-3xl font-bold">
-          Download <span className="text-gradient">Store Packages</span>
-        </h2>
-        <p className="text-sm text-muted-foreground max-w-lg mx-auto">
-          Get direct download links for APPX, MSIX, and other package types
-        </p>
-      </div>
-
-      {/* Main Content */}
+      {/* Main Content — page heading/intro is provided by Index.tsx, so the
+          tab starts directly with the lookup form for higher density. */}
       <div className="space-y-6">
         {/* Form */}
-        <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4 mobile-form">
+        <form onSubmit={handleSubmit} className="max-w-xl space-y-4 mobile-form">
           {/* Type Selector */}
           <div className="relative" ref={typeRef}>
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">Type</label>
@@ -276,7 +263,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
         {/* Loading Skeleton */}
         {isPending && (
-          <div className="max-w-4xl mx-auto mobile-tab-content">
+          <div className="max-w-4xl mobile-tab-content">
             <SkeletonPackageTable rows={5} />
           </div>
         )}
@@ -309,7 +296,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
         {/* Results */}
         {data && data.packages && (
-          <div className="max-w-4xl mx-auto space-y-4 animate-fade-in-up">
+          <div className="max-w-4xl space-y-4 animate-fade-in-up">
             {/* Header with count */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-2">

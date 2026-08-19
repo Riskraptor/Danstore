@@ -5,7 +5,7 @@
 export const SITE = {
   name: 'DanStore',
   // Tagline used across metadata and the homepage H1.
-  tagline: 'Independent Windows App Explorer & Package Tools',
+  tagline: 'Windows app discovery & package tools',
   url: 'https://danstore-ms.vercel.app',
   description:
     'DanStore is an independent Windows application discovery and package-information platform. Search apps, look up package details, resolve Product IDs and convert Microsoft Store identifiers — with links to official sources.',
