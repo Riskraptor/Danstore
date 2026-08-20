@@ -171,7 +171,14 @@ export interface Package {
   architecture?: string;
   url?: string;
   updateId?: string;
+  /** Windows Update resource identifier, returned alongside updateId. */
+  resourceId?: string;
   size?: number;
+  /**
+   * File digest as published by Microsoft's update service. The service does
+   * not return which hash algorithm produced it, so the UI must not label it
+   * as SHA-256 (or any specific algorithm).
+   */
   digest?: string;
 }
 
