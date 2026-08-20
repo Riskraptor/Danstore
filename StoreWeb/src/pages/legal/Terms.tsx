@@ -31,9 +31,9 @@ const Terms = () => (
       <h2>Acceptable use</h2>
       <ul>
         <li>Do not use the service to break the law or infringe others' rights.</li>
-        <li>Do not attempt to disrupt, overload, scrape at abusive volume, or reverse the service's rate limits.</li>
+        <li>Do not attempt to disrupt, overload, scrape at abusive volume, or circumvent request limits.</li>
         <li>Do not use the service to redistribute software in violation of its licence.</li>
-        <li>Automated access must respect our rate limits and <a href="/robots.txt">robots.txt</a>.</li>
+        <li>Automated access must respect the request limits and the crawl rules published for the site.</li>
       </ul>
 
       <h2>Software, downloads and licences</h2>

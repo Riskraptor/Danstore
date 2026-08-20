@@ -163,6 +163,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
             return (
               <EmptyState
                 type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+                retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
                 description={apiErr.status === 429 ? (
                   <div className="mt-1 opacity-80">
                     <RateLimitTimer

@@ -216,3 +216,51 @@ test.describe('Search results do not trust backend data', () => {
     }
   });
 });
+
+test.describe('Rate limiting', () => {
+  test('shows one persistent countdown instead of repeated toasts, and blocks further requests', async ({ page }) => {
+    let apiCalls = 0;
+    await page.route('**/api/**', (route) => {
+      apiCalls += 1;
+      return route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        headers: { 'Retry-After': '120' },
+        body: JSON.stringify({ error: 'Too Many Requests', retryAfter: 120 }),
+      });
+    });
+
+    await page.goto('/packages?id=9WZDNCRFHVN5&type=ProductId');
+
+    // A single banner appears with a live countdown.
+    const banner = page.getByText(/request limit reached/i);
+    await expect(banner).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/lookups resume in/i)).toBeVisible();
+
+    const callsAfterFirst = apiCalls;
+
+    // Further attempts are short-circuited locally: no new network requests.
+    await page.getByRole('button', { name: /get packages/i }).click();
+    await page.waitForTimeout(1200);
+    expect(apiCalls).toBe(callsAfterFirst);
+
+    // Still exactly one countdown, not a stack of them.
+    await expect(page.getByText(/request limit reached/i)).toHaveCount(1);
+  });
+
+  test('the countdown survives a page reload', async ({ page }) => {
+    await page.route('**/api/**', (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Too Many Requests', retryAfter: 300 }),
+      })
+    );
+    await page.goto('/packages?id=9WZDNCRFHVN5&type=ProductId');
+    await expect(page.getByText(/request limit reached/i)).toBeVisible({ timeout: 15000 });
+
+    // Reloading does not clear a server-side window.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/request limit reached/i)).toBeVisible({ timeout: 15000 });
+  });
+});

@@ -1,4 +1,16 @@
 import axios from 'axios';
+import { isRateLimited, rateLimitRemainingSeconds, setRateLimited } from '@/lib/rateLimit';
+
+/** Thrown locally when a request is blocked by an active rate-limit window. */
+export class RateLimitedError extends Error {
+  readonly status = 429;
+  readonly retryAfter: number;
+  constructor(retryAfter: number) {
+    super('Rate limit reached');
+    this.name = 'RateLimitedError';
+    this.retryAfter = retryAfter;
+  }
+}
 
 // Helper to ensure correct API URL format
 const getBaseUrl = () => {
@@ -30,6 +42,13 @@ export interface ApiErrorShape {
  * Use this instead of `(error as any)?.response?...` throughout the UI.
  */
 export const getApiError = (err: unknown): ApiErrorShape => {
+  if (err instanceof RateLimitedError) {
+    return {
+      status: 429,
+      message: 'You have reached the request limit. Please wait before trying again.',
+      retryAfter: err.retryAfter,
+    };
+  }
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as { message?: string; error?: string; retryAfter?: number } | undefined;
     const status = err.response?.status;
@@ -57,15 +76,27 @@ export const getApiError = (err: unknown): ApiErrorShape => {
   return { message: 'Unknown error' };
 };
 
+// While the server's rate-limit window is still open, fail fast instead of
+// sending a request that is certain to be rejected. This stops a burst of
+// retries from each producing its own error, and keeps the countdown honest.
+// The server remains the enforcement point; this only avoids pointless traffic.
+api.interceptors.request.use((config) => {
+  if (isRateLimited()) {
+    const retryAfter = rateLimitRemainingSeconds();
+    return Promise.reject(
+      new RateLimitedError(retryAfter)
+    ) as unknown as typeof config;
+  }
+  return config;
+});
+
 // Global Error Handler
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (axios.isAxiosError(error) && error.response?.status === 429) {
       const data = error.response.data as { retryAfter?: number } | undefined;
-      window.dispatchEvent(new CustomEvent('rate-limit-reached', {
-        detail: { retryAfter: data?.retryAfter ?? 60 }
-      }));
+      setRateLimited(data?.retryAfter ?? 60);
     }
     return Promise.reject(error);
   }

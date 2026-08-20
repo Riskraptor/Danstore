@@ -204,7 +204,7 @@ export const DonationFlow = ({ entryPoint = 'unknown' }: { entryPoint?: Donation
           </div>
 
           <h2 id="donation-flow-title" className="text-lg sm:text-xl font-bold tracking-tight text-gradient">
-            Fast, secure donation flow
+            Make a donation
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">Step {stepIndex + 1} of 4</span>

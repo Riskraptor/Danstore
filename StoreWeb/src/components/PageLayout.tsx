@@ -26,6 +26,7 @@ export const PageLayout = ({ children, breadcrumbs = [], narrow = true }: PageLa
   const trail: Crumb[] = [{ name: 'Home', path: '/' }, ...breadcrumbs];
   return (
     <div className="min-h-screen flex flex-col bg-background mobile-scroll">
+      <div className="app-backdrop" aria-hidden="true" />
       <Header />
       <main className={`flex-1 container py-6 sm:py-10 relative ${narrow ? 'max-w-3xl' : ''}`}>
         {breadcrumbs.length > 0 && (

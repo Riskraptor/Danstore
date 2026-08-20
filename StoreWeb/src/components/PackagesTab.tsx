@@ -336,6 +336,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           return (
             <EmptyState
               type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+              retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
               description={apiErr.status === 429 ? (
                 <div className="mt-2 text-muted-foreground text-xs">
                   <RateLimitTimer

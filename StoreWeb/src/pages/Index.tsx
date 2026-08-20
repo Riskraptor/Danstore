@@ -2,36 +2,36 @@ import { lazy, Suspense } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
-import { Loader2 } from 'lucide-react';
 import { SEO } from '@/components/SEO';
+import { Loader } from '@/components/ui/Loader';
 
 // Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
 // unique SEO title/description/canonical (instead of every route sharing one).
 const TOOL_META: Record<string, { h1: string; intro: string; title: string; description: string; path: string }> = {
   search: {
-    h1: 'DanStore — Independent Windows App Explorer & Package Tools',
-    intro: 'Search Windows applications, inspect package details, and find links to official sources. DanStore is an independent tool and does not host application files.',
+    h1: 'DanStore — Windows app & package explorer',
+    intro: 'Search the Microsoft Store catalogue, then inspect package details and identifiers.',
     title: 'DanStore — Independent Windows App Explorer & Package Tools',
     description: 'Search Windows apps, look up package details, resolve Product IDs, and find official sources. An independent Windows app discovery and package-information platform.',
     path: '/',
   },
   packages: {
-    h1: 'Windows Package Lookup',
-    intro: 'Look up downloadable package information for a Windows app — package family name, type, architecture (x64, ARM64, x86), and version — sourced from Microsoft.',
+    h1: 'Package lookup',
+    intro: 'List the packages Microsoft publishes for an app, with type, architecture, version and size.',
     title: 'Windows Package Lookup',
     description: 'Look up Windows app package details: package family name, type, architecture (x64/ARM64/x86) and version, with links to official sources.',
     path: '/packages',
   },
   query: {
-    h1: 'Windows App Product Query',
-    intro: 'Retrieve details for a specific Microsoft Store Product ID — publisher, description, and identifiers.',
+    h1: 'Product query',
+    intro: 'Look up an app’s publisher, description and identifiers from its Product ID.',
     title: 'Windows App Product Query',
     description: 'Query a Microsoft Store Product ID to view an app’s publisher, description and identifiers.',
     path: '/query',
   },
   convert: {
-    h1: 'Microsoft Store ID Converter',
-    intro: 'Convert between Microsoft Store identifier formats such as Product ID and Package Family Name.',
+    h1: 'ID converter',
+    intro: 'Translate between Microsoft Store identifier formats.',
     title: 'Microsoft Store ID Converter',
     description: 'Convert between Microsoft Store identifier formats — Product ID, Package Family Name and more.',
     path: '/convert',
@@ -46,7 +46,7 @@ const ConvertTab = lazy(() => import('@/components/ConvertTab'));
 
 const TabFallback = () => (
   <div className="flex items-center justify-center py-16">
-    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    <Loader />
   </div>
 );
 
@@ -87,11 +87,7 @@ const Index = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-background mobile-scroll">
-      {/* Subtle background glow */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -left-40 w-80 h-80 bg-primary/5 rounded-full blur-3xl" />
-        <div className="absolute top-1/2 -right-40 w-80 h-80 bg-accent/5 rounded-full blur-3xl" />
-      </div>
+      <div className="app-backdrop" aria-hidden="true" />
 
       <Header />
 
