@@ -50,9 +50,10 @@ const ConvertTab = () => {
   const currentType = ID_TYPES.find(t => t.id === selectedType);
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      {/* Form — page heading/intro is provided by Index.tsx. */}
-      <form onSubmit={handleSubmit} className="max-w-xl space-y-4 mobile-form">
+    <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
+      {/* Form — page heading/intro is provided by Index.tsx. On large screens
+          it sticks in a left column while results fill the rest. */}
+      <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
         {/* Type Selector */}
         <div className="relative" ref={dropdownRef}>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">Input Type</label>
@@ -110,6 +111,20 @@ const ConvertTab = () => {
         </Button>
       </form>
 
+      {/* Results column — fills the remaining width on large screens. */}
+      <div className="min-w-0 space-y-4">
+      {/* Idle hint so the results column never reads as an empty half-page. */}
+      {!isPending && !error && !data && (
+        <div className="hidden lg:flex flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center">
+          <ArrowLeftRight className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
+          <p className="mt-3 text-sm font-medium text-foreground">Nothing converted yet</p>
+          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+            Enter an identifier to see its equivalents — Product ID, Package Family Name
+            and other Microsoft Store identifier formats.
+          </p>
+        </div>
+      )}
+
       {/* Loading */}
       {isPending && (
         <div className="mobile-tab-content">
@@ -137,7 +152,7 @@ const ConvertTab = () => {
 
       {/* Results */}
       {data && (
-        <div className="max-w-2xl rounded-xl border border-border bg-card overflow-hidden animate-scale-in mt-8 shadow-lg mobile-tab-content mobile-scroll">
+        <div className="max-w-3xl rounded-xl border border-border bg-card overflow-hidden animate-scale-in shadow-lg mobile-tab-content mobile-scroll">
           <div className="bg-muted/50 px-6 py-4 border-b border-border flex items-center justify-between">
             <h3 className="font-semibold flex items-center gap-2">
               <Check className="h-4 w-4 text-green-500" />
@@ -171,6 +186,7 @@ const ConvertTab = () => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

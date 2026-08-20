@@ -160,11 +160,13 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
   return (
     <div className="animate-fade-in-up">
-      {/* Main Content — page heading/intro is provided by Index.tsx, so the
-          tab starts directly with the lookup form for higher density. */}
-      <div className="space-y-6">
+      {/* Main Content — page heading/intro is provided by Index.tsx. On large
+          screens the form sits in a sticky left column and results fill the
+          remaining width, so wide viewports aren't half-empty and the page
+          scrolls far less than when the two were stacked. */}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
         {/* Form */}
-        <form onSubmit={handleSubmit} className="max-w-xl space-y-4 mobile-form">
+        <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
           {/* Type Selector */}
           <div className="relative" ref={typeRef}>
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">Type</label>
@@ -261,9 +263,23 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           </Button>
         </form>
 
+        {/* Results column — fills the remaining width on large screens. */}
+        <div className="min-w-0 space-y-4">
+        {/* Idle hint so the results column never reads as an empty half-page. */}
+        {!isPending && !error && !data && (
+          <div className="hidden lg:flex flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center">
+            <Package className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
+            <p className="mt-3 text-sm font-medium text-foreground">No lookup yet</p>
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+              Enter a Product ID, Package Family Name or other identifier and choose
+              “Get Packages” to list the packages Microsoft publishes for that app.
+            </p>
+          </div>
+        )}
+
         {/* Loading Skeleton */}
         {isPending && (
-          <div className="max-w-4xl mobile-tab-content">
+          <div className="mobile-tab-content">
             <SkeletonPackageTable rows={5} />
           </div>
         )}
@@ -296,7 +312,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
         {/* Results */}
         {data && data.packages && (
-          <div className="max-w-4xl space-y-4 animate-fade-in-up">
+          <div className="space-y-4 animate-fade-in-up">
             {/* Header with count */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-2">
@@ -466,6 +482,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );
