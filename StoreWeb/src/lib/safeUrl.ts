@@ -86,11 +86,18 @@ export const isMicrosoftDownloadUrl = (value?: string | null): boolean => {
   return hostMatches(url.hostname, DOWNLOAD_HOST_SUFFIXES);
 };
 
-/** The download URL if it is a safe Microsoft link, otherwise undefined. */
-export const safeDownloadUrl = (value?: string | null): string | undefined => {
-  const url = parse(value);
-  return url && isMicrosoftDownloadUrl(value) ? toHttps(url) : undefined;
-};
+/**
+ * The download URL, byte-for-byte as the service returned it, if it is a safe
+ * Microsoft link — otherwise undefined.
+ *
+ * Deliberately NOT rewritten. These URLs can carry signed query parameters, so
+ * re-serialising them through URL.toString() risks altering the signature, and
+ * forcing the scheme to https changes which endpoint is fetched. Rewriting also
+ * stopped download managers from capturing the link. Validation decides whether
+ * to render a link; it must not change the link it renders.
+ */
+export const safeDownloadUrl = (value?: string | null): string | undefined =>
+  isMicrosoftDownloadUrl(value) ? value!.trim() : undefined;
 
 /** An http(s) image URL, otherwise undefined (blocks javascript:/data: srcs). */
 export const safeImageUrl = (value?: string | null): string | undefined => {

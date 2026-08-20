@@ -99,7 +99,8 @@ test.describe('Packages page does not trust backend data', () => {
     );
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {
-      expect(href.startsWith('https://')).toBe(true);
+      // http is fine — an executing scheme is not. Microsoft serves over http.
+      expect(/^https?:\/\//.test(href)).toBe(true);
       const host = new URL(href).hostname;
       expect(
         host === 'microsoft.com' ||
@@ -312,11 +313,19 @@ test.describe('Real Microsoft URL shapes still work', () => {
     await expect(page.getByRole('link', { name: /download/i })).toHaveCount(3);
     await expect(page.getByText('No verified link')).toHaveCount(0);
 
-    // They are normalised to https so the page has no mixed content.
+    // Each href must be the exact string the service returned. Rewriting it
+    // (scheme or re-serialisation) can invalidate signed URLs and stops
+    // download managers capturing the link.
     const hrefs = await page.locator('table a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('href') ?? '')
     );
-    for (const href of hrefs) expect(href.startsWith('https://')).toBe(true);
+    expect(hrefs.sort()).toEqual(REAL_SHAPES.packages.map((p) => p.url).sort());
+
+    // And no rel that would strip the Referer from the download request.
+    const rels = await page.locator('table a[href]').evaluateAll((els) =>
+      els.map((el) => (el as HTMLAnchorElement).getAttribute('rel'))
+    );
+    for (const rel of rels) expect(rel).toBeNull();
   });
 
   test('protocol-relative and http thumbnails still render', async ({ page }) => {
