@@ -1,11 +1,13 @@
-import { AlertCircle, ArrowLeft, Check, Copy, ExternalLink, Heart, Loader2, Wallet, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, Copy, ExternalLink, Heart, Loader2, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { Link } from 'react-router-dom';
 import { useDonationConfig, useTrackDonation } from '@/hooks/useStoreApi';
-import { useDonation } from '@/contexts/DonationContext';
 import { Button } from './ui/button';
 
 type DonationStep = 'amount' | 'wallet' | 'confirm' | 'status';
+
+export type DonationEntryPoint = 'header' | 'footer' | 'route' | 'limit' | 'unknown';
 
 const FALLBACK_WALLET = import.meta.env.VITE_DONATION_WALLET_ADDRESS || '';
 const ETHERSCAN_BASE_URL = import.meta.env.VITE_ETHERSCAN_BASE_URL || 'https://etherscan.io';
@@ -22,8 +24,11 @@ const ENTRY_POINT_LABELS: Record<string, string> = {
   limit: 'server upgrade fund',
 };
 
-export const DonationModal = () => {
-  const { isDonationOpen, closeDonation, entryPoint } = useDonation();
+/**
+ * The four-step donation flow, rendered inline as part of a page rather than
+ * in a floating dialog.
+ */
+export const DonationFlow = ({ entryPoint = 'unknown' }: { entryPoint?: DonationEntryPoint }) => {
   const [step, setStep] = useState<DonationStep>('amount');
   const [amountUsd, setAmountUsd] = useState(15);
   const [customAmount, setCustomAmount] = useState('');
@@ -35,7 +40,6 @@ export const DonationModal = () => {
   const [verifyMessage, setVerifyMessage] = useState('');
   const { data, isLoading, isError, isFetching, refetch } = useDonationConfig();
   const trackDonation = useTrackDonation();
-  const dialogRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number>();
 
   const wallets = useMemo(() => {
@@ -62,70 +66,18 @@ export const DonationModal = () => {
   );
   const txHashUrl = normalizedTxHash ? `${ETHERSCAN_BASE_URL.replace(/\/$/, '')}/tx/${normalizedTxHash}` : '';
 
+  // Select the first wallet once the options arrive, without resetting a
+  // selection the visitor has already made.
   useEffect(() => {
-    if (!isDonationOpen) return;
-    setStep('amount');
-    setCopied(false);
-    setTxHash('');
-    setTrackError('');
-    setVerifyState('idle');
-    setVerifyMessage('');
-    if (wallets.length > 0) {
-      const firstWallet = wallets[0];
-      setSelectedWalletKey(`${firstWallet.currency}-${firstWallet.network ?? 'native'}-${firstWallet.address}`);
-    }
-  }, [isDonationOpen, wallets]);
-
-  // Escape closes the dialog, Tab is trapped inside it, the page behind must
-  // not scroll, and focus returns to whatever opened the dialog on close.
-  useEffect(() => {
-    if (!isDonationOpen) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-
-    const focusableIn = (root: HTMLElement) =>
-      Array.from(
-        root.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeDonation();
-        return;
+    if (wallets.length === 0) return;
+    setSelectedWalletKey((current) => {
+      if (current && wallets.some((w) => `${w.currency}-${w.network ?? 'native'}-${w.address}` === current)) {
+        return current;
       }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = focusableIn(dialogRef.current);
-      if (focusable.length === 0) {
-        // Nothing tabbable yet (e.g. still loading) — keep focus on the dialog.
-        e.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === dialogRef.current)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    dialogRef.current?.focus();
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      // Return focus to the trigger so keyboard users don't land back at the
-      // top of the document.
-      previouslyFocused?.focus?.();
-    };
-  }, [isDonationOpen, closeDonation]);
+      const first = wallets[0];
+      return `${first.currency}-${first.network ?? 'native'}-${first.address}`;
+    });
+  }, [wallets]);
 
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
 
@@ -158,15 +110,13 @@ export const DonationModal = () => {
   }, [normalizedTxHash]);
 
   useEffect(() => {
-    if (!isDonationOpen || step !== 'status' || !normalizedTxHash || !isEvmNetwork || !ETHERSCAN_API_KEY) return;
+    if (step !== 'status' || !normalizedTxHash || !isEvmNetwork || !ETHERSCAN_API_KEY) return;
     if (verifyState === 'confirmed') return; // stop polling once confirmed
     const interval = window.setInterval(() => {
       verifyTransaction(true);
     }, 15000);
     return () => window.clearInterval(interval);
-  }, [isDonationOpen, step, normalizedTxHash, isEvmNetwork, verifyState, verifyTransaction]);
-
-  if (!isDonationOpen) return null;
+  }, [step, normalizedTxHash, isEvmNetwork, verifyState, verifyTransaction]);
 
   const resolvedAmount = customAmount.trim() ? Number(customAmount) : amountUsd;
   const validAmount = Number.isFinite(resolvedAmount) && resolvedAmount > 0 && resolvedAmount <= MAX_AMOUNT_USD;
@@ -225,20 +175,7 @@ export const DonationModal = () => {
   const stepIndex = STEP_LABELS.indexOf(step);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
-      <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"
-        onClick={closeDonation}
-        aria-hidden="true"
-      />
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="donation-modal-title"
-        tabIndex={-1}
-        className="relative bg-card border border-border rounded-2xl shadow-2xl max-w-xl w-full p-4 sm:p-6 animate-scale-in max-h-[calc(100dvh-1.5rem)] overflow-y-auto focus:outline-none"
-      >
+    <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-lg">
         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl" aria-hidden="true">
           <div className="absolute -top-16 -right-16 w-32 h-32 bg-primary/20 rounded-full blur-3xl" />
           <div className="absolute -bottom-20 -left-20 w-40 h-40 bg-accent/20 rounded-full blur-3xl" />
@@ -263,18 +200,10 @@ export const DonationModal = () => {
                   <ArrowLeft className="h-4 w-4 mr-1" /> Back
                 </Button>
               )}
-              <Button
-                onClick={closeDonation}
-                variant="ghost"
-                className="h-8 w-8 p-0 shrink-0"
-                aria-label="Close donation dialog"
-              >
-                <X className="h-4 w-4" />
-              </Button>
             </div>
           </div>
 
-          <h2 id="donation-modal-title" className="text-lg sm:text-xl font-bold tracking-tight text-gradient">
+          <h2 id="donation-flow-title" className="text-lg sm:text-xl font-bold tracking-tight text-gradient">
             Fast, secure donation flow
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -543,12 +472,11 @@ export const DonationModal = () => {
               </div>
             )}
 
-            <Button onClick={closeDonation} className="w-full h-11 rounded-xl bg-gradient-primary">
-              Done
+            <Button asChild className="w-full h-11 rounded-xl bg-gradient-primary">
+              <Link to="/">Back to DanStore</Link>
             </Button>
           </div>
         )}
-      </div>
     </div>
   );
 };

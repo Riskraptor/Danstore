@@ -10,6 +10,7 @@ import { useSession } from '@/contexts/SessionContext';
 import { RateLimitTimer } from './RateLimitTimer';
 import { SkeletonProductDetail } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 interface QueryTabProps {
   onViewPackages: (productId: string, type?: string) => void;
@@ -223,9 +224,9 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
       {data && data.found && (
         <div className="max-w-3xl animate-fade-in-up mobile-tab-content">
           <div className="rounded-xl border border-border bg-card overflow-hidden">
-            {data.heroImage && (
+            {safeImageUrl(data.heroImage) && (
               <div className="h-40 relative overflow-hidden">
-                <img src={data.heroImage} alt="" className="w-full h-full object-cover opacity-60" />
+                <img src={safeImageUrl(data.heroImage)} alt="" className="w-full h-full object-cover opacity-60" />
                 <div className="absolute inset-0 bg-gradient-to-t from-card to-transparent" />
               </div>
             )}
@@ -233,8 +234,8 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
             <div className={`p-6 ${data.heroImage ? '-mt-16' : ''} relative`}>
               <div className="flex gap-5">
                 <div className="h-24 w-24 rounded-2xl bg-muted border border-border overflow-hidden flex-shrink-0 shadow-xl z-10">
-                  {data.logoImage ? (
-                    <img src={data.logoImage} alt={data.title} className="h-full w-full object-cover" />
+                  {safeImageUrl(data.logoImage) ? (
+                    <img src={safeImageUrl(data.logoImage)} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center bg-card">
                       <Package className="h-10 w-10 text-muted-foreground/30" />
@@ -291,7 +292,12 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
                   View Packages
                 </Button>
                 <Button variant="outline" asChild className="touch-target no-tap-zoom">
-                  <a href={`https://www.microsoft.com/store/apps/${data.productId}`} target="_blank" rel="noopener noreferrer">
+                  {/* Encoded so an unexpected id cannot alter the URL shape. */}
+                  <a
+                    href={`https://www.microsoft.com/store/apps/${encodeURIComponent(data.productId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     <ExternalLink className="h-4 w-4 mr-2" />
                     Open Store
                   </a>

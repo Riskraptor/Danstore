@@ -27,6 +27,7 @@ const Contact = lazy(() => import("./pages/legal/Contact"));
 const AffiliateDisclosure = lazy(() => import("./pages/legal/AffiliateDisclosure"));
 const GuidesIndex = lazy(() => import("./pages/guides/GuidesIndex"));
 const GuidePage = lazy(() => import("./pages/guides/GuidePage"));
+const Donate = lazy(() => import("./pages/Donate"));
 
 const RouteFallback = () => (
   <div className="min-h-screen flex items-center justify-center bg-background">
@@ -96,8 +97,9 @@ const AppContent = () => {
               <Route path="/query" element={<Index />} />
               <Route path="/product/:id" element={<Index />} />
               <Route path="/convert" element={<Index />} />
-              <Route path="/donation" element={<Index />} />
-              <Route path="/donate" element={<Index />} />
+              {/* Donation is a standalone page; /donation is a legacy alias. */}
+              <Route path="/donate" element={<Donate />} />
+              <Route path="/donation" element={<Donate />} />
               <Route path="/user/:id" element={<Index />} />
               <Route path="/users/:id" element={<Index />} />
 

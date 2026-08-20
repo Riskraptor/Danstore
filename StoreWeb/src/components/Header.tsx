@@ -103,8 +103,9 @@ const Header = () => {
             <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1 border border-border/50 mobile-nav overflow-x-auto">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
+                // /donate is its own page, not a tool tab, so no tab is active there.
                 const isActive = tab.path === '/'
-                  ? currentPath === '/' || currentPath.startsWith('/donate')
+                  ? currentPath === '/'
                   : currentPath.startsWith(tab.path);
 
                 return (

@@ -1,9 +1,8 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { Loader2 } from 'lucide-react';
-import { useDonation } from '@/contexts/DonationContext';
 import { SEO } from '@/components/SEO';
 
 // Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
@@ -55,8 +54,6 @@ const Index = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
-  const { openDonation, isDonationOpen } = useDonation();
-  const donationWasOpenRef = useRef(false);
 
   // Determine active tab based on path
   const path = location.pathname;
@@ -64,21 +61,6 @@ const Index = () => {
   if (path.startsWith('/packages')) activeTab = 'packages';
   else if (path.startsWith('/query') || path.startsWith('/product')) activeTab = 'query';
   else if (path.startsWith('/convert')) activeTab = 'convert';
-
-  useEffect(() => {
-    if (path === '/donation' || path === '/donate') {
-      openDonation('route');
-    }
-  }, [path, openDonation]);
-
-  // When the modal opened from a /donate deep link is closed, leave the
-  // donate URL too — otherwise a refresh unexpectedly reopens the modal.
-  useEffect(() => {
-    if (donationWasOpenRef.current && !isDonationOpen && (path === '/donation' || path === '/donate')) {
-      navigate('/', { replace: true });
-    }
-    donationWasOpenRef.current = isDonationOpen;
-  }, [isDonationOpen, path, navigate]);
 
   const handleViewPackages = (productId: string, type: string = 'ProductId') => {
     navigate(`/packages/${productId}?type=${type}`);

@@ -16,7 +16,7 @@ test.describe('Routing refresh and URL state', () => {
         await expect(page.getByRole('heading', { level: 1, name: /Windows App Product Query/i })).toBeVisible();
 
         await page.goto('/donation');
-        await expect(page.getByRole('heading', { name: /Fast, secure donation flow/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
 
         // Unknown sub-routes fall back to the search tool.
         await page.goto('/user/demo');
