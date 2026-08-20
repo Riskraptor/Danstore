@@ -76,7 +76,10 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   // Only one details row is open at a time, so the table stays readable.
-  const [expandedRow, setExpandedRow] = useState<string | null>(null);
+  // Keyed by row position rather than by any package field: packages can share
+  // a name (architecture variants) and can even share a download URL, and any
+  // colliding key expands several rows at once.
+  const [expandedRow, setExpandedRow] = useState<number | null>(null);
   const [filterText, setFilterText] = useState(session.packages.filterText);
 
   // NEW: Filter Type State
@@ -91,6 +94,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   useEffect(() => {
     updateTab('packages', { inputId, selectedType, selectedEnv, filterText, selectedTypeFilter });
   }, [inputId, selectedType, selectedEnv, filterText, selectedTypeFilter]);
+
   const typeFilterRef = useRef<HTMLDivElement>(null);
 
   const typeRef = useRef<HTMLDivElement>(null);
@@ -108,6 +112,13 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   }, []);
 
   const { mutate, data, isPending, error, reset } = usePackagesMutation();
+
+  // The open details row is tracked by position, so collapse it whenever the
+  // rows are re-ordered or re-filtered — otherwise the same index would reveal
+  // a different package's details.
+  useEffect(() => {
+    setExpandedRow(null);
+  }, [data, filterText, selectedTypeFilter, archFilter, sortBy]);
 
   const uniqueTypes = data?.packages
     ? ['All', ...Array.from(new Set(data.packages.map(p => p.type)))]
@@ -456,17 +467,16 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                     </thead>
                     <tbody className="divide-y divide-border">
                       {filteredPackages.map((pkg: PackageType, idx: number) => {
-                        const rowKey = pkg.url || `${pkg.name}|${pkg.architecture}|${idx}`;
-                        const isExpanded = expandedRow === rowKey;
+                        const isExpanded = expandedRow === idx;
                         const detailsId = `pkg-details-${idx}`;
                         return (
-                        <Fragment key={rowKey}>
+                        <Fragment key={`${pkg.url || pkg.name}|${idx}`}>
                         <tr className="hover:bg-muted/20 transition-colors">
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-1.5 max-w-[220px] md:max-w-sm">
                               <button
                                 type="button"
-                                onClick={() => setExpandedRow(isExpanded ? null : rowKey)}
+                                onClick={() => setExpandedRow(isExpanded ? null : idx)}
                                 aria-expanded={isExpanded}
                                 aria-controls={detailsId}
                                 title={isExpanded ? 'Hide package details' : 'Show package details'}

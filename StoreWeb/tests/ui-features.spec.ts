@@ -103,6 +103,59 @@ test.describe('Package details row', () => {
   });
 });
 
+test.describe('Package details row with colliding package fields', () => {
+  // Regression guard: packages can share a name (architecture variants) and
+  // even a download URL. Keying the open row by any such field expanded every
+  // matching row at once.
+  const COLLIDING = {
+    productId: 'X', name: 'Dup', totalPackages: 3,
+    packages: ['x64', 'arm64', 'x86'].map((arch) => ({
+      name: 'Contoso.Shared',
+      fileName: 'Contoso.Shared.msix',
+      type: 'appx',
+      architecture: arch,
+      url: 'https://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/same',
+      updateId: `update-${arch}`,
+      resourceId: `res-${arch}`,
+      version: '1.0.0.0',
+      size: 1024,
+      digest: 'ZGlnZXN0',
+    })),
+  };
+
+  test('expands exactly one row when packages share a URL and name', async ({ page }) => {
+    await page.route('**/api/packages**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(COLLIDING) })
+    );
+    await page.goto('/packages?id=X&type=ProductId');
+    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+
+    const toggles = page.getByRole('button', { name: /show details for/i });
+    await expect(toggles).toHaveCount(3);
+    await toggles.first().click();
+
+    // Exactly one row expanded — not all three.
+    await expect(page.getByRole('button', { name: /hide details for/i })).toHaveCount(1);
+    await expect(page.getByText(/^res-/)).toHaveCount(1);
+  });
+
+  test('collapses the open row when the list is re-filtered', async ({ page }) => {
+    await page.route('**/api/packages**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(COLLIDING) })
+    );
+    await page.goto('/packages?id=X&type=ProductId');
+    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+
+    await page.getByRole('button', { name: /show details for/i }).first().click();
+    await expect(page.getByRole('button', { name: /hide details for/i })).toHaveCount(1);
+
+    // Narrowing by architecture re-orders rows; the positional key must reset
+    // rather than reveal a different package's details.
+    await page.getByRole('button', { name: 'arm64', exact: true }).click();
+    await expect(page.getByRole('button', { name: /hide details for/i })).toHaveCount(0);
+  });
+});
+
 test.describe('Guides index', () => {
   test('shows a featured guide plus compact cards', async ({ page }) => {
     await page.goto('/guides');
