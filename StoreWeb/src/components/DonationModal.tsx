@@ -12,6 +12,7 @@ const ETHERSCAN_BASE_URL = import.meta.env.VITE_ETHERSCAN_BASE_URL || 'https://e
 const ETHERSCAN_API_URL = import.meta.env.VITE_ETHERSCAN_API_URL || 'https://api.etherscan.io/api';
 const ETHERSCAN_API_KEY = import.meta.env.VITE_ETHERSCAN_API_KEY || '';
 const PRESET_AMOUNTS = [5, 15, 30, 75];
+const STEP_LABELS = ['amount', 'wallet', 'confirm', 'status'];
 const MAX_AMOUNT_USD = 100000;
 
 const ENTRY_POINT_LABELS: Record<string, string> = {
@@ -75,12 +76,44 @@ export const DonationModal = () => {
     }
   }, [isDonationOpen, wallets]);
 
-  // Escape closes the dialog; the page behind must not scroll while open.
+  // Escape closes the dialog, Tab is trapped inside it, the page behind must
+  // not scroll, and focus returns to whatever opened the dialog on close.
   useEffect(() => {
     if (!isDonationOpen) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+
+    const focusableIn = (root: HTMLElement) =>
+      Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeDonation();
+      if (e.key === 'Escape') {
+        closeDonation();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = focusableIn(dialogRef.current);
+      if (focusable.length === 0) {
+        // Nothing tabbable yet (e.g. still loading) — keep focus on the dialog.
+        e.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === dialogRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
+
     document.addEventListener('keydown', onKeyDown);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -88,6 +121,9 @@ export const DonationModal = () => {
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
+      // Return focus to the trigger so keyboard users don't land back at the
+      // top of the document.
+      previouslyFocused?.focus?.();
     };
   }, [isDonationOpen, closeDonation]);
 
@@ -186,7 +222,7 @@ export const DonationModal = () => {
     }
   };
 
-  const stepIndex = ['amount', 'wallet', 'confirm', 'status'].indexOf(step);
+  const stepIndex = STEP_LABELS.indexOf(step);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
@@ -238,12 +274,19 @@ export const DonationModal = () => {
             </div>
           </div>
 
-          <h2 id="donation-modal-title" className="text-xl sm:text-2xl font-bold text-gradient">Fast, secure donation flow</h2>
-          <p className="text-muted-foreground text-sm mt-1">
-            Step {stepIndex + 1} of 4 · amount → wallet → confirm → status
+          <h2 id="donation-modal-title" className="text-lg sm:text-xl font-bold tracking-tight text-gradient">
+            Fast, secure donation flow
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Step {stepIndex + 1} of 4</span>
+            <span aria-hidden="true"> · {STEP_LABELS.join(' → ')}</span>
+          </p>
+          {/* Announced to screen readers whenever the step changes. */}
+          <p className="sr-only" aria-live="polite">
+            Step {stepIndex + 1} of 4: {STEP_LABELS[stepIndex] ?? ''}
           </p>
           <div
-            className="mt-3 h-1.5 rounded-full bg-muted overflow-hidden"
+            className="mt-2.5 h-1.5 rounded-full bg-muted overflow-hidden"
             role="progressbar"
             aria-valuemin={1}
             aria-valuemax={4}

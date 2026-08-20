@@ -6,14 +6,16 @@ test.describe('Donation flow and top-panel responsiveness', () => {
 
     await page.getByRole('button', { name: /support danstore/i }).first().click();
     await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
-    await expect(page.getByText(/step 1 of 4/i)).toBeVisible();
+    // Exact match: a visually hidden live region also announces the step.
+    await expect(page.getByText('Step 1 of 4', { exact: true })).toBeVisible();
 
     await page.mouse.click(8, 8);
     await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).not.toBeVisible();
 
     await page.getByRole('button', { name: /support this project/i }).click();
     await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
-    await expect(page.getByText(/step 1 of 4/i)).toBeVisible();
+    // Exact match: a visually hidden live region also announces the step.
+    await expect(page.getByText('Step 1 of 4', { exact: true })).toBeVisible();
   });
 
   test('donation route opens donation modal on refresh-safe deep link', async ({ page }) => {

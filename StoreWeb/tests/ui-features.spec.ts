@@ -1,0 +1,158 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Covers the three UI features: the expandable package details row, the
+ * featured guide on /guides, and donation modal focus handling.
+ *
+ * The backend is not reachable from CI sandboxes, so package responses are
+ * stubbed with the exact shape StoreAPI returns (see StoreAPI/Program.cs).
+ */
+
+const PACKAGES_RESPONSE = {
+  productId: '9WZDNCRFHVN5',
+  name: 'Test App',
+  totalPackages: 2,
+  packages: [
+    {
+      name: 'Contoso.TestApp',
+      fileName: 'Contoso.TestApp_1.2.3.0_x64__8wekyb3d8bbwe.msixbundle',
+      type: 'msixbundle',
+      architecture: 'x64',
+      url: 'https://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/abc-123',
+      updateId: '11111111-2222-3333-4444-555555555555',
+      resourceId: 'res-9001',
+      version: '1.2.3.0',
+      size: 5242880,
+      digest: 'Zm9vYmFyZGlnZXN0dmFsdWU9PQ==',
+    },
+    {
+      // A package with no optional metadata: the details row must not invent
+      // fields for it.
+      name: 'Contoso.Runtime',
+      fileName: '',
+      type: 'appx',
+      architecture: 'arm64',
+      url: '',
+      updateId: '',
+      resourceId: '',
+      version: '2.0.0.0',
+      size: 1048576,
+      digest: '',
+    },
+  ],
+};
+
+async function stubPackages(page: Page) {
+  await page.route('**/api/packages**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(PACKAGES_RESPONSE),
+    })
+  );
+}
+
+test.describe('Package details row', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubPackages(page);
+    await page.goto('/packages?id=9WZDNCRFHVN5&type=ProductId');
+    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+  });
+
+  test('expands and collapses, showing real backend fields', async ({ page }) => {
+    const toggle = page.getByRole('button', { name: /show details for Contoso\.TestApp/i });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await toggle.click();
+    await expect(
+      page.getByRole('button', { name: /hide details for Contoso\.TestApp/i })
+    ).toHaveAttribute('aria-expanded', 'true');
+
+    // Real values from the response are rendered.
+    await expect(page.getByText('11111111-2222-3333-4444-555555555555')).toBeVisible();
+    await expect(page.getByText('res-9001')).toBeVisible();
+    await expect(page.getByText('Zm9vYmFyZGlnZXN0dmFsdWU9PQ==')).toBeVisible();
+    await expect(
+      page.getByText('Contoso.TestApp_1.2.3.0_x64__8wekyb3d8bbwe.msixbundle')
+    ).toBeVisible();
+    // Source is derived from the real download URL host.
+    await expect(page.getByText('tlu.dl.delivery.mp.microsoft.com', { exact: true })).toBeVisible();
+
+    // The digest must not be labelled with an algorithm the API never reports.
+    await expect(page.getByText(/SHA-?256/i)).toHaveCount(0);
+
+    // Collapsing hides the details again.
+    await page.getByRole('button', { name: /hide details for Contoso\.TestApp/i }).click();
+    await expect(page.getByText('res-9001')).toHaveCount(0);
+  });
+
+  test('omits fields the backend did not return', async ({ page }) => {
+    await page.getByRole('button', { name: /show details for Contoso\.Runtime/i }).click();
+    // This package has no updateId/digest/url, so those labels must be absent.
+    await expect(page.getByText('Update ID')).toHaveCount(0);
+    await expect(page.getByText('File digest')).toHaveCount(0);
+    await expect(page.getByText('Download URL')).toHaveCount(0);
+  });
+
+  test('only one details row is open at a time', async ({ page }) => {
+    await page.getByRole('button', { name: /show details for Contoso\.TestApp/i }).click();
+    await expect(page.getByText('res-9001')).toBeVisible();
+
+    await page.getByRole('button', { name: /show details for Contoso\.Runtime/i }).click();
+    await expect(page.getByText('res-9001')).toHaveCount(0);
+  });
+});
+
+test.describe('Guides index', () => {
+  test('shows a featured guide plus compact cards', async ({ page }) => {
+    await page.goto('/guides');
+
+    const featured = page.getByRole('link', { name: /start here/i });
+    await expect(featured).toBeVisible();
+    // The featured card links to a real guide and shows its updated date.
+    await expect(featured).toHaveAttribute('href', /^\/guides\/.+/);
+    await expect(featured.getByText(/updated/i)).toBeVisible();
+
+    // Every guide is reachable: one featured + the rest as cards.
+    const guideLinks = page.locator('main a[href^="/guides/"]');
+    await expect(guideLinks).toHaveCount(4);
+
+    // Featured link actually navigates.
+    await featured.click();
+    await expect(page).toHaveURL(/\/guides\/.+/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  });
+});
+
+test.describe('Donation modal accessibility', () => {
+  test('traps Tab focus inside the dialog and restores focus on close', async ({ page }) => {
+    await page.goto('/');
+
+    const trigger = page.getByRole('button', { name: /support danstore/i }).first();
+    await trigger.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+
+    // Tab several times; focus must never escape the dialog.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      const inside = await dialog.evaluate((el) => el.contains(document.activeElement));
+      expect(inside).toBe(true);
+    }
+
+    // Escape closes it and focus returns to the trigger.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+
+  test('exposes progress state for assistive tech', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /support danstore/i }).first().click();
+
+    const progress = page.getByRole('progressbar');
+    await expect(progress).toHaveAttribute('aria-valuenow', '1');
+    await expect(progress).toHaveAttribute('aria-valuemax', '4');
+  });
+});

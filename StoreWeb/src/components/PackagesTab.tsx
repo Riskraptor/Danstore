@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { Fragment, useState, useRef, useEffect } from 'react';
 import { Package, Loader2, Download, Copy, Check, FileArchive, HardDrive, ChevronDown, Link, Server } from 'lucide-react';
 import { SkeletonPackage } from './ui/SkeletonPackage';
 import { SkeletonPackageTable } from './ui/SkeletonSearchResults';
@@ -16,6 +16,45 @@ import { EmptyState, FullPageLoading } from './ui/EmptyStates';
 interface PackagesTabProps {
   initialProductId?: string;
 }
+
+/**
+ * The host serving the package. Derived from the real download URL rather than
+ * asserted, so it always reflects where the file actually comes from.
+ */
+const packageSource = (url?: string) => {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Renders one real backend field; renders nothing when the field is absent. */
+const DetailField = ({
+  label,
+  value,
+  mono,
+  hint,
+}: {
+  label: string;
+  value?: string | null;
+  mono?: boolean;
+  hint?: string;
+}) => {
+  if (!value) return null;
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+        {label}
+      </dt>
+      <dd className={`mt-0.5 text-xs break-all text-foreground ${mono ? 'font-mono' : ''}`}>
+        {value}
+      </dd>
+      {hint && <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{hint}</p>}
+    </div>
+  );
+};
 
 const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const { session, updateTab } = useSession();
@@ -36,6 +75,8 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  // Only one details row is open at a time, so the table stays readable.
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [filterText, setFilterText] = useState(session.packages.filterText);
 
   // NEW: Filter Type State
@@ -414,11 +455,32 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {filteredPackages.map((pkg: PackageType, idx: number) => (
-                        <tr key={idx} className="hover:bg-muted/20 transition-colors">
+                      {filteredPackages.map((pkg: PackageType, idx: number) => {
+                        const rowKey = pkg.url || `${pkg.name}|${pkg.architecture}|${idx}`;
+                        const isExpanded = expandedRow === rowKey;
+                        const detailsId = `pkg-details-${idx}`;
+                        return (
+                        <Fragment key={rowKey}>
+                        <tr className="hover:bg-muted/20 transition-colors">
                           <td className="px-4 py-2.5">
-                            <div className="flex items-center gap-2 max-w-[200px] md:max-w-xs">
-                              <HardDrive className="h-3.5 w-3.5 text-primary flex-shrink-0" />
+                            <div className="flex items-center gap-1.5 max-w-[220px] md:max-w-sm">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedRow(isExpanded ? null : rowKey)}
+                                aria-expanded={isExpanded}
+                                aria-controls={detailsId}
+                                title={isExpanded ? 'Hide package details' : 'Show package details'}
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <ChevronDown
+                                  className={`h-3.5 w-3.5 transition-transform duration-200 ${isExpanded ? 'rotate-0' : '-rotate-90'}`}
+                                  aria-hidden="true"
+                                />
+                                <span className="sr-only">
+                                  {isExpanded ? 'Hide details for' : 'Show details for'} {pkg.name}
+                                </span>
+                              </button>
+                              <HardDrive className="h-3.5 w-3.5 text-primary flex-shrink-0" aria-hidden="true" />
                               <code
                                 className="text-xs font-mono truncate cursor-help"
                                 title={pkg.fileName}
@@ -468,7 +530,28 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        {isExpanded && (
+                          <tr id={detailsId} className="bg-muted/20">
+                            <td colSpan={6} className="px-4 py-3">
+                              <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                                <DetailField label="Full file name" value={pkg.fileName} />
+                                <DetailField label="Source" value={packageSource(pkg.url)} />
+                                <DetailField label="Update ID" value={pkg.updateId} mono />
+                                <DetailField label="Resource ID" value={pkg.resourceId} mono />
+                                <DetailField
+                                  label="File digest"
+                                  value={pkg.digest}
+                                  mono
+                                  hint="As published by Microsoft's update service. The hash algorithm is not reported by the service."
+                                />
+                                <DetailField label="Download URL" value={pkg.url} mono />
+                              </dl>
+                            </td>
+                          </tr>
+                        )}
+                        </Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
