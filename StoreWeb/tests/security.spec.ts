@@ -321,11 +321,19 @@ test.describe('Real Microsoft URL shapes still work', () => {
     );
     expect(hrefs.sort()).toEqual(REAL_SHAPES.packages.map((p) => p.url).sort());
 
-    // And no rel that would strip the Referer from the download request.
+    // rel must never contain noreferrer: that strips the Referer header from
+    // the download request. noopener is fine — it only nulls window.opener.
     const rels = await page.locator('table a[href]').evaluateAll((els) =>
-      els.map((el) => (el as HTMLAnchorElement).getAttribute('rel'))
+      els.map((el) => (el as HTMLAnchorElement).getAttribute('rel') ?? '')
     );
-    for (const rel of rels) expect(rel).toBeNull();
+    for (const rel of rels) expect(rel).not.toContain('noreferrer');
+
+    // Opening in a new tab keeps this page intact if an extension intercepts
+    // and cancels the navigation.
+    const targets = await page.locator('table a[href]').evaluateAll((els) =>
+      els.map((el) => (el as HTMLAnchorElement).getAttribute('target'))
+    );
+    for (const target of targets) expect(target).toBe('_blank');
   });
 
   test('protocol-relative and http thumbnails still render', async ({ page }) => {

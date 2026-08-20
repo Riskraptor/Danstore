@@ -520,11 +520,20 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                             {downloadUrl ? (
                               <div className="flex items-center justify-end gap-1.5">
                                 <Button variant="gradient" size="sm" asChild className="h-8 px-3 text-xs touch-target no-tap-zoom">
-                                  {/* Plain link, exactly as it was before the
-                                      URL validation was added: no rel (which
-                                      strips the Referer) and no rewriting, so
-                                      download managers still capture it. */}
-                                  <a href={downloadUrl} download>
+                                  {/* A plain link to the unmodified URL, so a
+                                      download manager can capture it and a
+                                      browser without one downloads normally.
+                                      target=_blank keeps this page intact if an
+                                      extension intercepts and cancels the
+                                      navigation; rel=noopener is safe here
+                                      because, unlike noreferrer, it does not
+                                      strip the Referer the CDN may expect. */}
+                                  <a
+                                    href={downloadUrl}
+                                    download
+                                    target="_blank"
+                                    rel="noopener"
+                                  >
                                     <Download className="h-3 w-3" />
                                     Download
                                   </a>
@@ -566,7 +575,12 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                                 />
                                 {/* Only a verified Microsoft URL is shown, so the
                                     displayed link always matches the download. */}
-                                <DetailField label="Download URL" value={downloadUrl} mono />
+                                <DetailField
+                                  label="Download URL"
+                                  value={downloadUrl}
+                                  mono
+                                  hint="If a download manager intercepts the button and nothing starts, copy this link and paste it into your downloader, or right-click the button and choose “Save link as”."
+                                />
                               </dl>
                             </td>
                           </tr>
