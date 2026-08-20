@@ -77,5 +77,9 @@ export const clearRateLimit = () => {
 
 export const subscribeRateLimit = (listener: Listener) => {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  // Returns void, not Set.delete's boolean, so it is usable directly as a
+  // React effect cleanup.
+  return () => {
+    listeners.delete(listener);
+  };
 };
