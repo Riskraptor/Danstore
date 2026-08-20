@@ -138,6 +138,7 @@ const ConvertTab = () => {
         return (
           <EmptyState
             type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+            retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
             description={apiErr.status === 429 ? (
               <RateLimitTimer
                 initialSeconds={apiErr.retryAfter || 60}

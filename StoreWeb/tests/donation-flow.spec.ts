@@ -1,49 +1,53 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Donation flow and top-panel responsiveness', () => {
-  test('header and footer launch the same donation flow', async ({ page }) => {
+test.describe('Donation page', () => {
+  test('header and footer both lead to the donation page', async ({ page }) => {
     await page.goto('/');
 
     await page.getByRole('button', { name: /support danstore/i }).first().click();
-    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
-    // Exact match: a visually hidden live region also announces the step.
+    await expect(page).toHaveURL(/\/donate\?from=header/);
+    await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
     await expect(page.getByText('Step 1 of 4', { exact: true })).toBeVisible();
 
-    await page.mouse.click(8, 8);
-    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).not.toBeVisible();
+    // Back returns to the tools, since this is real navigation rather than an overlay.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
 
     await page.getByRole('button', { name: /support this project/i }).click();
-    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
-    // Exact match: a visually hidden live region also announces the step.
-    await expect(page.getByText('Step 1 of 4', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/donate\?from=footer/);
+    await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
   });
 
-  test('donation route opens donation modal on refresh-safe deep link', async ({ page }) => {
-    await page.goto('/donation');
-    await expect(page.getByRole('heading', { name: /fast, secure donation flow/i })).toBeVisible();
-  });
-
-  test('modal closes via the close button and Escape key', async ({ page }) => {
-    await page.goto('/');
-
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    await page.getByRole('button', { name: /close donation dialog/i }).click();
-    await expect(dialog).not.toBeVisible();
-
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
-  });
-
-  test('closing a deep-linked donation modal leaves the donate URL', async ({ page }) => {
+  test('donation page is a real, refreshable page', async ({ page }) => {
     await page.goto('/donate');
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await page.getByRole('button', { name: /close donation dialog/i }).click();
-    await expect(page.getByRole('dialog')).not.toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
+    const heading = page.getByRole('heading', { level: 1, name: /help keep danstore running/i });
+    await expect(heading).toBeVisible();
+
+    // Survives a hard refresh (no modal state to lose).
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(heading).toBeVisible();
+
+    // It is a page, not a dialog.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('contentinfo')).toBeVisible();
+  });
+
+  test('/donation is a legacy alias for the same page', async ({ page }) => {
+    await page.goto('/donation');
+    await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
+  });
+
+  test('shows donation safety guidance', async ({ page }) => {
+    await page.goto('/donate');
+    await expect(page.getByText(/never asks for your private keys/i)).toBeVisible();
+    await expect(page.getByText(/cannot be reversed/i)).toBeVisible();
+  });
+
+  test('an unrecognised entry point falls back safely', async ({ page }) => {
+    await page.goto('/donate?from=%3Cscript%3Ealert(1)%3C/script%3E');
+    await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
+    // The raw value is never echoed into the page.
+    await expect(page.getByText(/alert\(1\)/i)).toHaveCount(0);
   });
 
   test('top panel controls remain visible on mobile widths', async ({ page }) => {

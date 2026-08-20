@@ -21,4 +21,5 @@
   <url><loc>https://danstore-ms.vercel.app/disclaimer</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://danstore-ms.vercel.app/copyright</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://danstore-ms.vercel.app/affiliate-disclosure</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://danstore-ms.vercel.app/donate</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>
 </urlset>

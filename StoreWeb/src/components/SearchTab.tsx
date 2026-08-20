@@ -10,6 +10,7 @@ import { DEVICE_FAMILIES, ENVIRONMENTS, PACKAGE_FAMILIES, getApiError, type Devi
 import { useSession } from '@/contexts/SessionContext';
 import { SkeletonSearchResults } from './ui/SkeletonSearchResults';
 import { EmptyState, InlineLoading } from './ui/EmptyStates';
+import { safeImageUrl, safeText } from '@/lib/safeUrl';
 
 interface SearchTabProps {
   onViewProduct: (productId: string) => void;
@@ -162,6 +163,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
             return (
               <EmptyState
                 type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+                retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
                 description={apiErr.status === 429 ? (
                   <div className="mt-1 opacity-80">
                     <RateLimitTimer
@@ -185,9 +187,9 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                   className="group flex gap-3 rounded-xl border border-border bg-card p-3 hover:border-primary/50 hover:shadow-md transition-all duration-200 touchable no-tap-zoom"
                 >
                   <div className="h-[72px] w-[72px] shrink-0 rounded-lg bg-muted/50 overflow-hidden p-1.5">
-                    {product.thumbnail ? (
+                    {safeImageUrl(product.thumbnail) ? (
                       <img
-                        src={product.thumbnail}
+                        src={safeImageUrl(product.thumbnail)}
                         alt=""
                         className="h-full w-full object-contain drop-shadow-sm"
                         loading="lazy"
@@ -200,16 +202,21 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                   </div>
 
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <h3 className="font-semibold text-sm leading-snug line-clamp-2" title={product.title}>
-                      {product.title}
+                    <h3 className="font-semibold text-sm leading-snug line-clamp-2" title={safeText(product.title, 160)}>
+                      {safeText(product.title, 160) ?? 'Untitled app'}
                     </h3>
                     <div className="mt-0.5 flex items-center gap-2 min-w-0">
-                      {product.developer && (
-                        <p className="text-[11px] text-muted-foreground truncate" title={product.developer}>
-                          {product.developer}
+                      {safeText(product.developer, 80) && (
+                        <p className="text-[11px] text-muted-foreground truncate" title={safeText(product.developer, 80)}>
+                          {safeText(product.developer, 80)}
                         </p>
                       )}
-                      {product.averageRating && (
+                      {/* Ratings are shown only when the API returns a real,
+                          in-range value — never synthesised. */}
+                      {typeof product.averageRating === 'number' &&
+                        Number.isFinite(product.averageRating) &&
+                        product.averageRating > 0 &&
+                        product.averageRating <= 5 && (
                         <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground">
                           <Star className="h-3 w-3 fill-warning text-warning" aria-hidden="true" />
                           {product.averageRating.toFixed(1)}

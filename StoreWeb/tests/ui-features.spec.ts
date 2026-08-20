@@ -177,27 +177,30 @@ test.describe('Guides index', () => {
   });
 });
 
-test.describe('Donation modal accessibility', () => {
-  test('traps Tab focus inside the dialog and restores focus on close', async ({ page }) => {
-    await page.goto('/');
+test.describe('Donation page accessibility', () => {
+  test('is fully keyboard operable with no focus trap', async ({ page }) => {
+    await page.goto('/donate');
+    await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
 
-    const trigger = page.getByRole('button', { name: /support danstore/i }).first();
-    await trigger.click();
-
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-
-    // Tab several times; focus must never escape the dialog.
-    for (let i = 0; i < 12; i++) {
+    // As a page (not a dialog) focus must move freely — nothing may capture it.
+    const seen = new Set<string>();
+    for (let i = 0; i < 15; i++) {
       await page.keyboard.press('Tab');
-      const inside = await dialog.evaluate((el) => el.contains(document.activeElement));
-      expect(inside).toBe(true);
+      seen.add(
+        await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return el ? `${el.tagName}:${(el.textContent ?? '').slice(0, 20)}` : 'none';
+        })
+      );
     }
+    // Tabbing reached several distinct controls rather than cycling one.
+    expect(seen.size).toBeGreaterThan(3);
 
-    // Escape closes it and focus returns to the trigger.
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    await expect(trigger).toBeFocused();
+    // The amount step is reachable and operable by keyboard.
+    const preset = page.getByRole('button', { name: '$15' });
+    await preset.focus();
+    await page.keyboard.press('Enter');
+    await expect(preset).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('exposes progress state for assistive tech', async ({ page }) => {

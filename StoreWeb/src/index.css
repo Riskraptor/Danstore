@@ -142,6 +142,47 @@
 }
 
 @layer utilities {
+  /* Page backdrop: a single soft wash from the top plus a fine dot grid.
+     Deliberately restrained — it should read as depth behind the content,
+     never as decoration competing with it. */
+  .app-backdrop {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(
+        60rem 30rem at 50% -12rem,
+        hsl(var(--primary) / 0.10),
+        transparent 70%
+      ),
+      radial-gradient(
+        40rem 24rem at 100% 0%,
+        hsl(var(--accent) / 0.06),
+        transparent 65%
+      );
+  }
+
+  .app-backdrop::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      hsl(var(--foreground) / 0.05) 1px,
+      transparent 0
+    );
+    background-size: 22px 22px;
+    /* Fade the grid out down the page so it never distracts from content. */
+    mask-image: linear-gradient(to bottom, black, transparent 60%);
+    -webkit-mask-image: linear-gradient(to bottom, black, transparent 60%);
+  }
+
+  /* Three-dot loader: calmer than a spinning ring at small sizes. */
+  .loader-dot {
+    animation: loader-bounce 1.2s ease-in-out infinite;
+  }
+
   .text-gradient {
     background: var(--gradient-hero);
     -webkit-background-clip: text;
@@ -470,4 +511,14 @@
 ::selection {
   background: hsl(var(--primary) / 0.3);
   color: hsl(var(--primary));
+}
+
+@keyframes loader-bounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+  40% { transform: translateY(-4px); opacity: 1; }
+}
+
+/* Respect users who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .loader-dot { animation: none; opacity: 0.7; }
 }

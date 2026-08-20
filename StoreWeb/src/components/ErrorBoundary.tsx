@@ -38,16 +38,35 @@ export class ErrorBoundary extends Component<Props, State> {
         if (!this.state.hasError) return this.props.children;
         if (this.props.fallback) return this.props.fallback;
 
+        const message = this.state.error?.message ?? '';
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        // A failed chunk fetch means the browser could not download part of the
+        // app — a connection problem or a stale tab after a deploy, not a bug
+        // the visitor can act on.
+        const chunkFailure = /dynamically imported module|Importing a module script failed|Loading chunk/i.test(message);
+
+        const title = offline
+            ? 'You appear to be offline'
+            : chunkFailure
+                ? 'Could not finish loading'
+                : 'Something went wrong';
+        const body = offline
+            ? 'Check your internet connection, then try again.'
+            : chunkFailure
+                ? 'Part of the app could not be downloaded. This is usually a connection issue, or the page was open during an update — reloading should fix it.'
+                : 'An unexpected error occurred. You can try again or reload the page.';
+
         return (
             <div className="min-h-screen flex items-center justify-center bg-background p-6">
                 <div className="max-w-md w-full rounded-xl border border-border bg-card p-6 shadow-lg space-y-4">
-                    <h2 className="text-xl font-semibold">Something went wrong</h2>
-                    <p className="text-sm text-muted-foreground">
-                        An unexpected error occurred. You can try again or reload the page.
-                    </p>
-                    {this.state.error?.message && (
+                    <h2 className="text-xl font-semibold">{title}</h2>
+                    <p className="text-sm text-muted-foreground">{body}</p>
+                    {/* Raw error text is for the console, not the visitor: it is
+                        noise at best and can disclose internal detail at worst.
+                        Shown only in development. */}
+                    {import.meta.env.DEV && message && (
                         <pre className="text-xs bg-muted/40 rounded p-2 overflow-auto max-h-32">
-                            {this.state.error.message}
+                            {message}
                         </pre>
                     )}
                     <div className="flex gap-2">

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import CommandPalette from './CommandPalette';
+import RateLimitBanner from './RateLimitBanner';
 
 interface AppShellProps {
     children: React.ReactNode;
@@ -19,6 +20,7 @@ export const AppShell = ({ children }: AppShellProps) => {
 
     return (
         <>
+            <RateLimitBanner />
             {children}
             <CommandPalette
                 open={commandPaletteOpen}

@@ -7,16 +7,16 @@ test.describe('Routing refresh and URL state', () => {
         // Five full navigations plus a hard reload in one test.
         test.slow();
         await page.goto('/packages');
-        await expect(page.getByRole('heading', { level: 1, name: /Windows Package Lookup/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /Package lookup/i })).toBeVisible();
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await expect(page.getByRole('heading', { level: 1, name: /Windows Package Lookup/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /Package lookup/i })).toBeVisible();
 
         await page.goto('/query');
-        await expect(page.getByRole('heading', { level: 1, name: /Windows App Product Query/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /Product query/i })).toBeVisible();
 
         await page.goto('/donation');
-        await expect(page.getByRole('heading', { name: /Fast, secure donation flow/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
 
         // Unknown sub-routes fall back to the search tool.
         await page.goto('/user/demo');

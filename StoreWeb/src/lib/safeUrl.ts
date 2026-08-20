@@ -1,0 +1,105 @@
+/**
+ * Guards for values that arrive from upstream Microsoft services.
+ *
+ * DanStore renders package metadata it did not author. React escapes text, so
+ * the dangerous cases are the ones where a value stops being text:
+ *   - a URL placed in an href: a `javascript:` or `data:` URL is script
+ *     execution, and an off-domain https URL is an open redirect that would
+ *     serve someone else's binary from a DanStore download button,
+ *   - a URL placed in an image/media src,
+ *   - unbounded or control-character strings that can break or spoof the
+ *     layout.
+ *
+ * Everything here fails closed: anything not positively recognised is treated
+ * as unsafe and is not rendered.
+ */
+
+/** Hosts Microsoft actually serves Store/Windows Update payloads from. */
+const DOWNLOAD_HOST_SUFFIXES = [
+  'delivery.mp.microsoft.com',
+  'windowsupdate.com',
+  'microsoft.com',
+  'msecnd.net',
+  'akamaized.net',
+];
+
+const hostMatches = (hostname: string, suffixes: string[]) => {
+  const host = hostname.toLowerCase();
+  return suffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+};
+
+const parse = (value?: string | null): URL | undefined => {
+  if (!value || typeof value !== 'string') return undefined;
+  // Leading/trailing whitespace or control characters can smuggle a scheme
+  // past a naive check, so normalise before parsing.
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  try {
+    return new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+};
+
+/** True only for a well-formed https URL. */
+export const isHttpsUrl = (value?: string | null): boolean => parse(value)?.protocol === 'https:';
+
+/**
+ * A package download link we are willing to put in an href: https, and served
+ * by a Microsoft-operated host. Anything else (javascript:, data:, http, or a
+ * third-party host) is rejected.
+ */
+export const isMicrosoftDownloadUrl = (value?: string | null): boolean => {
+  const url = parse(value);
+  if (!url || url.protocol !== 'https:') return false;
+  if (url.username || url.password) return false; // credential-embedding URLs
+  return hostMatches(url.hostname, DOWNLOAD_HOST_SUFFIXES);
+};
+
+/** The https URL if it is a safe Microsoft download, otherwise undefined. */
+export const safeDownloadUrl = (value?: string | null): string | undefined =>
+  isMicrosoftDownloadUrl(value) ? value!.trim() : undefined;
+
+/** An https image URL, otherwise undefined (blocks javascript:/data: srcs). */
+export const safeImageUrl = (value?: string | null): string | undefined =>
+  isHttpsUrl(value) ? value!.trim() : undefined;
+
+/** The hostname of a safe https URL, for display as its source. */
+export const urlHost = (value?: string | null): string | undefined => {
+  const url = parse(value);
+  return url && url.protocol === 'https:' ? url.hostname : undefined;
+};
+
+const MAX_FIELD_LENGTH = 300;
+
+/**
+ * Characters that must never reach the DOM from upstream data. Matched by code
+ * point rather than by a regular expression, because a regex literal for this
+ * range has to embed the control characters themselves.
+ */
+const isUnsafeChar = (code: number) =>
+  code <= 0x1f || // C0 controls
+  (code >= 0x7f && code <= 0x9f) || // DEL and C1 controls
+  (code >= 0x200b && code <= 0x200f) || // zero-width characters, LRM/RLM
+  (code >= 0x202a && code <= 0x202e) || // bidi embeddings and overrides
+  (code >= 0x2066 && code <= 0x2069) || // bidi isolates
+  code === 0xfeff; // zero-width no-break space / BOM
+
+/**
+ * Renders an upstream string safely as text: strips control characters, and
+ * bidirectional overrides that can visually reverse a file name so an
+ * executable appears to end in something harmless; then caps the length so one
+ * field cannot dominate or break the layout.
+ */
+export const safeText = (
+  value?: string | null,
+  maxLength = MAX_FIELD_LENGTH
+): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = Array.from(value)
+    .filter((char) => !isUnsafeChar(char.codePointAt(0) ?? 0))
+    .join('')
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength)}…` : cleaned;
+};

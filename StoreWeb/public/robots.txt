@@ -5,8 +5,7 @@ User-agent: *
 Allow: /
 # API + proxy endpoints are not content; keep them out of the index.
 Disallow: /api/
-# Deep-linked donation modal routes have no standalone content value.
-Disallow: /donate
+# /donation is a legacy alias for /donate; index the canonical page only.
 Disallow: /donation
 
 Sitemap: https://danstore-ms.vercel.app/sitemap.xml

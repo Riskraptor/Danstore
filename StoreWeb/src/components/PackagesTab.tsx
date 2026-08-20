@@ -11,6 +11,7 @@ import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment, typ
 import { useSession } from '@/contexts/SessionContext';
 import { RateLimitTimer } from './RateLimitTimer';
 import { EmptyState, FullPageLoading } from './ui/EmptyStates';
+import { safeDownloadUrl, safeText, urlHost } from '@/lib/safeUrl';
 
 
 interface PackagesTabProps {
@@ -18,19 +19,11 @@ interface PackagesTabProps {
 }
 
 /**
- * The host serving the package. Derived from the real download URL rather than
- * asserted, so it always reflects where the file actually comes from.
+ * Renders one real backend field; renders nothing when the field is absent.
+ * Values are passed through safeText, so control characters and bidi overrides
+ * (which can disguise a file name) never reach the DOM, and one oversized
+ * field cannot take over the row.
  */
-const packageSource = (url?: string) => {
-  if (!url) return undefined;
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return undefined;
-  }
-};
-
-/** Renders one real backend field; renders nothing when the field is absent. */
 const DetailField = ({
   label,
   value,
@@ -42,14 +35,15 @@ const DetailField = ({
   mono?: boolean;
   hint?: string;
 }) => {
-  if (!value) return null;
+  const text = safeText(value);
+  if (!text) return null;
   return (
     <div className="min-w-0">
       <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
         {label}
       </dt>
       <dd className={`mt-0.5 text-xs break-all text-foreground ${mono ? 'font-mono' : ''}`}>
-        {value}
+        {text}
       </dd>
       {hint && <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{hint}</p>}
     </div>
@@ -342,6 +336,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           return (
             <EmptyState
               type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+              retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
               description={apiErr.status === 429 ? (
                 <div className="mt-2 text-muted-foreground text-xs">
                   <RateLimitTimer
@@ -469,6 +464,12 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                       {filteredPackages.map((pkg: PackageType, idx: number) => {
                         const isExpanded = expandedRow === idx;
                         const detailsId = `pkg-details-${idx}`;
+                        // Never put an unvalidated upstream URL in an href: a
+                        // javascript:/data: URL would execute, and an
+                        // off-domain https URL would turn a DanStore download
+                        // button into a link to someone else's binary.
+                        const downloadUrl = safeDownloadUrl(pkg.url);
+                        const packageName = safeText(pkg.name, 120) ?? 'Unknown package';
                         return (
                         <Fragment key={`${pkg.url || pkg.name}|${idx}`}>
                         <tr className="hover:bg-muted/20 transition-colors">
@@ -487,39 +488,39 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                                   aria-hidden="true"
                                 />
                                 <span className="sr-only">
-                                  {isExpanded ? 'Hide details for' : 'Show details for'} {pkg.name}
+                                  {isExpanded ? 'Hide details for' : 'Show details for'} {packageName}
                                 </span>
                               </button>
                               <HardDrive className="h-3.5 w-3.5 text-primary flex-shrink-0" aria-hidden="true" />
                               <code
                                 className="text-xs font-mono truncate cursor-help"
-                                title={pkg.fileName}
+                                title={safeText(pkg.fileName)}
                               >
-                                {pkg.name}
+                                {packageName}
                               </code>
                             </div>
                           </td>
                           <td className="px-4 py-2.5">
                             <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded ${getPackageTypeColor(pkg.type)}`}>
-                              {pkg.type}
+                              {safeText(pkg.type, 24) ?? 'unknown'}
                             </span>
                           </td>
                           <td className="px-4 py-2.5">
                             <span className="inline-flex px-2 py-0.5 text-xs font-medium rounded bg-secondary/20 text-secondary-foreground border border-secondary/30">
-                              {pkg.architecture || 'neutral'}
+                              {safeText(pkg.architecture, 16) ?? 'neutral'}
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
-                            {pkg.version || '-'}
+                            {safeText(pkg.version, 40) ?? '-'}
                           </td>
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
                             {formatFileSize(pkg.size)}
                           </td>
                           <td className="px-4 py-2.5">
-                            {pkg.url && (
+                            {downloadUrl ? (
                               <div className="flex items-center justify-end gap-1.5">
                                 <Button variant="gradient" size="sm" asChild className="h-8 px-3 text-xs touch-target no-tap-zoom">
-                                  <a href={pkg.url} download>
+                                  <a href={downloadUrl} download rel="noopener noreferrer">
                                     <Download className="h-3 w-3" />
                                     Download
                                   </a>
@@ -527,16 +528,21 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                                 <Button
                                   variant="ghost"
                                   size="icon-sm"
-                                  onClick={() => copyUrl(pkg.url!)}
+                                  onClick={() => copyUrl(downloadUrl)}
+                                  aria-label={`Copy download link for ${packageName}`}
                                   className="h-8 w-8 touch-target no-tap-zoom"
                                 >
-                                  {copiedUrl === pkg.url ? (
+                                  {copiedUrl === downloadUrl ? (
                                     <Check className="h-3 w-3 text-success" />
                                   ) : (
                                     <Copy className="h-3 w-3" />
                                   )}
                                 </Button>
                               </div>
+                            ) : (
+                              <p className="text-right text-[11px] text-muted-foreground" title="DanStore only links to packages served by Microsoft.">
+                                No verified link
+                              </p>
                             )}
                           </td>
                         </tr>
@@ -545,7 +551,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                             <td colSpan={6} className="px-4 py-3">
                               <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
                                 <DetailField label="Full file name" value={pkg.fileName} />
-                                <DetailField label="Source" value={packageSource(pkg.url)} />
+                                <DetailField label="Source" value={urlHost(downloadUrl)} />
                                 <DetailField label="Update ID" value={pkg.updateId} mono />
                                 <DetailField label="Resource ID" value={pkg.resourceId} mono />
                                 <DetailField
@@ -554,7 +560,9 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                                   mono
                                   hint="As published by Microsoft's update service. The hash algorithm is not reported by the service."
                                 />
-                                <DetailField label="Download URL" value={pkg.url} mono />
+                                {/* Only a verified Microsoft URL is shown, so the
+                                    displayed link always matches the download. */}
+                                <DetailField label="Download URL" value={downloadUrl} mono />
                               </dl>
                             </td>
                           </tr>

@@ -1,32 +1,29 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { DonationModal } from '@/components/DonationModal';
-
-type DonationEntryPoint = 'header' | 'footer' | 'route' | 'limit' | 'unknown';
+import { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { DonationEntryPoint } from '@/components/DonationFlow';
 
 interface DonationContextValue {
+  /** Navigates to the donation page, recording where the visitor came from. */
   openDonation: (entryPoint?: DonationEntryPoint) => void;
-  closeDonation: () => void;
-  isDonationOpen: boolean;
-  entryPoint: DonationEntryPoint;
 }
 
 const DonationContext = createContext<DonationContextValue | null>(null);
 
 export const DonationProvider = ({ children }: { children: React.ReactNode }) => {
-  const [isDonationOpen, setIsDonationOpen] = useState(false);
-  const [entryPoint, setEntryPoint] = useState<DonationEntryPoint>('unknown');
+  const navigate = useNavigate();
 
-  const openDonation = useCallback((source: DonationEntryPoint = 'unknown') => {
-    setEntryPoint(source);
-    setIsDonationOpen(true);
-  }, []);
+  // Donation is a real page rather than a floating dialog, so "opening" it is
+  // simply navigation: the URL is shareable, the back button works, and the
+  // content is crawlable.
+  const openDonation = useCallback(
+    (source: DonationEntryPoint = 'unknown') => {
+      navigate(`/donate?from=${encodeURIComponent(source)}`);
+    },
+    [navigate]
+  );
 
-  const closeDonation = useCallback(() => {
-    setIsDonationOpen(false);
-  }, []);
-
-  // Allow any code outside the React tree (toasts, error banners) to open
-  // the donation modal via a window event.
+  // Allow code outside the React tree (toasts, error banners) to send the
+  // visitor to the donation page via a window event.
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<{ entryPoint?: DonationEntryPoint }>).detail;
@@ -36,19 +33,9 @@ export const DonationProvider = ({ children }: { children: React.ReactNode }) =>
     return () => window.removeEventListener('danstore:open-donation', handler);
   }, [openDonation]);
 
-  const value = useMemo(() => ({
-    openDonation,
-    closeDonation,
-    isDonationOpen,
-    entryPoint,
-  }), [openDonation, closeDonation, isDonationOpen, entryPoint]);
+  const value = useMemo(() => ({ openDonation }), [openDonation]);
 
-  return (
-    <DonationContext.Provider value={value}>
-      {children}
-      <DonationModal />
-    </DonationContext.Provider>
-  );
+  return <DonationContext.Provider value={value}>{children}</DonationContext.Provider>;
 };
 
 export const useDonation = () => {
