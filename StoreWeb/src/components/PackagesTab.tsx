@@ -520,7 +520,11 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                             {downloadUrl ? (
                               <div className="flex items-center justify-end gap-1.5">
                                 <Button variant="gradient" size="sm" asChild className="h-8 px-3 text-xs touch-target no-tap-zoom">
-                                  <a href={downloadUrl} download rel="noopener noreferrer">
+                                  {/* Plain link, exactly as it was before the
+                                      URL validation was added: no rel (which
+                                      strips the Referer) and no rewriting, so
+                                      download managers still capture it. */}
+                                  <a href={downloadUrl} download>
                                     <Download className="h-3 w-3" />
                                     Download
                                   </a>
