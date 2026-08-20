@@ -19,9 +19,22 @@ const DOWNLOAD_HOST_SUFFIXES = [
   'delivery.mp.microsoft.com',
   'windowsupdate.com',
   'microsoft.com',
+  // Store assets and some payloads use the s-microsoft.com family, which does
+  // NOT end in ".microsoft.com" and so needs listing separately.
+  's-microsoft.com',
+  'microsoft.com.akadns.net',
   'msecnd.net',
   'akamaized.net',
+  'akamai.net',
+  'azureedge.net',
 ];
+
+/**
+ * Schemes that are safe to place in an href or src. The dangerous case is a
+ * scheme that executes (javascript:, vbscript:) or carries its own payload
+ * (data:, blob:) — not plain http.
+ */
+const SAFE_PROTOCOLS = ['https:', 'http:'];
 
 const hostMatches = (hostname: string, suffixes: string[]) => {
   const host = hostname.toLowerCase();
@@ -32,8 +45,11 @@ const parse = (value?: string | null): URL | undefined => {
   if (!value || typeof value !== 'string') return undefined;
   // Leading/trailing whitespace or control characters can smuggle a scheme
   // past a naive check, so normalise before parsing.
-  const trimmed = value.trim();
+  let trimmed = value.trim();
   if (!trimmed) return undefined;
+  // Microsoft's catalogue returns protocol-relative image URLs
+  // ("//store-images.s-microsoft.com/..."), which URL() cannot parse alone.
+  if (trimmed.startsWith('//')) trimmed = `https:${trimmed}`;
   try {
     return new URL(trimmed);
   } catch {
@@ -41,33 +57,51 @@ const parse = (value?: string | null): URL | undefined => {
   }
 };
 
-/** True only for a well-formed https URL. */
-export const isHttpsUrl = (value?: string | null): boolean => parse(value)?.protocol === 'https:';
+/**
+ * Microsoft serves much of this content over plain http, and the page's CSP
+ * (upgrade-insecure-requests) makes the browser fetch it over https anyway.
+ * Normalising here keeps the URL we render consistent with what is actually
+ * requested, and avoids mixed-content breakage on an https page.
+ */
+const toHttps = (url: URL) => {
+  if (url.protocol === 'http:') url.protocol = 'https:';
+  return url.toString();
+};
+
+/** True for a well-formed http(s) URL. */
+export const isHttpUrl = (value?: string | null): boolean => {
+  const url = parse(value);
+  return !!url && SAFE_PROTOCOLS.includes(url.protocol);
+};
 
 /**
- * A package download link we are willing to put in an href: https, and served
- * by a Microsoft-operated host. Anything else (javascript:, data:, http, or a
- * third-party host) is rejected.
+ * A package download link we are willing to put in an href: an http(s) URL on
+ * a Microsoft-operated host. Executable schemes (javascript:, vbscript:) and
+ * payload-carrying ones (data:, blob:), plus third-party hosts, are rejected.
  */
 export const isMicrosoftDownloadUrl = (value?: string | null): boolean => {
   const url = parse(value);
-  if (!url || url.protocol !== 'https:') return false;
+  if (!url || !SAFE_PROTOCOLS.includes(url.protocol)) return false;
   if (url.username || url.password) return false; // credential-embedding URLs
   return hostMatches(url.hostname, DOWNLOAD_HOST_SUFFIXES);
 };
 
-/** The https URL if it is a safe Microsoft download, otherwise undefined. */
-export const safeDownloadUrl = (value?: string | null): string | undefined =>
-  isMicrosoftDownloadUrl(value) ? value!.trim() : undefined;
+/** The download URL if it is a safe Microsoft link, otherwise undefined. */
+export const safeDownloadUrl = (value?: string | null): string | undefined => {
+  const url = parse(value);
+  return url && isMicrosoftDownloadUrl(value) ? toHttps(url) : undefined;
+};
 
-/** An https image URL, otherwise undefined (blocks javascript:/data: srcs). */
-export const safeImageUrl = (value?: string | null): string | undefined =>
-  isHttpsUrl(value) ? value!.trim() : undefined;
+/** An http(s) image URL, otherwise undefined (blocks javascript:/data: srcs). */
+export const safeImageUrl = (value?: string | null): string | undefined => {
+  const url = parse(value);
+  return url && SAFE_PROTOCOLS.includes(url.protocol) ? toHttps(url) : undefined;
+};
 
-/** The hostname of a safe https URL, for display as its source. */
+/** The hostname of a safe URL, for display as its source. */
 export const urlHost = (value?: string | null): string | undefined => {
   const url = parse(value);
-  return url && url.protocol === 'https:' ? url.hostname : undefined;
+  return url && SAFE_PROTOCOLS.includes(url.protocol) ? url.hostname : undefined;
 };
 
 const MAX_FIELD_LENGTH = 300;

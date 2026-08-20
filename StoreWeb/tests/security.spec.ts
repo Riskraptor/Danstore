@@ -264,3 +264,86 @@ test.describe('Rate limiting', () => {
     await expect(page.getByText(/request limit reached/i)).toBeVisible({ timeout: 15000 });
   });
 });
+
+test.describe('Real Microsoft URL shapes still work', () => {
+  // Regression guard. Microsoft serves package files and catalogue images over
+  // plain http, and images arrive protocol-relative. Requiring https here once
+  // hid every Download button and every app icon in production.
+  const REAL_SHAPES = {
+    productId: 'R',
+    name: 'Real',
+    totalPackages: 3,
+    packages: [
+      {
+        name: 'HttpDelivery',
+        fileName: 'a.msixbundle',
+        type: 'msixbundle',
+        architecture: 'x64',
+        url: 'http://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/abc',
+        updateId: 'u1', resourceId: 'r1', version: '1.0', size: 10, digest: 'ZA==',
+      },
+      {
+        name: 'HttpWindowsUpdate',
+        fileName: 'b.appx',
+        type: 'appx',
+        architecture: 'x86',
+        url: 'http://au.download.windowsupdate.com/d/msdownload/update/software/x.appx',
+        updateId: 'u2', resourceId: 'r2', version: '1.0', size: 10, digest: 'ZA==',
+      },
+      {
+        name: 'HttpsDelivery',
+        fileName: 'c.appx',
+        type: 'appx',
+        architecture: 'arm64',
+        url: 'https://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/def',
+        updateId: 'u3', resourceId: 'r3', version: '1.0', size: 10, digest: 'ZA==',
+      },
+    ],
+  };
+
+  test('http Microsoft download URLs still render a Download button', async ({ page }) => {
+    await page.route('**/api/packages**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(REAL_SHAPES) })
+    );
+    await page.goto('/packages?id=R&type=ProductId');
+    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+
+    // All three are legitimate Microsoft hosts — none may be hidden.
+    await expect(page.getByRole('link', { name: /download/i })).toHaveCount(3);
+    await expect(page.getByText('No verified link')).toHaveCount(0);
+
+    // They are normalised to https so the page has no mixed content.
+    const hrefs = await page.locator('table a[href]').evaluateAll((els) =>
+      els.map((el) => (el as HTMLAnchorElement).getAttribute('href') ?? '')
+    );
+    for (const href of hrefs) expect(href.startsWith('https://')).toBe(true);
+  });
+
+  test('protocol-relative and http thumbnails still render', async ({ page }) => {
+    await page.route('**/api/search**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          totalResults: 2,
+          results: [
+            { productId: '9A', title: 'Protocol Relative', developer: 'Dev',
+              thumbnail: '//store-images.s-microsoft.com/image/apps.1.jpg' },
+            { productId: '9B', title: 'Plain Http', developer: 'Dev',
+              thumbnail: 'http://store-images.s-microsoft.com/image/apps.2.jpg' },
+          ],
+        }),
+      })
+    );
+    await page.goto('/?q=test');
+    await expect(page.getByRole('heading', { name: 'Protocol Relative' })).toBeVisible({ timeout: 15000 });
+
+    // Both cards must render a real <img>, upgraded to https.
+    const srcs = await page.locator('main img').evaluateAll((els) =>
+      els.map((el) => (el as HTMLImageElement).getAttribute('src') ?? '')
+    );
+    const storeImages = srcs.filter((s) => s.includes('store-images.s-microsoft.com'));
+    expect(storeImages.length).toBe(2);
+    for (const src of storeImages) expect(src.startsWith('https://')).toBe(true);
+  });
+});
