@@ -43,7 +43,9 @@ const STRIP_RESPONSE_HEADERS = new Set([
 // instantly from the edge even while the Render backend is cold-starting.
 const EDGE_CACHE_RULES = [
     { pattern: /^\/api\/donate\/?$/, cacheControl: 'public, s-maxage=300, stale-while-revalidate=86400' },
-    { pattern: /^\/api\/donate\/leaderboard\/?$/, cacheControl: 'public, s-maxage=30, stale-while-revalidate=300' },
+    // The donate page polls this to detect a Ko-fi confirmation, so keep the
+    // edge TTL tiny — it only exists to absorb bursts, not to delay thanks.
+    { pattern: /^\/api\/donate\/supporters\/?$/, cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' },
 ];
 
 function isHostAllowed(value, selfHost) {

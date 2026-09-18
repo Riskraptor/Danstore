@@ -69,6 +69,9 @@ jobs:
       - name: Build
         run: dotnet build StoreLib.sln --no-restore -c Release
 
+      - name: Test (Ko-fi webhook, donation ledger)
+        run: dotnet test StoreLib.sln --no-build -c Release --logger "console;verbosity=minimal"
+
   verify:
     runs-on: ubuntu-latest
     steps:

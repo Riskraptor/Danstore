@@ -3,8 +3,10 @@
 /// <reference types="vite-plugin-pwa/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_DONATION_WALLET_ADDRESS?: string;
-  readonly VITE_ETHERSCAN_BASE_URL?: string;
-  readonly VITE_ETHERSCAN_API_URL?: string;
-  readonly VITE_ETHERSCAN_API_KEY?: string;
+  /**
+   * Ko-fi username used only when the backend cannot be reached, so the
+   * donate page can always at least link to ko-fi.com. The backend's
+   * DANSTORE_KOFI_USERNAME is the source of truth.
+   */
+  readonly VITE_KOFI_USERNAME?: string;
 }
