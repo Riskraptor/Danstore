@@ -7,7 +7,7 @@ on:
     branches: [main, master]
 
 jobs:
-  # Informational probe of the production stack. Never fails the build —
+  # Informational probe of the production stack. Never fails the build -
   # it exists so a PR run shows the live state of the backend and proxy
   # (cold starts, dead services, misrouted functions) without a deploy.
   probe-production:
@@ -52,7 +52,7 @@ jobs:
             "https://danstore-ms.vercel.app/api/packages?id=diag&diag=cookie" | head -c 1200; echo
 
   # PRs are the only place backend changes get built before hitting master,
-  # so verify the .NET solution here too — not just the frontend.
+  # so verify the .NET solution here too: not just the frontend.
   verify-backend:
     runs-on: ubuntu-latest
     steps:
@@ -105,7 +105,7 @@ jobs:
   deploy-staging:
     needs: verify
     runs-on: ubuntu-latest
-    # Only deploy on push to develop/staging — PRs from forks can't access secrets.
+    # Only deploy on push to develop/staging: PRs from forks can't access secrets.
     if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4

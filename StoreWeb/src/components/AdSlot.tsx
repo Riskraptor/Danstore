@@ -1,16 +1,16 @@
 /**
- * AdSlot — reserved, clearly-labelled advertising placeholder.
+ * AdSlot: reserved, clearly-labelled advertising placeholder.
  *
  * This intentionally renders NO advertising network code. It exists so ad
  * placements are designed into the layout up front (reserving space avoids
- * layout shift / CLS) and so a real network snippet — e.g. Google AdSense —
+ * layout shift / CLS) and so a real network snippet: e.g. Google AdSense -
  * can be dropped in later behind a single, reviewable component.
  *
  * Guardrails baked in:
  *  - Always labelled "Advertisement" so it can never be mistaken for content
  *    or for a download/navigation control (AdSense placement policy).
  *  - Reserves a fixed min-height per placement to prevent layout shift.
- *  - Never rendered adjacent to primary action buttons by convention — place
+ *  - Never rendered adjacent to primary action buttons by convention: place
  *    these between content sections only.
  *
  * To go live later: set VITE_ADSENSE_CLIENT, gate on an explicit consent

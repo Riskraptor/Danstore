@@ -49,7 +49,7 @@ public sealed class WebhookStatus
 ///
 /// If the directory is missing and cannot be created, or the file is not
 /// writable, the store degrades to memory-only and says so in the status
-/// endpoint — the webhook keeps working, records just don't survive a
+/// endpoint: the webhook keeps working, records just don't survive a
 /// restart.
 /// </summary>
 public sealed class DonationStore
@@ -168,7 +168,7 @@ public sealed class DonationStore
 
     /// <summary>
     /// Records a verified payment. Returns <see cref="AddResult.Duplicate"/>
-    /// when the same Ko-fi message (or transaction) was already stored —
+    /// when the same Ko-fi message (or transaction) was already stored -
     /// Ko-fi retries deliveries it did not get a 200 for.
     /// </summary>
     public AddResult TryAdd(DonationRecord record)

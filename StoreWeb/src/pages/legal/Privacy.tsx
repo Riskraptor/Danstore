@@ -36,13 +36,13 @@ const Privacy = () => (
           your request and for aggregate rate-limiting/abuse-prevention.
         </li>
         <li>
-          <strong>Basic technical data</strong> — such as your IP address and request headers — is
+          <strong>Basic technical data</strong>, such as your IP address and request headers, is
           processed transiently by our hosting providers (Vercel and Render) and used for delivering
           the site, security, and per-client rate limiting. We do not build advertising profiles from
           it.
         </li>
         <li>
-          <strong>Local device storage</strong> — the app stores your recent tab/session state in
+          <strong>Local device storage:</strong> the app stores your recent tab/session state in
           your browser (local storage) so the interface remembers your last inputs. This never leaves
           your device.
         </li>
@@ -65,9 +65,9 @@ const Privacy = () => (
 
       <h2>Third-party services</h2>
       <ul>
-        <li><strong>Microsoft</strong> — catalogue and package metadata are retrieved from Microsoft's public services.</li>
-        <li><strong>Vercel</strong> — hosts the website and edge functions.</li>
-        <li><strong>Render</strong> — hosts the backend API.</li>
+        <li><strong>Microsoft:</strong> catalogue and package metadata are retrieved from Microsoft's public services.</li>
+        <li><strong>Vercel:</strong> hosts the website and edge functions.</li>
+        <li><strong>Render:</strong> hosts the backend API.</li>
       </ul>
       <p>Each provider processes data under its own privacy policy.</p>
 

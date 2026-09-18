@@ -1,7 +1,7 @@
 /**
  * Single source of truth for the "you are rate limited" state.
  *
- * The server is what actually enforces the limit — it returns 429 and this
+ * The server is what actually enforces the limit: it returns 429 and this
  * module simply remembers when the limit is due to reset. Keeping that in one
  * place means the UI shows one countdown instead of a new toast per rejected
  * request, and the countdown survives a page reload.

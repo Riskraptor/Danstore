@@ -26,9 +26,9 @@ const AffiliateDisclosure = () => (
 
       <h2>How we will label monetised content</h2>
       <ul>
-        <li><strong>Advertisement</strong> — third-party ads (for example, Google AdSense) will be labelled “Advertisement”.</li>
-        <li><strong>Affiliate offer</strong> — links that may earn a commission will be clearly disclosed as affiliate/sponsored.</li>
-        <li><strong>Official download</strong> — links to official sources will never be styled or positioned to look like an ad or an affiliate offer.</li>
+        <li><strong>Advertisement:</strong> third-party ads (for example, Google AdSense) will be labelled “Advertisement”.</li>
+        <li><strong>Affiliate offer:</strong> links that may earn a commission will be clearly disclosed as affiliate/sponsored.</li>
+        <li><strong>Official download:</strong> links to official sources will never be styled or positioned to look like an ad or an affiliate offer.</li>
       </ul>
 
       <h2>Our commitments</h2>

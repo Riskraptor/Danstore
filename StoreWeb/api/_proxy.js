@@ -44,7 +44,7 @@ const STRIP_RESPONSE_HEADERS = new Set([
 const EDGE_CACHE_RULES = [
     { pattern: /^\/api\/donate\/?$/, cacheControl: 'public, s-maxage=300, stale-while-revalidate=86400' },
     // The donate page polls this to detect a Ko-fi confirmation, so keep the
-    // edge TTL tiny — it only exists to absorb bursts, not to delay thanks.
+    // edge TTL tiny: it only exists to absorb bursts, not to delay thanks.
     { pattern: /^\/api\/donate\/supporters\/?$/, cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' },
 ];
 
@@ -133,7 +133,7 @@ export default async function handleProxy(req, res) {
     // EXCEPTION: /api/packages legitimately takes 20-45s (it walks the
     // Windows Update FE3 SOAP API upstream). Short per-try timeouts abort
     // and RESTART that long operation, guaranteeing a 502 for large
-    // products — so heavy endpoints get one long attempt instead. The
+    // products: so heavy endpoints get one long attempt instead. The
     // backend coalesces and caches, so a follow-up request is instant.
     const isIdempotent = req.method === 'GET' || req.method === 'HEAD';
     const isHeavy = /^\/api\/packages(\/|$)/.test(requestPath) || /^\/api\/query(\/|$)/.test(requestPath);
@@ -156,7 +156,7 @@ export default async function handleProxy(req, res) {
                 // Receive the body as a raw buffer so we can pass it through verbatim.
                 responseType: 'arraybuffer',
             });
-            // Gateway-ish statuses while Render wakes up — worth retrying.
+            // Gateway-ish statuses while Render wakes up: worth retrying.
             if (isIdempotent && attempt < maxAttempts && [502, 503, 504].includes(response.status)) {
                 lastError = null;
                 await sleep(1500 * attempt);

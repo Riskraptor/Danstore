@@ -82,7 +82,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
 
   return (
     <div className="space-y-4 animate-fade-in-up">
-      {/* 🔍 Search Bar — compact, sits directly under the page heading so
+      {/* Search bar: compact, sits directly under the page heading so
           results move higher up the page (no oversized hero). */}
       <div className="relative flex items-center bg-card border border-border rounded-xl shadow-sm focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
         <Search className="ml-3.5 h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
@@ -212,7 +212,7 @@ const SearchTab = ({ onViewProduct, onViewPackages }: SearchTabProps) => {
                         </p>
                       )}
                       {/* Ratings are shown only when the API returns a real,
-                          in-range value — never synthesised. */}
+                          in-range value: never synthesised. */}
                       {typeof product.averageRating === 'number' &&
                         Number.isFinite(product.averageRating) &&
                         product.averageRating > 0 &&

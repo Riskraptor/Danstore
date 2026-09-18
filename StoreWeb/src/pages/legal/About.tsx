@@ -22,10 +22,10 @@ const About = () => (
 
       <h2>What DanStore does</h2>
       <ul>
-        <li><strong>App search</strong> — look up Windows apps by name.</li>
-        <li><strong>Package lookup</strong> — view package information for a product.</li>
-        <li><strong>Product query</strong> — retrieve details for a specific Product ID.</li>
-        <li><strong>ID converter</strong> — translate between Microsoft Store identifier formats.</li>
+        <li><strong>App search:</strong> look up Windows apps by name.</li>
+        <li><strong>Package lookup:</strong> view package information for a product.</li>
+        <li><strong>Product query:</strong> retrieve details for a specific Product ID.</li>
+        <li><strong>ID converter:</strong> translate between Microsoft Store identifier formats.</li>
       </ul>
 
       <h2>How it works</h2>
@@ -33,7 +33,7 @@ const About = () => (
         {SITE.name} does not maintain its own catalogue of applications. When you make a request, it
         queries Microsoft's public catalogue services in real time and presents the returned
         metadata in a readable form. Package and download links point to Microsoft's own content
-        delivery network — {SITE.name} does not host, repackage, or redistribute application files.
+        delivery network. {SITE.name} does not host, repackage, or redistribute application files.
       </p>
 
       <h2>Independence</h2>

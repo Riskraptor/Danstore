@@ -24,19 +24,19 @@ const GuidesIndex = () => (
   <PageLayout narrow={false} breadcrumbs={[{ name: 'Guides', path: '/guides' }]}>
     <SEO
       title="Windows App & Packaging Guides"
-      description="Practical guides on Windows app packaging and the Microsoft Store — MSIX and APPX, Product IDs, app architectures, and more."
+      description="Practical guides on Windows app packaging and the Microsoft Store: MSIX and APPX, Product IDs, app architectures, and more."
       path="/guides"
       jsonLd={[breadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Guides', path: '/guides' }]), itemListLd]}
     />
     <Prose>
       <h1>Guides</h1>
       <p>
-        Clear, practical explainers on Windows application packaging and the Microsoft Store —
+        Clear, practical explainers on Windows application packaging and the Microsoft Store,
         written to help you understand package formats, identifiers, and architectures.
       </p>
     </Prose>
 
-    {/* Featured guide — the first entry gets prominence; the rest stay compact
+    {/* Featured guide: the first entry gets prominence; the rest stay compact
         so the whole set is still scannable in one screen. */}
     {featured && (
       <Link

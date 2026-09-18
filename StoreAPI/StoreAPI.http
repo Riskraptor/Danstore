@@ -5,13 +5,13 @@
 ### HEALTH CHECKS (no auth required)
 ### ============================================
 
-### Liveness probe — process is alive
+### Liveness probe: process is alive
 GET {{StoreAPI_HostAddress}}/health/live
 Accept: application/json
 
 ###
 
-### Readiness probe — process is alive AND ready
+### Readiness probe: process is alive AND ready
 GET {{StoreAPI_HostAddress}}/health/ready
 Accept: application/json
 
@@ -83,7 +83,7 @@ Accept: application/json
 
 ###
 
-### Batch packages (POST — the endpoint the CORS bug was breaking)
+### Batch packages (POST: the endpoint the CORS bug was breaking)
 POST {{StoreAPI_HostAddress}}/api/packages/batch
 X-DanStore-Secret: {{Secret}}
 Content-Type: application/json
@@ -96,7 +96,7 @@ Content-Type: application/json
 }
 
 ### ============================================
-### DONATIONS (Ko-fi) — public, no shared secret
+### DONATIONS (Ko-fi): public, no shared secret
 ### ============================================
 ### Run the API with DANSTORE_KOFI_USERNAME and
 ### DANSTORE_KOFI_VERIFICATION_TOKEN=local-token to try these.
@@ -119,13 +119,14 @@ Accept: application/json
 
 ###
 
-### Webhook health / counters (no secrets)
+### Webhook health / counters (owner-only: needs DANSTORE_ADMIN_TOKEN, else 404)
 GET {{StoreAPI_HostAddress}}/api/donate/webhook/status
+X-DanStore-Admin-Token: local-admin-token
 Accept: application/json
 
 ###
 
-### Simulate a Ko-fi delivery — exactly the wire format Ko-fi uses
+### Simulate a Ko-fi delivery: exactly the wire format Ko-fi uses
 ### (form-encoded, single `data` field holding the JSON payload).
 POST {{StoreAPI_HostAddress}}/api/donate/kofi/webhook
 Content-Type: application/x-www-form-urlencoded

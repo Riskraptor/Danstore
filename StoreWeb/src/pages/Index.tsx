@@ -9,9 +9,9 @@ import { Loader } from '@/components/ui/Loader';
 // unique SEO title/description/canonical (instead of every route sharing one).
 const TOOL_META: Record<string, { h1: string; intro: string; title: string; description: string; path: string }> = {
   search: {
-    h1: 'DanStore — Windows app & package explorer',
+    h1: 'DanStore: Windows app & package explorer',
     intro: 'Search the Microsoft Store catalogue, then inspect package details and identifiers.',
-    title: 'DanStore — Independent Windows App Explorer & Package Tools',
+    title: 'DanStore: Independent Windows App Explorer & Package Tools',
     description: 'Search Windows apps, look up package details, resolve Product IDs, and find official sources. An independent Windows app discovery and package-information platform.',
     path: '/',
   },
@@ -33,7 +33,7 @@ const TOOL_META: Record<string, { h1: string; intro: string; title: string; desc
     h1: 'ID converter',
     intro: 'Translate between Microsoft Store identifier formats.',
     title: 'Microsoft Store ID Converter',
-    description: 'Convert between Microsoft Store identifier formats — Product ID, Package Family Name and more.',
+    description: 'Convert between Microsoft Store identifier formats: Product ID, Package Family Name and more.',
     path: '/convert',
   },
 };

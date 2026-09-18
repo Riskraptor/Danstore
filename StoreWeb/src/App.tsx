@@ -15,7 +15,7 @@ import NotFound from "./pages/NotFound";
 import { AutoUpdate } from "@/components/AutoUpdate";
 import { InstallPrompt } from "@/components/InstallPrompt";
 
-// Static content routes — lazy-loaded so they never weigh down the main
+// Static content routes: lazy-loaded so they never weigh down the main
 // tool bundle. These are the crawlable, indexable pages (trust + guides).
 const About = lazy(() => import("./pages/legal/About"));
 const Privacy = lazy(() => import("./pages/legal/Privacy"));

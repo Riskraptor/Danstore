@@ -32,7 +32,7 @@ const DOWNLOAD_HOST_SUFFIXES = [
 /**
  * Schemes that are safe to place in an href or src. The dangerous case is a
  * scheme that executes (javascript:, vbscript:) or carries its own payload
- * (data:, blob:) — not plain http.
+ * (data:, blob:): not plain http.
  */
 const SAFE_PROTOCOLS = ['https:', 'http:'];
 
@@ -88,7 +88,7 @@ export const isMicrosoftDownloadUrl = (value?: string | null): boolean => {
 
 /**
  * The download URL, byte-for-byte as the service returned it, if it is a safe
- * Microsoft link — otherwise undefined.
+ * Microsoft link: otherwise undefined.
  *
  * Deliberately NOT rewritten. These URLs can carry signed query parameters, so
  * re-serialising them through URL.toString() risks altering the signature, and

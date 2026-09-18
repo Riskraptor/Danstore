@@ -1,4 +1,4 @@
-# DanStore — https://danstore-ms.vercel.app
+# DanStore: https://danstore-ms.vercel.app
 # Independent Windows app discovery & package-information platform.
 
 User-agent: *

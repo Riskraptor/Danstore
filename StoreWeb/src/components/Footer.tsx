@@ -72,7 +72,7 @@ const Footer = () => {
           <Column title="Company" links={companyLinks} />
         </div>
 
-        {/* Microsoft independence statement — required wherever affiliation
+        {/* Microsoft independence statement: required wherever affiliation
             could be implied. */}
         <p className="mt-8 pt-4 border-t border-border/60 text-[11px] leading-relaxed text-muted-foreground">
           {SITE.independence}

@@ -51,7 +51,7 @@ const ConvertTab = () => {
 
   return (
     <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-      {/* Form — page heading/intro is provided by Index.tsx. On large screens
+      {/* Form: page heading/intro is provided by Index.tsx. On large screens
           it sticks in a left column while results fill the rest. */}
       <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
         {/* Type Selector */}
@@ -111,7 +111,7 @@ const ConvertTab = () => {
         </Button>
       </form>
 
-      {/* Results column — fills the remaining width on large screens. */}
+      {/* Results column: fills the remaining width on large screens. */}
       <div className="min-w-0 space-y-4">
       {/* Idle hint so the results column never reads as an empty half-page. */}
       {!isPending && !error && !data && (
@@ -119,7 +119,7 @@ const ConvertTab = () => {
           <ArrowLeftRight className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium text-foreground">Nothing converted yet</p>
           <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-            Enter an identifier to see its equivalents — Product ID, Package Family Name
+            Enter an identifier to see its equivalents: Product ID, Package Family Name
             and other Microsoft Store identifier formats.
           </p>
         </div>

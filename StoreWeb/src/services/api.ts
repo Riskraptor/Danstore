@@ -52,13 +52,13 @@ export const getApiError = (err: unknown): ApiErrorShape => {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as { message?: string; error?: string; retryAfter?: number } | undefined;
     const status = err.response?.status;
-    // Never surface raw 5xx server messages to users — they can contain
+    // Never surface raw 5xx server messages to users: they can contain
     // internal details (config, infrastructure) that mean nothing to a
     // visitor and shouldn't leak. Show a friendly, actionable line instead.
     if (status !== undefined && status >= 500) {
       return {
         status,
-        message: 'The server is temporarily unavailable — please try again in a moment.',
+        message: 'The server is temporarily unavailable. Please try again in a moment.',
         error: data?.error,
         retryAfter: data?.retryAfter,
       };

@@ -23,7 +23,7 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
       // shadcn/ui components legitimately re-declare empty interfaces for type slots.
       "@typescript-eslint/no-empty-object-type": "off",
-      // Allow `any` for now — incremental migration to `unknown` is tracked separately.
+      // Allow `any` for now: incremental migration to `unknown` is tracked separately.
       "@typescript-eslint/no-explicit-any": "warn",
       // `require()` is used inside the tailwind config which Tailwind itself recommends.
       "@typescript-eslint/no-require-imports": "off",

@@ -5,13 +5,13 @@ import { SITE } from '@/lib/site';
 import { MessageCircle } from 'lucide-react';
 
 const CATEGORIES: { label: string; note: string; prefill: string }[] = [
-  { label: 'General inquiry', note: 'Questions about DanStore or how it works.', prefill: 'DanStore — General inquiry: ' },
-  { label: 'Bug report', note: 'Something is broken or behaving unexpectedly.', prefill: 'DanStore — Bug report: ' },
-  { label: 'Security report', note: 'Report a vulnerability or security concern.', prefill: 'DanStore — Security report: ' },
-  { label: 'Copyright / DMCA', note: 'Report infringing content or request review.', prefill: 'DanStore — Copyright/DMCA: ' },
-  { label: 'App removal request', note: 'Publishers requesting a listing be hidden.', prefill: 'DanStore — App removal request: ' },
-  { label: 'Partnership', note: 'Collaboration or partnership proposals.', prefill: 'DanStore — Partnership: ' },
-  { label: 'Advertising', note: 'Advertising or sponsorship enquiries.', prefill: 'DanStore — Advertising: ' },
+  { label: 'General inquiry', note: 'Questions about DanStore or how it works.', prefill: 'DanStore | General inquiry: ' },
+  { label: 'Bug report', note: 'Something is broken or behaving unexpectedly.', prefill: 'DanStore | Bug report: ' },
+  { label: 'Security report', note: 'Report a vulnerability or security concern.', prefill: 'DanStore | Security report: ' },
+  { label: 'Copyright / DMCA', note: 'Report infringing content or request review.', prefill: 'DanStore | Copyright/DMCA: ' },
+  { label: 'App removal request', note: 'Publishers requesting a listing be hidden.', prefill: 'DanStore | App removal request: ' },
+  { label: 'Partnership', note: 'Collaboration or partnership proposals.', prefill: 'DanStore | Partnership: ' },
+  { label: 'Advertising', note: 'Advertising or sponsorship enquiries.', prefill: 'DanStore | Advertising: ' },
 ];
 
 const waLink = (prefill: string) => `${SITE.whatsappUrl}?text=${encodeURIComponent(prefill)}`;

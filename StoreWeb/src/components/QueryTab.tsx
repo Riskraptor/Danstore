@@ -84,7 +84,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
   return (
     <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-      {/* Form — page heading/intro is provided by Index.tsx. On large screens
+      {/* Form: page heading/intro is provided by Index.tsx. On large screens
           it sticks in a left column while the result panel fills the rest. */}
       <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
         {/* Dropdowns Row */}
@@ -179,7 +179,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
         </Button>
       </form>
 
-      {/* Result column — fills the remaining width on large screens. */}
+      {/* Result column: fills the remaining width on large screens. */}
       <div className="min-w-0 space-y-4">
       {/* Idle hint so the result column never reads as an empty half-page. */}
       {!isPending && !error && !data && (

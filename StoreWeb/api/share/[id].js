@@ -8,7 +8,7 @@ const SHARED_SECRET = process.env.DANSTORE_API_SECRET || process.env.API_SECRET 
 // Microsoft Store product IDs are 12 alphanumeric chars starting with '9'.
 const PRODUCT_ID_RE = /^[A-Za-z0-9]{12}$/;
 
-// HTML attribute / text escape — covers the ASCII chars an attacker can use
+// HTML attribute / text escape: covers the ASCII chars an attacker can use
 // to break out of attributes or open new tags. We treat all interpolated
 // values as untrusted.
 function escapeHtml(value) {

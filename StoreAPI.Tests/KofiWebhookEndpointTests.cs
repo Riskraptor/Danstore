@@ -15,6 +15,7 @@ namespace StoreAPI.Tests;
 /// </summary>
 public sealed class ApiFixture : IDisposable
 {
+    public const string AdminToken = "test-admin-token-9876543210";
     public WebApplicationFactory<Program> Factory { get; }
     public string DataDir { get; } = Path.Combine(Path.GetTempPath(), "danstore-tests", "api-" + Guid.NewGuid().ToString("N"));
 
@@ -27,6 +28,7 @@ public sealed class ApiFixture : IDisposable
         Environment.SetEnvironmentVariable("DANSTORE_KOFI_USERNAME", "danstore");
         Environment.SetEnvironmentVariable("DANSTORE_KOFI_VERIFICATION_TOKEN", KofiSamples.Token);
         Environment.SetEnvironmentVariable("DANSTORE_KOFI_CURRENCY", "USD");
+        Environment.SetEnvironmentVariable("DANSTORE_ADMIN_TOKEN", AdminToken);
         Environment.SetEnvironmentVariable("DANSTORE_DONATION_GOAL_AMOUNT", "100");
         Environment.SetEnvironmentVariable("DANSTORE_DONATION_GOAL_TITLE", "One year of hosting");
         Environment.SetEnvironmentVariable("DANSTORE_MILESTONE_1_AMOUNT", "25");
@@ -163,7 +165,9 @@ public class KofiWebhookEndpointTests : IClassFixture<ApiFixture>
         Assert.True((await Json(res)).GetProperty("test").GetBoolean());
         Assert.Equal(before, _fx.Store.Totals().Count);
 
-        var status = await Json(await client.GetAsync("/api/donate/webhook/status"));
+        var statusReq = new HttpRequestMessage(HttpMethod.Get, "/api/donate/webhook/status");
+        statusReq.Headers.Add("X-DanStore-Admin-Token", ApiFixture.AdminToken);
+        var status = await Json(await client.SendAsync(statusReq));
         Assert.True(status.GetProperty("configured").GetBoolean());
         Assert.True(status.GetProperty("kofiConfigured").GetBoolean());
         Assert.True(status.GetProperty("persistent").GetBoolean());
@@ -237,6 +241,29 @@ public class KofiWebhookEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/donate")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/donate/supporters")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/convert?id=9WZDNCRFJ3TJ")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Webhook_status_is_invisible_without_the_admin_token()
+    {
+        var client = _fx.Client();
+
+        var anonymous = await client.GetAsync("/api/donate/webhook/status");
+        Assert.Equal(HttpStatusCode.NotFound, anonymous.StatusCode);
+
+        var wrong = new HttpRequestMessage(HttpMethod.Get, "/api/donate/webhook/status");
+        wrong.Headers.Add("X-DanStore-Admin-Token", "not-the-token");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(wrong)).StatusCode);
+
+        // The shared API secret is not enough either: it is embedded in the
+        // public proxy, so it must never unlock owner-only views.
+        var apiSecret = new HttpRequestMessage(HttpMethod.Get, "/api/donate/webhook/status");
+        apiSecret.Headers.Add("X-DanStore-Secret", "test-shared-secret");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(apiSecret)).StatusCode);
+
+        var right = new HttpRequestMessage(HttpMethod.Get, "/api/donate/webhook/status");
+        right.Headers.Add("X-DanStore-Admin-Token", ApiFixture.AdminToken);
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(right)).StatusCode);
     }
 
     [Fact]

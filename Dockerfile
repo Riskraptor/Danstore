@@ -15,7 +15,7 @@ RUN dotnet restore "StoreAPI/StoreAPI.csproj" -r linux-x64 /p:PublishReadyToRun=
 
 # Build & publish.
 # PERF: ReadyToRun pre-compiles IL to native code so the app boots much
-# faster — critical on Render's free tier where every cold start is
+# faster: critical on Render's free tier where every cold start is
 # user-visible latency in the frontend.
 COPY StoreLib/ StoreLib/
 COPY StoreAPI/ StoreAPI/
@@ -33,7 +33,7 @@ WORKDIR /app
 # Trust Microsoft's Windows Update root CAs. The FE3 endpoints that serve
 # package downloads chain to Microsoft-internal roots ("Microsoft Update
 # Secure Server CA") that Windows trusts but the Debian CA bundle does NOT
-# — without these, every FE3 TLS handshake fails with
+#: without these, every FE3 TLS handshake fails with
 # AuthenticationException and /api/packages 502s on Linux hosts.
 # The PEMs are committed in-repo (public root certs) so the build has no
 # network dependency.
@@ -41,7 +41,7 @@ COPY certs/*.crt /usr/local/share/ca-certificates/
 RUN update-ca-certificates
 
 # Run as non-root for defense in depth. The .NET 8+ base images already
-# ship a non-root `app` user — creating our own `groupadd -r app` collides
+# ship a non-root `app` user: creating our own `groupadd -r app` collides
 # with it and fails the build (exit code 9: group already exists).
 COPY --from=build --chown=app:app /app/publish ./
 USER app
