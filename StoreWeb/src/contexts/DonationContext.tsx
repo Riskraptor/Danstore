@@ -1,12 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DonationDialog } from '@/components/DonationDialog';
 
-/** Where the visitor asked to donate from. Kept for callers; not shown. */
-export type DonationEntryPoint = 'header' | 'footer' | 'route' | 'limit' | 'unknown';
-
 interface DonationContextValue {
   /** Opens the support popup. */
-  openDonation: (entryPoint?: DonationEntryPoint) => void;
+  openDonation: () => void;
   closeDonation: () => void;
   isOpen: boolean;
 }
@@ -22,9 +19,8 @@ export const DonationProvider = ({ children }: { children: React.ReactNode }) =>
   // Allow code outside the React tree (toasts, error banners) to open the
   // popup via a window event.
   useEffect(() => {
-    const handler = () => openDonation();
-    window.addEventListener('danstore:open-donation', handler);
-    return () => window.removeEventListener('danstore:open-donation', handler);
+    window.addEventListener('danstore:open-donation', openDonation);
+    return () => window.removeEventListener('danstore:open-donation', openDonation);
   }, [openDonation]);
 
   const value = useMemo(

@@ -1,4 +1,4 @@
-import { Heart, Loader2, PartyPopper } from 'lucide-react';
+import { Coffee, ExternalLink, Heart, Loader2, PartyPopper } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDonationConfig, useDonationSupporters } from '@/hooks/useStoreApi';
 import type { DonationSupporter, KofiLinks } from '@/services/api';
@@ -11,8 +11,8 @@ import { Button } from './ui/button';
  */
 const FALLBACK_KOFI_USERNAME = (import.meta.env.VITE_KOFI_USERNAME || '').trim();
 
-const POLL_INTERVAL_MS = 10_000;
-const WATCH_WINDOW_MS = 20 * 60 * 1000;
+const POLL_INTERVAL_MS = 8_000;
+const WATCH_WINDOW_MS = 30 * 60 * 1000;
 
 const isValidKofiUsername = (value: string) => /^[A-Za-z0-9_.-]{1,64}$/.test(value);
 
@@ -31,12 +31,15 @@ interface DonationPanelProps {
 }
 
 /**
- * The support panel: a short invitation, the Ko-fi checkout embedded right
- * here, and a thank-you the moment the payment is confirmed. Used inside
- * the site-wide popup and on the /donate page.
+ * The support panel used inside the site-wide popup and on /donate.
+ *
+ * The payment itself always happens on Ko-fi's own page (a new tab): card,
+ * PayPal, Apple Pay and Google Pay only work reliably there, never inside
+ * a frame on another domain. This panel is the friendly front door and the
+ * place the thank-you appears the moment the payment is confirmed.
  */
 export const DonationPanel = ({ onDone }: DonationPanelProps) => {
-  const [checkoutReady, setCheckoutReady] = useState(false);
+  const [checkoutOpened, setCheckoutOpened] = useState(false);
   const [since, setSince] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
   const [confirmed, setConfirmed] = useState<DonationSupporter | null>(null);
@@ -72,9 +75,10 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
   const recent = supporters.data?.recent ?? [];
   const supporterCount = supporters.data?.totals.supporterCount ?? 0;
 
-  // Once the checkout is on screen, quietly listen for the payment to be
-  // confirmed. The cursor is in the server's clock, set once.
-  const armWatch = useCallback(() => {
+  // Once the visitor heads to checkout, quietly listen for the payment to
+  // be confirmed. The cursor is in the server's clock and is set once.
+  const startCheckout = useCallback(() => {
+    setCheckoutOpened(true);
     setSince((current) => current ?? new Date(Date.now() + clockSkewMsRef.current).toISOString());
     setWatching(true);
     window.clearTimeout(watchTimerRef.current);
@@ -104,16 +108,16 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
   return (
     <div className="flex flex-col" data-testid="donation-panel">
       {/* Intro */}
-      <div className="px-5 pt-5 pb-3 sm:px-6">
-        <div className="flex items-center gap-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-destructive/10">
+      <div className="px-5 pt-5 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10">
             <Heart className="h-[18px] w-[18px] text-destructive" aria-hidden="true" />
           </span>
           <h2 id="donation-panel-title" className="text-lg font-bold tracking-tight text-foreground">
             Support DanStore
           </h2>
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
           Enjoying DanStore? Buy me a coffee — it keeps the site free, fast and online.
         </p>
         {config.data?.customMessage && (
@@ -123,7 +127,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
 
       {/* Goal */}
       {goal && !confirmed && (
-        <div className="mx-5 mb-3 rounded-xl border border-border bg-muted/30 px-3.5 py-3 sm:mx-6">
+        <div className="mx-5 mt-4 rounded-xl border border-border bg-muted/30 px-3.5 py-3 sm:mx-6">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-medium text-foreground">{goal.title}</span>
             <span className="text-muted-foreground">
@@ -139,7 +143,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
             aria-label={`${goal.title}: ${Math.round(goal.percent)}% funded`}
           >
             <div
-              className="h-full bg-gradient-primary transition-all duration-700"
+              className="h-full rounded-full bg-primary transition-all duration-700"
               style={{ width: `${Math.min(100, Math.max(0, goal.percent))}%` }}
             />
           </div>
@@ -149,7 +153,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
       {/* Thank you */}
       {confirmed && (
         <div
-          className="mx-5 mb-5 rounded-2xl border border-success/40 bg-success/10 px-5 py-8 text-center animate-fade-in-up sm:mx-6"
+          className="mx-5 my-5 rounded-2xl border border-success/40 bg-success/10 px-5 py-8 text-center sm:mx-6"
           role="status"
           aria-live="polite"
           data-testid="donation-confirmed"
@@ -163,7 +167,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
             came through. It means a lot and keeps DanStore running.
           </p>
           {onDone && (
-            <Button onClick={onDone} className="mt-5 h-10 rounded-xl bg-gradient-primary px-6">
+            <Button onClick={onDone} className="mt-5 h-10 rounded-xl px-6">
               Done
             </Button>
           )}
@@ -172,11 +176,11 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
 
       {/* Checkout */}
       {!confirmed && (
-        <div className="px-5 pb-4 sm:px-6">
+        <div className="px-5 py-5 sm:px-6">
           {config.isLoading && (
-            <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 text-sm text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
-              Preparing secure checkout…
+            <div className="flex h-28 items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              One moment…
             </div>
           )}
 
@@ -196,50 +200,52 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
             </div>
           )}
 
-          {kofi && (
-            <div className="relative overflow-hidden rounded-xl border border-border bg-[#f9f9f9]">
-              {!checkoutReady && (
-                <div
-                  className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#f9f9f9] text-sm text-neutral-500"
-                  aria-hidden="true"
-                >
-                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                  Loading secure checkout…
-                </div>
-              )}
-              <iframe
-                title="Secure checkout"
-                src={kofi.embedUrl}
-                onLoad={() => {
-                  setCheckoutReady(true);
-                  armWatch();
-                }}
-                referrerPolicy="strict-origin-when-cross-origin"
-                allow="payment"
-                className="block h-[640px] w-full border-0 sm:h-[712px]"
-                data-testid="kofi-checkout"
-              />
-            </div>
-          )}
-
-          <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
-            Secure checkout by Ko-fi — card, PayPal, Apple Pay and Google Pay. DanStore never sees your
-            payment details.
-            {kofi && (
-              <>
-                {' '}
+          {kofi && !checkoutOpened && (
+            <>
+              <Button asChild className="h-12 w-full rounded-xl text-base font-semibold shadow-sm">
                 <a
                   href={kofi.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={armWatch}
-                  className="underline hover:text-foreground"
+                  onClick={startCheckout}
+                  data-testid="kofi-checkout-link"
                 >
-                  Checkout not loading?
+                  <Coffee className="mr-2 h-5 w-5" aria-hidden="true" />
+                  Continue to secure checkout
+                  <ExternalLink className="ml-2 h-4 w-4 opacity-70" aria-hidden="true" />
                 </a>
-              </>
-            )}
-          </p>
+              </Button>
+              <p className="mt-3 text-center text-xs leading-relaxed text-muted-foreground">
+                Card, PayPal, Apple Pay and Google Pay, handled securely by Ko-fi. Pick any amount, one-off or
+                monthly. DanStore never sees your payment details.
+              </p>
+            </>
+          )}
+
+          {kofi && checkoutOpened && (
+            <div
+              className="rounded-xl border border-border bg-muted/30 px-4 py-5 text-center"
+              role="status"
+              aria-live="polite"
+              data-testid="donation-waiting"
+            >
+              <Loader2 className="mx-auto h-5 w-5 animate-spin text-primary" aria-hidden="true" />
+              <p className="mt-2.5 text-sm font-medium text-foreground">Finish your payment in the checkout tab.</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Your thank-you will appear here as soon as it goes through.
+              </p>
+              <a
+                href={kofi.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={startCheckout}
+                className="mt-3 inline-flex items-center gap-1 text-xs text-primary underline"
+              >
+                Reopen checkout
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </div>
+          )}
         </div>
       )}
 

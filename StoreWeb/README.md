@@ -1,7 +1,6 @@
 # DanStore Web
 
-## Project Info
-This is the web frontend for DanStore, a Microsoft Store Explorer.
+The web frontend for DanStore: search Windows apps, look up package details and convert Microsoft Store identifiers. Deployed on Vercel; the API lives in `../StoreAPI` and is deployed on Render.
 
 ## How to run locally
 

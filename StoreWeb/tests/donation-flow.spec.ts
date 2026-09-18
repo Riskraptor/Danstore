@@ -1,9 +1,9 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 /**
- * The support popup talks to two backend endpoints and embeds Ko-fi's
- * checkout. All three are stubbed so the suite is deterministic and never
- * depends on the Render backend or on real Ko-fi traffic.
+ * The support popup talks to two backend endpoints and sends the visitor
+ * to Ko-fi's checkout in a new tab. All of it is stubbed so the suite is
+ * deterministic and never depends on the Render backend or on Ko-fi.
  */
 const CONFIG = {
   enabled: true,
@@ -64,15 +64,20 @@ const mockBackend = async (page: Page, options: { confirmAfterPolls?: number } =
   await page.route('**/api/donate/supporters**', (route) => {
     polls += 1;
     const confirm = options.confirmAfterPolls !== undefined && polls > options.confirmAfterPolls;
-    const body = feed(
-      confirm ? { newSince: { count: 1, entries: [supporter('Linus', 7.5)] } } : {}
-    );
+    const body = feed(confirm ? { newSince: { count: 1, entries: [supporter('Linus', 7.5)] } } : {});
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   return { getPolls: () => polls };
 };
 
-test.describe('Support popup (Ko-fi)', () => {
+const openPopup = async (page: Page) => {
+  await page.getByRole('button', { name: /support danstore/i }).first().click();
+  const dialog = page.getByRole('dialog', { name: /support danstore/i });
+  await expect(dialog).toBeVisible();
+  return dialog;
+};
+
+test.describe('Support popup', () => {
   test.beforeEach(async ({ context }) => {
     await stubKofi(context);
   });
@@ -81,12 +86,8 @@ test.describe('Support popup (Ko-fi)', () => {
     await mockBackend(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: /support danstore/i })).toBeVisible();
+    const dialog = await openPopup(page);
     await expect(page).toHaveURL(/\/$/);
-
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
@@ -95,26 +96,27 @@ test.describe('Support popup (Ko-fi)', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test('embeds the Ko-fi checkout inside the popup', async ({ page }) => {
+  test('offers one clear checkout button that goes to Ko-fi in a new tab', async ({ page }) => {
     await mockBackend(page);
     await page.goto('/');
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    const dialog = await openPopup(page);
 
-    const checkout = page.getByRole('dialog').getByTestId('kofi-checkout');
+    const checkout = dialog.getByTestId('kofi-checkout-link');
     await expect(checkout).toBeVisible();
-    await expect(checkout).toHaveAttribute('src', /^https:\/\/ko-fi\.com\/danstore\/\?/);
-    await expect(checkout).toHaveAttribute('src', /embed=true/);
+    await expect(checkout).toHaveText(/continue to secure checkout/i);
+    await expect(checkout).toHaveAttribute('href', 'https://ko-fi.com/danstore');
+    await expect(checkout).toHaveAttribute('target', '_blank');
+    await expect(checkout).toHaveAttribute('rel', /noopener/);
 
-    // One flow only: no tabs, no separate "open Ko-fi" button.
-    await expect(page.getByRole('tab')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: /support on ko-fi|open ko-fi/i })).toHaveCount(0);
+    // One flow only: no tabs, no embedded frame.
+    await expect(dialog.getByRole('tab')).toHaveCount(0);
+    await expect(dialog.locator('iframe')).toHaveCount(0);
   });
 
   test('shows the goal and supporters in plain language', async ({ page }) => {
     await mockBackend(page);
     await page.goto('/');
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
-    const dialog = page.getByRole('dialog');
+    const dialog = await openPopup(page);
 
     const progress = dialog.getByRole('progressbar');
     await expect(progress).toHaveAttribute('aria-valuenow', '25');
@@ -129,28 +131,37 @@ test.describe('Support popup (Ko-fi)', () => {
     await expect(dialog.getByText(/webhook|verified|listening|check now|via header|ko-fi\.com\//i)).toHaveCount(0);
   });
 
-  test('thanks the visitor inside the popup once the payment is confirmed', async ({ page }) => {
-    // Feed calls: 1 = initial, 2 = first poll after checkout loads, 3+ = paid.
+  test('waits after checkout opens and thanks the visitor once the payment is confirmed', async ({ page, context }) => {
+    // Feed calls: 1 = initial, 2 = first poll after checkout opens, 3+ = paid.
     const backend = await mockBackend(page, { confirmAfterPolls: 2 });
     await page.goto('/');
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
-    const dialog = page.getByRole('dialog');
+    const dialog = await openPopup(page);
 
-    await expect(dialog.getByTestId('kofi-checkout')).toBeVisible();
-    await expect(dialog.getByTestId('donation-confirmed')).toHaveCount(0);
+    await expect(dialog.getByTestId('donation-waiting')).toHaveCount(0);
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      dialog.getByTestId('kofi-checkout-link').click(),
+    ]);
+    expect(popup.url()).toBe('https://ko-fi.com/danstore');
+    await popup.close();
+
+    const waiting = dialog.getByTestId('donation-waiting');
+    await expect(waiting).toBeVisible();
+    await expect(waiting).toContainText(/finish your payment/i);
+    await expect(dialog.getByTestId('kofi-checkout-link')).toHaveCount(0);
+
     await expect.poll(backend.getPolls, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
-
     const confirmed = dialog.getByTestId('donation-confirmed');
     await expect(confirmed).toBeVisible();
     await expect(confirmed).toContainText(/thank you, linus/i);
     await expect(confirmed).toContainText('$7.50');
-    await expect(dialog.getByTestId('kofi-checkout')).toHaveCount(0);
+    await expect(dialog.getByTestId('donation-waiting')).toHaveCount(0);
 
     await confirmed.getByRole('button', { name: /done/i }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('the confirmation cursor comes from the server clock, not the browser', async ({ page }) => {
+  test('the confirmation cursor comes from the server clock, not the browser', async ({ page, context }) => {
     const sinceValues: string[] = [];
     await page.route('**/api/donate', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CONFIG) })
@@ -166,7 +177,13 @@ test.describe('Support popup (Ko-fi)', () => {
       });
     });
     await page.goto('/donate');
-    await expect(page.getByTestId('kofi-checkout')).toBeVisible();
+    await expect(page.getByTestId('supporter-wall')).toBeVisible();
+
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      page.getByTestId('kofi-checkout-link').click(),
+    ]);
+    await popup.close();
 
     await expect.poll(() => sinceValues.length).toBeGreaterThan(0);
     const skew = Date.parse(sinceValues[0]) - Date.now();
@@ -179,7 +196,7 @@ test.describe('Support popup (Ko-fi)', () => {
     await page.goto('/donate');
     const heading = page.getByRole('heading', { level: 1, name: /help keep danstore running/i });
     await expect(heading).toBeVisible();
-    await expect(page.getByTestId('kofi-checkout')).toBeVisible();
+    await expect(page.getByTestId('kofi-checkout-link')).toBeVisible();
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(heading).toBeVisible();
@@ -206,7 +223,7 @@ test.describe('Support popup (Ko-fi)', () => {
   test('nothing crypto-related is left on the page', async ({ page }) => {
     await mockBackend(page);
     await page.goto('/donate');
-    await expect(page.getByTestId('kofi-checkout')).toBeVisible();
+    await expect(page.getByTestId('kofi-checkout-link')).toBeVisible();
     await expect(page.getByText(/private keys|wallet|cryptocurrency|etherscan|binance/i)).toHaveCount(0);
   });
 
@@ -217,19 +234,16 @@ test.describe('Support popup (Ko-fi)', () => {
     await expect(page.getByText(/alert\(1\)/i)).toHaveCount(0);
   });
 
-  test('top panel controls remain visible on mobile widths', async ({ page }) => {
+  test('fits a phone screen', async ({ page }) => {
     await mockBackend(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/');
 
     const donateButton = page.getByRole('button', { name: /support danstore/i }).first();
     await expect(donateButton).toBeVisible();
-
     const box = await donateButton.boundingBox();
-    expect(box).toBeTruthy();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
 
-    // The popup fits the phone and scrolls rather than overflowing.
     await donateButton.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -237,5 +251,6 @@ test.describe('Support popup (Ko-fi)', () => {
     const dialogBox = await dialog.boundingBox();
     expect((dialogBox?.x ?? 0) + (dialogBox?.width ?? 0)).toBeLessThanOrEqual(375);
     expect(dialogBox?.height ?? 0).toBeLessThanOrEqual(812);
+    await expect(dialog.getByTestId('kofi-checkout-link')).toBeInViewport();
   });
 });

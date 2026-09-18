@@ -290,7 +290,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           {/* Submit Button */}
           <Button
             type="submit"
-            variant="gradient"
+           
             size="lg"
             className="w-full touch-target no-tap-zoom"
             disabled={isPending || !inputId.trim()}
@@ -519,7 +519,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                           <td className="px-4 py-2.5">
                             {downloadUrl ? (
                               <div className="flex items-center justify-end gap-1.5">
-                                <Button variant="gradient" size="sm" asChild className="h-8 px-3 text-xs touch-target no-tap-zoom">
+                                <Button size="sm" asChild className="h-8 px-3 text-xs touch-target no-tap-zoom">
                                   {/* A plain link to the unmodified URL, so a
                                       download manager can capture it and a
                                       browser without one downloads normally.

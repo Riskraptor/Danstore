@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Package, Search, ArrowLeftRight, FileQuestion, Zap, Sun, Moon, Monitor, Heart } from 'lucide-react';
+import { Package, Search, ArrowLeftRight, FileQuestion, Sun, Moon, Monitor, Heart } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useDonation } from '@/contexts/DonationContext';
@@ -41,21 +41,18 @@ const Header = () => {
       <div className="container py-2 mobile-header">
         <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:h-14">
           <Link to="/" className="flex items-center gap-2 cursor-pointer group touchable no-tap-zoom min-w-0">
-          <img src="/pwa-192x192.png" alt="DanStore Logo" className="h-8 w-8 rounded-lg shadow-md group-hover:shadow-glow transition-shadow" />
+          <img src="/pwa-192x192.png" alt="DanStore Logo" className="h-8 w-8 rounded-lg shadow-sm" />
           <div className="hidden sm:block">
             {/* Brand wordmark — not a heading, so each page keeps a single,
                 content-specific <h1> for correct heading hierarchy/SEO. */}
-            <span className="text-sm font-bold flex items-center gap-1.5">
-              DanStore
-              <Zap className="h-3 w-3 text-accent" />
-            </span>
+            <span className="text-sm font-bold">DanStore</span>
             <p className="text-[10px] text-muted-foreground">App Explorer</p>
           </div>
           </Link>
 
           <div className="order-2 ml-auto flex items-center gap-2 sm:order-3 sm:ml-0">
             <button
-              onClick={() => openDonation('header')}
+              onClick={() => openDonation()}
               className="flex items-center justify-center gap-1.5 h-10 px-3 sm:px-4 rounded-full border border-destructive/30 bg-destructive/10 hover:bg-destructive/15 hover:border-destructive/60 transition-all duration-200 shadow-sm hover:shadow-md touch-target no-tap-zoom group focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
               title="Support DanStore"
               aria-label="Support DanStore"
@@ -114,7 +111,7 @@ const Header = () => {
                     to={tab.path}
                     aria-current={isActive ? 'page' : undefined}
                     className={`relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200 touch-target whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background ${isActive
-                      ? 'bg-gradient-primary text-primary-foreground shadow-sm'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                       }`}
                   >

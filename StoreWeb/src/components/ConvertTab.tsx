@@ -95,7 +95,7 @@ const ConvertTab = () => {
         </div>
 
         {/* Submit */}
-        <Button type="submit" variant="gradient" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !inputId.trim()}>
+        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !inputId.trim()}>
           {isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -193,9 +193,14 @@ const ConvertTab = () => {
 };
 
 // Helper
-const formatIdType = (type: string) => {
-  return type.replace(/([A-Z])/g, ' $1').trim();
-};
+// "LegacyWindowsStoreProductId" → "Legacy Windows Store Product ID",
+// "SRAProductId" → "SRA Product ID" (acronyms stay together).
+const formatIdType = (type: string) =>
+  type
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/\bId\b/g, 'ID')
+    .trim();
 
 interface TableResultRowProps {
   label: string;

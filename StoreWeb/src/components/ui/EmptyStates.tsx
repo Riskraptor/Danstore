@@ -123,14 +123,14 @@ export const EmptyState = ({
       
       <div className="flex flex-col sm:flex-row gap-3 justify-center">
         {onAction && actionText && (
-          <Button variant="gradient" onClick={onAction} className="min-w-[140px]">
+          <Button onClick={onAction} className="min-w-[140px]">
             {actionText}
           </Button>
         )}
         
         {onRetry && retryText && (
           <Button 
-            variant={onAction ? "outline" : "gradient"} 
+            variant={onAction ? "outline" : "default"} 
             onClick={onRetry}
             className="min-w-[140px]"
             disabled={retryAfter !== undefined && retryAfter > 0}
