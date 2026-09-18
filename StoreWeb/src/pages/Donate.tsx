@@ -7,8 +7,8 @@ import { SITE } from '@/lib/site';
 
 const ENTRY_POINTS: DonationEntryPoint[] = ['header', 'footer', 'route', 'limit', 'unknown'];
 
-// What donations actually pay for. Deliberately qualitative: DanStore does not
-// publish donation totals or goal figures, so no amounts or progress are shown.
+// What donations actually pay for. Totals and goal progress come from the
+// verified Ko-fi ledger and are rendered by DonationFlow, not hardcoded here.
 const SUPPORTS = [
   {
     icon: Server,
@@ -55,7 +55,11 @@ const Donate = () => {
         <p className="mt-2 text-sm sm:text-base text-muted-foreground">
           {SITE.name} is free to use and has no ads gating its tools. Donations are entirely
           voluntary — nothing on the site is locked behind them — and they go towards the running
-          costs of keeping it available.
+          costs of keeping it available. Support goes through{' '}
+          <a href="https://ko-fi.com/" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+            Ko-fi
+          </a>
+          , so you can tip with a card, PayPal, Apple Pay or Google Pay in seconds.
         </p>
       </div>
 
@@ -78,23 +82,24 @@ const Donate = () => {
           </ul>
 
           <div className="mt-6 rounded-xl border border-border bg-muted/30 p-4">
-            <h2 className="text-sm font-semibold text-foreground">Before you send anything</h2>
+            <h2 className="text-sm font-semibold text-foreground">Before you pay</h2>
             <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
               <li>
                 Donations are voluntary gifts. They are not a purchase, they buy no licence, and
                 they grant no access to any software.
               </li>
               <li>
-                Cryptocurrency transfers cannot be reversed. Check the address and network before
-                sending, and send a small test amount first if you are unsure.
+                Payments are processed by Ko-fi on ko-fi.com. {SITE.name} never sees or stores
+                your card or PayPal details; Ko-fi sends your receipt by email.
               </li>
               <li>
-                {SITE.name} never asks for your private keys, seed phrase or wallet credentials.
-                Only ever send from a wallet you control.
+                {SITE.name} never asks for payment details, passwords or codes by message. Only
+                the Ko-fi page linked from this site is ours — ignore any other payment link sent
+                by someone claiming to represent {SITE.name}.
               </li>
               <li>
-                Only the addresses shown on this page are ours. Ignore any address sent to you by
-                someone claiming to represent {SITE.name}.
+                Once Ko-fi confirms a payment it appears on this page automatically. If you
+                opted out of being listed publicly, your name stays private.
               </li>
             </ul>
           </div>

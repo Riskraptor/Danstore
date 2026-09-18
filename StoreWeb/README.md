@@ -21,20 +21,17 @@ npm run dev
 - shadcn-ui
 - Tailwind CSS
 
-## Donation Flow
+## Donations (Ko-fi)
 
-- Entry points are unified across header donate button, footer "Support This Project", and direct `/donate`/`/donation` routes.
-- Flow steps: **amount → wallet → confirm → status**.
-- Wallet/config is loaded from `GET /api/donate` with graceful fallback support.
-- "I have sent the donation" records a tracking event via `POST /api/donate/track`.
+Support goes through [Ko-fi](https://ko-fi.com). The site never handles money
+itself; the full setup (Ko-fi account, webhook, env vars) is in
+[`../KOFI_SETUP.md`](../KOFI_SETUP.md).
 
-### Optional Etherscan integration
-
-Set these Vite env vars to enable transaction verification UX:
-
-- `VITE_ETHERSCAN_BASE_URL` (default `https://etherscan.io`)
-- `VITE_ETHERSCAN_API_URL` (default `https://api.etherscan.io/api`)
-- `VITE_ETHERSCAN_API_KEY` (optional; required for verification polling/button)
+- Entry points are unified across the header donate button, the footer "Support this project" link, and the direct `/donate` / `/donation` routes.
+- `GET /api/donate` supplies the Ko-fi handle, embed URL, currency, goal and milestones.
+- `GET /api/donate/supporters?since=<ISO>` supplies verified totals, goal progress and the public supporter wall. The page polls it every 10 s while a visitor is paying; when Ko-fi's webhook confirms a payment made after the page opened, the page thanks the visitor by name (if they chose to be public).
+- The visitor pays on Ko-fi, either in the embedded panel (`frame-src https://ko-fi.com` in `vercel.json`) or in a new tab.
+- `VITE_KOFI_USERNAME` (optional) lets the page still link to Ko-fi if the backend is unreachable. The backend's `DANSTORE_KOFI_USERNAME` is the source of truth.
 
 ## Route refresh strategy
 
