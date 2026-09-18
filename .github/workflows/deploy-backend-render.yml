@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 env:
-  # Public URL of the Render service — used only for post-deploy health checks.
+  # Public URL of the Render service: used only for post-deploy health checks.
   BACKEND_URL: https://danstore-218d.onrender.com
 
 jobs:
@@ -64,7 +64,7 @@ jobs:
                 exit 0
                 ;;
               400|401|404|410)
-                # Permanent failures — retrying the same URL will never work.
+                # Permanent failures: retrying the same URL will never work.
                 echo "Response body: $(cat "$BODY_FILE")"
                 if grep -q 'api.github.com/repositories' "$BODY_FILE"; then
                   # Render reached the service but cannot fetch the GitHub repo:
@@ -114,5 +114,5 @@ jobs:
             fi
             sleep 20
           done
-          echo "::error::Backend did not report the expected version within 15 minutes. Check the deploy logs in the Render dashboard — the Docker build may have failed, or the service may be suspended."
+          echo "::error::Backend did not report the expected version within 15 minutes. Check the deploy logs in the Render dashboard: the Docker build may have failed, or the service may be suspended."
           exit 1

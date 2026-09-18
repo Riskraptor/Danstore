@@ -81,7 +81,7 @@ if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DANSTORE_KOFI
 // ============================================
 // In Production we REQUIRE the secret to be set. Skip only in Development
 // or with an explicit opt-in flag. Previously the app booted happily and
-// then 503'd every request — operators only noticed from the client side.
+// then 503'd every request: operators only noticed from the client side.
 var isProduction = string.Equals(
     Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
     "Production", StringComparison.OrdinalIgnoreCase);
@@ -90,7 +90,7 @@ if (string.IsNullOrEmpty(apiSecret) && !skipSecretCheck)
 {
     if (isProduction)
     {
-        // Hard fail in production — the deploy should never reach a state
+        // Hard fail in production: the deploy should never reach a state
         // where the secret is missing.
         throw new InvalidOperationException(
             "DANSTORE_API_SECRET is not set. Refusing to start in Production. " +
@@ -185,7 +185,7 @@ builder.Services.AddMemoryCache(o => o.SizeLimit = cacheEntryLimit);
 builder.Services.AddSingleton(sp =>
     new DonationStore(donationDataDir, sp.GetRequiredService<ILogger<DonationStore>>()));
 
-// PERF: Brotli + Gzip at the fastest level — JSON payloads compress 5-10x,
+// PERF: Brotli + Gzip at the fastest level: JSON payloads compress 5-10x,
 // which matters a lot on Render's constrained egress.
 builder.Services.AddResponseCompression(o =>
 {
@@ -224,7 +224,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 
-// Rate limiting — sliding window per real IP.
+// Rate limiting: sliding window per real IP.
 builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
@@ -232,7 +232,7 @@ builder.Services.AddRateLimiter(options =>
         // Partition by END USER, not by proxy egress IP. All browser traffic
         // arrives via the Vercel proxy from a handful of egress IPs, so
         // partitioning by RemoteIpAddress made every user share the same
-        // bucket — one busy user rate-limited everyone. The proxy attests
+        // bucket: one busy user rate-limited everyone. The proxy attests
         // the real client IP in X-DanStore-Client-Ip; trust it only when
         // the request also carries the valid shared secret so direct
         // callers can't spoof themselves fresh buckets.
@@ -343,7 +343,7 @@ app.Use(async (context, next) =>
         if (!headers.ContainsKey("Permissions-Policy"))
             headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(), payment=()";
 
-        // Content Security Policy — baseline; adjust per application needs
+        // Content Security Policy: baseline; adjust per application needs
         if (!headers.ContainsKey("Content-Security-Policy"))
             headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https:; connect-src 'self' https:; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
 
@@ -366,7 +366,7 @@ var inflight = new ConcurrentDictionary<string, Lazy<Task<object>>>();
 // DONATION STATE (verified Ko-fi payments, persisted)
 // ============================================
 // Resolving the singleton here (rather than lazily on first request) makes
-// the ledger load — and any "data dir not writable" warning — happen at
+// the ledger load, and any "data dir not writable" warning, happen at
 // startup where operators actually see it.
 var donations = app.Services.GetRequiredService<DonationStore>();
 
@@ -404,7 +404,7 @@ app.Use(async (context, next) =>
     }
 
     // CORS preflight (OPTIONS) is browser-generated and carries no
-    // application headers — let it through so UseCors can answer.
+    // application headers: let it through so UseCors can answer.
     if (HttpMethods.IsOptions(context.Request.Method))
     {
         await next();
@@ -415,7 +415,7 @@ app.Use(async (context, next) =>
     {
         // Fail closed: no secret configured -> deny all traffic except /health.
         // SECURITY: never leak internal config details (env var names) to
-        // end users — the real cause is logged server-side at startup and here.
+        // end users: the real cause is logged server-side at startup and here.
         logger.LogError("Rejecting {Path}: DANSTORE_API_SECRET is not configured", path);
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await context.Response.WriteAsJsonAsync(new
@@ -457,7 +457,7 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
 });
 
 // Readiness: process is alive AND we have the basics to serve traffic.
-// Currently the only "ready" check is "self" — extend with a real
+// Currently the only "ready" check is "self": extend with a real
 // MS Store ping if you want active dependency checks.
 app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
 {
@@ -612,7 +612,7 @@ async Task<T> CoalesceAsync<T>(string key, Func<Task<T>> factory) where T : clas
 // All donation config is env-driven so the owner can change the Ko-fi
 // handle, goal and milestones in Render (the backend host) without ever
 // touching source. The frontend just calls /api/donate and renders whatever
-// the backend exposes — single source of truth.
+// the backend exposes: single source of truth.
 
 static List<(decimal Amount, string Title, string Description, string? Icon)> ReadMilestones()
 {
@@ -685,7 +685,7 @@ static string HumanizeTimeAgo(DateTime utc)
 // ENDPOINTS
 // ============================================
 
-// /api/search — top-10 enrichment, ordered, coalesced, locale-aware.
+// /api/search: top-10 enrichment, ordered, coalesced, locale-aware.
 app.MapGet("/api/search", async (string query, string? environment, string? packageFamily, string? market, string? lang) =>
 {
     // Security: Validate query length to prevent abuse
@@ -827,7 +827,7 @@ app.MapGet("/api/search", async (string query, string? environment, string? pack
     }));
 });
 
-// /api/query — product details by id/type.
+// /api/query: product details by id/type.
 app.MapGet("/api/query", async (string id, string? type, string? environment, string? market, string? lang) =>
 {
     if (!TryValidateId(id, out var cleanId, "id"))
@@ -926,13 +926,13 @@ app.MapGet("/api/query", async (string id, string? type, string? environment, st
     });
 });
 
-// /api/packages — downloadable packages.
+// /api/packages: downloadable packages.
 app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type, string? environment, string? market, string? lang) =>
 {
     // Inline FE3 handshake diagnostic: /api/packages?id=diag&diag=cookie.
     // Piggybacks on this always-routable path (a dedicated /api/diag/* path
-    // 404'd at the Vercel edge). Returns the exact FE3 GetCookie outcome —
-    // TLS chain status, upstream status — so packages failures are precisely
+    // 404'd at the Vercel edge). Returns the exact FE3 GetCookie outcome -
+    // TLS chain status, upstream status: so packages failures are precisely
     // diagnosable. Protected by the same shared-secret middleware as the rest.
     if (string.Equals(httpCtx.Request.Query["diag"], "cookie", StringComparison.OrdinalIgnoreCase))
     {
@@ -1063,7 +1063,7 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type,
     });
 });
 
-// /api/addons — DLC list.
+// /api/addons: DLC list.
 app.MapGet("/api/addons", async (string id, string? type, string? environment, string? market, string? lang) =>
 {
     if (!TryValidateId(id, out var cleanId, "id"))
@@ -1111,10 +1111,10 @@ app.MapGet("/api/addons", async (string id, string? type, string? environment, s
     });
 });
 
-// /api/diag/fe3 — protected by the shared-secret middleware (only the proxy
+// /api/diag/fe3: protected by the shared-secret middleware (only the proxy
 // can reach it, never end users). Runs the exact FE3 handshake that powers
-// /api/packages and returns the precise failure — TLS chain status, upstream
-// HTTP status, etc. — so packages problems are diagnosable without guessing.
+// /api/packages and returns the precise failure: TLS chain status, upstream
+// HTTP status, etc.: so packages problems are diagnosable without guessing.
 app.MapGet("/api/diag/fe3", async () =>
 {
     var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -1148,7 +1148,7 @@ app.MapGet("/api/diag/fe3", async () =>
     }
 });
 
-// /api/convert — id ↔ id conversions.
+// /api/convert: id ↔ id conversions.
 app.MapGet("/api/convert", async (string id, string? type) =>
 {
     type ??= "ProductID";
@@ -1229,7 +1229,7 @@ app.MapGet("/api/convert", async (string id, string? type) =>
     }
 });
 
-// /api/packages/batch — up to 10 products at once.
+// /api/packages/batch: up to 10 products at once.
 app.MapPost("/api/packages/batch", async (HttpContext context) =>
 {
     try
@@ -1323,14 +1323,14 @@ app.MapPost("/api/packages/batch", async (HttpContext context) =>
 });
 
 // ============================================
-// DONATION ENDPOINTS (Ko-fi — public, no shared secret)
+// DONATION ENDPOINTS (Ko-fi: public, no shared secret)
 // ============================================
 // Payments happen on ko-fi.com. DanStore never touches card details; it
 // only learns about a payment when Ko-fi calls the webhook below with the
 // verification token. The public endpoints are read-only views over that
-// verified ledger — nothing on this page is self-reported by visitors.
+// verified ledger: nothing on this page is self-reported by visitors.
 
-// /api/donate — everything the frontend needs to render the donate page.
+// /api/donate: everything the frontend needs to render the donate page.
 // All values come from env vars (single source of truth).
 app.MapGet("/api/donate", (HttpContext ctx) =>
 {
@@ -1373,7 +1373,7 @@ app.MapGet("/api/donate", (HttpContext ctx) =>
     return Results.Json(donateConfig);
 });
 
-// /api/donate/supporters — verified totals, goal progress and the public
+// /api/donate/supporters: verified totals, goal progress and the public
 // supporter wall. `since` (ISO-8601) additionally reports payments the
 // webhook accepted after that instant, which is how the donate page shows
 // a real "thank you" the moment Ko-fi confirms a payment.
@@ -1417,7 +1417,7 @@ app.MapGet("/api/donate/supporters", (HttpContext ctx, string? since, int? limit
     {
         // Payments that landed after the visitor opened the page. Names and
         // messages are only revealed when the supporter opted in to being
-        // public — a private tip still triggers the thank-you, anonymously.
+        // public: a private tip still triggers the thank-you, anonymously.
         var entries = donations.Recent(5, publicOnly: false, sinceUtc)
             .Select(r => Shape(r, r.IsPublic))
             .ToList();
@@ -1452,7 +1452,7 @@ app.MapGet("/api/donate/supporters", (HttpContext ctx, string? since, int? limit
     });
 });
 
-// /api/donate/webhook/status — owner-only operational view to confirm the
+// /api/donate/webhook/status: owner-only operational view to confirm the
 // Ko-fi webhook is wired up (use Ko-fi's "Send test" button and watch
 // testDeliveries / lastTestAtUtc move). Requires the X-DanStore-Admin-Token
 // header to match DANSTORE_ADMIN_TOKEN; anything else gets a plain 404 so
@@ -1490,7 +1490,7 @@ app.MapGet("/api/donate/webhook/status", (HttpContext ctx) =>
     });
 });
 
-// /api/donate/kofi/webhook — the endpoint to paste into Ko-fi:
+// /api/donate/kofi/webhook: the endpoint to paste into Ko-fi:
 //   Ko-fi → Settings → API / Webhooks → Webhook URL
 //   https://<this backend host>/api/donate/kofi/webhook
 // Ko-fi POSTs application/x-www-form-urlencoded with one field, `data`,

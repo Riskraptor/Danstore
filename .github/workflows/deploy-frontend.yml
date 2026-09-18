@@ -102,7 +102,7 @@ jobs:
             [ "$ROUTE_STATUS" != "200" ] && FAILED_ROUTES="$FAILED_ROUTES $ROUTE"
           done
           if [ -n "$FAILED_ROUTES" ]; then
-            echo "::error::SPA routes returned non-200 on hard refresh:$FAILED_ROUTES — check the vercel.json rewrites."
+            echo "::error::SPA routes returned non-200 on hard refresh:$FAILED_ROUTES: check the vercel.json rewrites."
             exit 1
           fi
 

@@ -48,7 +48,7 @@ namespace StoreLib.Services
             set => _logger = value ?? NullLogger.Instance;
         }
 
-        // OpenTelemetry source — the host (StoreAPI) adds an Otlp/Console
+        // OpenTelemetry source: the host (StoreAPI) adds an Otlp/Console
         // exporter. Activities are emitted regardless; if no listener is
         // attached the calls are effectively free.
         public static readonly ActivitySource ActivitySource = new("StoreLib.MSHttpClient", "1.2.1");
@@ -114,7 +114,7 @@ namespace StoreLib.Services
         }
 
         // Diagnostic snapshot of the most recent TLS validation, readable via
-        // the /api/packages?diag=cookie endpoint. Never contains secrets — only
+        // the /api/packages?diag=cookie endpoint. Never contains secrets: only
         // certificate subjects/issuers and chain-status flags.
         public static volatile string? LastHandshakeDiagnostic;
 
@@ -132,7 +132,7 @@ namespace StoreLib.Services
             var rootsLoaded = _extraRoots.Value.Count;
             diag = $"sslPolicyErrors={errors}; rootsLoaded={rootsLoaded}";
 
-            // Perfectly valid per the OS store — accept immediately.
+            // Perfectly valid per the OS store: accept immediately.
             if (errors == SslPolicyErrors.None) return true;
 
             // A missing hostname match is never acceptable, even for MS hosts.
@@ -240,7 +240,7 @@ namespace StoreLib.Services
                 .AddTimeout(new TimeoutStrategyOptions
                 {
                     // FE3 SOAP responses (SyncUpdates) are multi-megabyte and
-                    // regularly exceed 10s on small instances — a too-tight
+                    // regularly exceed 10s on small instances: a too-tight
                     // per-attempt budget turns every packages request into a
                     // retry storm. 25s per attempt, 2 retries, 45s total cap.
                     Timeout = TimeSpan.FromSeconds(25),
@@ -272,7 +272,7 @@ namespace StoreLib.Services
                 activity.SetTag("danstore.upstream", "ms_store");
             }
 
-            // CORRECTNESS: an HttpRequestMessage can only be sent ONCE — .NET
+            // CORRECTNESS: an HttpRequestMessage can only be sent ONCE: .NET
             // throws InvalidOperationException("The request message was already
             // sent") on reuse. The retry strategy therefore must send a fresh
             // clone per attempt; buffer the content bytes up front so the body
@@ -303,7 +303,7 @@ namespace StoreLib.Services
             catch (BrokenCircuitException ex)
             {
                 _logger.Log(Microsoft.Extensions.Logging.LogLevel.Warning, ex,
-                    "MSStore circuit breaker is open — failing fast for {Method} {Url}",
+                    "MSStore circuit breaker is open: failing fast for {Method} {Url}",
                     request.Method, request.RequestUri);
                 activity?.SetStatus(ActivityStatusCode.Error, "Circuit breaker open");
                 throw;

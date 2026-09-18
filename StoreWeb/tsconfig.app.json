@@ -14,7 +14,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Strictness — incremental:
+    /* Strictness: incremental:
        strict + strictNullChecks ON to catch real bugs;
        noImplicitAny intentionally OFF for now to avoid a huge refactor
        of `error as any` / API surface; tighten in a follow-up pass. */
