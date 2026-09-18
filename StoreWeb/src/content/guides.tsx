@@ -43,7 +43,7 @@ export const GUIDES: Guide[] = [
         <p>
           <strong>MSIX</strong> is Microsoft’s modern packaging format for Windows applications. An
           MSIX file bundles an application’s executables, libraries, resources, and a manifest into a
-          single, signed container that Windows can install and — importantly — cleanly uninstall
+          single, signed container that Windows can install and, importantly, cleanly uninstall
           without leaving artefacts behind.
         </p>
 
@@ -57,10 +57,10 @@ export const GUIDES: Guide[] = [
 
         <h2>Key characteristics</h2>
         <ul>
-          <li><strong>Signed</strong> — every MSIX package is digitally signed; Windows verifies the signature before installing.</li>
-          <li><strong>Contained</strong> — apps run with a level of isolation, reducing conflicts between applications.</li>
-          <li><strong>Clean uninstall</strong> — removing the app removes its files and per-user changes.</li>
-          <li><strong>Bundles</strong> — an <code>.msixbundle</code> can contain multiple architectures (for example x64 and ARM64) so the right build installs automatically.</li>
+          <li><strong>Signed:</strong> every MSIX package is digitally signed; Windows verifies the signature before installing.</li>
+          <li><strong>Contained:</strong> apps run with a level of isolation, reducing conflicts between applications.</li>
+          <li><strong>Clean uninstall:</strong> removing the app removes its files and per-user changes.</li>
+          <li><strong>Bundles:</strong> an <code>.msixbundle</code> can contain multiple architectures (for example x64 and ARM64) so the right build installs automatically.</li>
         </ul>
 
         <h2>How to install an MSIX</h2>
@@ -107,7 +107,7 @@ export const GUIDES: Guide[] = [
           came first, and MSIX is its modern successor.
         </p>
 
-        <h2>APPX — the original</h2>
+        <h2>APPX: the original</h2>
         <p>
           APPX was introduced for Universal Windows Platform (UWP) apps distributed through the
           Microsoft Store. It established the signed, containerised model with predictable install and
@@ -115,18 +115,18 @@ export const GUIDES: Guide[] = [
           <code>.appxbundle</code> when multiple architectures or resources are combined.
         </p>
 
-        <h2>MSIX — the successor</h2>
+        <h2>MSIX: the successor</h2>
         <p>
-          MSIX builds on APPX and broadens it to package a wider range of Windows applications — not
-          only UWP apps but also many traditional desktop apps — while preserving clean install and
+          MSIX builds on APPX and broadens it to package a wider range of Windows applications, not
+          only UWP apps but also many traditional desktop apps, while preserving clean install and
           removal. Packages use <code>.msix</code> and <code>.msixbundle</code>.
         </p>
 
         <h2>Practical differences</h2>
         <ul>
-          <li><strong>Scope</strong> — APPX centred on UWP; MSIX targets a broader set of app types.</li>
-          <li><strong>Direction</strong> — new tooling and documentation focus on MSIX going forward.</li>
-          <li><strong>Compatibility</strong> — supported Windows versions can install both, so you may still encounter <code>.appx</code> packages.</li>
+          <li><strong>Scope:</strong> APPX centred on UWP; MSIX targets a broader set of app types.</li>
+          <li><strong>Direction:</strong> new tooling and documentation focus on MSIX going forward.</li>
+          <li><strong>Compatibility:</strong> supported Windows versions can install both, so you may still encounter <code>.appx</code> packages.</li>
         </ul>
 
         <h2>Which will I see?</h2>
@@ -145,12 +145,12 @@ export const GUIDES: Guide[] = [
     description:
       'A Product ID uniquely identifies an app in the Microsoft Store. Learn where to find it in a Store URL and how to use it with DanStore’s tools.',
     excerpt:
-      'The Product ID is the short code in a Microsoft Store link — here’s how to spot it and use it.',
+      'The Product ID is the short code in a Microsoft Store link. Here’s how to spot it and use it.',
     updated: 'August 2026',
     faqs: [
       {
         q: 'What does a Microsoft Store Product ID look like?',
-        a: 'It is a short alphanumeric code, commonly 12 characters, that often begins with “9” — for example the segment after /apps/ in a Microsoft Store website URL.',
+        a: 'It is a short alphanumeric code, commonly 12 characters, that often begins with “9”, for example the segment after /apps/ in a Microsoft Store website URL.',
       },
       {
         q: 'Where do I find the Product ID?',
@@ -197,7 +197,7 @@ export const GUIDES: Guide[] = [
     description:
       'Windows runs on both x64 and ARM64 processors. Learn the difference, how to tell which your PC needs, and what package architectures mean.',
     excerpt:
-      'Your PC’s processor decides whether you need an x64 or ARM64 build — here’s how to tell.',
+      'Your PC’s processor decides whether you need an x64 or ARM64 build. Here’s how to tell.',
     updated: 'August 2026',
     faqs: [
       {
@@ -220,10 +220,10 @@ export const GUIDES: Guide[] = [
 
         <h2>What the difference means</h2>
         <ul>
-          <li><strong>x64</strong> — built for Intel and AMD processors; the most common desktop/laptop architecture.</li>
-          <li><strong>ARM64</strong> — built natively for ARM-based Windows PCs; typically more power-efficient on those devices.</li>
-          <li><strong>x86</strong> — older 32-bit builds; still seen for some apps.</li>
-          <li><strong>neutral</strong> — architecture-independent components.</li>
+          <li><strong>x64:</strong> built for Intel and AMD processors; the most common desktop/laptop architecture.</li>
+          <li><strong>ARM64:</strong> built natively for ARM-based Windows PCs; typically more power-efficient on those devices.</li>
+          <li><strong>x86:</strong> older 32-bit builds; still seen for some apps.</li>
+          <li><strong>neutral:</strong> architecture-independent components.</li>
         </ul>
 
         <h2>How to tell what your PC needs</h2>
@@ -236,7 +236,7 @@ export const GUIDES: Guide[] = [
         <h2>Emulation</h2>
         <p>
           Windows on ARM can run many x64 apps through emulation, so an x64 build often still works on
-          an ARM64 PC — but a native ARM64 build usually runs faster and more efficiently when one is
+          an ARM64 PC, but a native ARM64 build usually runs faster and more efficiently when one is
           offered.
         </p>
 

@@ -49,7 +49,7 @@ export const useKeyboardShortcuts = (
         if (isInputField) return;
 
         // Navigation shortcuts.
-        // NOTE: We intentionally do NOT bind Ctrl+C — it is reserved for Copy
+        // NOTE: We intentionally do NOT bind Ctrl+C: it is reserved for Copy
         // and stealing it confuses users even when no selection is active.
         if (event.ctrlKey || event.metaKey) {
             switch (event.key) {

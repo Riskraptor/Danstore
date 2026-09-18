@@ -118,7 +118,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
           </h2>
         </div>
         <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-          Enjoying DanStore? Buy me a coffee — it keeps the site free, fast and online.
+          Enjoying DanStore? Buy me a coffee. It keeps the site free, fast and online.
         </p>
         {config.data?.customMessage && (
           <p className="mt-1.5 text-sm italic text-muted-foreground">“{config.data.customMessage}”</p>

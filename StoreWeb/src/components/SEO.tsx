@@ -21,7 +21,7 @@ interface SEOProps {
 }
 
 // Truthful, site-wide structured data. Deliberately contains NO ratings,
-// reviews, or download counts — DanStore does not collect them, and
+// reviews, or download counts: DanStore does not collect them, and
 // fabricating them violates Google's structured-data policies.
 const websiteSchema = {
   '@context': 'https://schema.org',
@@ -52,7 +52,7 @@ const organizationSchema = {
 
 export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', includeSiteSchema = false }: SEOProps) => {
   const fullTitle = !title
-    ? `${SITE.name} — ${SITE.tagline}`
+    ? `${SITE.name}: ${SITE.tagline}`
     : title.includes(SITE.name)
       ? title
       : `${title} | ${SITE.name}`;

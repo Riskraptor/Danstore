@@ -143,7 +143,7 @@
 
 @layer utilities {
   /* Page backdrop: a single soft wash from the top plus a fine dot grid.
-     Deliberately restrained — it should read as depth behind the content,
+     Deliberately restrained: it should read as depth behind the content,
      never as decoration competing with it. */
   .app-backdrop {
     position: fixed;

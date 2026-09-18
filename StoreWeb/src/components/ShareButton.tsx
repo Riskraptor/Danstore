@@ -96,7 +96,7 @@ export const ShareButton = ({ productId, title, className }: ShareButtonProps) =
                                 Copy Link
                             </button>
 
-                            {/* Native Share (mobile) — `navigator.share` is missing in many desktop browsers */}
+                            {/* Native Share (mobile): `navigator.share` is missing in many desktop browsers */}
                             {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
                                 <button
                                     onClick={() => { nativeShare(); setShowDropdown(false); }}

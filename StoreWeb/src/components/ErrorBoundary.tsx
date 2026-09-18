@@ -41,7 +41,7 @@ export class ErrorBoundary extends Component<Props, State> {
         const message = this.state.error?.message ?? '';
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
         // A failed chunk fetch means the browser could not download part of the
-        // app — a connection problem or a stale tab after a deploy, not a bug
+        // app: a connection problem or a stale tab after a deploy, not a bug
         // the visitor can act on.
         const chunkFailure = /dynamically imported module|Importing a module script failed|Loading chunk/i.test(message);
 
@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<Props, State> {
         const body = offline
             ? 'Check your internet connection, then try again.'
             : chunkFailure
-                ? 'Part of the app could not be downloaded. This is usually a connection issue, or the page was open during an update — reloading should fix it.'
+                ? 'Part of the app could not be downloaded. This is usually a connection issue, or the page was open during an update. Reloading should fix it.'
                 : 'An unexpected error occurred. You can try again or reload the page.';
 
         return (

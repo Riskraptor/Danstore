@@ -1,8 +1,8 @@
-# Ko-fi donations — setup guide
+# Ko-fi donations: setup guide
 
 DanStore accepts support through [Ko-fi](https://ko-fi.com). Money never
-touches DanStore: visitors pay on ko-fi.com (embedded on `/donate` or in a
-new tab), Ko-fi calls the backend webhook, and the backend keeps a
+touches DanStore: visitors pay on ko-fi.com (opened in a new tab from the
+support popup), Ko-fi calls the backend webhook, and the backend keeps a
 verified ledger that powers the totals, goal progress, supporter wall and
 the live "thank you" on the donate page.
 
@@ -30,6 +30,7 @@ Set these on the **backend** service (Render → your service → Environment):
 | `DANSTORE_KOFI_USERNAME` | yes | Your Ko-fi handle. Donations are disabled until set. Accepts `name`, `@name` or the full `https://ko-fi.com/name` link. |
 | `DANSTORE_KOFI_VERIFICATION_TOKEN` | yes for live confirmation | The token shown on Ko-fi's webhooks page. Deliveries whose token does not match are rejected with 401. |
 | `DANSTORE_KOFI_CURRENCY` | no | ISO-4217 code your page charges in (default `USD`). Goal, milestones and the "raised" total use it. |
+| `DANSTORE_ADMIN_TOKEN` | for the status endpoint | Owner-only token for `GET /api/donate/webhook/status`, sent as `X-DanStore-Admin-Token`. Unset means the endpoint answers 404 to everyone. |
 | `DANSTORE_DATA_DIR` | recommended | Directory for `donations.jsonl`. See *Persistence* below. |
 | `DANSTORE_DONATION_GOAL_AMOUNT` / `DANSTORE_DONATION_GOAL_TITLE` | no | Progress bar on the donate page. |
 | `DANSTORE_MILESTONE_n_{AMOUNT,TITLE,DESC,ICON}` (n = 1..6) | no | Milestone list, shown when no goal is set. |
@@ -43,7 +44,7 @@ backend is cold-starting.
 
 1. Open <https://ko-fi.com/manage/webhooks> (Ko-fi → *Settings* → *API /
    Webhooks*).
-2. **Webhook URL** — paste the backend's URL, **not** the Vercel site:
+2. **Webhook URL**: paste the backend's URL, **not** the Vercel site:
 
    ```
    https://danstore-218d.onrender.com/api/donate/kofi/webhook
@@ -55,10 +56,12 @@ backend is cold-starting.
    `DANSTORE_KOFI_VERIFICATION_TOKEN` and redeploy the backend.
 4. Click **Send single donation** (or any of the test buttons). Ko-fi's
    test payload is recognised and acknowledged but never counted as money.
-5. Confirm it arrived:
+5. Confirm it arrived (set `DANSTORE_ADMIN_TOKEN` on Render first; the
+   status endpoint answers 404 to anyone without it):
 
    ```
-   curl https://danstore-218d.onrender.com/api/donate/webhook/status
+   curl -H "X-DanStore-Admin-Token: <your DANSTORE_ADMIN_TOKEN>" \
+     https://danstore-218d.onrender.com/api/donate/webhook/status
    ```
 
    `configured` should be `true`, `testDeliveries` ≥ 1 and `lastTestAtUtc`
@@ -96,15 +99,15 @@ The endpoint (`StoreAPI/Program.cs`, `StoreAPI/Donations/*`):
 
 - accepts the form encoding Ko-fi uses **and** raw JSON (handy for `curl`);
 - refuses bodies over 64 KB (413), unparseable bodies (400) and a wrong or
-  missing `verification_token` (401) — Ko-fi shows those as failed
+  missing `verification_token` (401): Ko-fi shows those as failed
   deliveries so misconfiguration is visible;
 - de-duplicates on `message_id` and `kofi_transaction_id`, answering
   `200 {"ok":true,"duplicate":true}` to Ko-fi's retries;
 - handles `Donation`, `Subscription` (with tier), `Shop Order` and
   `Commission`;
 - sanitises names/messages (length, control characters), keeps only
-  `https://ko-fi.com/...` receipt URLs, and **never stores the email** —
-  only a one-way hash used to count distinct supporters;
+  `https://ko-fi.com/...` receipt URLs, and **never stores the email**;
+  only a one-way hash is kept, to count distinct supporters;
 - appends the record to the ledger *before* returning 200, so an
   acknowledged payment is never lost;
 - responds in milliseconds, well inside Ko-fi's timeout.
@@ -131,8 +134,8 @@ can tell which mode you are in.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/donate` | Ko-fi links, currency, goal, milestones, whether live confirmation is available. Cached (60 s backend, 5 min edge). |
-| `GET /api/donate/supporters?since=<ISO>&limit=12` | Verified totals, goal progress, public supporter wall, and — with `since` — payments confirmed after that instant. Cached 5 s. |
-| `GET /api/donate/webhook/status` | Operational counters for the webhook. No secrets, no supporter data. |
+| `GET /api/donate/supporters?since=<ISO>&limit=12` | Verified totals, goal progress, public supporter wall, and, with `since`, payments confirmed after that instant. Cached 5 s. |
+| `GET /api/donate/webhook/status` | Owner-only (needs `X-DanStore-Admin-Token`): operational counters for the webhook. 404 for everyone else. |
 | `POST /api/donate/kofi/webhook` | Ko-fi only. |
 
 Supporters who did **not** tick "public" on Ko-fi never appear by name:

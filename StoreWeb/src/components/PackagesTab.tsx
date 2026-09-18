@@ -108,7 +108,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const { mutate, data, isPending, error, reset } = usePackagesMutation();
 
   // The open details row is tracked by position, so collapse it whenever the
-  // rows are re-ordered or re-filtered — otherwise the same index would reveal
+  // rows are re-ordered or re-filtered: otherwise the same index would reveal
   // a different package's details.
   useEffect(() => {
     setExpandedRow(null);
@@ -174,7 +174,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     try {
       await navigator.clipboard.writeText(url);
       // Key the "copied" state by the unique download URL, not the package
-      // name — architecture variants (arm64/x64/x86) share the same name, so
+      // name: architecture variants (arm64/x64/x86) share the same name, so
       // keying by name lit up the checkmark on every matching row at once.
       setCopiedUrl(url);
       toast.success('URL copied!');
@@ -206,7 +206,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
   return (
     <div className="animate-fade-in-up">
-      {/* Main Content — page heading/intro is provided by Index.tsx. On large
+      {/* Main Content: page heading/intro is provided by Index.tsx. On large
           screens the form sits in a sticky left column and results fill the
           remaining width, so wide viewports aren't half-empty and the page
           scrolls far less than when the two were stacked. */}
@@ -309,7 +309,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           </Button>
         </form>
 
-        {/* Results column — fills the remaining width on large screens. */}
+        {/* Results column: fills the remaining width on large screens. */}
         <div className="min-w-0 space-y-4">
         {/* Idle hint so the results column never reads as an empty half-page. */}
         {!isPending && !error && !data && (
@@ -346,7 +346,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                 </div>
               ) : apiErr.message || apiErr.error || 'Failed to fetch packages. Check your input and try again.'}
               onRetry={() => {
-                // Actually re-run the request — reset() alone only cleared
+                // Actually re-run the request: reset() alone only cleared
                 // the error UI, so "Try Again" used to do nothing.
                 reset();
                 const retryId = inputId.trim();

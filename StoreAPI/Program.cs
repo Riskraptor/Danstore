@@ -62,6 +62,9 @@ var diagEnabled = string.Equals(
 var kofiUsername = KofiLinks.NormalizeUsername(Environment.GetEnvironmentVariable("DANSTORE_KOFI_USERNAME"));
 var kofiVerificationToken = Environment.GetEnvironmentVariable("DANSTORE_KOFI_VERIFICATION_TOKEN")?.Trim();
 var kofiCurrency = KofiWebhookParser.NormalizeCurrency(Environment.GetEnvironmentVariable("DANSTORE_KOFI_CURRENCY"));
+// Owner-only token for operational endpoints (webhook status). Without it
+// those endpoints answer 404, exactly like a route that doesn't exist.
+var adminToken = Environment.GetEnvironmentVariable("DANSTORE_ADMIN_TOKEN")?.Trim();
 // Where the donation ledger lives. On Render, attach a persistent disk and
 // point this at its mount path so records survive deploys and restarts.
 var donationDataDir = Environment.GetEnvironmentVariable("DANSTORE_DATA_DIR");
@@ -1449,12 +1452,22 @@ app.MapGet("/api/donate/supporters", (HttpContext ctx, string? since, int? limit
     });
 });
 
-// /api/donate/webhook/status — operational view so the owner can confirm
-// the Ko-fi webhook is wired up (use Ko-fi's "Send test" button and watch
-// testDeliveries / lastTestAtUtc move). No secrets, no supporter data.
+// /api/donate/webhook/status — owner-only operational view to confirm the
+// Ko-fi webhook is wired up (use Ko-fi's "Send test" button and watch
+// testDeliveries / lastTestAtUtc move). Requires the X-DanStore-Admin-Token
+// header to match DANSTORE_ADMIN_TOKEN; anything else gets a plain 404 so
+// the endpoint is invisible to the public.
 app.MapGet("/api/donate/webhook/status", (HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
+    if (string.IsNullOrEmpty(adminToken)
+        || !ctx.Request.Headers.TryGetValue("X-DanStore-Admin-Token", out var providedAdmin)
+        || providedAdmin.Count == 0
+        || !CryptographicEquals(providedAdmin.ToString().Trim(), adminToken))
+    {
+        return Results.NotFound();
+    }
+
     var s = donations.Status;
     return Results.Json(new
     {

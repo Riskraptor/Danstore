@@ -134,7 +134,7 @@ test.describe('Package details row with colliding package fields', () => {
     await expect(toggles).toHaveCount(3);
     await toggles.first().click();
 
-    // Exactly one row expanded — not all three.
+    // Exactly one row expanded: not all three.
     await expect(page.getByRole('button', { name: /hide details for/i })).toHaveCount(1);
     await expect(page.getByText(/^res-/)).toHaveCount(1);
   });
@@ -217,7 +217,7 @@ test.describe('Donation page accessibility', () => {
     await page.goto('/donate');
     await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
 
-    // As a page (not a dialog) focus must move freely — nothing may capture it.
+    // As a page (not a dialog) focus must move freely: nothing may capture it.
     const seen = new Set<string>();
     for (let i = 0; i < 15; i++) {
       await page.keyboard.press('Tab');

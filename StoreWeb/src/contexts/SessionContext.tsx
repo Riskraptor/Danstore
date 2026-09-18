@@ -71,7 +71,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         }
     });
 
-    // Debounce sessionStorage writes — fast typing in the search box otherwise
+    // Debounce sessionStorage writes: fast typing in the search box otherwise
     // triggers a setItem on every keystroke.
     const persistTimer = useRef<number | null>(null);
     useEffect(() => {

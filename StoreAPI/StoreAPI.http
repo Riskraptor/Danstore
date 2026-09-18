@@ -119,8 +119,9 @@ Accept: application/json
 
 ###
 
-### Webhook health / counters (no secrets)
+### Webhook health / counters (owner-only: needs DANSTORE_ADMIN_TOKEN, else 404)
 GET {{StoreAPI_HostAddress}}/api/donate/webhook/status
+X-DanStore-Admin-Token: local-admin-token
 Accept: application/json
 
 ###

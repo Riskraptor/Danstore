@@ -99,7 +99,7 @@ test.describe('Packages page does not trust backend data', () => {
     );
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {
-      // http is fine — an executing scheme is not. Microsoft serves over http.
+      // http is fine: an executing scheme is not. Microsoft serves over http.
       expect(/^https?:\/\//.test(href)).toBe(true);
       const host = new URL(href).hostname;
       expect(
@@ -309,7 +309,7 @@ test.describe('Real Microsoft URL shapes still work', () => {
     await page.goto('/packages?id=R&type=ProductId');
     await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
 
-    // All three are legitimate Microsoft hosts — none may be hidden.
+    // All three are legitimate Microsoft hosts: none may be hidden.
     await expect(page.getByRole('link', { name: /download/i })).toHaveCount(3);
     await expect(page.getByText('No verified link')).toHaveCount(0);
 
@@ -322,7 +322,7 @@ test.describe('Real Microsoft URL shapes still work', () => {
     expect(hrefs.sort()).toEqual(REAL_SHAPES.packages.map((p) => p.url).sort());
 
     // rel must never contain noreferrer: that strips the Referer header from
-    // the download request. noopener is fine — it only nulls window.opener.
+    // the download request. noopener is fine: it only nulls window.opener.
     const rels = await page.locator('table a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('rel') ?? '')
     );

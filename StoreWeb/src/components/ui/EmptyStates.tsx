@@ -91,12 +91,12 @@ export const EmptyState = ({
   const config = defaults[type];
 
   // A failed request while the browser reports no connection is almost always
-  // the connection, not the service — say so instead of a generic error.
+  // the connection, not the service: say so instead of a generic error.
   const offlineError = isOffline && type === 'error';
   const FinalIcon = offlineError ? WifiOff : Icon || config.icon;
   const finalTitle = offlineError ? 'You appear to be offline' : title || config.title;
   const finalDescription = offlineError
-    ? 'Check your internet connection and try again — nothing was sent.'
+    ? 'Check your internet connection and try again. Nothing was sent.'
     : description || config.description;
 
   const tone = offlineError || type === 'error'
