@@ -39,11 +39,11 @@ export default defineConfig(({ mode }) => {
       srcDir: 'src',
       filename: 'sw.js',
       manifestFilename: 'manifest.webmanifest',
-      includeAssets: ['favicon.ico', 'robots.txt', 'pwa-192x192.png', 'pwa-512x512.png', 'sitemap.xml'],
+      includeAssets: ['robots.txt', 'pwa-192x192.png', 'pwa-512x512.png', 'sitemap.xml'],
       manifest: {
         name: 'DanStore',
         short_name: 'DanStore',
-        description: 'The most powerful way to browse and download from the Microsoft Store. Advanced search, package management, and direct downloads.',
+        description: 'Search Windows apps, look up package details and convert Microsoft Store identifiers.',
         theme_color: '#3b82f6',
         background_color: '#0f172a',
         display: 'standalone',
@@ -54,7 +54,6 @@ export default defineConfig(({ mode }) => {
         scope: '/',
         lang: 'en-US',
         dir: 'ltr',
-        iarc_rating_id: '',
         related_applications: [],
         prefer_related_applications: false,
         icons: [
@@ -77,22 +76,6 @@ export default defineConfig(({ mode }) => {
             purpose: 'maskable',
           },
         ],
-        screenshots: [
-          {
-            src: '/pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            form_factor: 'wide',
-            label: 'DanStore - Microsoft Store Explorer'
-          },
-          {
-            src: '/pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            form_factor: 'narrow',
-            label: 'DanStore Mobile'
-          }
-        ],
         shortcuts: [
           {
             name: 'Search Apps',
@@ -110,7 +93,7 @@ export default defineConfig(({ mode }) => {
           {
             name: 'Packages',
             short_name: 'Packages',
-            description: 'Browse and download packages',
+            description: 'Look up package details for an app',
             url: '/packages',
             icons: [
               {

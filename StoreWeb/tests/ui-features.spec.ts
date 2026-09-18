@@ -201,7 +201,10 @@ test.describe('Donation page accessibility', () => {
     newSince: { count: 0, entries: [] },
   };
 
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, context }) => {
+    await context.route('https://ko-fi.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>stub</title>' })
+    );
     await page.route('**/api/donate', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(config) })
     );
@@ -210,7 +213,7 @@ test.describe('Donation page accessibility', () => {
     );
   });
 
-  test('is fully keyboard operable with no focus trap', async ({ page }) => {
+  test('the /donate page keeps focus free, and the popup closes with Escape', async ({ page }) => {
     await page.goto('/donate');
     await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
 
@@ -225,21 +228,22 @@ test.describe('Donation page accessibility', () => {
         })
       );
     }
-    // Tabbing reached several distinct controls rather than cycling one.
     expect(seen.size).toBeGreaterThan(3);
 
-    // The pay-mode switcher is reachable and operable by keyboard.
-    const embedTab = page.getByRole('tab', { name: /pay on this page/i });
-    await embedTab.focus();
-    await page.keyboard.press('Enter');
-    await expect(embedTab).toHaveAttribute('aria-selected', 'true');
+    // The popup is a labelled dialog that closes with Escape.
+    await page.goto('/');
+    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    const dialog = page.getByRole('dialog', { name: /support danstore/i });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   });
 
   test('exposes goal progress for assistive tech', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /support danstore/i }).first().click();
 
-    const progress = page.getByRole('progressbar');
+    const progress = page.getByRole('dialog').getByRole('progressbar');
     await expect(progress).toHaveAttribute('aria-valuenow', '40');
     await expect(progress).toHaveAttribute('aria-valuemax', '100');
     await expect(progress).toHaveAttribute('aria-label', /one year of hosting/i);

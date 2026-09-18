@@ -1,4 +1,4 @@
-import { Heart, Zap } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useDonation } from '@/contexts/DonationContext';
 import { SITE } from '@/lib/site';
@@ -50,8 +50,7 @@ const Footer = () => {
       <div className="container py-8">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
           <div className="col-span-2 md:col-span-1">
-            <div className="flex items-center gap-1.5 mb-2">
-              <Zap className="h-4 w-4 text-accent" />
+            <div className="mb-2">
               <span className="font-bold text-primary">{SITE.name}</span>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
@@ -59,7 +58,7 @@ const Footer = () => {
               inspect package details, and reach official sources.
             </p>
             <button
-              onClick={() => openDonation('footer')}
+              onClick={() => openDonation()}
               className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-destructive/30 bg-destructive/10 hover:bg-destructive/15 hover:border-destructive/60 transition-all text-destructive text-xs font-medium touch-target no-tap-zoom group focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
               title="Support DanStore"
             >
@@ -80,7 +79,7 @@ const Footer = () => {
         </p>
 
         <div className="mt-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>© {SITE.since} {SITE.name}. Built by {SITE.author}.</span>
+          <span>© {new Date().getFullYear()} {SITE.name}. Built by {SITE.author}.</span>
           <a
             href={SITE.whatsappUrl}
             target="_blank"

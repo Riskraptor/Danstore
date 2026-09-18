@@ -163,7 +163,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
         </div>
 
         {/* Submit Button */}
-        <Button type="submit" variant="gradient" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !productId.trim()}>
+        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !productId.trim()}>
           {isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -288,7 +288,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
               {/* Action Buttons */}
               <div className="flex gap-3 mt-6">
-                <Button variant="gradient" className="flex-1 touch-target no-tap-zoom" onClick={() => onViewPackages(data.productId, selectedType)}>
+                <Button className="flex-1 touch-target no-tap-zoom" onClick={() => onViewPackages(data.productId, selectedType)}>
                   <Package className="h-4 w-4 mr-2" />
                   View Packages
                 </Button>
@@ -311,7 +311,7 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
                   <FileQuestion className="h-4 w-4 text-primary" />
                   Advanced Details
                 </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-border rounded-lg overflow-hidden border border-border">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-border rounded-lg overflow-hidden border border-border md:[&>*:last-child:nth-child(odd)]:col-span-2">
                   <DetailItem label="Product ID" value={data.productId} />
                   <DetailItem label="Package Family Name" value={data.packageFamilyName} copyable />
                   <DetailItem label="Category ID" value={data.wuCategoryId} copyable />
@@ -349,9 +349,14 @@ const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
 
 // --- Helper Components ---
 
-const formatIdType = (type: string) => {
-  return type.replace(/([A-Z])/g, ' $1').trim();
-};
+// "LegacyWindowsStoreProductId" → "Legacy Windows Store Product ID",
+// "SRAProductId" → "SRA Product ID" (acronyms stay together).
+const formatIdType = (type: string) =>
+  type
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/\bId\b/g, 'ID')
+    .trim();
 
 const DescriptionWithReadMore = ({ text }: { text?: string }) => {
   const [isExpanded, setIsExpanded] = useState(false);

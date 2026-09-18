@@ -41,7 +41,7 @@ const GuidesIndex = () => (
     {featured && (
       <Link
         to={`/guides/${featured.slug}`}
-        className="group mt-6 block rounded-xl border border-primary/30 bg-gradient-to-br from-primary/10 to-accent/5 p-5 sm:p-6 transition-colors hover:border-primary/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group mt-6 block rounded-xl border border-primary/30 bg-primary/5 p-5 sm:p-6 transition-colors hover:border-primary/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">

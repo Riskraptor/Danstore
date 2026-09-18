@@ -105,7 +105,7 @@ export const InstallPrompt = () => {
                         Not now
                     </Button>
                     <Button
-                        variant="gradient"
+                       
                         size="sm"
                         className="flex-1"
                         onClick={handleInstall}
