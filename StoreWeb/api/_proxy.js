@@ -12,9 +12,12 @@ import axios from 'axios';
 
 const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
-const CANONICAL_ORIGIN = 'https://danstore-ms.vercel.app';
+const CANONICAL_ORIGIN = 'https://danstore.kavangi.co.ke';
 
 const ALLOWED_HOSTS = [
+    'danstore.kavangi.co.ke',
+    // Old domain. Vercel now 308-redirects it to the one above; kept here
+    // so the API still answers there if that redirect is ever removed.
     'danstore-ms.vercel.app',
     'localhost',
     '127.0.0.1',

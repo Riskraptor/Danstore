@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Share2, Copy, Check, QrCode, Link2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
+import { absoluteUrl } from '@/lib/site';
 
 interface ShareButtonProps {
     productId: string;
@@ -14,8 +15,8 @@ export const ShareButton = ({ productId, title, className }: ShareButtonProps) =
     const [showDropdown, setShowDropdown] = useState(false);
 
     // Use /share/ URL for rich OG previews on social media
-    const shareUrl = `https://danstore-ms.vercel.app/share/${productId}`;
-    const directUrl = `https://danstore-ms.vercel.app/product/${productId}`;
+    const shareUrl = absoluteUrl(`/share/${productId}`);
+    const directUrl = absoluteUrl(`/product/${productId}`);
     const shareText = title ? `Check out ${title} on DanStore!` : 'Check out this app on DanStore!';
 
     const copyLink = async () => {

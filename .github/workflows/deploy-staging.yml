@@ -21,14 +21,14 @@ jobs:
           echo
           echo "=== Vercel proxy /api/donate ==="
           curl -sS -m 70 -i \
-            -H "Referer: https://danstore-ms.vercel.app/" \
+            -H "Referer: https://danstore.kavangi.co.ke/" \
             -H "Sec-Fetch-Site: same-origin" \
             -H "Sec-Fetch-Mode: cors" \
-            "https://danstore-ms.vercel.app/api/donate" | head -40 || echo "(unreachable)"
+            "https://danstore.kavangi.co.ke/api/donate" | head -40 || echo "(unreachable)"
           echo
           echo "=== SPA deep-link refresh statuses ==="
           for ROUTE in /packages /query /convert /donate /donation; do
-            STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "https://danstore-ms.vercel.app$ROUTE" || echo "000")
+            STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "https://danstore.kavangi.co.ke$ROUTE" || echo "000")
             echo "$ROUTE -> HTTP $STATUS"
           done
           echo
@@ -36,20 +36,20 @@ jobs:
           PKG_BODY=$(mktemp)
           curl -sS -m 70 -o "$PKG_BODY" \
             -w "HTTP %{http_code} in %{time_total}s\n" \
-            -H "Referer: https://danstore-ms.vercel.app/" \
+            -H "Referer: https://danstore.kavangi.co.ke/" \
             -H "Sec-Fetch-Site: same-origin" \
             -H "Sec-Fetch-Mode: cors" \
-            "https://danstore-ms.vercel.app/api/packages?id=9wzdncrfj3tj&type=ProductId&environment=Production" \
+            "https://danstore.kavangi.co.ke/api/packages?id=9wzdncrfj3tj&type=ProductId&environment=Production" \
             || echo "(unreachable)"
           echo "Body (first 400 chars):"
           head -c 400 "$PKG_BODY"; echo
           echo
           echo "=== FE3 handshake diagnostic: /api/packages?diag=cookie (via proxy) ==="
           curl -sS -m 70 \
-            -H "Referer: https://danstore-ms.vercel.app/" \
+            -H "Referer: https://danstore.kavangi.co.ke/" \
             -H "Sec-Fetch-Site: same-origin" \
             -H "Sec-Fetch-Mode: cors" \
-            "https://danstore-ms.vercel.app/api/packages?id=diag&diag=cookie" | head -c 1200; echo
+            "https://danstore.kavangi.co.ke/api/packages?id=diag&diag=cookie" | head -c 1200; echo
 
   # PRs are the only place backend changes get built before hitting master,
   # so verify the .NET solution here too: not just the frontend.

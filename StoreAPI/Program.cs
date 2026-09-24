@@ -29,7 +29,7 @@ builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 // ============================================
 var apiSecret = Environment.GetEnvironmentVariable("DANSTORE_API_SECRET");
 var corsOrigins = (Environment.GetEnvironmentVariable("DANSTORE_CORS_ORIGINS")
-                   ?? "https://danstore-ms.vercel.app,http://localhost:5173")
+                   ?? "https://danstore.kavangi.co.ke,https://danstore-ms.vercel.app,http://localhost:5173")
     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
     .Where(origin => !string.IsNullOrWhiteSpace(origin))
     .Where(origin => Uri.TryCreate(origin, UriKind.Absolute, out var uri))
@@ -1574,7 +1574,7 @@ app.MapPost("/api/donate/kofi/webhook", async (HttpContext ctx) =>
 // Includes static pages and can be extended with dynamic content.
 app.MapGet("/sitemap.xml", () =>
 {
-    var baseUrl = "https://danstore-ms.vercel.app";
+    var baseUrl = "https://danstore.kavangi.co.ke";
     var lastMod = DateTime.UtcNow.ToString("yyyy-MM-dd");
     
     var xml = $@"<?xml version=""1.0"" encoding=""UTF-8""?>

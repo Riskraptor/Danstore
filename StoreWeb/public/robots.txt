@@ -1,4 +1,4 @@
-# DanStore: https://danstore-ms.vercel.app
+# DanStore: https://danstore.kavangi.co.ke
 # Independent Windows app discovery & package-information platform.
 
 User-agent: *
@@ -8,4 +8,4 @@ Disallow: /api/
 # /donation is a legacy alias for /donate; index the canonical page only.
 Disallow: /donation
 
-Sitemap: https://danstore-ms.vercel.app/sitemap.xml
+Sitemap: https://danstore.kavangi.co.ke/sitemap.xml
