@@ -1,9 +1,11 @@
-import { lazy, Suspense } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { SEO } from '@/components/SEO';
-import { Loader } from '@/components/ui/Loader';
+import SearchTab from '@/components/SearchTab';
+import PackagesTab from '@/components/PackagesTab';
+import QueryTab from '@/components/QueryTab';
+import ConvertTab from '@/components/ConvertTab';
 
 // Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
 // unique SEO title/description/canonical (instead of every route sharing one).
@@ -37,18 +39,6 @@ const TOOL_META: Record<string, { h1: string; intro: string; title: string; desc
     path: '/convert',
   },
 };
-
-// Code-split the tab components so the initial bundle is smaller.
-const SearchTab = lazy(() => import('@/components/SearchTab'));
-const PackagesTab = lazy(() => import('@/components/PackagesTab'));
-const QueryTab = lazy(() => import('@/components/QueryTab'));
-const ConvertTab = lazy(() => import('@/components/ConvertTab'));
-
-const TabFallback = () => (
-  <div className="flex items-center justify-center py-16">
-    <Loader />
-  </div>
-);
 
 const Index = () => {
   const location = useLocation();
@@ -104,9 +94,7 @@ const Index = () => {
             </>
           );
         })()}
-        <Suspense fallback={<TabFallback />}>
-          {renderContent()}
-        </Suspense>
+        {renderContent()}
       </main>
 
       <Footer />
