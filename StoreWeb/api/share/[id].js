@@ -4,6 +4,7 @@
 
 const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || process.env.API_URL || 'https://danstore-218d.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || process.env.API_SECRET || '';
+const SITE_URL = 'https://danstore.kavangi.co.ke';
 
 // Microsoft Store product IDs are 12 alphanumeric chars starting with '9'.
 const PRODUCT_ID_RE = /^[A-Za-z0-9]{12}$/;
@@ -44,7 +45,7 @@ export default async function handler(req, res) {
 
     let title = 'DanStore';
     let description = 'Explore the Microsoft Store like never before.';
-    const fallbackImage = 'https://danstore-ms.vercel.app/pwa-512x512.png';
+    const fallbackImage = `${SITE_URL}/pwa-512x512.png`;
     let image = fallbackImage;
 
     try {
@@ -74,7 +75,7 @@ export default async function handler(req, res) {
     if (title.length > 200) title = title.slice(0, 197) + '...';
     if (description.length > 500) description = description.slice(0, 497) + '...';
 
-    const shareUrl = `https://danstore-ms.vercel.app/product/${id}`;
+    const shareUrl = `${SITE_URL}/product/${id}`;
 
     const safeTitle = escapeHtml(title);
     const safeDescription = escapeHtml(description);

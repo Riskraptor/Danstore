@@ -51,7 +51,7 @@ backend is cold-starting.
    ```
 
    (The Vercel proxy only forwards same-origin browser requests, so a
-   webhook pointed at `danstore-ms.vercel.app` would be rejected.)
+   webhook pointed at `danstore.kavangi.co.ke` would be rejected.)
 3. Copy the **Verification token** shown under *Advanced* into
    `DANSTORE_KOFI_VERIFICATION_TOKEN` and redeploy the backend.
 4. Click **Send single donation** (or any of the test buttons). Ko-fi's
