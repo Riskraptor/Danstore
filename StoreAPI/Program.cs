@@ -12,12 +12,13 @@ using Microsoft.Extensions.Logging.Console;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using StoreAPI.Catalog;
 using StoreAPI.Donations;
 using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.4.0";
+const string ApiVersion = "2.5.0";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -206,6 +207,8 @@ builder.Services.AddSingleton<MSHttpClient>(sp =>
     client.Logger = sp.GetRequiredService<ILogger<MSHttpClient>>();
     return client;
 });
+
+builder.Services.AddSingleton<StorefrontClient>();
 
 builder.Services.AddProblemDetails();
 
@@ -511,47 +514,185 @@ static async Task HealthResponseWriter(Microsoft.AspNetCore.Http.HttpContext con
     });
 }
 
-static string ExtractId(string input)
+static IResult InvalidId() => Results.BadRequest(new ProblemDetails
 {
-    if (string.IsNullOrWhiteSpace(input)) return string.Empty;
-    var match = Regex.Match(input, @"[9][a-zA-Z0-9]{11}");
-    return match.Success ? match.Value : input;
+    Title = "Invalid id",
+    Detail = $"ID must be 1-{StoreIds.MaxLength} characters: letters, digits, '.', '-', '_' or a Microsoft Store link.",
+});
+
+// The storefront service takes a locale like "en-us".
+static string StorefrontLocale(Locale locale) =>
+    $"{locale.LanguageAsString}-{locale.MarketAsString}".ToLowerInvariant();
+
+static string? Truncate(string? value, int max) =>
+    value is null || value.Length <= max ? value : value[..max].TrimEnd() + "…";
+
+// Store images are served at full resolution (often 1080px+) unless asked
+// for a size; a search page of thumbnails is megabytes without this. Both
+// Microsoft image services accept w/h parameters.
+static string? SizedImage(string? url, int px)
+{
+    if (string.IsNullOrWhiteSpace(url)) return url;
+    var absolute = url.StartsWith("//", StringComparison.Ordinal) ? "https:" + url : url;
+    if (!Uri.TryCreate(absolute, UriKind.Absolute, out var uri)) return url;
+    var host = uri.Host.ToLowerInvariant();
+    if (host != "store-images.s-microsoft.com" && host != "images-eds-ssl.xboxlive.com") return absolute;
+    if (System.Web.HttpUtility.ParseQueryString(uri.Query)["w"] is not null) return absolute;
+    return absolute + (string.IsNullOrEmpty(uri.Query) ? "?" : "&") + $"w={px}&h={px}";
 }
 
-/// <summary>
-/// Validates and extracts a product ID with length constraints.
-/// </summary>
-/// <param name="id">The raw ID input from the request</param>
-/// <param name="cleanId">Output: The cleaned/validated ID</param>
-/// <param name="paramName">Name of the parameter for error messages (default: "id")</param>
-/// <returns>True if valid, false otherwise</returns>
-static bool TryValidateId(string id, out string cleanId, string paramName = "id")
+// Ratings: prefer the all-time aggregate over the 7/30-day windows.
+static UsageDatum? PickUsage(Product? p)
 {
-    cleanId = ExtractId(id);
-    if (string.IsNullOrWhiteSpace(cleanId))
-        return false;
-    
-    // Security: Prevent excessively long IDs that could cause memory issues or upstream API abuse
-    // Microsoft Store IDs are typically: 9NXXXXXXXXX (12 chars), GUIDs (36 chars), or PackageFamilyNames (< 100 chars)
-    const int MaxIdLength = 100;
-    if (cleanId.Length > MaxIdLength)
-        return false;
-    
-    return true;
+    var usage = p?.MarketProperties?.FirstOrDefault()?.UsageData;
+    if (usage is null || usage.Count == 0) return null;
+    return usage.FirstOrDefault(u => string.Equals(u.AggregateTimeSpan, "AllTime", StringComparison.OrdinalIgnoreCase))
+           ?? usage[0];
 }
 
-static IdentiferType ParseIdType(string? typeStr) => typeStr switch
+// A package's file extension as reported by older code paths ("AppxBundle",
+// ".msix" ...), normalised; null when the value is not a package extension.
+static string? NormalizeExtension(string? raw)
 {
-    null or "" => IdentiferType.ProductID,
-    "url" or "ProductId" => IdentiferType.ProductID,
-    "PackageFamilyName" => IdentiferType.PackageFamilyName,
-    "ContentId" => IdentiferType.ContentID,
-    "XboxTitleId" => IdentiferType.XboxTitleID,
-    "LegacyXboxProductId" => IdentiferType.LegacyXboxProductID,
-    "LegacyWindowsStoreProductId" => IdentiferType.LegacyWindowsStoreProductID,
-    "LegacyWindowsPhoneProductId" => IdentiferType.LegacyWindowsPhoneProductID,
-    _ => IdentiferType.ProductID,
+    var ext = raw?.Trim().TrimStart('.').ToLowerInvariant();
+    return ext is "appx" or "msix" or "appxbundle" or "msixbundle" or "eappx" or "emsix"
+        or "eappxbundle" or "emsixbundle" or "xap" ? ext : null;
+}
+
+// winget installer types → the file extension the installer is saved with.
+static string InstallerExtension(string? installerType) => installerType switch
+{
+    "msi" or "wix" => "msi",
+    "msix" => "msix",
+    "appx" => "appx",
+    "zip" => "zip",
+    _ => "exe",
 };
+
+static string SafeFileStem(string name)
+{
+    var invalid = Path.GetInvalidFileNameChars();
+    var cleaned = new string(name.Select(c => invalid.Contains(c) || char.IsWhiteSpace(c) ? '_' : c).ToArray()).Trim('_', '.');
+    return cleaned.Length == 0 ? "installer" : cleaned.Length > 60 ? cleaned[..60] : cleaned;
+}
+
+static object ShapeCatalogProduct(DisplayCatalogModel listing)
+{
+    var p = listing.Product;
+    var l = p.LocalizedProperties?.FirstOrDefault();
+    var m = p.MarketProperties?.FirstOrDefault();
+    var usage = PickUsage(p);
+    var sku = p.DisplaySkuAvailabilities?.FirstOrDefault();
+    var skuProps = sku?.Sku?.Properties;
+    // The catalog lists every published version; describe the newest one.
+    var mainPackage = skuProps?.Packages?
+        .Where(pk => pk.PackageFamilyName == p.Properties?.PackageFamilyName)
+        .OrderByDescending(pk => PackageHelpers.TryParseMoniker(pk.PackageFullName, out _, out var v, out _)
+            && Version.TryParse(v, out var parsed) ? parsed : new Version(0, 0))
+        .FirstOrDefault() ?? skuProps?.Packages?.FirstOrDefault();
+    var price = sku?.Availabilities?.FirstOrDefault(a => a.OrderManagementData?.Price is not null)?.OrderManagementData?.Price;
+
+    var rawImages = l?.Images;
+    var images = rawImages?.Select(img => new { purpose = img.ImagePurpose, url = img.Uri, width = img.Width, height = img.Height }).ToList();
+
+    var heroUri = ImageHelpers.GetImageUri(ImagePurpose.SuperHeroArt, listing)?.ToString()
+        ?? PickImage(rawImages, "SuperHeroArt", "Hero", "FeaturePromotionalSquareArt", "Poster");
+    var logoUri = ImageHelpers.GetImageUri(ImagePurpose.Logo, listing)?.ToString()
+        ?? PickImage(rawImages, "Logo", "Tile", "BoxArt", "Icon");
+    var posterUri = ImageHelpers.GetImageUri(ImagePurpose.Poster, listing)?.ToString()
+        ?? PickImage(rawImages, "Poster", "BoxArt", "Tile");
+
+    ulong minWindows = 0;
+    string? platform = null;
+    foreach (var dep in mainPackage?.PlatformDependencies ?? new List<PlatformDependency>())
+    {
+        if (dep.MinVersion > 0 && (minWindows == 0 || (ulong)dep.MinVersion < minWindows))
+        {
+            minWindows = (ulong)dep.MinVersion;
+            platform = dep.PlatformName;
+        }
+    }
+
+    return new
+    {
+        found = true,
+        // The product's own ID: when the lookup was by package family name
+        // or another alternate ID, the input is not a product ID.
+        productId = p.ProductId,
+        packageFamilyName = p.Properties?.PackageFamilyName,
+        title = l?.ProductTitle,
+        description = l?.ProductDescription,
+        shortDescription = l?.ShortDescription,
+        developer = l?.DeveloperName,
+        publisher = l?.PublisherName,
+        releaseDate = m?.OriginalReleaseDate,
+        minimumAge = m?.MinimumUserAge,
+        productKind = p.ProductKind,
+        rating = usage is { AverageRating: > 0 and <= 5 } ? Math.Round(usage.AverageRating, 1) : (double?)null,
+        ratingCount = usage?.RatingCount,
+        images,
+        heroImage = heroUri,
+        logoImage = logoUri,
+        posterImage = posterUri,
+        hasAddons = p.Properties?.HasAddOns ?? false,
+        lastModified = p.LastModifiedDate,
+        productType = p.ProductType,
+        isMicrosoftProduct = p.IsMicrosoftProduct,
+        validationData = p.ValidationData,
+        alternateIds = p.AlternateIds?.Select(a => new { type = a.IdType, value = a.Value }).ToList(),
+        wuCategoryId = skuProps?.FulfillmentData?.WuCategoryId,
+        skuId = sku?.Sku?.SkuId,
+        contentId = p.AlternateIds?.FirstOrDefault(a => a.IdType == "ContentId")?.Value,
+        category = p.Properties?.Category,
+        price = price is null ? null : new { amount = price.ListPrice, currency = price.CurrencyCode },
+        architectures = mainPackage?.Architectures ?? new List<string>(),
+        capabilities = mainPackage?.Capabilities ?? new List<string>(),
+        minWindowsVersion = PackageHelpers.DecodeWindowsVersion(minWindows),
+        platform,
+        downloadSize = mainPackage?.MaxDownloadSizeInBytes > 0 ? mainPackage.MaxDownloadSizeInBytes : (long?)null,
+        installSize = long.TryParse(mainPackage?.MaxInstallSizeInBytes, out var installSize) && installSize > 0 ? installSize : (long?)null,
+        currentPackage = mainPackage?.PackageFullName,
+        lastUpdated = skuProps?.LastUpdateDate,
+        websiteUrl = l?.PublisherWebsiteUri,
+        supportUrl = l?.SupportUri,
+        isWin32 = false,
+    };
+}
+
+static object ShapeStorefrontProduct(StorefrontProduct sp)
+{
+    var logo = sp.Images.FirstOrDefault(i => i.Purpose == "Logo")?.Url;
+    var hero = sp.Images.FirstOrDefault(i => i.Purpose == "SuperHeroArt")?.Url
+               ?? sp.Images.FirstOrDefault(i => i.Purpose == "Screenshot")?.Url;
+    return new
+    {
+        found = true,
+        productId = sp.ProductId,
+        packageFamilyName = (string?)null,
+        title = sp.Title,
+        description = sp.Description,
+        shortDescription = sp.ShortDescription,
+        developer = sp.Developer ?? sp.Publisher,
+        publisher = sp.Publisher,
+        productKind = "Application",
+        rating = sp.AverageRating,
+        ratingCount = sp.RatingCount,
+        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url }).ToList(),
+        heroImage = hero,
+        logoImage = logo,
+        posterImage = logo,
+        hasAddons = false,
+        lastModified = sp.LastUpdatedUtc,
+        category = sp.Categories.FirstOrDefault(),
+        price = sp.Price is null ? null : new { amount = sp.Price.Value, currency = (string?)null },
+        displayPrice = sp.DisplayPrice,
+        architectures = sp.Architectures,
+        websiteUrl = sp.WebsiteUrl,
+        privacyUrl = sp.PrivacyUrl,
+        installerType = sp.InstallerType,
+        isWin32 = true,
+    };
+}
 
 static DCatEndpoint ParseEnvironment(string? envStr) => envStr switch
 {
@@ -685,168 +826,166 @@ static string HumanizeTimeAgo(DateTime utc)
 // ENDPOINTS
 // ============================================
 
-// /api/search: top-10 enrichment, ordered, coalesced, locale-aware.
-app.MapGet("/api/search", async (string query, string? environment, string? packageFamily, string? market, string? lang) =>
+// /api/search: relevance-ranked Store search.
+// Production desktop searches go to the storefront service: the same ranking
+// as the Store app, covering MSIX and Win32 apps with icons, ratings and prices
+// in one request. Other environments and device families use DisplayCatalog's
+// autosuggest, enriched with one batched lookup instead of a request per hit.
+app.MapGet("/api/search", async (StorefrontClient storefront, string query, string? environment, string? packageFamily,
+    string? market, string? lang, string? cursor) =>
 {
-    // Security: Validate query length to prevent abuse
-    const int MaxQueryLength = 500;
-    if (string.IsNullOrWhiteSpace(query) || query.Length > MaxQueryLength)
-        return Results.BadRequest(new ProblemDetails { 
-            Title = "Invalid query", 
-            Detail = "Query must be 1-500 characters." 
-        });
+    var q = Regex.Replace(query ?? "", @"\s+", " ").Trim();
+    if (q.Length == 0 || q.Length > 200)
+        return Results.BadRequest(new ProblemDetails { Title = "Invalid query", Detail = "Query must be 1-200 characters." });
+    if (cursor is { Length: > 4096 })
+        return Results.BadRequest(new ProblemDetails { Title = "Invalid cursor" });
 
     environment ??= "Production";
     packageFamily ??= "Desktop";
     var locale = ParseLocale(market, lang);
-    var cacheKey = $"search_{query}_{environment}_{packageFamily}_{locale.MarketAsString}_{locale.LanguageAsString}";
+    var endpoint = ParseEnvironment(environment);
+    if (!Enum.TryParse<DeviceFamily>(packageFamily, true, out var df)) df = DeviceFamily.Desktop;
+    var useStorefront = endpoint == DCatEndpoint.Production && df == DeviceFamily.Desktop;
+    var cacheKey = $"search2_{q.ToLowerInvariant()}_{endpoint}_{df}_{locale.MarketAsString}_{locale.LanguageAsString}_{cursor}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
-    // Performance: Reduce parallelism from 6 to 4 to reduce Microsoft Store API load
-    // Add overall timeout of 30 seconds for the entire enrichment process
     return Results.Json(await CoalesceAsync<object>(cacheKey, async () =>
     {
-        // Create a timeout for the entire enrichment process
-        using var searchCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        
-        var endpoint = ParseEnvironment(environment);
-        var handler = new DisplayCatalogHandler(endpoint, locale);
-        if (!Enum.TryParse<DeviceFamily>(packageFamily, true, out var df)) df = DeviceFamily.Desktop;
-
-        var searchResults = await handler.SearchDCATAsync(query, df);
-        var topResults = searchResults.Results.Take(10).ToList();
-        var remainingResults = searchResults.Results.Skip(10).Take(40).ToList();
-
-        // Index-preserving accumulator so result order matches MS Store ordering.
-        var enriched = new object?[topResults.Count + remainingResults.Count];
-
-        // Performance: Reduce parallelism from 6 to 4, pass timeout token to parallel operations
-        await Parallel.ForEachAsync(
-            topResults.Select((r, i) => (r, i)),
-            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = searchCts.Token },
-            async (entry, innerCt) =>
-            {
-                var prod = entry.r.Products?[0];
-                if (prod == null) return;
-
-                try
-                {
-                    var detailHandler = new DisplayCatalogHandler(endpoint, locale);
-                    await detailHandler.QueryDCATAsync(prod.ProductId);
-
-                    if (detailHandler.IsFound)
-                    {
-                        var p = detailHandler.ProductListing.Product;
-                        var l = p.LocalizedProperties?[0];
-
-                        var thumbnail = ImageHelpers.GetImageUri(ImagePurpose.Poster, detailHandler.ProductListing)?.ToString()
-                            ?? PickImage(l?.Images, "Poster", "Tile", "BoxArt", "Logo", "Hero", "Screenshot")
-                            ?? PickImage(prod.LocalizedProperties?[0]?.Images, "Poster", "Tile", "BoxArt");
-
-                        // Production fallback for non-Production envs that omit images.
-                        if (string.IsNullOrEmpty(thumbnail) && endpoint != DCatEndpoint.Production)
-                        {
-                            try
-                            {
-                                var prodHandler = DisplayCatalogHandler.ProductionConfig();
-                                await prodHandler.QueryDCATAsync(p.ProductId);
-                                if (prodHandler.IsFound)
-                                {
-                                    thumbnail = ImageHelpers.GetImageUri(ImagePurpose.Poster, prodHandler.ProductListing)?.ToString()
-                                        ?? PickImage(prodHandler.ProductListing.Product.LocalizedProperties?[0]?.Images,
-                                            "Poster", "Tile", "BoxArt");
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                logger.LogDebug(ex, "Production image fallback failed for {ProductId}", p.ProductId);
-                            }
-                        }
-
-                        enriched[entry.i] = new
-                        {
-                            productId = p.ProductId,
-                            title = l?.ProductTitle ?? prod.Title,
-                            developer = l?.DeveloperName ?? prod.LocalizedProperties?[0]?.DeveloperName,
-                            publisher = l?.PublisherName ?? prod.LocalizedProperties?[0]?.PublisherName,
-                            thumbnail,
-                            productKind = p.ProductKind,
-                            description = l?.ShortDescription ?? prod.LocalizedProperties?[0]?.ShortDescription,
-                            packageFamilyName = p.Properties?.PackageFamilyName,
-                        };
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logger.LogDebug(ex, "Search enrichment failed for {ProductId}", prod.ProductId);
-                }
-
-                // Fallback to thin search data.
-                var images = prod.LocalizedProperties?[0]?.Images;
-                enriched[entry.i] = new
-                {
-                    productId = prod.ProductId ?? "",
-                    title = prod.Title ?? "",
-                    developer = prod.LocalizedProperties?[0]?.DeveloperName,
-                    publisher = prod.LocalizedProperties?[0]?.PublisherName,
-                    thumbnail = PickImage(images, "Poster", "Tile", "BoxArt", "Logo", "Hero"),
-                    productKind = prod.ProductKind,
-                    description = prod.LocalizedProperties?[0]?.ShortDescription,
-                    packageFamilyName = prod.Properties?.PackageFamilyName,
-                };
-            });
-
-        for (int i = 0; i < remainingResults.Count; i++)
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        if (useStorefront)
         {
-            var prod = remainingResults[i].Products?[0];
-            var images = prod?.LocalizedProperties?[0]?.Images;
-            enriched[topResults.Count + i] = new
+            try
             {
-                productId = prod?.ProductId ?? "",
-                title = prod?.Title ?? "",
-                developer = prod?.LocalizedProperties?[0]?.DeveloperName,
-                publisher = prod?.LocalizedProperties?[0]?.PublisherName,
-                thumbnail = PickImage(images, "Poster", "Tile", "BoxArt", "Logo", "Hero"),
-                productKind = prod?.ProductKind,
-                description = prod?.LocalizedProperties?[0]?.ShortDescription,
-                packageFamilyName = prod?.Properties?.PackageFamilyName,
-            };
+                var page = await storefront.SearchAsync(q, locale.MarketAsString, StorefrontLocale(locale), cursor, cts.Token);
+                var storefrontResponse = new
+                {
+                    totalResults = page.Results.Count,
+                    results = page.Results.Select(r => new
+                    {
+                        productId = r.ProductId,
+                        title = r.Title,
+                        developer = r.Publisher,
+                        publisher = r.Publisher,
+                        thumbnail = SizedImage(r.Thumbnail, 160),
+                        productKind = r.ProductKind,
+                        description = Truncate(r.Description, 300),
+                        averageRating = r.AverageRating,
+                        ratingCount = r.RatingCount,
+                        price = r.Price,
+                        displayPrice = r.DisplayPrice,
+                        categories = r.Categories,
+                        isWin32 = r.IsWin32,
+                    }).ToList(),
+                    nextCursor = page.NextCursor,
+                    source = "storefront",
+                };
+                cache.Set(cacheKey, (object)storefrontResponse, CacheOptions(TimeSpan.FromMinutes(30)));
+                return storefrontResponse;
+            }
+            catch (Exception ex) when (cursor is null)
+            {
+                // Fall back to DisplayCatalog so search keeps working if the
+                // storefront service is down.
+                logger.LogWarning(ex, "Storefront search failed for {Query}; falling back to DisplayCatalog", q);
+            }
+        }
+
+        var handler = new DisplayCatalogHandler(endpoint, locale);
+        var searchResults = await handler.SearchDCATAsync(q, df);
+        var hits = searchResults.Results
+            .Select(r => r.Products?.FirstOrDefault())
+            .Where(p => p != null && !string.IsNullOrEmpty(p.ProductId))
+            .Take(50)
+            .ToList();
+
+        // One batched lookup for every hit's details, then fall back to the
+        // thin autosuggest data for anything the lookup didn't return.
+        var details = new Dictionary<string, Product>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var p in await handler.QueryManyAsync(hits.Select(h => h!.ProductId), cts.Token))
+                if (!string.IsNullOrEmpty(p.ProductId)) details[p.ProductId] = p;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Search enrichment failed for {Query}", q);
         }
 
         var response = new
         {
             totalResults = searchResults.TotalResultCount,
-            results = enriched.Where(x => x != null).ToList(),
+            results = hits.Select(hit =>
+            {
+                details.TryGetValue(hit!.ProductId, out var p);
+                var l = p?.LocalizedProperties?.FirstOrDefault();
+                var thinL = hit.LocalizedProperties?.FirstOrDefault();
+                var usage = PickUsage(p);
+                return new
+                {
+                    productId = hit.ProductId,
+                    title = l?.ProductTitle ?? hit.Title ?? "",
+                    developer = l?.DeveloperName ?? thinL?.DeveloperName,
+                    publisher = l?.PublisherName ?? thinL?.PublisherName,
+                    thumbnail = SizedImage(PickImage(l?.Images, "Logo", "Tile", "BoxArt", "Poster")
+                        ?? PickImage(thinL?.Images, "Logo", "Tile", "BoxArt", "Poster", "Hero"), 160),
+                    productKind = p?.ProductKind ?? hit.ProductKind,
+                    description = Truncate(l?.ShortDescription ?? thinL?.ShortDescription, 300),
+                    packageFamilyName = p?.Properties?.PackageFamilyName ?? hit.Properties?.PackageFamilyName,
+                    averageRating = usage is { AverageRating: > 0 and <= 5 } ? Math.Round(usage.AverageRating, 1) : (double?)null,
+                    ratingCount = usage?.RatingCount,
+                    isWin32 = false,
+                };
+            }).ToList(),
+            nextCursor = (string?)null,
+            source = "displaycatalog",
         };
 
-        cache.Set(cacheKey, response, CacheOptions(TimeSpan.FromMinutes(60)));
+        cache.Set(cacheKey, (object)response, CacheOptions(TimeSpan.FromMinutes(30)));
         return response;
     }));
 });
 
 // /api/query: product details by id/type.
-app.MapGet("/api/query", async (string id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/query", async (StorefrontClient storefront, string id, string? type, string? environment, string? market, string? lang) =>
 {
-    if (!TryValidateId(id, out var cleanId, "id"))
-        return Results.BadRequest(new ProblemDetails { 
-            Title = "Invalid id", 
-            Detail = "ID must be 1-100 characters and contain valid characters." 
-        });
+    var idType = StoreIds.ParseType(type);
+    if (!StoreIds.TryNormalize(id, idType, out var cleanId))
+        return InvalidId();
 
-    var idType = ParseIdType(type);
     var endpoint = ParseEnvironment(environment);
     var envName = environment ?? "Production";
     var locale = ParseLocale(market, lang);
-    var cacheKey = $"query_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
+    var cacheKey = $"query2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
+        // Win32 (XP...) apps are not in DisplayCatalog; the storefront has them.
+        if (idType == IdentiferType.ProductID && StoreIds.IsWin32ProductId(cleanId))
+        {
+            StorefrontProduct? sp;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                sp = await storefront.GetProductAsync(cleanId, locale.MarketAsString, StorefrontLocale(locale), cts.Token);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Storefront product lookup failed for {Id}", cleanId);
+                return Results.Json(new { error = "Failed to query the Microsoft Store.", productId = cleanId }, statusCode: StatusCodes.Status502BadGateway);
+            }
+            if (sp is null)
+                return Results.Json(new { found = false, error = "Product not found.", productId = cleanId }, statusCode: StatusCodes.Status404NotFound);
+
+            var win32 = ShapeStorefrontProduct(sp);
+            cache.Set(cacheKey, win32, CacheOptions(TimeSpan.FromHours(2)));
+            return Results.Json(win32);
+        }
+
         var handler = new DisplayCatalogHandler(endpoint, locale);
         try
         {
@@ -864,7 +1003,7 @@ app.MapGet("/api/query", async (string id, string? type, string? environment, st
             }, statusCode: StatusCodes.Status502BadGateway);
         }
 
-        if (!handler.IsFound)
+        if (!handler.IsFound || handler.ProductListing?.Product is null)
         {
             return Results.Json(new
             {
@@ -876,58 +1015,14 @@ app.MapGet("/api/query", async (string id, string? type, string? environment, st
             }, statusCode: StatusCodes.Status404NotFound);
         }
 
-        var p = handler.ProductListing.Product;
-        var l = p.LocalizedProperties?[0];
-        var m = p.MarketProperties?[0];
-        var usage = m?.UsageData?[0];
-
-        var rawImages = l?.Images;
-        var images = rawImages?.Select(img => new { purpose = img.ImagePurpose, url = img.Uri }).ToList();
-
-        var heroUri = ImageHelpers.GetImageUri(ImagePurpose.SuperHeroArt, handler.ProductListing)?.ToString()
-            ?? PickImage(rawImages, "SuperHeroArt", "Hero", "FeaturePromotionalSquareArt", "Poster");
-        var logoUri = ImageHelpers.GetImageUri(ImagePurpose.Logo, handler.ProductListing)?.ToString()
-            ?? PickImage(rawImages, "Logo", "Tile", "BoxArt", "Icon");
-        var posterUri = ImageHelpers.GetImageUri(ImagePurpose.Poster, handler.ProductListing)?.ToString()
-            ?? PickImage(rawImages, "Poster", "BoxArt", "Tile");
-
-        var response = new
-        {
-            found = true,
-            productId = cleanId,
-            packageFamilyName = p.Properties?.PackageFamilyName,
-            title = l?.ProductTitle,
-            description = l?.ProductDescription,
-            shortDescription = l?.ShortDescription,
-            developer = l?.DeveloperName,
-            publisher = l?.PublisherName,
-            releaseDate = m?.OriginalReleaseDate,
-            minimumAge = m?.MinimumUserAge,
-            productKind = p.ProductKind,
-            rating = usage?.AverageRating,
-            ratingCount = usage?.RatingCount,
-            images,
-            heroImage = heroUri,
-            logoImage = logoUri,
-            posterImage = posterUri,
-            hasAddons = p.Properties?.HasAddOns ?? false,
-            lastModified = p.LastModifiedDate,
-            productType = p.ProductType,
-            isMicrosoftProduct = p.IsMicrosoftProduct,
-            validationData = p.ValidationData,
-            alternateIds = p.AlternateIds?.Select(a => new { type = a.IdType, value = a.Value }).ToList(),
-            wuCategoryId = p.DisplaySkuAvailabilities?.FirstOrDefault()?.Sku?.Properties?.FulfillmentData?.WuCategoryId,
-            skuId = p.DisplaySkuAvailabilities?.FirstOrDefault()?.Sku?.SkuId,
-            contentId = p.AlternateIds?.FirstOrDefault(a => a.IdType == "ContentId")?.Value,
-        };
-
+        var response = ShapeCatalogProduct(handler.ProductListing);
         cache.Set(cacheKey, response, CacheOptions(TimeSpan.FromHours(2)));
         return Results.Json(response);
     });
 });
 
 // /api/packages: downloadable packages.
-app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/packages", async (HttpContext httpCtx, StorefrontClient storefront, string id, string? type, string? environment, string? market, string? lang) =>
 {
     // Inline FE3 handshake diagnostic: /api/packages?id=diag&diag=cookie.
     // Piggybacks on this always-routable path (a dedicated /api/diag/* path
@@ -964,22 +1059,22 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type,
         }
     }
 
-    if (!TryValidateId(id, out var cleanId, "id"))
-        return Results.BadRequest(new ProblemDetails {
-            Title = "Invalid id",
-            Detail = "ID must be 1-100 characters and contain valid characters."
-        });
-    var idType = ParseIdType(type);
+    var idType = StoreIds.ParseType(type);
+    if (!StoreIds.TryNormalize(id, idType, out var cleanId))
+        return InvalidId();
     var endpoint = ParseEnvironment(environment);
     var envName = environment ?? "Production";
     var locale = ParseLocale(market, lang);
-    var cacheKey = $"packages_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
+    var cacheKey = $"packages2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
+        if (idType == IdentiferType.ProductID && StoreIds.IsWin32ProductId(cleanId))
+            return await Win32PackagesAsync(storefront, cleanId, locale, cacheKey);
+
         try
         {
             var handler = new DisplayCatalogHandler(endpoint, locale);
@@ -996,6 +1091,7 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type,
                 }, statusCode: StatusCodes.Status404NotFound);
             }
 
+            var product = handler.ProductListing.Product;
             var pkgs = await handler.GetPackagesForProductAsync();
             if (pkgs == null || pkgs.Count == 0)
             {
@@ -1004,37 +1100,65 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type,
                     error = true,
                     message = $"No downloadable packages for this product in {envName}.",
                     environment = envName,
-                    productId = cleanId,
+                    productId = product.ProductId ?? cleanId,
                 }, statusCode: StatusCodes.Status404NotFound);
             }
 
-            var title = handler.ProductListing?.Product?.LocalizedProperties?.FirstOrDefault()?.ProductTitle
-                     ?? handler.ProductListing?.Product?.Title
+            var title = product.LocalizedProperties?.FirstOrDefault()?.ProductTitle
+                     ?? product.Title
                      ?? "Unknown Product";
+            var familyName = product.Properties?.PackageFamilyName;
+            var now = DateTime.UtcNow;
+            var linksExpireAt = PackageLinkPolicy.EarliestExpiry(pkgs.Select(p => p.LinkExpiresUtc));
 
             var response = new
             {
-                productId = cleanId,
+                productId = product.ProductId ?? cleanId,
                 name = title,
+                packageFamilyName = familyName,
+                // Identity name of the app itself ("Microsoft.WindowsTerminal"),
+                // so the UI can tell the app from its dependencies.
+                mainPackageName = familyName is { } pfn && pfn.LastIndexOf('_') is var cut and > 0 ? pfn[..cut] : null,
+                logoImage = SizedImage(ImageHelpers.GetImageUri(ImagePurpose.Logo, handler.ProductListing)?.ToString()
+                    ?? PickImage(product.LocalizedProperties?.FirstOrDefault()?.Images, "Logo", "Tile", "BoxArt"), 128),
+                source = "windowsupdate",
+                generatedAt = now,
+                linksExpireAt,
                 totalPackages = pkgs.Count,
-                packages = pkgs.Select(p => new
+                packages = pkgs.Select(p =>
                 {
-                    name = !string.IsNullOrEmpty(p.PackageMoniker) && p.PackageMoniker.Contains('_')
-                        ? p.PackageMoniker.Split('_')[0]
-                        : (p.PackageMoniker ?? "Unknown"),
-                    fileName = p.PackageMoniker ?? "",
-                    type = p.RawPackageType ?? p.PackageType.ToString(),
-                    architecture = DetectArchitecture(p.PackageMoniker),
-                    url = p.PackageUri?.ToString() ?? "",
-                    updateId = p.UpdateId ?? "",
-                    resourceId = p.ResourceId ?? "",
-                    version = p.Version?.ToString() ?? "",
-                    size = p.SizeInBytes,
-                    digest = p.FileDigest ?? "",
+                    PackageHelpers.TryParseMoniker(p.PackageMoniker, out var identity, out var version, out var arch);
+                    var extension = p.FileExtension ?? NormalizeExtension(p.RawPackageType);
+                    return new
+                    {
+                        name = p.PackageIdentityName ?? identity ?? p.PackageMoniker ?? "Unknown",
+                        // What the file should be saved as: the CDN serves it
+                        // under a GUID, so the moniker is the meaningful name.
+                        fileName = p.PackageMoniker is null ? "" : extension is null ? p.PackageMoniker : $"{p.PackageMoniker}.{extension}",
+                        type = extension ?? p.RawPackageType ?? p.PackageType.ToString(),
+                        architecture = arch ?? PackageHelpers.ArchitectureFromMoniker(p.PackageMoniker),
+                        url = p.PackageUri?.ToString() ?? "",
+                        updateId = p.UpdateId ?? "",
+                        revisionNumber = p.RevisionNumber,
+                        resourceId = p.ResourceId ?? "",
+                        version = p.Version?.ToString() ?? version ?? "",
+                        size = p.SizeInBytes,
+                        digest = p.FileDigest ?? "",
+                        digestAlgorithm = p.DigestAlgorithm,
+                        digestHex = PackageHelpers.DigestToHex(p.FileDigest),
+                        modified = p.ModifiedUtc,
+                        isFramework = p.IsFramework,
+                        isBundle = p.IsBundle,
+                        bundledArchitectures = p.BundledArchitectures ?? Array.Empty<string>(),
+                        minWindowsVersion = p.MinWindowsVersion,
+                        expiresAt = p.LinkExpiresUtc,
+                    };
                 }).ToList(),
             };
 
-            cache.Set(cacheKey, response, CacheOptions(TimeSpan.FromHours(2)));
+            // Cache only while every link still has time left to be clicked.
+            if (PackageLinkPolicy.CacheDuration(linksExpireAt, now) is { } ttl)
+                cache.Set(cacheKey, (object)response, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = ttl });
             return Results.Json(response);
         }
         catch (Exception ex)
@@ -1063,18 +1187,105 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, string id, string? type,
     });
 });
 
+// Win32 (XP...) Store apps ship as the publisher's installer, not an MSIX
+// package. Their winget manifest lists the installers, mirrored on
+// Microsoft's CDN with a SHA-256 for each.
+async Task<IResult> Win32PackagesAsync(StorefrontClient storefront, string productId, Locale locale, string cacheKey)
+{
+    Win32Manifest? manifest;
+    StorefrontProduct? product = null;
+    try
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var manifestTask = storefront.GetManifestAsync(productId, locale.MarketAsString, StorefrontLocale(locale), cts.Token);
+        var productTask = storefront.GetProductAsync(productId, locale.MarketAsString, StorefrontLocale(locale), cts.Token);
+        manifest = await manifestTask;
+        try { product = await productTask; }
+        catch (Exception ex) { logger.LogDebug(ex, "Storefront product lookup failed for {Id}", productId); }
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Installer manifest lookup failed for {Id}", productId);
+        return Results.Json(new
+        {
+            error = true,
+            message = "Error fetching installers from the Microsoft Store. Please try again.",
+            reason = ex.GetBaseException().GetType().Name,
+            productId,
+        }, statusCode: StatusCodes.Status502BadGateway);
+    }
+
+    if (manifest is null || manifest.Installers.Count == 0)
+    {
+        return Results.Json(new
+        {
+            error = true,
+            message = manifest is { ProhibitedCount: > 0 }
+                ? "The publisher does not allow direct downloads of this app. Install it from the Microsoft Store."
+                : "No downloadable installers are listed for this app.",
+            downloadProhibited = manifest is { ProhibitedCount: > 0 },
+            productId,
+        }, statusCode: StatusCodes.Status404NotFound);
+    }
+
+    var name = product?.Title ?? manifest.Name ?? productId;
+    var response = new
+    {
+        productId,
+        name,
+        packageFamilyName = (string?)null,
+        mainPackageName = name,
+        logoImage = SizedImage(product?.Images.FirstOrDefault(i => i.Purpose == "Logo")?.Url, 128),
+        source = "storefront",
+        generatedAt = DateTime.UtcNow,
+        linksExpireAt = (DateTime?)null,
+        totalPackages = manifest.Installers.Count,
+        packages = manifest.Installers.Select(i =>
+        {
+            var extension = InstallerExtension(i.InstallerType);
+            var arch = i.Architecture ?? "neutral";
+            return new
+            {
+                name,
+                fileName = $"{SafeFileStem(name)}_{manifest.Version ?? "latest"}_{arch}{(i.Locale is null ? "" : "_" + i.Locale)}.{extension}",
+                type = extension,
+                architecture = arch,
+                url = i.Url,
+                updateId = "",
+                revisionNumber = (string?)null,
+                resourceId = "",
+                version = manifest.Version ?? "",
+                size = 0L,
+                digest = i.Sha256 ?? "",
+                digestAlgorithm = i.Sha256 is null ? null : "SHA256",
+                digestHex = i.Sha256,
+                modified = (DateTime?)null,
+                isFramework = false,
+                isBundle = false,
+                bundledArchitectures = Array.Empty<string>(),
+                minWindowsVersion = (string?)null,
+                expiresAt = (DateTime?)null,
+                installerType = i.InstallerType,
+                scope = i.Scope,
+                locale = i.Locale,
+                silentSwitch = i.SilentSwitch,
+            };
+        }).ToList(),
+    };
+    // Installer URLs are content-addressed CDN paths without a signed expiry.
+    cache.Set(cacheKey, (object)response, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1) });
+    return Results.Json(response);
+}
+
 // /api/addons: DLC list.
 app.MapGet("/api/addons", async (string id, string? type, string? environment, string? market, string? lang) =>
 {
-    if (!TryValidateId(id, out var cleanId, "id"))
-        return Results.BadRequest(new ProblemDetails { 
-            Title = "Invalid id", 
-            Detail = "ID must be 1-100 characters and contain valid characters." 
-        });
-    var idType = ParseIdType(type);
+    var idType = StoreIds.ParseType(type);
+    if (!StoreIds.TryNormalize(id, idType, out var cleanId))
+        return InvalidId();
     var endpoint = ParseEnvironment(environment);
     var locale = ParseLocale(market, lang);
-    var cacheKey = $"addons_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
+    var cacheKey = $"addons2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
         return Results.Json(cachedResult);
@@ -1090,7 +1301,7 @@ app.MapGet("/api/addons", async (string id, string? type, string? environment, s
             var addons = await handler.GetAddonsForProductAsync();
             var response = new
             {
-                productId = cleanId,
+                productId = handler.ProductListing?.Product?.ProductId ?? cleanId,
                 totalAddons = addons.Count,
                 addons = addons.Select(a => new
                 {
@@ -1149,59 +1360,32 @@ app.MapGet("/api/diag/fe3", async () =>
 });
 
 // /api/convert: id ↔ id conversions.
-app.MapGet("/api/convert", async (string id, string? type) =>
+app.MapGet("/api/convert", async (StorefrontClient storefront, string id, string? type) =>
 {
-    type ??= "ProductID";
-    
-    // Security: Validate ID length
-    if (!TryValidateId(id, out var cleanId, "id"))
-        return Results.BadRequest(new ProblemDetails { 
-            Title = "Invalid id", 
-            Detail = "ID must be 1-100 characters and contain valid characters." 
-        });
-    
+    var idType = StoreIds.ParseType(type);
+    if (!StoreIds.TryNormalize(id, idType, out var cleanId))
+        return InvalidId();
+
     try
     {
-        var idType = IdentiferType.ProductID;
-
-        switch (type.ToLowerInvariant())
+        if (idType == IdentiferType.ProductID && StoreIds.IsWin32ProductId(cleanId))
         {
-            case "url":
-            case "productid":
-                idType = IdentiferType.ProductID;
-                cleanId = ExtractId(id);
-                break;
-            case "packagefamilyname":
-                idType = IdentiferType.PackageFamilyName;
-                cleanId = id.Trim();
-                break;
-            case "contentid":
-                idType = IdentiferType.ContentID;
-                cleanId = id.Trim();
-                break;
-            case "xboxtitleid":
-                idType = IdentiferType.XboxTitleID;
-                cleanId = id.Trim();
-                break;
-            case "legacywindowsphoneproductid":
-                idType = IdentiferType.LegacyWindowsPhoneProductID;
-                cleanId = id.Trim();
-                break;
-            case "legacywindowsstoreproductid":
-                idType = IdentiferType.LegacyWindowsStoreProductID;
-                cleanId = id.Trim();
-                break;
-            case "legacyxboxproductid":
-                idType = IdentiferType.LegacyXboxProductID;
-                cleanId = id.Trim();
-                break;
-            default:
-                if (Enum.TryParse<IdentiferType>(type, true, out var parsed)) idType = parsed;
-                cleanId = id.Trim();
-                break;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var sp = await storefront.GetProductAsync(cleanId, "US", "en-us", cts.Token);
+            if (sp is null) return Results.NotFound(new { error = "Product not found" });
+            // Win32 apps have no package family or Windows Update category.
+            return Results.Json(new
+            {
+                productId = sp.ProductId,
+                packageFamilyName = (string?)null,
+                title = sp.Title,
+                productKind = "Application",
+                legacyId = (string?)null,
+                alternateIds = Array.Empty<object>(),
+                wuCategoryId = (string?)null,
+                isWin32 = true,
+            });
         }
-
-        logger.LogDebug("convert: id={Id} type={Type} idType={IdType}", cleanId, type, idType);
 
         var handler = DisplayCatalogHandler.ProductionConfig();
         await handler.QueryDCATAsync(cleanId, idType);
@@ -1219,11 +1403,12 @@ app.MapGet("/api/convert", async (string id, string? type) =>
             legacyId = product.AlternateIds?.FirstOrDefault(a => a.IdType == "LegacyProductId")?.Value,
             alternateIds = product.AlternateIds?.Select(a => new { type = a.IdType, value = a.Value }).ToList(),
             wuCategoryId = product.DisplaySkuAvailabilities?.FirstOrDefault()?.Sku?.Properties?.FulfillmentData?.WuCategoryId,
+            isWin32 = false,
         });
     }
     catch (Exception ex)
     {
-        logger.LogError(ex, "Convert failed for {Id}", id);
+        logger.LogError(ex, "Convert failed for {Id}", cleanId);
         // Don't leak ex.Message to the client.
         return Results.Problem(title: "Convert failed", detail: "Internal error converting identifier.", statusCode: 500);
     }
@@ -1244,7 +1429,7 @@ app.MapPost("/api/packages/batch", async (HttpContext context) =>
         var validatedIds = new List<string>();
         foreach (var id in body.Ids)
         {
-            if (!TryValidateId(id, out var cleanId, "IDs"))
+            if (!StoreIds.TryNormalize(id, IdentiferType.ProductID, out var cleanId))
                 return Results.BadRequest(new { 
                     error = "Invalid ID", 
                     message = "Each ID must be 1-100 characters and contain valid characters." 
@@ -1291,7 +1476,7 @@ app.MapPost("/api/packages/batch", async (HttpContext context) =>
                                 ? p.PackageMoniker.Split('_')[0]
                                 : (p.PackageMoniker ?? "Unknown"),
                             type = p.RawPackageType ?? p.PackageType.ToString(),
-                            architecture = DetectArchitecture(p.PackageMoniker),
+                            architecture = PackageHelpers.ArchitectureFromMoniker(p.PackageMoniker),
                             url = p.PackageUri?.ToString() ?? "",
                             size = p.SizeInBytes,
                             version = p.Version?.ToString() ?? "",
@@ -1617,17 +1802,6 @@ app.MapGet("/sitemap.xml", () =>
 // ============================================
 // STARTUP
 // ============================================
-static string DetectArchitecture(string? moniker)
-{
-    if (string.IsNullOrEmpty(moniker)) return "neutral";
-    var lower = moniker.ToLowerInvariant();
-    if (lower.Contains("x64")) return "x64";
-    if (lower.Contains("x86")) return "x86";
-    if (lower.Contains("arm64")) return "arm64";
-    if (lower.Contains("arm")) return "arm";
-    return "neutral";
-}
-
 logger.LogInformation(
     "DanStore API v{Version} starting (rate limit: {Rate}/min, cache entries: {Cache}, " +
     "secret configured: {HasSecret}, CORS origins: {Origins}, OTel: enabled, " +

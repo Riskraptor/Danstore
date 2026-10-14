@@ -131,5 +131,20 @@ export default defineConfig(({ mode }) => {
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Third-party code changes far less often than the app, so it gets
+        // its own long-cached files: after a deploy, returning visitors only
+        // download the app chunk again. These are static imports, loaded
+        // up front with the entry, never on demand.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
+          return 'vendor';
+        },
+      },
+    },
+  },
   };
 });

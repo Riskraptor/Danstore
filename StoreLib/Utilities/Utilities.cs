@@ -101,19 +101,19 @@ namespace StoreLib.Utilities
             switch (IDType)
             {
                 case IdentiferType.ContentID:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=ContentId&Value={ID}&{locale.DCatTrail}&fieldsTemplate=Details");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=ContentId&Value={Uri.EscapeDataString(ID)}&{locale.DCatTrail}&fieldsTemplate=Details");
                 case IdentiferType.LegacyWindowsPhoneProductID:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=LegacyWindowsPhoneProductId&Value={ID}&{locale.DCatTrail}&fieldsTemplate=Details");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=LegacyWindowsPhoneProductId&Value={Uri.EscapeDataString(ID)}&{locale.DCatTrail}&fieldsTemplate=Details");
                 case IdentiferType.LegacyWindowsStoreProductID:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=LegacyWindowsStoreProductId&Value={ID}&{locale.DCatTrail}&fieldsTemplate=Details");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=LegacyWindowsStoreProductId&Value={Uri.EscapeDataString(ID)}&{locale.DCatTrail}&fieldsTemplate=Details");
                 case IdentiferType.LegacyXboxProductID:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=LegacyXboxProductId&Value={ID}&{locale.DCatTrail}&fieldsTemplate=Details");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=LegacyXboxProductId&Value={Uri.EscapeDataString(ID)}&{locale.DCatTrail}&fieldsTemplate=Details");
                 case IdentiferType.PackageFamilyName:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=PackageFamilyName&Value={ID}&{locale.DCatTrail}&fieldsTemplate=Details");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=PackageFamilyName&Value={Uri.EscapeDataString(ID)}&{locale.DCatTrail}&fieldsTemplate=Details");
                 case IdentiferType.XboxTitleID:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=XboxTitleId&Value={ID}&{locale.DCatTrail}&fieldsTemplate=Details");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}lookup?alternateId=XboxTitleId&Value={Uri.EscapeDataString(ID)}&{locale.DCatTrail}&fieldsTemplate=Details");
                 case IdentiferType.ProductID:
-                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}{ID}?{locale.DCatTrail}");
+                    return new Uri($"{TypeHelpers.EnumToUri(endpoint)}{Uri.EscapeDataString(ID)}?{locale.DCatTrail}");
                 default:
                     throw new Exception("CreateAlternateDCatUri: Unknown IdentifierType was passed, an update is likely required, please report this issue.");
 

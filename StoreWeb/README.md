@@ -12,6 +12,29 @@ npm i
 npm run dev
 ```
 
+## Tests
+
+```sh
+npm run test:unit   # Vitest: package grouping, PC recommendations, script generation, ID parsing
+npm test            # Playwright end-to-end (API responses are stubbed in most specs)
+```
+
+CI runs lint, type check, unit tests and the build on every pull request.
+
+## What the package explorer does
+
+- **Every file Microsoft publishes** for an app, split into the app and its
+  dependencies, with older versions hidden until asked for.
+- **For your PC**: detects the visitor's processor (or lets them pick one) and
+  selects the exact files that install the app there.
+- **Download script**: a PowerShell script that saves each file under its real
+  name (browsers save them under a GUID), verifies its SHA-1/SHA-256 against
+  Microsoft's published digest, and can install them in the right order.
+- **Link expiry**: Microsoft's signed links last about 15-20 minutes; the page
+  counts down and fetches fresh ones on request.
+- **Win32 Store apps** (XP... IDs such as VS Code) list the publisher's
+  installers mirrored on Microsoft's CDN, with SHA-256 checksums.
+
 ## Technologies
 
 - Vite

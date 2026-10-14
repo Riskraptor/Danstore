@@ -1,80 +1,84 @@
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as api from '../services/api';
-import type { DeviceFamily, IdType, Environment, PackageFamily } from '../services/api';
+import type { IdType, Environment, PackageFamily } from '../services/api';
 
+/** Store search, one page at a time ("Load more" fetches the next cursor). */
 export const useSearch = (
   query: string,
   environment?: Environment,
   packageFamily?: PackageFamily
 ) => {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['search', query, environment, packageFamily],
-    queryFn: () => api.searchProducts(query, environment, packageFamily),
+    queryFn: ({ pageParam }) => api.searchProducts(query, environment, packageFamily, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor ?? null,
     enabled: query.length > 0,
     staleTime: 30 * 60 * 1000,
     retry: 2,
   });
 };
 
-export const useProduct = (id: string, enabled: boolean = true) => {
+/** Product details for one lookup (null = nothing requested yet). */
+export const useProductDetails = (request: LookupRequest | null) => {
   return useQuery({
-    queryKey: ['product', id],
-    queryFn: () => api.getProduct(id),
+    queryKey: ['product', request?.id, request?.type, request?.environment],
+    queryFn: () => api.getProduct(request!.id, request!.type, request!.environment),
+    enabled: !!request?.id,
+    staleTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => failureCount < 1 && [502, 503, 504].includes(statusOf(error) ?? 0),
+  });
+};
+
+export interface LookupRequest {
+  id: string;
+  type: IdType;
+  environment: Environment;
+}
+
+const statusOf = (error: unknown): number | undefined =>
+  (error as { response?: { status?: number }; status?: number } | null)?.response?.status ??
+  (error as { status?: number } | null)?.status;
+
+/**
+ * Packages for one lookup (null = nothing requested yet). Microsoft's links
+ * expire within minutes, so results are treated as stale after one minute
+ * and dropped from memory soon after; the page offers a refresh when they
+ * expire. Lookups are slow upstream, so only a gateway failure (the backend
+ * waking up) is retried, once.
+ */
+export const usePackages = (request: LookupRequest | null) => {
+  return useQuery({
+    queryKey: ['packages', request?.id, request?.type, request?.environment],
+    queryFn: () => api.getPackages(request!.id, request!.type, request!.environment),
+    enabled: !!request?.id,
+    staleTime: 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => failureCount < 1 && [502, 503, 504].includes(statusOf(error) ?? 0),
+  });
+};
+
+export const useAddons = (id: string, enabled: boolean = true, environment?: Environment) => {
+  return useQuery({
+    queryKey: ['addons', id, environment],
+    queryFn: () => api.getAddons(id, environment),
     enabled: enabled && !!id,
     staleTime: 60 * 60 * 1000,
     retry: 2,
   });
 };
 
-export const usePackages = (id: string, type: IdType, environment: Environment, enabled: boolean = false) => {
+/** Identifier conversion for one lookup (null = nothing requested yet). */
+export const useConvert = (request: Omit<LookupRequest, 'environment'> | null) => {
   return useQuery({
-    queryKey: ['packages', id, type, environment],
-    queryFn: () => api.getPackages(id, type, environment),
-    enabled: enabled && !!id,
+    queryKey: ['convert', request?.id, request?.type],
+    queryFn: () => api.convertId(request!.id, request!.type),
+    enabled: !!request?.id,
     staleTime: 60 * 60 * 1000,
-    retry: 2,
-  });
-};
-
-export const useAddons = (id: string, enabled: boolean = true) => {
-  return useQuery({
-    queryKey: ['addons', id],
-    queryFn: () => api.getAddons(id),
-    enabled: enabled && !!id,
-    staleTime: 60 * 60 * 1000,
-    retry: 2,
-  });
-};
-
-export const useConvert = (id: string, type: IdType, enabled: boolean = false) => {
-  return useQuery({
-    queryKey: ['convert', id, type],
-    queryFn: () => api.convertId(id, type),
-    enabled: enabled && !!id,
-    staleTime: 60 * 60 * 1000,
-    retry: 2,
-  });
-};
-
-// Mutation hooks for imperative calls
-export const usePackagesMutation = () => {
-  return useMutation({
-    mutationFn: ({ id, type, environment }: { id: string; type: IdType; environment: Environment }) =>
-      api.getPackages(id, type, environment),
-  });
-};
-
-export const useConvertMutation = () => {
-  return useMutation({
-    mutationFn: ({ id, type }: { id: string; type: IdType }) =>
-      api.convertId(id, type),
-  });
-};
-
-export const useProductMutation = () => {
-  return useMutation({
-    mutationFn: ({ id, type, environment }: { id: string; type?: IdType; environment?: Environment }) =>
-      api.getProduct(id, type, environment),
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => failureCount < 1 && [502, 503, 504].includes(statusOf(error) ?? 0),
   });
 };
 

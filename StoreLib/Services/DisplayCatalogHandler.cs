@@ -3,6 +3,7 @@ using StoreLib.Models;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
@@ -27,8 +28,9 @@ namespace StoreLib.Services
 
         public DisplayCatalogHandler(DCatEndpoint SelectedEndpoint, Locale Locale)
         {
-            //Adds needed headers for MS related requests. See MS_httpClient.cs
-            this._httpClient = new MSHttpClient();
+            // One process-wide client: a new HttpClient per handler meant a new
+            // connection pool (and TLS handshake) for nearly every upstream call.
+            this._httpClient = MSHttpClient.Shared;
 
             this.SelectedEndpoint = SelectedEndpoint;
             this.SelectedLocale = Locale;
@@ -71,6 +73,23 @@ namespace StoreLib.Services
                 throw new InvalidOperationException("WuCategoryId is null or empty.");
             
             string xml = await FE3Handler.SyncUpdatesAsync(wuCategoryId, MSAToken);
+
+            IReadOnlyList<FE3UpdateFile> files = Array.Empty<FE3UpdateFile>();
+            try
+            {
+                files = FE3UpdateParser.Parse(xml);
+            }
+            catch (System.Xml.XmlException ex)
+            {
+                _httpClient.Logger.Log(LogLevel.Warning, ex, "FE3 update metadata could not be parsed; using the legacy package path");
+            }
+            if (files.Count > 0)
+            {
+                return await BuildPackagesAsync(files, MSAToken);
+            }
+
+            // Legacy path: pairs AppxMetadata nodes with file URLs by position.
+            // Only reached when the response has no joinable file metadata.
             IList<string> RevisionIDs;
             IList<string> PackageNames;
             IList<string> UpdateIDs;
@@ -98,12 +117,80 @@ namespace StoreLib.Services
                 package.UpdateId = UpdateIDs[i];
                 if (i < FileSizes.Count) package.SizeInBytes = FileSizes[i];
                 if (i < FileDigests.Count) package.FileDigest = FileDigests[i];
+                package.LinkExpiresUtc = Utilities.PackageHelpers.LinkExpiryUtc(package.PackageUri);
             }
 
             // User Requirement: "USE THAT CHECKING SYSTEM" - Verify Size/Type via HEAD request
             await EnrichPackagesWithHeadRequestsAsync(PackageInstances);
             
             return PackageInstances;
+        }
+
+        /// <summary>
+        /// Resolves a download URL for every parsed file. Sizes, digests and
+        /// file types already come from the update metadata, so no HEAD
+        /// requests are needed. Files whose URL cannot be resolved are kept
+        /// (without a link) so the listing still shows what Microsoft publishes.
+        /// </summary>
+        private async Task<IList<PackageInstance>> BuildPackagesAsync(IReadOnlyList<FE3UpdateFile> files, string MSAToken)
+        {
+            var packages = new PackageInstance[files.Count];
+            using var gate = new System.Threading.SemaphoreSlim(4);
+            var tasks = files.Select(async (file, index) =>
+            {
+                Uri url = null;
+                await gate.WaitAsync();
+                try
+                {
+                    var locations = await FE3Handler.GetFileLocationsAsync(file.UpdateId, file.RevisionNumber, MSAToken);
+                    url = FE3Handler.SelectPackageUrl(locations, file.Digest);
+                }
+                catch (Exception ex)
+                {
+                    _httpClient.Logger.Log(LogLevel.Warning, ex,
+                        "Could not resolve the download URL for {Moniker} ({UpdateId})", file.PackageMoniker, file.UpdateId);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+
+                ApplicabilityBlob blob = null;
+                if (!string.IsNullOrEmpty(file.ApplicabilityBlobJson))
+                {
+                    try { blob = Newtonsoft.Json.JsonConvert.DeserializeObject<ApplicabilityBlob>(file.ApplicabilityBlobJson); }
+                    catch (Newtonsoft.Json.JsonException) { /* optional detail */ }
+                }
+
+                Utilities.PackageHelpers.TryParseMoniker(file.PackageMoniker, out _, out var versionText, out _);
+                Version.TryParse(versionText, out var version);
+
+                packages[index] = new PackageInstance(
+                    file.PackageMoniker,
+                    url,
+                    Utilities.TypeHelpers.StringToPackageType(file.PackageType),
+                    blob,
+                    file.UpdateId,
+                    version,
+                    null,
+                    file.Size,
+                    file.Digest)
+                {
+                    RawPackageType = file.Extension ?? file.PackageType,
+                    RevisionNumber = file.RevisionNumber,
+                    FileExtension = file.Extension,
+                    DigestAlgorithm = file.DigestAlgorithm,
+                    ModifiedUtc = file.ModifiedUtc,
+                    PackageIdentityName = file.PackageIdentityName,
+                    IsFramework = file.IsFramework,
+                    IsBundle = file.IsBundle,
+                    BundledArchitectures = file.BundledArchitectures,
+                    MinWindowsVersion = file.MinWindowsVersion,
+                    LinkExpiresUtc = Utilities.PackageHelpers.LinkExpiryUtc(url),
+                };
+            });
+            await Task.WhenAll(tasks);
+            return packages;
         }
 
         private async Task EnrichPackagesWithHeadRequestsAsync(IList<PackageInstance> packages)
@@ -270,6 +357,37 @@ namespace StoreLib.Services
         }
 
         /// <summary>
+        /// Fetches several products in as few requests as possible using
+        /// DisplayCatalog's bigIds lookup (one request per 20 IDs) instead of
+        /// one request per product. Unknown IDs are simply absent from the result.
+        /// </summary>
+        public async Task<IReadOnlyList<Product>> QueryManyAsync(IEnumerable<string> productIds, System.Threading.CancellationToken cancellationToken = default)
+        {
+            var ids = productIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var products = new List<Product>();
+            if (ids.Count == 0) return products;
+
+            var baseUri = Utilities.TypeHelpers.EnumToUri(SelectedEndpoint).ToString().TrimEnd('/');
+            var chunks = ids.Chunk(20).ToList();
+            var pages = await Task.WhenAll(chunks.Select(async chunk =>
+            {
+                var uri = $"{baseUri}?bigIds={string.Join(",", chunk.Select(Uri.EscapeDataString))}&{SelectedLocale.DCatTrail}";
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                using var response = await _httpClient.SendAsync(request, cancellationToken);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return new List<Product>();
+                response.EnsureSuccessStatusCode();
+                var model = DisplayCatalogModel.FromJson(await response.Content.ReadAsStringAsync(cancellationToken));
+                return model?.Products ?? new List<Product>();
+            }));
+            foreach (var page in pages) products.AddRange(page);
+            return products;
+        }
+
+        /// <summary>
         ///  
         /// </summary>
         /// <param name="Query">The raw search query</param>
@@ -282,39 +400,39 @@ namespace StoreLib.Services
             switch (deviceFamily)
             {
                 case DeviceFamily.Desktop:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Desktop");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Desktop");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.Xbox:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Xbox");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Xbox");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.Universal:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Universal");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Universal");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.Mobile:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Mobile");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Mobile");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.HoloLens:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Holographic");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Holographic");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.IotCore:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Iot");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Iot");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.ServerCore:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Server");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Server");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.Andromeda:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.8828080");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.8828080");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
                 case DeviceFamily.WCOS:
-                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Query}&productFamilyNames=apps,games&platformDependencyName=Windows.Core");
+                    httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, $"{Utilities.TypeHelpers.EnumToSearchUri(SelectedEndpoint)}{Uri.EscapeDataString(Query)}&productFamilyNames=apps,games&platformDependencyName=Windows.Core");
                     httpResponse = await _httpClient.SendAsync(httpRequestMessage, new System.Threading.CancellationToken());
                     break;
             }
@@ -354,61 +472,30 @@ namespace StoreLib.Services
                 return ProductAddons; // Return empty list if no related products
             }
             
-            // Iterate through each related product and fetch its details
-            foreach(dynamic AddonData in relatedProducts)
+            var addonIds = new List<string>();
+            foreach (dynamic AddonData in relatedProducts)
             {
                 try
                 {
-                    // Extract the product ID from the dynamic object
                     string productId = AddonData.RelatedProductId?.ToString();
-                    
-                    if (string.IsNullOrEmpty(productId))
-                    {
-                        continue; // Skip if we can't get a product ID
-                    }
-                    
-                    // Create a new handler to query the addon product
-                    DisplayCatalogHandler addonHandler = new DisplayCatalogHandler(
-                        this.SelectedEndpoint, 
-                        this.SelectedLocale
-                    );
-                    
-                    // Query the addon product details
-                    await addonHandler.QueryDCATAsync(productId, IdentiferType.ProductID);
-                    
-                    if (addonHandler.IsFound && addonHandler.ProductListing != null)
-                    {
-                        // Extract product kind and display name
-                        string productKindStr = addonHandler.ProductListing.Product.ProductKind ?? "Application";
-                        ProductKind productKind = ProductKind.Application;
-                        
-                        // Parse the product kind enum
-                        if (Enum.TryParse(productKindStr, true, out ProductKind parsedKind))
-                        {
-                            productKind = parsedKind;
-                        }
-                        
-                        // Get the display name from localized properties
-                        string displayName = "Unknown";
-                        if (addonHandler.ProductListing.Product.LocalizedProperties != null &&
-                            addonHandler.ProductListing.Product.LocalizedProperties.Count > 0)
-                        {
-                            displayName = addonHandler.ProductListing.Product.LocalizedProperties[0].ProductTitle ?? "Unknown";
-                        }
-                        
-                        // Create and add the addon
-                        Addon addon = new Addon(productId, productKind, displayName);
-                        ProductAddons.Add(addon);
-                    }
+                    if (!string.IsNullOrEmpty(productId)) addonIds.Add(productId);
                 }
-                catch (Exception ex)
+                catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
                 {
-                    // Log error but continue processing other addons
-                    System.Diagnostics.Debug.WriteLine($"Failed to fetch addon: {ex.Message}");
-                    // Don't throw - we want to continue processing other addons
+                    // Entry without a RelatedProductId: nothing to look up.
                 }
             }
-            
+
+            // One batched lookup instead of a request per add-on.
+            foreach (var addon in await QueryManyAsync(addonIds))
+            {
+                var productKind = Enum.TryParse(addon.ProductKind ?? "Application", true, out ProductKind parsedKind)
+                    ? parsedKind
+                    : ProductKind.Application;
+                var displayName = addon.LocalizedProperties?.FirstOrDefault()?.ProductTitle ?? "Unknown";
+                ProductAddons.Add(new Addon(addon.ProductId, productKind, displayName));
+            }
+
             return ProductAddons;
         }
     }

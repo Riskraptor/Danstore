@@ -125,7 +125,6 @@ export type Environment =
   | 'OneP'
   | 'OnePInt';
 
-export type DeviceFamily = 'Desktop' | 'Xbox' | 'Mobile' | 'HoloLens' | 'Team' | 'IoT';
 export type PackageFamily = 'Desktop' | 'Mobile' | 'Xbox' | 'ServerCore' | 'IoTCore' | 'HoloLens' | 'Andromeda' | 'Universal' | 'WCOS';
 
 export interface SearchResult {
@@ -136,14 +135,23 @@ export interface SearchResult {
   thumbnail?: string;
   productKind?: string;
   description?: string;
-  shortDescription?: string;
-  averageRating?: number;
-  ratingCount?: number;
+  packageFamilyName?: string;
+  averageRating?: number | null;
+  /** Count as Microsoft formats it on search cards ("8K") or a plain number. */
+  ratingCount?: string | number | null;
+  price?: number | null;
+  displayPrice?: string | null;
+  categories?: string[];
+  /** Win32 (XP...) Store app: distributed as the publisher's installer, not MSIX. */
+  isWin32?: boolean;
 }
 
 export interface SearchResponse {
   totalResults: number;
   results: SearchResult[];
+  /** Pass back as `cursor` to load the next page (storefront search only). */
+  nextCursor?: string | null;
+  source?: 'storefront' | 'displaycatalog';
 }
 
 export interface ProductImage {
@@ -172,9 +180,23 @@ export interface Product {
   posterImage?: string;
   boxArtImage?: string;
   hasAddons?: boolean;
-  categories?: string[];
-  price?: string;
-  currencyCode?: string;
+  category?: string | null;
+  price?: { amount: number; currency?: string | null } | null;
+  displayPrice?: string | null;
+  architectures?: string[];
+  capabilities?: string[];
+  /** Lowest Windows version the current package supports, e.g. "10.0.19041.0". */
+  minWindowsVersion?: string | null;
+  platform?: string | null;
+  downloadSize?: number | null;
+  installSize?: number | null;
+  /** Full name of the newest published package. */
+  currentPackage?: string | null;
+  lastUpdated?: string | null;
+  websiteUrl?: string | null;
+  supportUrl?: string | null;
+  privacyUrl?: string | null;
+  isWin32?: boolean;
   // Extended Details
   lastModified?: string;
   productType?: string;
@@ -195,8 +217,11 @@ export interface Product {
 }
 
 export interface Package {
+  /** Package identity name, e.g. "Microsoft.VCLibs.140.00.UWPDesktop". */
   name: string;
+  /** What the file should be saved as (the CDN serves it under a GUID). */
   fileName?: string;
+  /** File type: "appx", "msixbundle", ... or an installer type for Win32 apps. */
   type: string;
   version?: string;
   architecture?: string;
@@ -205,17 +230,42 @@ export interface Package {
   /** Windows Update resource identifier, returned alongside updateId. */
   resourceId?: string;
   size?: number;
-  /**
-   * File digest as published by Microsoft's update service. The service does
-   * not return which hash algorithm produced it, so the UI must not label it
-   * as SHA-256 (or any specific algorithm).
-   */
+  /** File digest as published by Microsoft (base64 for Windows Update files). */
   digest?: string;
+  /** Algorithm of the digest as reported by Microsoft ("SHA1", "SHA256"); absent when unreported. */
+  digestAlgorithm?: string | null;
+  /** The digest as lower-case hex: the form Get-FileHash prints. */
+  digestHex?: string | null;
+  revisionNumber?: string | null;
+  /** When Microsoft last modified the file (ISO). */
+  modified?: string | null;
+  /** Framework dependency (VCLibs, UI.Xaml, .NET Native ...). */
+  isFramework?: boolean;
+  isBundle?: boolean;
+  /** Architectures of the packages inside a bundle. */
+  bundledArchitectures?: string[];
+  minWindowsVersion?: string | null;
+  /** When this signed link stops working (ISO). */
+  expiresAt?: string | null;
+  // Win32 installers only
+  installerType?: string | null;
+  scope?: string | null;
+  locale?: string | null;
+  silentSwitch?: string | null;
 }
 
 export interface PackagesResponse {
   productId: string;
-  name?: string; // Product name if available
+  name?: string;
+  packageFamilyName?: string | null;
+  /** Identity name of the app itself, to tell it apart from its dependencies. */
+  mainPackageName?: string | null;
+  logoImage?: string | null;
+  /** "windowsupdate" for MSIX packages, "storefront" for Win32 installers. */
+  source?: 'windowsupdate' | 'storefront';
+  generatedAt?: string;
+  /** Earliest expiry among the signed links (ISO); null when they don't expire. */
+  linksExpireAt?: string | null;
   totalPackages: number;
   packages: Package[];
 }
@@ -236,12 +286,13 @@ export interface AddonsResponse {
 
 export interface ConvertResponse {
   productId: string;
-  packageFamilyName?: string;
+  packageFamilyName?: string | null;
   title?: string;
   productKind?: string;
   contentId?: string;
   alternateIds?: { type: string; value: string }[];
-  wuCategoryId?: string;
+  wuCategoryId?: string | null;
+  isWin32?: boolean;
 }
 
 // ----- Donations (Ko-fi) -----
@@ -329,10 +380,11 @@ export interface DonationSupportersResponse {
 export const searchProducts = async (
   query: string,
   environment?: Environment,
-  packageFamily?: PackageFamily
+  packageFamily?: PackageFamily,
+  cursor?: string | null
 ): Promise<SearchResponse> => {
   const { data } = await api.get('/search', {
-    params: { query, environment, packageFamily }
+    params: { query, environment, packageFamily, cursor: cursor || undefined }
   });
   return data;
 };
@@ -368,9 +420,9 @@ export const getPackages = async (
 /**
  * Get addons/DLCs for a product
  */
-export const getAddons = async (id: string): Promise<AddonsResponse> => {
+export const getAddons = async (id: string, environment?: Environment): Promise<AddonsResponse> => {
   const { data } = await api.get('/addons', {
-    params: { id }
+    params: { id, environment }
   });
   return data;
 };
@@ -413,10 +465,10 @@ export const getDonationSupporters = async (
 // ============================================
 
 export const ID_TYPES: { id: IdType; label: string; placeholder: string }[] = [
-  { id: 'url', label: 'URL (link)', placeholder: 'https://www.microsoft.com/store/apps/9wzdncrfj3tj' },
-  { id: 'ProductId', label: 'Product ID', placeholder: '9wzdncrfj3tj' },
-  { id: 'PackageFamilyName', label: 'Package Family Name', placeholder: 'Microsoft.Netflix_8wekyb3d8bbwe' },
-  { id: 'ContentId', label: 'Content ID', placeholder: 'a]b]c]d' },
+  { id: 'url', label: 'URL (link)', placeholder: 'https://apps.microsoft.com/detail/9N0DX20HK701' },
+  { id: 'ProductId', label: 'Product ID or Store link', placeholder: '9N0DX20HK701 or a Store link' },
+  { id: 'PackageFamilyName', label: 'Package Family Name', placeholder: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe' },
+  { id: 'ContentId', label: 'Content ID', placeholder: '12345678-1234-1234-1234-123456789012' },
   { id: 'XboxTitleId', label: 'Xbox Title ID', placeholder: '1234567890' },
   { id: 'LegacyXboxProductId', label: 'Legacy Xbox Product ID', placeholder: '12345678-1234-1234-1234-123456789012' },
   { id: 'LegacyWindowsStoreProductId', label: 'Legacy Windows Store Product ID', placeholder: '12345678-1234-1234-1234-123456789012' },
@@ -433,15 +485,6 @@ export const ENVIRONMENTS: { id: Environment; label: string; description: string
   { id: 'OnePInt', label: 'One P Int', description: 'First Party Integration' },
 ];
 
-export const DEVICE_FAMILIES: { id: DeviceFamily; label: string; icon: string }[] = [
-  { id: 'Desktop', label: 'Desktop', icon: 'Monitor' },
-  { id: 'Xbox', label: 'Xbox', icon: 'Gamepad2' },
-  { id: 'Mobile', label: 'Mobile', icon: 'Smartphone' },
-  { id: 'HoloLens', label: 'HoloLens', icon: 'Glasses' },
-  { id: 'Team', label: 'Team', icon: 'Users' },
-  { id: 'IoT', label: 'IoT', icon: 'Cpu' },
-];
-
 export const PACKAGE_FAMILIES: { id: PackageFamily; label: string }[] = [
   { id: 'Desktop', label: 'Desktop' },
   { id: 'Mobile', label: 'Mobile' },
@@ -452,69 +495,4 @@ export const PACKAGE_FAMILIES: { id: PackageFamily; label: string }[] = [
   { id: 'Andromeda', label: 'Andromeda' },
   { id: 'Universal', label: 'Universal' },
   { id: 'WCOS', label: 'WCOS' },
-];
-
-// ============================================
-// POWER UPGRADE: Multi-Market Support
-// ============================================
-
-export type Market =
-  | 'US' | 'GB' | 'CA' | 'AU' | 'NZ'  // English-speaking
-  | 'DE' | 'AT' | 'CH'                 // German-speaking
-  | 'FR' | 'BE'                        // French-speaking
-  | 'ES' | 'MX' | 'AR'                 // Spanish-speaking
-  | 'IT' | 'PT' | 'BR'                 // Romance languages
-  | 'NL' | 'PL' | 'RU' | 'TR'          // Other European
-  | 'JP' | 'KR' | 'CN' | 'TW' | 'HK'   // Asian markets
-  | 'IN' | 'ID' | 'TH' | 'SG' | 'MY'   // South/Southeast Asian
-  | 'SA' | 'AE' | 'IL';                // Middle East
-
-export type Language =
-  | 'en' | 'de' | 'fr' | 'es' | 'it' | 'pt'
-  | 'nl' | 'pl' | 'ru' | 'tr'
-  | 'ja' | 'ko' | 'zh' | 'ar' | 'he'
-  | 'hi' | 'th' | 'id' | 'ms';
-
-export const MARKETS: { id: Market; label: string; flag: string }[] = [
-  { id: 'US', label: 'United States', flag: '🇺🇸' },
-  { id: 'GB', label: 'United Kingdom', flag: '🇬🇧' },
-  { id: 'CA', label: 'Canada', flag: '🇨🇦' },
-  { id: 'AU', label: 'Australia', flag: '🇦🇺' },
-  { id: 'DE', label: 'Germany', flag: '🇩🇪' },
-  { id: 'FR', label: 'France', flag: '🇫🇷' },
-  { id: 'ES', label: 'Spain', flag: '🇪🇸' },
-  { id: 'IT', label: 'Italy', flag: '🇮🇹' },
-  { id: 'NL', label: 'Netherlands', flag: '🇳🇱' },
-  { id: 'JP', label: 'Japan', flag: '🇯🇵' },
-  { id: 'KR', label: 'South Korea', flag: '🇰🇷' },
-  { id: 'CN', label: 'China', flag: '🇨🇳' },
-  { id: 'TW', label: 'Taiwan', flag: '🇹🇼' },
-  { id: 'BR', label: 'Brazil', flag: '🇧🇷' },
-  { id: 'MX', label: 'Mexico', flag: '🇲🇽' },
-  { id: 'IN', label: 'India', flag: '🇮🇳' },
-  { id: 'RU', label: 'Russia', flag: '🇷🇺' },
-  { id: 'PL', label: 'Poland', flag: '🇵🇱' },
-  { id: 'TR', label: 'Turkey', flag: '🇹🇷' },
-  { id: 'SA', label: 'Saudi Arabia', flag: '🇸🇦' },
-  { id: 'AE', label: 'UAE', flag: '🇦🇪' },
-  { id: 'SG', label: 'Singapore', flag: '🇸🇬' },
-];
-
-export const LANGUAGES: { id: Language; label: string }[] = [
-  { id: 'en', label: 'English' },
-  { id: 'de', label: 'Deutsch' },
-  { id: 'fr', label: 'Français' },
-  { id: 'es', label: 'Español' },
-  { id: 'it', label: 'Italiano' },
-  { id: 'pt', label: 'Português' },
-  { id: 'nl', label: 'Nederlands' },
-  { id: 'pl', label: 'Polski' },
-  { id: 'ru', label: 'Русский' },
-  { id: 'tr', label: 'Türkçe' },
-  { id: 'ja', label: '日本語' },
-  { id: 'ko', label: '한국어' },
-  { id: 'zh', label: '中文' },
-  { id: 'ar', label: 'العربية' },
-  { id: 'hi', label: 'हिन्दी' },
-  { id: 'th', label: 'ไทย' },
 ];

@@ -18,7 +18,8 @@ namespace StoreLib.Services
 {
     public static class FE3Handler
     {
-        private static readonly MSHttpClient _httpClient = new MSHttpClient();
+        // Shared so FE3 calls reuse connections and log through the host logger.
+        private static MSHttpClient _httpClient => MSHttpClient.Shared;
 
         /// <summary>
         /// Reads an FE3 response body, throwing a descriptive HttpRequestException
@@ -36,7 +37,18 @@ namespace StoreLib.Services
             return body;
         }
 
-        private static readonly String _msaToken = "<Device>dAA9AEUAdwBBAHcAQQBzAE4AMwBCAEEAQQBVADEAYgB5AHMAZQBtAGIAZQBEAFYAQwArADMAZgBtADcAbwBXAHkASAA3AGIAbgBnAEcAWQBtAEEAQQBMAGoAbQBqAFYAVQB2AFEAYwA0AEsAVwBFAC8AYwBDAEwANQBYAGUANABnAHYAWABkAGkAegBHAGwAZABjADEAZAAvAFcAeQAvAHgASgBQAG4AVwBRAGUAYwBtAHYAbwBjAGkAZwA5AGoAZABwAE4AawBIAG0AYQBzAHAAVABKAEwARAArAFAAYwBBAFgAbQAvAFQAcAA3AEgAagBzAEYANAA0AEgAdABsAC8AMQBtAHUAcgAwAFMAdQBtAG8AMABZAGEAdgBqAFIANwArADQAcABoAC8AcwA4ADEANgBFAFkANQBNAFIAbQBnAFIAQwA2ADMAQwBSAEoAQQBVAHYAZgBzADQAaQB2AHgAYwB5AEwAbAA2AHoAOABlAHgAMABrAFgAOQBPAHcAYQB0ADEAdQBwAFMAOAAxAEgANgA4AEEASABzAEoAegBnAFQAQQBMAG8AbgBBADIAWQBBAEEAQQBpAGcANQBJADMAUQAvAFYASABLAHcANABBAEIAcQA5AFMAcQBhADEAQgA4AGsAVQAxAGEAbwBLAEEAdQA0AHYAbABWAG4AdwBWADMAUQB6AHMATgBtAEQAaQBqAGgANQBkAEcAcgBpADgAQQBlAEUARQBWAEcAbQBXAGgASQBCAE0AUAAyAEQAVwA0ADMAZABWAGkARABUAHoAVQB0AHQARQBMAEgAaABSAGYAcgBhAGIAWgBsAHQAQQBUAEUATABmAHMARQBGAFUAYQBRAFMASgB4ADUAeQBRADgAagBaAEUAZQAyAHgANABCADMAMQB2AEIAMgBqAC8AUgBLAGEAWQAvAHEAeQB0AHoANwBUAHYAdAB3AHQAagBzADYAUQBYAEIAZQA4AHMAZwBJAG8AOQBiADUAQQBCADcAOAAxAHMANgAvAGQAUwBFAHgATgBEAEQAYQBRAHoAQQBYAFAAWABCAFkAdQBYAFEARQBzAE8AegA4AHQAcgBpAGUATQBiAEIAZQBUAFkAOQBiAG8AQgBOAE8AaQBVADcATgBSAEYAOQAzAG8AVgArAFYAQQBiAGgAcAAwAHAAUgBQAFMAZQBmAEcARwBPAHEAdwBTAGcANwA3AHMAaAA5AEoASABNAHAARABNAFMAbgBrAHEAcgAyAGYARgBpAEMAUABrAHcAVgBvAHgANgBuAG4AeABGAEQAbwBXAC8AYQAxAHQAYQBaAHcAegB5AGwATABMADEAMgB3AHUAYgBtADUAdQBtAHAAcQB5AFcAYwBLAFIAagB5AGgAMgBKAFQARgBKAFcANQBnAFgARQBJADUAcAA4ADAARwB1ADIAbgB4AEwAUgBOAHcAaQB3AHIANwBXAE0AUgBBAFYASwBGAFcATQBlAFIAegBsADkAVQBxAGcALwBwAFgALwB2AGUATAB3AFMAawAyAFMAUwBIAGYAYQBLADYAagBhAG8AWQB1AG4AUgBHAHIAOABtAGIARQBvAEgAbABGADYASgBDAGEAYQBUAEIAWABCAGMAdgB1AGUAQwBKAG8AOQA4AGgAUgBBAHIARwB3ADQAKwBQAEgAZQBUAGIATgBTAEUAWABYAHoAdgBaADYAdQBXADUARQBBAGYAZABaAG0AUwA4ADgAVgBKAGMAWgBhAEYASwA3AHgAeABnADAAdwBvAG4ANwBoADAAeABDADYAWgBCADAAYwBZAGoATAByAC8ARwBlAE8AegA5AEcANABRAFUASAA5AEUAawB5ADAAZAB5AEYALwByAGUAVQAxAEkAeQBpAGEAcABwAGgATwBQADgAUwAyAHQANABCAHIAUABaAFgAVAB2AEMAMABQADcAegBPACsAZgBHAGsAeABWAG0AKwBVAGYAWgBiAFEANQA1AHMAdwBFAD0AJgBwAD0A</Device>";
+        // StoreLib's public device token, used unless STORELIB_MSA_TOKEN supplies
+        // another (with or without the surrounding <Device> element).
+        private const string DefaultMsaToken = "<Device>dAA9AEUAdwBBAHcAQQBzAE4AMwBCAEEAQQBVADEAYgB5AHMAZQBtAGIAZQBEAFYAQwArADMAZgBtADcAbwBXAHkASAA3AGIAbgBnAEcAWQBtAEEAQQBMAGoAbQBqAFYAVQB2AFEAYwA0AEsAVwBFAC8AYwBDAEwANQBYAGUANABnAHYAWABkAGkAegBHAGwAZABjADEAZAAvAFcAeQAvAHgASgBQAG4AVwBRAGUAYwBtAHYAbwBjAGkAZwA5AGoAZABwAE4AawBIAG0AYQBzAHAAVABKAEwARAArAFAAYwBBAFgAbQAvAFQAcAA3AEgAagBzAEYANAA0AEgAdABsAC8AMQBtAHUAcgAwAFMAdQBtAG8AMABZAGEAdgBqAFIANwArADQAcABoAC8AcwA4ADEANgBFAFkANQBNAFIAbQBnAFIAQwA2ADMAQwBSAEoAQQBVAHYAZgBzADQAaQB2AHgAYwB5AEwAbAA2AHoAOABlAHgAMABrAFgAOQBPAHcAYQB0ADEAdQBwAFMAOAAxAEgANgA4AEEASABzAEoAegBnAFQAQQBMAG8AbgBBADIAWQBBAEEAQQBpAGcANQBJADMAUQAvAFYASABLAHcANABBAEIAcQA5AFMAcQBhADEAQgA4AGsAVQAxAGEAbwBLAEEAdQA0AHYAbABWAG4AdwBWADMAUQB6AHMATgBtAEQAaQBqAGgANQBkAEcAcgBpADgAQQBlAEUARQBWAEcAbQBXAGgASQBCAE0AUAAyAEQAVwA0ADMAZABWAGkARABUAHoAVQB0AHQARQBMAEgAaABSAGYAcgBhAGIAWgBsAHQAQQBUAEUATABmAHMARQBGAFUAYQBRAFMASgB4ADUAeQBRADgAagBaAEUAZQAyAHgANABCADMAMQB2AEIAMgBqAC8AUgBLAGEAWQAvAHEAeQB0AHoANwBUAHYAdAB3AHQAagBzADYAUQBYAEIAZQA4AHMAZwBJAG8AOQBiADUAQQBCADcAOAAxAHMANgAvAGQAUwBFAHgATgBEAEQAYQBRAHoAQQBYAFAAWABCAFkAdQBYAFEARQBzAE8AegA4AHQAcgBpAGUATQBiAEIAZQBUAFkAOQBiAG8AQgBOAE8AaQBVADcATgBSAEYAOQAzAG8AVgArAFYAQQBiAGgAcAAwAHAAUgBQAFMAZQBmAEcARwBPAHEAdwBTAGcANwA3AHMAaAA5AEoASABNAHAARABNAFMAbgBrAHEAcgAyAGYARgBpAEMAUABrAHcAVgBvAHgANgBuAG4AeABGAEQAbwBXAC8AYQAxAHQAYQBaAHcAegB5AGwATABMADEAMgB3AHUAYgBtADUAdQBtAHAAcQB5AFcAYwBLAFIAagB5AGgAMgBKAFQARgBKAFcANQBnAFgARQBJADUAcAA4ADAARwB1ADIAbgB4AEwAUgBOAHcAaQB3AHIANwBXAE0AUgBBAFYASwBGAFcATQBlAFIAegBsADkAVQBxAGcALwBwAFgALwB2AGUATAB3AFMAawAyAFMAUwBIAGYAYQBLADYAagBhAG8AWQB1AG4AUgBHAHIAOABtAGIARQBvAEgAbABGADYASgBDAGEAYQBUAEIAWABCAGMAdgB1AGUAQwBKAG8AOQA4AGgAUgBBAHIARwB3ADQAKwBQAEgAZQBUAGIATgBTAEUAWABYAHoAdgBaADYAdQBXADUARQBBAGYAZABaAG0AUwA4ADgAVgBKAGMAWgBhAEYASwA3AHgAeABnADAAdwBvAG4ANwBoADAAeABDADYAWgBCADAAYwBZAGoATAByAC8ARwBlAE8AegA5AEcANABRAFUASAA5AEUAawB5ADAAZAB5AEYALwByAGUAVQAxAEkAeQBpAGEAcABwAGgATwBQADgAUwAyAHQANABCAHIAUABaAFgAVAB2AEMAMABQADcAegBPACsAZgBHAGsAeABWAG0AKwBVAGYAWgBiAFEANQA1AHMAdwBFAD0AJgBwAD0A</Device>";
+
+        private static readonly String _msaToken = LoadMsaToken();
+
+        private static string LoadMsaToken()
+        {
+            var configured = Environment.GetEnvironmentVariable("STORELIB_MSA_TOKEN")?.Trim();
+            if (string.IsNullOrEmpty(configured)) return DefaultMsaToken;
+            return configured.StartsWith("<Device>", StringComparison.Ordinal) ? configured : $"<Device>{configured}</Device>";
+        }
 
         /// <summary>
         /// Returns raw xml containing various (Revision, Update, Package) IDs and info.
@@ -254,6 +266,24 @@ namespace StoreLib.Services
         private static async Task<List<Uri>> GetFileUrlsForUpdateAsync(string updateId, string revisionId, string MSAToken)
         {
             var uris = new List<Uri>();
+            foreach (var location in await GetFileLocationsAsync(updateId, revisionId, MSAToken))
+            {
+                if (!IsBlockMapUrl(location.Url)) uris.Add(location.Url);
+            }
+            return uris;
+        }
+
+        /// <summary>A file URL returned for an update, with the digest of the file it serves.</summary>
+        public readonly record struct FileLocation(Uri Url, string Digest);
+
+        /// <summary>
+        /// Requests the download locations for one update. The service answers
+        /// with the package and its blockmap; each location carries the digest
+        /// of its file, which is how the caller picks the package.
+        /// </summary>
+        public static async Task<IReadOnlyList<FileLocation>> GetFileLocationsAsync(string updateId, string revisionId, string MSAToken = null)
+        {
+            var locations = new List<FileLocation>();
             HttpContent httpContent = new StringContent(String.Format(GetResourceTextFile("FE3FileUrl.xml"), updateId, revisionId, MSAToken ?? _msaToken), Encoding.UTF8, "application/soap+xml");//Loading the request xml from a file to keep things nice and tidy.
             HttpRequestMessage httpRequest = new HttpRequestMessage();
             httpRequest.RequestUri = Endpoints.FE3CRDeliverySecured;
@@ -262,21 +292,46 @@ namespace StoreLib.Services
             HttpResponseMessage httpResponse = await _httpClient.SendAsync(httpRequest, new System.Threading.CancellationToken());
             XmlDocument doc = new XmlDocument();
             doc.LoadXml(await ReadFE3ResponseAsync(httpResponse));
-            XmlNodeList XmlUrls = doc.GetElementsByTagName("FileLocation");
-            foreach (XmlNode node in XmlUrls)
+            foreach (XmlNode node in doc.GetElementsByTagName("FileLocation"))
             {
+                string url = null, digest = null;
                 foreach (XmlNode child in node.ChildNodes)
                 {
-                    if (child.Name == "Url")
-                    {
-                        if (child.InnerText.Length != 99)//We need to make sure we grab the package url and not the blockmap. The blockmap will always be 99 in length. A cheap hack but it works.
-                        {
-                            uris.Add(new Uri(child.InnerText));
-                        }
-                    }
+                    if (child.LocalName == "Url") url = child.InnerText?.Trim();
+                    else if (child.LocalName == "FileDigest") digest = child.InnerText?.Trim();
+                }
+                if (!string.IsNullOrEmpty(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                {
+                    locations.Add(new FileLocation(uri, digest));
                 }
             }
-            return uris;
+            return locations;
+        }
+
+        // The blockmap's URL is the bare file path (always 99 characters); the
+        // package's URL carries signed query parameters.
+        private static bool IsBlockMapUrl(Uri url) => url.OriginalString.Length == 99;
+
+        /// <summary>
+        /// Picks the package URL out of an update's locations: the one whose
+        /// digest matches the file metadata, otherwise the first that isn't
+        /// the blockmap.
+        /// </summary>
+        public static Uri SelectPackageUrl(IReadOnlyList<FileLocation> locations, string expectedDigest)
+        {
+            if (locations == null || locations.Count == 0) return null;
+            if (!string.IsNullOrEmpty(expectedDigest))
+            {
+                foreach (var location in locations)
+                {
+                    if (string.Equals(location.Digest, expectedDigest, StringComparison.Ordinal)) return location.Url;
+                }
+            }
+            foreach (var location in locations)
+            {
+                if (!IsBlockMapUrl(location.Url)) return location.Url;
+            }
+            return null;
         }
 
         /// <summary>

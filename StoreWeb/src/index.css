@@ -296,6 +296,16 @@
   }
 }
 
+/* Honour reduced motion on every screen size (it used to apply to phones only). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Mobile-specific styles */
 @media (max-width: 767px) {
   /* Adjust container padding on mobile */
@@ -318,17 +328,10 @@
     @apply -mx-3 px-3;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
-    }
-  }
-  
-  /* Ensure touch targets for interactive elements */
-  button,
+  /* Ensure touch targets for interactive elements. Checkboxes and switches
+     are <button>s too, but stretching them to 44px squares distorts them;
+     their labels provide the larger hit area instead. */
+  button:not([role="checkbox"]):not([role="switch"]),
   [role="button"],
   .touchable {
     @apply min-h-[44px] min-w-[44px];

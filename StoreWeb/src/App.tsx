@@ -31,11 +31,12 @@ import Donate from "./pages/Donate";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: (failureCount, error: any) => {
+      retry: (failureCount, error) => {
         // Never retry a rate-limited request: the window is server-side, so
         // retrying only produces more rejections. Covers both the server's 429
         // and the request blocked locally while the window is still open.
-        if (error?.response?.status === 429 || error?.status === 429) return false;
+        const e = error as { response?: { status?: number }; status?: number } | null;
+        if (e?.response?.status === 429 || e?.status === 429) return false;
         return failureCount < 3;
       },
       refetchOnWindowFocus: false, // Prevent refetching when user switches tabs (good for rate limits)

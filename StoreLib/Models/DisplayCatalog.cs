@@ -775,10 +775,10 @@ namespace StoreLib.Models
         public bool IsPiRequired { get; set; }
 
         [JsonProperty("ListPrice")]
-        public long ListPrice { get; set; }
+        public decimal ListPrice { get; set; }
 
         [JsonProperty("MSRP")]
-        public long Msrp { get; set; }
+        public decimal Msrp { get; set; }
 
         [JsonProperty("TaxType")]
         public string TaxType { get; set; }

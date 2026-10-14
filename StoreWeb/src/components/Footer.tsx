@@ -6,7 +6,7 @@ import { SITE } from '@/lib/site';
 const toolLinks = [
   { label: 'Search apps', to: '/' },
   { label: 'Package lookup', to: '/packages' },
-  { label: 'Product query', to: '/query' },
+  { label: 'App details', to: '/query' },
   { label: 'ID converter', to: '/convert' },
 ];
 

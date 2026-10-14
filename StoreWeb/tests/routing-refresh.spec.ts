@@ -13,7 +13,7 @@ test.describe('Routing refresh and URL state', () => {
         await expect(page.getByRole('heading', { level: 1, name: /Package lookup/i })).toBeVisible();
 
         await page.goto('/query');
-        await expect(page.getByRole('heading', { level: 1, name: /Product query/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /App details/i })).toBeVisible();
 
         await page.goto('/donation');
         await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
@@ -25,12 +25,12 @@ test.describe('Routing refresh and URL state', () => {
 
     test('search state is URL-driven', async ({ page }) => {
         await page.goto('/');
-        const searchInput = page.getByPlaceholder(/search for apps/i);
+        const searchInput = page.getByPlaceholder(/search apps/i);
         await searchInput.fill('Netflix');
         await page.waitForTimeout(500);
         await expect(page).toHaveURL(/\/\?q=Netflix/);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await expect(page.getByPlaceholder(/search for apps/i)).toHaveValue('Netflix');
+        await expect(page.getByPlaceholder(/search apps/i)).toHaveValue('Netflix');
     });
 });
