@@ -105,7 +105,7 @@ export const useKeyboardShortcuts = (
 export const SHORTCUT_DESCRIPTIONS = [
     { keys: ['Ctrl', 'K'], description: 'Open command palette' },
     { keys: ['Ctrl', 'P'], description: 'Go to Packages' },
-    { keys: ['Ctrl', 'Q'], description: 'Go to Query' },
+    { keys: ['Ctrl', 'Q'], description: 'Go to App details' },
     { keys: ['/'], description: 'Focus search' },
     { keys: ['Esc'], description: 'Unfocus / Close' },
 ];

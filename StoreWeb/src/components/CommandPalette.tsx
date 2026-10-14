@@ -1,183 +1,223 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Command } from 'cmdk';
 import { useNavigate } from 'react-router-dom';
 import {
-    Search,
-    Package,
-    FileText,
-    RefreshCw,
-    Layers,
-    Download,
-    Moon,
-    Sun,
-    Settings,
-    Keyboard,
-    X
+  ArrowLeftRight,
+  BookOpen,
+  FileQuestion,
+  Heart,
+  Keyboard,
+  Monitor,
+  Moon,
+  Package,
+  Search,
+  Sun,
+  Zap,
 } from 'lucide-react';
 import { setCommandPaletteCallback, SHORTCUT_DESCRIPTIONS } from '@/hooks/useKeyboardShortcuts';
+import { useTheme } from '@/contexts/ThemeContext';
+import { useDonation } from '@/contexts/DonationContext';
+import { findProductId } from '@/lib/storeIds';
 
 interface CommandPaletteProps {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
+const itemClass =
+  'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-foreground aria-selected:bg-muted data-[disabled=true]:opacity-50';
+const groupClass =
+  'mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground';
+
+const Kbd = ({ children }: { children: React.ReactNode }) => (
+  <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{children}</kbd>
+);
+
+/**
+ * Ctrl+K palette. Built on cmdk's dialog (Radix underneath), so focus is
+ * trapped while open, Escape closes it and screen readers announce it.
+ * Typing or pasting a Store link offers to open that app directly.
+ */
 const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
-    const navigate = useNavigate();
-    const [search, setSearch] = useState('');
-    const [showShortcuts, setShowShortcuts] = useState(false);
+  const navigate = useNavigate();
+  const { setTheme } = useTheme();
+  const { openDonation } = useDonation();
+  const [search, setSearch] = useState('');
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
-    // Register this as the command palette opener
-    useEffect(() => {
-        setCommandPaletteCallback(() => onOpenChange(true));
-        return () => setCommandPaletteCallback(() => { });
-    }, [onOpenChange]);
+  useEffect(() => {
+    setCommandPaletteCallback(() => onOpenChange(true));
+    return () => setCommandPaletteCallback(() => {});
+  }, [onOpenChange]);
 
-    const runCommand = (command: () => void) => {
-        onOpenChange(false);
-        command();
-    };
+  useEffect(() => {
+    if (!open) {
+      setSearch('');
+      setShowShortcuts(false);
+    }
+  }, [open]);
 
-    const commands = [
-        {
-            group: 'Navigation',
-            items: [
-                { icon: Search, label: 'Search', shortcut: '/', action: () => navigate('/') },
-                { icon: Package, label: 'Packages', shortcut: 'Ctrl+P', action: () => navigate('/packages') },
-                { icon: FileText, label: 'Query', shortcut: 'Ctrl+Q', action: () => navigate('/query') },
-                { icon: RefreshCw, label: 'Convert', shortcut: 'Ctrl+C', action: () => navigate('/convert') },
-            ]
-        },
-        {
-            group: 'Actions',
-            items: [
-                {
-                    icon: Download,
-                    label: 'Export History',
-                    action: () => {
-                        const history = localStorage.getItem('danstore_history');
-                        const session = sessionStorage.getItem('danstore_session');
-                        const data = { history: JSON.parse(history || '[]'), session: JSON.parse(session || '{}'), exportedAt: new Date().toISOString() };
-                        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `danstore-backup-${new Date().toISOString().split('T')[0]}.json`;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                    }
-                },
-                {
-                    icon: Keyboard,
-                    label: 'Keyboard Shortcuts',
-                    action: () => setShowShortcuts(true)
-                },
-            ]
-        }
-    ];
+  const run = (action: () => void) => {
+    onOpenChange(false);
+    action();
+  };
 
-    if (!open) return null;
+  const productId = findProductId(search);
+  const text = search.trim();
 
-    return (
-        <div className="fixed inset-0 z-50">
-            {/* Backdrop */}
-            <div
-                className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-                onClick={() => onOpenChange(false)}
-            />
-
-            {/* Command Dialog */}
-            <div className="absolute left-1/2 top-[20%] -translate-x-1/2 w-full max-w-lg">
-                <Command className="rounded-xl border border-border bg-popover shadow-2xl overflow-hidden animate-scale-in">
-                    <div className="flex items-center border-b border-border px-3">
-                        <Search className="h-4 w-4 text-muted-foreground mr-2" />
-                        <Command.Input
-                            placeholder="Type a command or search..."
-                            value={search}
-                            onValueChange={setSearch}
-                            className="flex h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                        />
-                        <button
-                            onClick={() => onOpenChange(false)}
-                            className="p-1.5 rounded-md hover:bg-muted transition-colors"
-                        >
-                            <X className="h-4 w-4 text-muted-foreground" />
-                        </button>
-                    </div>
-
-                    <Command.List className="max-h-80 overflow-y-auto p-2">
-                        <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
-                            No results found.
-                        </Command.Empty>
-
-                        {commands.map((group) => (
-                            <Command.Group key={group.group} heading={group.group} className="mb-2">
-                                <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                                    {group.group}
-                                </div>
-                                {group.items.map((item) => (
-                                    <Command.Item
-                                        key={item.label}
-                                        value={item.label}
-                                        onSelect={() => runCommand(item.action)}
-                                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm hover:bg-muted transition-colors aria-selected:bg-muted"
-                                    >
-                                        <item.icon className="h-4 w-4 text-muted-foreground" />
-                                        <span className="flex-1">{item.label}</span>
-                                        {item.shortcut && (
-                                            <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                                                {item.shortcut}
-                                            </span>
-                                        )}
-                                    </Command.Item>
-                                ))}
-                            </Command.Group>
-                        ))}
-                    </Command.List>
-
-                    <div className="border-t border-border px-3 py-2 flex items-center justify-between text-xs text-muted-foreground">
-                        <span>Press <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">Esc</kbd> to close</span>
-                        <span className="flex items-center gap-1">
-                            <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">↑↓</kbd> to navigate
-                            <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">↵</kbd> to select
-                        </span>
-                    </div>
-                </Command>
-
-                {/* Shortcuts Help Modal */}
-                {showShortcuts && (
-                    <div className="fixed inset-0 z-[60] flex items-center justify-center">
-                        <div className="absolute inset-0 bg-black/50" onClick={() => setShowShortcuts(false)} />
-                        <div className="relative bg-popover rounded-xl border border-border p-6 w-full max-w-md shadow-2xl animate-scale-in">
-                            <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                                <Keyboard className="h-5 w-5 text-primary" />
-                                Keyboard Shortcuts
-                            </h3>
-                            <div className="space-y-3">
-                                {SHORTCUT_DESCRIPTIONS.map((shortcut, idx) => (
-                                    <div key={idx} className="flex items-center justify-between">
-                                        <span className="text-sm text-muted-foreground">{shortcut.description}</span>
-                                        <div className="flex gap-1">
-                                            {shortcut.keys.map((key, i) => (
-                                                <kbd key={i} className="px-2 py-1 rounded bg-muted text-xs font-mono">
-                                                    {key}
-                                                </kbd>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                            <button
-                                onClick={() => setShowShortcuts(false)}
-                                className="mt-4 w-full py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
-                            >
-                                Got it!
-                            </button>
-                        </div>
-                    </div>
-                )}
-            </div>
+  return (
+    <Command.Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      label="Command palette"
+      overlayClassName="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
+      contentClassName="fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover shadow-2xl animate-scale-in"
+    >
+      {showShortcuts ? (
+        <div className="p-5">
+          <h2 className="mb-4 flex items-center gap-2 text-base font-semibold">
+            <Keyboard className="h-5 w-5 text-primary" aria-hidden="true" />
+            Keyboard shortcuts
+          </h2>
+          <dl className="space-y-3">
+            {SHORTCUT_DESCRIPTIONS.map((shortcut) => (
+              <div key={shortcut.description} className="flex items-center justify-between">
+                <dt className="text-sm text-muted-foreground">{shortcut.description}</dt>
+                <dd className="flex gap-1">
+                  {shortcut.keys.map((key) => (
+                    <Kbd key={key}>{key}</Kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <button
+            type="button"
+            onClick={() => setShowShortcuts(false)}
+            className="mt-5 w-full rounded-lg bg-primary py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Back
+          </button>
         </div>
-    );
+      ) : (
+        <>
+          <div className="flex items-center border-b border-border px-3">
+            <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Command.Input
+              placeholder="Type a command, or paste a Store link…"
+              value={search}
+              onValueChange={setSearch}
+              className="flex h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+
+          <Command.List className="max-h-[min(60vh,22rem)] overflow-y-auto p-2">
+            <Command.Empty className="py-6 text-center text-sm text-muted-foreground">No matching commands.</Command.Empty>
+
+            {productId && (
+              <Command.Group heading={`App ${productId}`} className={groupClass} forceMount>
+                <Command.Item
+                  forceMount
+                  value={`packages ${productId}`}
+                  onSelect={() => run(() => navigate(`/packages/${productId}?type=ProductId`))}
+                  className={itemClass}
+                >
+                  <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+                  Get packages for {productId}
+                </Command.Item>
+                <Command.Item
+                  forceMount
+                  value={`details ${productId}`}
+                  onSelect={() => run(() => navigate(`/product/${productId}?type=ProductId`))}
+                  className={itemClass}
+                >
+                  <FileQuestion className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  Details for {productId}
+                </Command.Item>
+              </Command.Group>
+            )}
+
+            <Command.Group heading="Go to" className={groupClass}>
+              <Command.Item value="search home" onSelect={() => run(() => navigate('/'))} className={itemClass}>
+                <Search className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1">Search</span>
+                <Kbd>/</Kbd>
+              </Command.Item>
+              <Command.Item value="packages download" onSelect={() => run(() => navigate('/packages'))} className={itemClass}>
+                <Package className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1">Packages</span>
+                <Kbd>Ctrl P</Kbd>
+              </Command.Item>
+              <Command.Item value="app details query" onSelect={() => run(() => navigate('/query'))} className={itemClass}>
+                <FileQuestion className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1">App details</span>
+                <Kbd>Ctrl Q</Kbd>
+              </Command.Item>
+              <Command.Item value="convert identifiers" onSelect={() => run(() => navigate('/convert'))} className={itemClass}>
+                <ArrowLeftRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Convert IDs
+              </Command.Item>
+              <Command.Item value="guides help" onSelect={() => run(() => navigate('/guides'))} className={itemClass}>
+                <BookOpen className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Guides
+              </Command.Item>
+            </Command.Group>
+
+            <Command.Group heading="Theme" className={groupClass}>
+              <Command.Item value="theme light" onSelect={() => run(() => setTheme('light'))} className={itemClass}>
+                <Sun className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Light theme
+              </Command.Item>
+              <Command.Item value="theme dark" onSelect={() => run(() => setTheme('dark'))} className={itemClass}>
+                <Moon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Dark theme
+              </Command.Item>
+              <Command.Item value="theme system" onSelect={() => run(() => setTheme('system'))} className={itemClass}>
+                <Monitor className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Match system theme
+              </Command.Item>
+            </Command.Group>
+
+            <Command.Group heading="More" className={groupClass}>
+              <Command.Item value="keyboard shortcuts help" onSelect={() => setShowShortcuts(true)} className={itemClass}>
+                <Keyboard className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Keyboard shortcuts
+              </Command.Item>
+              <Command.Item value="support donate" onSelect={() => run(() => openDonation())} className={itemClass}>
+                <Heart className="h-4 w-4 text-destructive" aria-hidden="true" />
+                Support DanStore
+              </Command.Item>
+            </Command.Group>
+            {/* Last, so a command matching the text wins Enter; when nothing
+                else matches, this is the only option left. */}
+            {!productId && text.length > 1 && (
+              <Command.Group heading="Search" className={groupClass} forceMount>
+                <Command.Item
+                  forceMount
+                  value={`search store ${text}`}
+                  onSelect={() => run(() => navigate(`/?q=${encodeURIComponent(text)}`))}
+                  className={itemClass}
+                >
+                  <Search className="h-4 w-4 text-primary" aria-hidden="true" />
+                  Search the Store for “{text}”
+                </Command.Item>
+              </Command.Group>
+            )}
+
+          </Command.List>
+
+          <div className="flex items-center justify-between border-t border-border px-3 py-2 text-xs text-muted-foreground">
+            <span>
+              <Kbd>Esc</Kbd> to close
+            </span>
+            <span className="flex items-center gap-1">
+              <Kbd>↑↓</Kbd> to move <Kbd>↵</Kbd> to select
+            </span>
+          </div>
+        </>
+      )}
+    </Command.Dialog>
+  );
 };
 
 export default CommandPalette;

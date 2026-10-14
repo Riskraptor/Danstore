@@ -1,4 +1,4 @@
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { SEO } from '@/components/SEO';
@@ -12,21 +12,21 @@ import ConvertTab from '@/components/ConvertTab';
 const TOOL_META: Record<string, { h1: string; intro: string; title: string; description: string; path: string }> = {
   search: {
     h1: 'DanStore: Windows app & package explorer',
-    intro: 'Search the Microsoft Store catalogue, then inspect package details and identifiers.',
+    intro: 'Search the Microsoft Store, or paste a Store link to jump straight to an app.',
     title: 'DanStore: Independent Windows App Explorer & Package Tools',
     description: 'Search Windows apps, look up package details, resolve Product IDs, and find official sources. An independent Windows app discovery and package-information platform.',
     path: '/',
   },
   packages: {
     h1: 'Package lookup',
-    intro: 'List the packages Microsoft publishes for an app, with type, architecture, version and size.',
+    intro: 'Every file Microsoft publishes for an app, with checksums, the exact set your PC needs and a one-click download script.',
     title: 'Windows Package Lookup',
     description: 'Look up Windows app package details: package family name, type, architecture (x64/ARM64/x86) and version, with links to official sources.',
     path: '/packages',
   },
   query: {
-    h1: 'Product query',
-    intro: 'Look up an app’s publisher, description and identifiers from its Product ID.',
+    h1: 'App details',
+    intro: 'Publisher, requirements, permissions and every identifier Microsoft uses for an app.',
     title: 'Windows App Product Query',
     description: 'Query a Microsoft Store Product ID to view an app’s publisher, description and identifiers.',
     path: '/query',
@@ -42,7 +42,6 @@ const TOOL_META: Record<string, { h1: string; intro: string; title: string; desc
 
 const Index = () => {
   const location = useLocation();
-  const navigate = useNavigate();
   const { id } = useParams();
 
   // Determine active tab based on path
@@ -52,26 +51,19 @@ const Index = () => {
   else if (path.startsWith('/query') || path.startsWith('/product')) activeTab = 'query';
   else if (path.startsWith('/convert')) activeTab = 'convert';
 
-  const handleViewPackages = (productId: string, type: string = 'ProductId') => {
-    navigate(`/packages/${productId}?type=${type}`);
-  };
-
-  const handleViewProduct = (productId: string) => {
-    navigate(`/product/${productId}`);
-  };
 
   const renderContent = () => {
     switch (activeTab) {
       case 'packages':
         return <PackagesTab initialProductId={id} />;
       case 'search':
-        return <SearchTab onViewProduct={handleViewProduct} onViewPackages={handleViewPackages} />;
+        return <SearchTab />;
       case 'query':
-        return <QueryTab onViewPackages={handleViewPackages} initialProductId={id} />;
+        return <QueryTab initialProductId={id} />;
       case 'convert':
         return <ConvertTab />;
       default:
-        return <SearchTab onViewProduct={handleViewProduct} onViewPackages={handleViewPackages} />;
+        return <SearchTab />;
     }
   };
 

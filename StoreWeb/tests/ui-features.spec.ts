@@ -56,7 +56,7 @@ test.describe('Package details row', () => {
   test.beforeEach(async ({ page }) => {
     await stubPackages(page);
     await page.goto('/packages?id=9WZDNCRFHVN5&type=ProductId');
-    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('region', { name: 'App' })).toBeVisible({ timeout: 15000 });
   });
 
   test('expands and collapses, showing real backend fields', async ({ page }) => {
@@ -128,7 +128,7 @@ test.describe('Package details row with colliding package fields', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(COLLIDING) })
     );
     await page.goto('/packages?id=X&type=ProductId');
-    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('region', { name: 'App' })).toBeVisible({ timeout: 15000 });
 
     const toggles = page.getByRole('button', { name: /show details for/i });
     await expect(toggles).toHaveCount(3);
@@ -139,20 +139,21 @@ test.describe('Package details row with colliding package fields', () => {
     await expect(page.getByText(/^res-/)).toHaveCount(1);
   });
 
-  test('collapses the open row when the list is re-filtered', async ({ page }) => {
+  test('filtering never reveals a different package\'s details', async ({ page }) => {
     await page.route('**/api/packages**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(COLLIDING) })
     );
     await page.goto('/packages?id=X&type=ProductId');
-    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('region', { name: 'App' })).toBeVisible({ timeout: 15000 });
 
+    // Open the x64 row, then filter down to arm64: the open row is filtered
+    // out, and the arm64 row that takes its place must stay closed.
     await page.getByRole('button', { name: /show details for/i }).first().click();
-    await expect(page.getByRole('button', { name: /hide details for/i })).toHaveCount(1);
-
-    // Narrowing by architecture re-orders rows; the positional key must reset
-    // rather than reveal a different package's details.
-    await page.getByRole('button', { name: 'arm64', exact: true }).click();
+    await expect(page.getByText('res-x64')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Filter packages' }).fill('arm64');
+    await expect(page.getByRole('button', { name: /details for/i })).toHaveCount(1);
     await expect(page.getByRole('button', { name: /hide details for/i })).toHaveCount(0);
+    await expect(page.getByText(/^res-/)).toHaveCount(0);
   });
 });
 

@@ -86,7 +86,7 @@ async function loadHostilePackages(page: Page) {
     })
   );
   await page.goto('/packages?id=EVIL&type=ProductId');
-  await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#package-list')).toBeVisible({ timeout: 15000 });
 }
 
 test.describe('Packages page does not trust backend data', () => {
@@ -94,7 +94,7 @@ test.describe('Packages page does not trust backend data', () => {
     await loadHostilePackages(page);
 
     // Every rendered link must be https and Microsoft-hosted.
-    const hrefs = await page.locator('table a[href]').evaluateAll((els) =>
+    const hrefs = await page.locator('#package-list a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('href') ?? '')
     );
     expect(hrefs.length).toBeGreaterThan(0);
@@ -109,8 +109,8 @@ test.describe('Packages page does not trust backend data', () => {
       ).toBe(true);
     }
 
-    // No javascript:/data: URL survives anywhere in the table markup.
-    const html = await page.locator('table').innerHTML();
+    // No javascript:/data: URL survives anywhere in the list markup.
+    const html = await page.locator('#package-list').innerHTML();
     expect(html).not.toContain('javascript:');
     expect(html).not.toContain('data:text/html');
     expect(html).not.toContain('evil.example.com');
@@ -177,9 +177,9 @@ test.describe('Packages page does not trust backend data', () => {
       })
     );
     await page.goto('/packages?id=X&type=ProductId');
-    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#package-list')).toBeVisible({ timeout: 15000 });
 
-    const tableText = await page.locator('table').innerText();
+    const tableText = await page.locator('#package-list').innerText();
     // The bidi override character is gone.
     expect(tableText).not.toContain('‮');
     // The 5000-character field is truncated, not rendered whole.
@@ -307,7 +307,7 @@ test.describe('Real Microsoft URL shapes still work', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(REAL_SHAPES) })
     );
     await page.goto('/packages?id=R&type=ProductId');
-    await expect(page.locator('table')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#package-list')).toBeVisible({ timeout: 15000 });
 
     // All three are legitimate Microsoft hosts: none may be hidden.
     await expect(page.getByRole('link', { name: /download/i })).toHaveCount(3);
@@ -316,21 +316,21 @@ test.describe('Real Microsoft URL shapes still work', () => {
     // Each href must be the exact string the service returned. Rewriting it
     // (scheme or re-serialisation) can invalidate signed URLs and stops
     // download managers capturing the link.
-    const hrefs = await page.locator('table a[href]').evaluateAll((els) =>
+    const hrefs = await page.locator('#package-list a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('href') ?? '')
     );
     expect(hrefs.sort()).toEqual(REAL_SHAPES.packages.map((p) => p.url).sort());
 
     // rel must never contain noreferrer: that strips the Referer header from
     // the download request. noopener is fine: it only nulls window.opener.
-    const rels = await page.locator('table a[href]').evaluateAll((els) =>
+    const rels = await page.locator('#package-list a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('rel') ?? '')
     );
     for (const rel of rels) expect(rel).not.toContain('noreferrer');
 
     // Opening in a new tab keeps this page intact if an extension intercepts
     // and cancels the navigation.
-    const targets = await page.locator('table a[href]').evaluateAll((els) =>
+    const targets = await page.locator('#package-list a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('target'))
     );
     for (const target of targets) expect(target).toBe('_blank');

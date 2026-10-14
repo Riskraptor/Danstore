@@ -144,3 +144,27 @@ export const safeText = (
   if (!cleaned) return undefined;
   return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength)}…` : cleaned;
 };
+
+/** Hosts of Microsoft's image services, which resize on request via w/h parameters. */
+const RESIZABLE_IMAGE_HOSTS = ['store-images.s-microsoft.com', 'images-eds-ssl.xboxlive.com'];
+
+/**
+ * A safe image URL, asking Microsoft's image service for roughly `px` wide
+ * when it can. Store art is often 2000px+; a thumbnail at that size costs
+ * hundreds of kilobytes on a phone connection.
+ */
+export const sizedImageUrl = (value: string | null | undefined, px: number): string | undefined => {
+  const safe = safeImageUrl(value);
+  if (!safe) return undefined;
+  const url = new URL(safe);
+  if (!RESIZABLE_IMAGE_HOSTS.includes(url.hostname) || url.searchParams.has('w')) return safe;
+  url.searchParams.set('w', String(px));
+  return url.toString();
+};
+
+/** An http(s) link safe to put in an href (website, support and privacy links). */
+export const safeLinkUrl = (value?: string | null): string | undefined => {
+  const url = parse(value);
+  if (!url || !SAFE_PROTOCOLS.includes(url.protocol) || url.username || url.password) return undefined;
+  return url.toString();
+};

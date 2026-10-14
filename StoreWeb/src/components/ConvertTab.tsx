@@ -1,105 +1,128 @@
-import { useState, useRef, useEffect } from 'react';
-import { RateLimitTimer } from './RateLimitTimer';
-import { ArrowLeftRight, Loader2, Copy, Check, ChevronDown, ArrowRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeftRight, ArrowRight, Check, FileQuestion, Loader2, Package, Wand2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { toast } from 'sonner';
-import { useConvertMutation } from '@/hooks/useStoreApi';
-import { ID_TYPES, getApiError, type IdType } from '@/services/api';
-import { useSession } from '@/contexts/SessionContext';
-import { copyToClipboard } from '@/lib/utils';
+import { FieldSelect } from './FieldSelect';
+import { CopyButton } from './CopyButton';
+import { RateLimitTimer } from './RateLimitTimer';
 import { SkeletonConvertResults } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
+import { useConvert } from '@/hooks/useStoreApi';
+import { useSession } from '@/contexts/SessionContext';
+import { detectIdType, formatIdType } from '@/lib/storeIds';
+import { safeText } from '@/lib/safeUrl';
+import { ID_TYPES, getApiError, type IdType } from '@/services/api';
+
+const isIdType = (value: string | null): value is IdType => !!value && ID_TYPES.some((t) => t.id === value);
+
+const ResultRow = ({ label, value, highlight }: { label: string; value?: string | null; highlight?: boolean }) => {
+  const text = safeText(value, 200);
+  if (!text) return null;
+  return (
+    <div className={`flex items-center justify-between gap-3 px-4 py-3 ${highlight ? 'bg-primary/5' : ''}`}>
+      <div className="min-w-0 flex-1">
+        <p className="mb-0.5 text-xs font-medium text-muted-foreground">{label}</p>
+        <p className={`break-all font-mono text-sm ${highlight ? 'font-semibold text-primary' : ''}`}>{text}</p>
+      </div>
+      <CopyButton value={text} label={`Copy ${label}`} className="h-8 w-8" />
+    </div>
+  );
+};
 
 const ConvertTab = () => {
   const { session, updateTab } = useSession();
-  const [inputId, setInputId] = useState(session.convert.inputId);
-  const [selectedType, setSelectedType] = useState<IdType>(session.convert.selectedType as IdType);
-  const [showDropdown, setShowDropdown] = useState(false);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const urlId = searchParams.get('id') ?? '';
+  const urlType = searchParams.get('type');
+  const requestType: IdType = isIdType(urlType) ? urlType : 'ProductId';
 
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [inputId, setInputId] = useState(urlId || session.convert.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(
+    urlId ? requestType : isIdType(session.convert.selectedType) ? session.convert.selectedType : 'ProductId'
+  );
+  const [detected, setDetected] = useState<IdType | null>(null);
 
-  // Save to session when state changes
+  useEffect(() => {
+    if (!urlId) return;
+    setInputId(urlId);
+    setSelectedType(requestType);
+  }, [urlId, requestType]);
+
   useEffect(() => {
     updateTab('convert', { inputId, selectedType });
-  }, [inputId, selectedType]);
+  }, [inputId, selectedType, updateTab]);
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setShowDropdown(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const { data, error, isPending, isFetching, refetch } = useConvert(urlId ? { id: urlId, type: requestType } : null);
 
-  const { mutate, data, isPending, error, reset } = useConvertMutation();
+  const onInputChange = (value: string) => {
+    setInputId(value);
+    const guess = detectIdType(value);
+    if (guess && guess !== selectedType && !(guess === 'ProductId' && selectedType === 'url')) {
+      setSelectedType(guess);
+      setDetected(guess);
+    } else if (!guess) {
+      setDetected(null);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputId.trim()) return;
-    mutate({ id: inputId.trim(), type: selectedType });
+    const id = inputId.trim();
+    if (!id) return;
+    if (id === urlId && selectedType === requestType) {
+      refetch();
+      return;
+    }
+    navigate(`/convert?${new URLSearchParams({ id, type: selectedType }).toString()}`);
   };
 
-  const handleCopy = async (text: string, field: string) => {
-    await copyToClipboard(text);
-    setCopiedField(field);
-    setTimeout(() => setCopiedField(null), 2000);
-  };
-
-  const currentType = ID_TYPES.find(t => t.id === selectedType);
+  const apiErr = error ? getApiError(error) : null;
+  // Rows already shown explicitly are not repeated from alternateIds.
+  const alternates = (data?.alternateIds ?? []).filter((a) => a.type !== 'LegacyProductId');
 
   return (
     <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-      {/* Form: page heading/intro is provided by Index.tsx. On large screens
-          it sticks in a left column while results fill the rest. */}
       <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
-        {/* Type Selector */}
-        <div className="relative" ref={dropdownRef}>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Input Type</label>
-          <button
-            type="button"
-            onClick={() => setShowDropdown(!showDropdown)}
-            className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
-          >
-            <span>{currentType?.label}</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showDropdown ? 'rotate-180' : ''}`} />
-          </button>
-
-          {showDropdown && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
-              {ID_TYPES.map((type) => (
-                <button
-                  key={type.id}
-                  type="button"
-                  onClick={() => { setSelectedType(type.id); setShowDropdown(false); setInputId(''); reset(); }}
-                  className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedType === type.id ? 'bg-warning/10 text-warning' : ''}`}
-                >
-                  {type.label}
-                </button>
-              ))}
-            </div>
+        <div>
+          <label htmlFor="convert-id" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+            Identifier to convert
+          </label>
+          <Input
+            id="convert-id"
+            type="text"
+            placeholder={ID_TYPES.find((t) => t.id === selectedType)?.placeholder || 'Enter value...'}
+            value={inputId}
+            onChange={(e) => onInputChange(e.target.value)}
+            className="h-10 font-mono text-sm"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {detected && (
+            <p className="mt-1.5 flex items-center gap-1 text-[11px] text-primary" role="status">
+              <Wand2 className="h-3 w-3" aria-hidden="true" />
+              Detected a {ID_TYPES.find((t) => t.id === detected)?.label}
+            </p>
           )}
         </div>
 
-        {/* Input */}
-        <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Value</label>
-          <Input
-            type="text"
-            placeholder={currentType?.placeholder || 'Enter value...'}
-            value={inputId}
-            onChange={(e) => { setInputId(e.target.value); reset(); }}
-            className="h-10"
-          />
-        </div>
+        <FieldSelect
+          id="convert-type"
+          label="It is a…"
+          value={selectedType}
+          options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
+          onChange={(v) => {
+            setSelectedType(v);
+            setDetected(null);
+          }}
+        />
 
-        {/* Submit */}
-        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !inputId.trim()}>
-          {isPending ? (
+        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isFetching || !inputId.trim()}>
+          {isFetching ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Converting...
+              Converting…
             </>
           ) : (
             <>
@@ -111,121 +134,81 @@ const ConvertTab = () => {
         </Button>
       </form>
 
-      {/* Results column: fills the remaining width on large screens. */}
       <div className="min-w-0 space-y-4">
-      {/* Idle hint so the results column never reads as an empty half-page. */}
-      {!isPending && !error && !data && (
-        <div className="hidden lg:flex flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center">
-          <ArrowLeftRight className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
-          <p className="mt-3 text-sm font-medium text-foreground">Nothing converted yet</p>
-          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-            Enter an identifier to see its equivalents: Product ID, Package Family Name
-            and other Microsoft Store identifier formats.
-          </p>
-        </div>
-      )}
+        {!urlId && (
+          <div className="hidden flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center lg:flex">
+            <ArrowLeftRight className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
+            <p className="mt-3 text-sm font-medium text-foreground">Nothing converted yet</p>
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+              Enter any identifier to see all of its equivalents: Product ID, package family name, Windows Update category
+              and the legacy Windows Phone, Windows 8 and Xbox IDs.
+            </p>
+          </div>
+        )}
 
-      {/* Loading */}
-      {isPending && (
-        <div className="mobile-tab-content">
-          <SkeletonConvertResults />
-        </div>
-      )}
+        {urlId && isPending && (
+          <div className="mobile-tab-content">
+            <SkeletonConvertResults />
+          </div>
+        )}
 
-      {/* Error */}
-      {error && (() => {
-        const apiErr = getApiError(error);
-        return (
+        {apiErr && !data && (
           <EmptyState
-            type={apiErr.status === 429 ? 'rateLimit' : 'error'}
+            type={apiErr.status === 429 ? 'rateLimit' : apiErr.status === 404 ? 'convert' : 'error'}
             retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
-            description={apiErr.status === 429 ? (
-              <RateLimitTimer
-                initialSeconds={apiErr.retryAfter || 60}
-                className="text-destructive/80 text-xs justify-center"
-              />
-            ) : 'Failed to convert. Check your input and try again.'}
-            onRetry={() => reset()}
-            retryText="Try Again"
-          />
-        );
-      })()}
-
-      {/* Results */}
-      {data && (
-        <div className="max-w-3xl rounded-xl border border-border bg-card overflow-hidden animate-scale-in shadow-lg mobile-tab-content mobile-scroll">
-          <div className="bg-muted/50 px-6 py-4 border-b border-border flex items-center justify-between">
-            <h3 className="font-semibold flex items-center gap-2">
-              <Check className="h-4 w-4 text-green-500" />
-              Conversion Results
-            </h3>
-            {data.title && <span className="text-sm text-muted-foreground truncate max-w-[200px]">{data.title}</span>}
-          </div>
-
-          <div className="divide-y divide-border">
-            {/* Explicit Fields */}
-            {data.productId && <TableResultRow label="Product ID" value={data.productId} onCopy={() => handleCopy(data.productId, 'pid')} isCopied={copiedField === 'pid'} highlight />}
-            {data.packageFamilyName && <TableResultRow label="Package Family Name" value={data.packageFamilyName} onCopy={() => handleCopy(data.packageFamilyName!, 'pfn')} isCopied={copiedField === 'pfn'} />}
-            {data.wuCategoryId && <TableResultRow label="WuCategory ID" value={data.wuCategoryId} onCopy={() => handleCopy(data.wuCategoryId!, 'wuid')} isCopied={copiedField === 'wuid'} />}
-
-            {/* Dynamic Alternate IDs */}
-            {data.alternateIds?.map((id, idx) => (
-              // Filter out ones we already showed if desired, or just show all
-              id.type !== 'LegacyProductId' && ( // LegacyProductId is often redundant or specific if we show ProductID
-                <TableResultRow
-                  key={`${id.type}-${idx}`}
-                  label={formatIdType(id.type)}
-                  value={id.value}
-                  onCopy={() => handleCopy(id.value, id.type)}
-                  isCopied={copiedField === id.type}
-                />
+            description={
+              apiErr.status === 429 ? (
+                <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} className="justify-center text-xs text-destructive/80" />
+              ) : apiErr.status === 404 ? (
+                `No app was found for “${urlId}” as a ${ID_TYPES.find((t) => t.id === requestType)?.label ?? 'identifier'}.`
+              ) : (
+                'Failed to convert. Check your input and try again.'
               )
-            ))}
+            }
+            onRetry={apiErr.status === 404 ? undefined : () => refetch()}
+            retryText="Try again"
+          />
+        )}
 
-            {/* Legacy Fallback if alternateIds is empty/missing */}
-            {!data.alternateIds && data.contentId && <TableResultRow label="Content ID" value={data.contentId} onCopy={() => handleCopy(data.contentId!, 'cid')} isCopied={copiedField === 'cid'} />}
+        {data && (
+          <div className="max-w-3xl overflow-hidden rounded-xl border border-border bg-card shadow-lg animate-scale-in mobile-tab-content">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 py-3">
+              <h3 className="flex min-w-0 items-center gap-2 font-semibold">
+                <Check className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                <span className="truncate">{safeText(data.title, 120) ?? 'Conversion results'}</span>
+              </h3>
+              <div className="flex gap-2">
+                <Button asChild size="sm" variant="outline" className="h-8">
+                  <Link to={`/product/${encodeURIComponent(data.productId)}?type=ProductId`}>
+                    <FileQuestion className="h-3.5 w-3.5" aria-hidden="true" /> Details
+                  </Link>
+                </Button>
+                <Button asChild size="sm" className="h-8">
+                  <Link to={`/packages/${encodeURIComponent(data.productId)}?type=ProductId`}>
+                    <Package className="h-3.5 w-3.5" aria-hidden="true" /> Packages
+                  </Link>
+                </Button>
+              </div>
+            </div>
+            <div className="divide-y divide-border">
+              <ResultRow label="Product ID" value={data.productId} highlight />
+              <ResultRow label="Package family name" value={data.packageFamilyName} />
+              <ResultRow label="Windows Update category ID" value={data.wuCategoryId} />
+              {alternates.map((id) => (
+                <ResultRow key={`${id.type}-${id.value}`} label={formatIdType(id.type)} value={id.value} />
+              ))}
+            </div>
+            {data.isWin32 && (
+              <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+                This is a Win32 app: the Store installs it from the publisher’s installer, so it has no package family name
+                or Windows Update IDs.
+              </p>
+            )}
           </div>
-        </div>
-      )}
+        )}
       </div>
     </div>
   );
 };
-
-// Helper
-// "LegacyWindowsStoreProductId" → "Legacy Windows Store Product ID",
-// "SRAProductId" → "SRA Product ID" (acronyms stay together).
-const formatIdType = (type: string) =>
-  type
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/\bId\b/g, 'ID')
-    .trim();
-
-interface TableResultRowProps {
-  label: string;
-  value: string;
-  onCopy: () => void;
-  isCopied: boolean;
-  highlight?: boolean;
-}
-
-const TableResultRow = ({ label, value, onCopy, isCopied, highlight }: TableResultRowProps) => (
-  <div className={`flex items-center justify-between p-4 hover:bg-muted/30 transition-colors group ${highlight ? 'bg-primary/5' : ''}`}>
-    <div className="flex-1 min-w-0 pr-4">
-      <p className="text-xs font-medium text-muted-foreground mb-1">{label}</p>
-      <p className={`text-sm font-mono break-all ${highlight ? 'text-primary font-semibold' : ''}`}>{value}</p>
-    </div>
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      onClick={onCopy}
-      className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-      title="Copy value"
-    >
-      {isCopied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
-    </Button>
-  </div>
-);
 
 export default ConvertTab;

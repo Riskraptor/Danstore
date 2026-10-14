@@ -1,381 +1,148 @@
-import { useState, useEffect, useRef } from 'react';
-import { FileQuestion, Loader2, Package, Star, Calendar, User, Building2, Tag, ExternalLink, ArrowRight, ChevronDown, ChevronUp, Copy, Check, Server } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  Building2,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  ExternalLink,
+  FileQuestion,
+  Gamepad2,
+  Globe,
+  HardDrive,
+  Link as LinkIcon,
+  Loader2,
+  Package,
+  Puzzle,
+  Server,
+  Share2,
+  Shield,
+  Star,
+  Tag,
+  User,
+  Wand2,
+} from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { useSearchParams } from 'react-router-dom';
-import { useProductMutation } from '@/hooks/useStoreApi';
-import { copyToClipboard } from '@/lib/utils';
-import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment } from '@/services/api';
-import { useSession } from '@/contexts/SessionContext';
+import { FieldSelect } from './FieldSelect';
+import { AppIcon } from './AppIcon';
+import { CopyButton } from './CopyButton';
 import { RateLimitTimer } from './RateLimitTimer';
 import { SkeletonProductDetail } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
-import { safeImageUrl } from '@/lib/safeUrl';
+import { useAddons, useProductDetails } from '@/hooks/useStoreApi';
+import { useSession } from '@/contexts/SessionContext';
+import { copyToClipboard } from '@/lib/utils';
+import { absoluteUrl } from '@/lib/site';
+import { detectIdType, formatIdType } from '@/lib/storeIds';
+import { describeWindowsVersion, formatBytes } from '@/lib/packages';
+import { safeLinkUrl, safeText, sizedImageUrl } from '@/lib/safeUrl';
+import { ID_TYPES, ENVIRONMENTS, getApiError, type Environment, type IdType, type Product } from '@/services/api';
 
 interface QueryTabProps {
-  onViewPackages: (productId: string, type?: string) => void;
   initialProductId?: string;
 }
 
-const QueryTab = ({ onViewPackages, initialProductId }: QueryTabProps) => {
-  const { session, updateTab } = useSession();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const urlId = searchParams.get('id') ?? '';
-  const urlType = searchParams.get('type');
-  const urlEnv = searchParams.get('environment');
-  const initialType = (urlType && ID_TYPES.some((type) => type.id === urlType))
-    ? urlType as IdType
-    : (session.query.selectedType as IdType);
-  const initialEnv = (urlEnv && ENVIRONMENTS.some((env) => env.id === urlEnv))
-    ? urlEnv as Environment
-    : (session.query.selectedEnv as Environment);
+const isIdType = (value: string | null): value is IdType => !!value && ID_TYPES.some((t) => t.id === value);
+const isEnvironment = (value: string | null): value is Environment => !!value && ENVIRONMENTS.some((e) => e.id === value);
 
-  const [productId, setProductId] = useState(initialProductId || urlId || session.query.inputId);
-  const [selectedType, setSelectedType] = useState<IdType>(initialType);
-  const [selectedEnv, setSelectedEnv] = useState<Environment>(initialEnv);
-  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
-  const [showEnvDropdown, setShowEnvDropdown] = useState(false);
+const formatDate = (value?: string | null) => {
+  if (!value) return undefined;
+  const d = new Date(value);
+  // DisplayCatalog uses 0001-01-01 for "unknown".
+  if (Number.isNaN(d.getTime()) || d.getFullYear() < 1990) return undefined;
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+};
 
-  const typeRef = useRef<HTMLDivElement>(null);
-  const envRef = useRef<HTMLDivElement>(null);
+// Capabilities worth explaining; the rest are shown by name.
+const CAPABILITY_LABELS: Record<string, string> = {
+  runFullTrust: 'Full trust (classic desktop app)',
+  internetClient: 'Internet access',
+  internetClientServer: 'Internet access, incoming and outgoing',
+  privateNetworkClientServer: 'Home and work networks',
+  broadFileSystemAccess: 'Access to all files',
+  webcam: 'Camera',
+  microphone: 'Microphone',
+  location: 'Location',
+  picturesLibrary: 'Pictures library',
+  videosLibrary: 'Videos library',
+  musicLibrary: 'Music library',
+  documentsLibrary: 'Documents library',
+  removableStorage: 'Removable storage',
+  bluetooth: 'Bluetooth',
+  appointments: 'Calendar',
+  contacts: 'Contacts',
+  userAccountInformation: 'Account information',
+  allowElevation: 'Can request administrator rights',
+};
 
-  // Close dropdowns on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (typeRef.current && !typeRef.current.contains(e.target as Node)) setShowTypeDropdown(false);
-      if (envRef.current && !envRef.current.contains(e.target as Node)) setShowEnvDropdown(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+const describePrice = (product: Product) => {
+  const display = safeText(product.displayPrice, 24);
+  if (display) return display;
+  if (!product.price) return undefined;
+  if (product.price.amount === 0) return 'Free';
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency: product.price.currency || 'USD' }).format(product.price.amount);
+  } catch {
+    return String(product.price.amount);
+  }
+};
 
-  // Save to session when state changes
-  useEffect(() => {
-    updateTab('query', { inputId: productId, selectedType, selectedEnv });
-  }, [productId, selectedType, selectedEnv]);
+const versionOf = (packageFullName?: string | null) => {
+  const parts = packageFullName?.split('_');
+  return parts && parts.length === 5 ? parts[1] : undefined;
+};
 
-  const { mutate, data, isPending, error, reset } = useProductMutation();
-
-  // Auto-query if initial ID provided
-  useEffect(() => {
-    const idToQuery = initialProductId || urlId;
-    if (!idToQuery) return;
-
-    setProductId(idToQuery);
-    mutate({ id: idToQuery, type: initialType, environment: initialEnv });
-  }, [initialProductId, initialEnv, initialType, mutate, urlId]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedId = productId.trim();
-    if (!trimmedId) return;
-    const next = new URLSearchParams();
-    next.set('id', trimmedId);
-    next.set('type', selectedType);
-    if (selectedEnv !== 'Production') next.set('environment', selectedEnv);
-    setSearchParams(next);
-    mutate({ id: trimmedId, type: selectedType, environment: selectedEnv });
-  };
-
-  const formatDate = (dateString?: string) => {
-    if (!dateString) return 'Unknown';
-    return new Date(dateString).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  };
-
-  return (
-    <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-      {/* Form: page heading/intro is provided by Index.tsx. On large screens
-          it sticks in a left column while the result panel fills the rest. */}
-      <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
-        {/* Dropdowns Row */}
-        <div className="grid grid-cols-2 gap-3">
-          {/* ID Type Dropdown */}
-          <div className="relative" ref={typeRef}>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">ID Type</label>
-            <button
-              type="button"
-              onClick={() => setShowTypeDropdown(!showTypeDropdown)}
-              className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
-            >
-              <span>{ID_TYPES.find(t => t.id === selectedType)?.label}</span>
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTypeDropdown ? 'rotate-180' : ''}`} />
-            </button>
-
-            {showTypeDropdown && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
-                {ID_TYPES.map((type) => (
-                  <button
-                    key={type.id}
-                    type="button"
-                    onClick={() => { setSelectedType(type.id); setShowTypeDropdown(false); setProductId(''); reset(); }}
-                    className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedType === type.id ? 'bg-success/10 text-success' : ''}`}
-                  >
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Environment Dropdown */}
-          <div className="relative" ref={envRef}>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Environment</label>
-            <button
-              type="button"
-              onClick={() => setShowEnvDropdown(!showEnvDropdown)}
-              className="w-full flex items-center justify-between h-9 px-3 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-sm"
-            >
-              <span>{ENVIRONMENTS.find(e => e.id === selectedEnv)?.label}</span>
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showEnvDropdown ? 'rotate-180' : ''}`} />
-            </button>
-
-            {showEnvDropdown && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-50 animate-scale-in max-h-48 overflow-y-auto">
-                {ENVIRONMENTS.map((env) => (
-                  <button
-                    key={env.id}
-                    type="button"
-                    onClick={() => { setSelectedEnv(env.id); setShowEnvDropdown(false); }}
-                    className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${selectedEnv === env.id ? 'bg-success/10 text-success' : ''}`}
-                  >
-                    <div className="font-medium">{env.label}</div>
-                    <div className="text-xs text-muted-foreground">{env.description}</div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Input Field */}
-        <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">Value</label>
-          <div className="relative flex-1">
-            <FileQuestion className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
-              placeholder={ID_TYPES.find(t => t.id === selectedType)?.placeholder || "Enter value..."}
-              value={productId}
-              onChange={(e) => { setProductId(e.target.value); reset(); }}
-              className="h-10 pl-9"
-            />
-          </div>
-        </div>
-
-        {/* Submit Button */}
-        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isPending || !productId.trim()}>
-          {isPending ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Querying...
-            </>
-          ) : (
-            <>
-              <FileQuestion className="h-4 w-4" />
-              Query Details
-              <ArrowRight className="h-3.5 w-3.5" />
-            </>
-          )}
-        </Button>
-      </form>
-
-      {/* Result column: fills the remaining width on large screens. */}
-      <div className="min-w-0 space-y-4">
-      {/* Idle hint so the result column never reads as an empty half-page. */}
-      {!isPending && !error && !data && (
-        <div className="hidden lg:flex flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center">
-          <FileQuestion className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
-          <p className="mt-3 text-sm font-medium text-foreground">No product queried yet</p>
-          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-            Enter a Microsoft Store Product ID (or another identifier type) to see its
-            publisher, description and identifiers.
-          </p>
-        </div>
-      )}
-
-      {/* Loading */}
-      {isPending && (
-        <div className="mobile-tab-content">
-          <SkeletonProductDetail />
-        </div>
-      )}
-
-      {/* Error - Detailed message from API */}
-      {error && (() => {
-        const apiErr = getApiError(error);
-        return (
-          <EmptyState
-            type={apiErr.status === 429 ? 'rateLimit' : 'error'}
-            retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
-            description={apiErr.status === 429 ? (
-              <div className="mt-2 text-muted-foreground text-xs">
-                <RateLimitTimer
-                  initialSeconds={apiErr.retryAfter || 60}
-                  label="Limit resets in"
-                />
-              </div>
-            ) : apiErr.message || apiErr.error || 'Failed to find product'}
-            onRetry={() => reset()}
-            retryText="Try Again"
-          />
-        );
-      })()}
-
-      {/* Result */}
-      {data && data.found && (
-        <div className="max-w-3xl animate-fade-in-up mobile-tab-content">
-          <div className="rounded-xl border border-border bg-card overflow-hidden">
-            {safeImageUrl(data.heroImage) && (
-              <div className="h-40 relative overflow-hidden">
-                <img src={safeImageUrl(data.heroImage)} alt="" className="w-full h-full object-cover opacity-60" />
-                <div className="absolute inset-0 bg-gradient-to-t from-card to-transparent" />
-              </div>
-            )}
-
-            <div className={`p-6 ${data.heroImage ? '-mt-16' : ''} relative`}>
-              <div className="flex gap-5">
-                <div className="h-24 w-24 rounded-2xl bg-muted border border-border overflow-hidden flex-shrink-0 shadow-xl z-10">
-                  {safeImageUrl(data.logoImage) ? (
-                    <img src={safeImageUrl(data.logoImage)} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-card">
-                      <Package className="h-10 w-10 text-muted-foreground/30" />
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1 min-w-0 pt-8">
-                  <h3 className="text-2xl font-bold truncate">{data.title}</h3>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-sm text-muted-foreground">
-                    {data.developer && (
-                      <span className="flex items-center gap-1.5">
-                        <User className="h-3.5 w-3.5" />
-                        {data.developer}
-                      </span>
-                    )}
-                    {data.publisher && data.publisher !== data.developer && (
-                      <span className="flex items-center gap-1.5">
-                        <Building2 className="h-3.5 w-3.5" />
-                        {data.publisher}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Stats */}
-              <div className="flex flex-wrap gap-2.5 mt-6">
-                {data.rating && (
-                  <div className="flex items-center gap-1.5 rounded-lg bg-warning/10 px-3 py-1.5 text-xs font-medium border border-warning/10">
-                    <Star className="h-3.5 w-3.5 text-warning fill-warning" />
-                    <span className="text-warning">{data.rating.toFixed(1)}</span>
-                    <span className="text-muted-foreground/70 border-l border-warning/20 pl-1.5 ml-0.5">{data.ratingCount?.toLocaleString()}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-medium border border-primary/10">
-                  <Tag className="h-3.5 w-3.5 text-primary" />
-                  <span className="text-primary">{data.productKind || 'App'}</span>
-                </div>
-                {data.releaseDate && (
-                  <div className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium border border-border">
-                    <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="text-muted-foreground">{formatDate(data.releaseDate)}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Description with Read More */}
-              <DescriptionWithReadMore text={data.description} />
-
-              {/* Action Buttons */}
-              <div className="flex gap-3 mt-6">
-                <Button className="flex-1 touch-target no-tap-zoom" onClick={() => onViewPackages(data.productId, selectedType)}>
-                  <Package className="h-4 w-4 mr-2" />
-                  View Packages
-                </Button>
-                <Button variant="outline" asChild className="touch-target no-tap-zoom">
-                  {/* Encoded so an unexpected id cannot alter the URL shape. */}
-                  <a
-                    href={`https://www.microsoft.com/store/apps/${encodeURIComponent(data.productId)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink className="h-4 w-4 mr-2" />
-                    Open Store
-                  </a>
-                </Button>
-              </div>
-
-              {/* Advanced Details Table */}
-              <div className="mt-8 pt-8 border-t border-border">
-                <h4 className="text-sm font-semibold mb-4 flex items-center gap-2">
-                  <FileQuestion className="h-4 w-4 text-primary" />
-                  Advanced Details
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-border rounded-lg overflow-hidden border border-border md:[&>*:last-child:nth-child(odd)]:col-span-2">
-                  <DetailItem label="Product ID" value={data.productId} />
-                  <DetailItem label="Package Family Name" value={data.packageFamilyName} copyable />
-                  <DetailItem label="Category ID" value={data.wuCategoryId} copyable />
-                  <DetailItem label="Content ID" value={data.contentId} copyable />
-                  <DetailItem label="Last Modified" value={formatDate(data.lastModified)} />
-                  <DetailItem label="Product Type" value={data.productType} />
-                  <DetailItem label="Microsoft Listing" value={data.isMicrosoftProduct ? 'Yes' : 'No'} highlight={data.isMicrosoftProduct} />
-                  <DetailItem label="Validation" value={data.validationData?.RevisionId ? `Revision: ${data.validationData.RevisionId}` : 'Unknown'} />
-
-                  {/* Legacy IDs */}
-                  {data.alternateIds?.map((id) => (
-                    <DetailItem key={id.type} label={formatIdType(id.type)} value={id.value} copyable />
-                  ))}
-                </div>
-              </div>
-
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Not Found */}
-      {data && !data.found && (
-        <EmptyState
-          type="query"
-          description={`No product found with ID: ${productId}`}
-          actionText="Try Again"
-          onAction={() => mutate({ id: productId.trim(), type: selectedType, environment: selectedEnv })}
-        />
-      )}
+const Fact = ({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value?: string | null }) =>
+  value ? (
+    <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/20 px-3 py-2">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+        <p className="break-words text-sm">{value}</p>
       </div>
+    </div>
+  ) : null;
+
+const IdRow = ({ label, value }: { label: string; value?: string | null }) => {
+  const text = safeText(value, 200);
+  if (!text) return null;
+  return (
+    <div className="flex items-center justify-between gap-2 bg-card px-3 py-2.5">
+      <div className="min-w-0">
+        <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+        <p className="break-all font-mono text-xs">{text}</p>
+      </div>
+      <CopyButton value={text} label={`Copy ${label}`} />
     </div>
   );
 };
 
-// --- Helper Components ---
-
-// "LegacyWindowsStoreProductId" → "Legacy Windows Store Product ID",
-// "SRAProductId" → "SRA Product ID" (acronyms stay together).
-const formatIdType = (type: string) =>
-  type
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/\bId\b/g, 'ID')
-    .trim();
-
-const DescriptionWithReadMore = ({ text }: { text?: string }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-  if (!text) return null;
-
+const Description = ({ text }: { text?: string | null }) => {
+  const [expanded, setExpanded] = useState(false);
+  const clean = safeText(text, 6000);
+  if (!clean) return null;
+  const long = clean.length > 280;
   return (
-    <div className="mt-6">
-      <div className={`text-sm text-muted-foreground leading-relaxed ${!isExpanded ? 'line-clamp-3' : ''}`}>
-        {text}
-      </div>
-      {text.length > 150 && (
+    <div>
+      <p className={`whitespace-pre-line text-sm leading-relaxed text-muted-foreground ${!expanded && long ? 'line-clamp-4' : ''}`}>{clean}</p>
+      {long && (
         <button
-          onClick={() => setIsExpanded(!isExpanded)}
-          className="mt-2 text-xs font-medium text-primary hover:underline flex items-center gap-1"
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1.5 flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+          aria-expanded={expanded}
         >
-          {isExpanded ? (
-            <>Read Less <ChevronUp className="h-3 w-3" /></>
+          {expanded ? (
+            <>
+              Show less <ChevronUp className="h-3 w-3" />
+            </>
           ) : (
-            <>Read More <ChevronDown className="h-3 w-3" /></>
+            <>
+              Read more <ChevronDown className="h-3 w-3" />
+            </>
           )}
         </button>
       )}
@@ -383,37 +150,407 @@ const DescriptionWithReadMore = ({ text }: { text?: string }) => {
   );
 };
 
-interface DetailItemProps {
-  label: string;
-  value?: string | number | null;
-  copyable?: boolean;
-  highlight?: boolean;
-}
+const Addons = ({ productId, environment }: { productId: string; environment: Environment }) => {
+  const [open, setOpen] = useState(false);
+  const { data, isLoading, error } = useAddons(productId, open, environment);
+  return (
+    <section className="rounded-xl border border-border bg-card p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h4 className="flex items-center gap-2 text-sm font-semibold">
+          <Puzzle className="h-4 w-4 text-primary" aria-hidden="true" />
+          Add-ons and DLC
+          {data && <span className="font-normal text-muted-foreground">({data.totalAddons})</span>}
+        </h4>
+        {!open && (
+          <Button size="sm" variant="outline" className="h-8" onClick={() => setOpen(true)}>
+            Show add-ons
+          </Button>
+        )}
+      </div>
+      {open && isLoading && <Loader2 className="mt-3 h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading add-ons" />}
+      {open && error && <p className="mt-3 text-xs text-muted-foreground">Add-ons could not be loaded.</p>}
+      {data && data.addons.length === 0 && <p className="mt-3 text-xs text-muted-foreground">No add-ons are listed in this market.</p>}
+      {data && data.addons.length > 0 && (
+        <ul className="mt-3 divide-y divide-border overflow-hidden rounded-lg border border-border">
+          {data.addons.map((addon) => (
+            <li key={addon.productId} className="flex items-center justify-between gap-3 bg-card px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm">{safeText(addon.title, 120) ?? addon.productId}</p>
+                <p className="font-mono text-[11px] text-muted-foreground">{addon.productId}</p>
+              </div>
+              <Link to={`/product/${encodeURIComponent(addon.productId)}?type=ProductId`} className="shrink-0 text-xs text-primary hover:underline">
+                Details
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
 
-const DetailItem = ({ label, value, copyable, highlight }: DetailItemProps) => {
-  const [copied, setCopied] = useState(false);
+const ProductView = ({ product, environment }: { product: Product; environment: Environment }) => {
+  const title = safeText(product.title, 160) ?? product.productId;
+  const developer = safeText(product.developer, 100);
+  const publisher = safeText(product.publisher, 100);
+  const rating = typeof product.rating === 'number' && product.rating > 0 && product.rating <= 5 ? product.rating : null;
+  const hero = sizedImageUrl(product.heroImage, 1200);
+  const screenshots = (product.images ?? [])
+    .filter((i) => i.purpose?.toLowerCase() === 'screenshot')
+    .map((i) => sizedImageUrl(i.url, 640))
+    .filter((u): u is string => !!u)
+    .slice(0, 10);
+  const price = describePrice(product);
+  const isGame = product.productKind?.toLowerCase() === 'game';
+  const updated = formatDate(product.lastUpdated ?? product.lastModified);
+  const released = formatDate(product.releaseDate);
+  const currentVersion = versionOf(product.currentPackage);
+  const shareUrl = absoluteUrl(`/share/${encodeURIComponent(product.productId)}`);
+  const storeUrl = `https://apps.microsoft.com/detail/${encodeURIComponent(product.productId)}`;
+  const website = safeLinkUrl(product.websiteUrl);
+  const support = safeLinkUrl(product.supportUrl);
+  const privacy = safeLinkUrl(product.privacyUrl);
 
-  if (!value) return null;
-
-  const handleCopy = () => {
-    if (!value) return;
-    copyToClipboard(value.toString());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const share = async () => {
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text: `${title} on DanStore`, url: shareUrl });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    copyToClipboard(shareUrl, 'Link copied');
   };
 
   return (
-    <div className="flex flex-col p-3 bg-card hover:bg-muted/30 transition-colors">
-      <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">{label}</span>
-      <div className="flex items-center gap-2 justify-between">
-        <span className={`text-sm font-medium ${highlight ? 'text-primary' : ''} truncate font-mono`}>
-          {value}
-        </span>
-        {copyable && (
-          <button onClick={handleCopy} className="text-muted-foreground hover:text-primary transition-colors">
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          </button>
+    <div className="space-y-4 animate-fade-in-up mobile-tab-content">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        {hero && (
+          <div className="relative h-36 overflow-hidden sm:h-44">
+            <img src={hero} alt="" className="h-full w-full object-cover opacity-60" />
+            <div className="absolute inset-0 bg-gradient-to-t from-card to-transparent" />
+          </div>
         )}
+        <div className={`relative p-5 sm:p-6 ${hero ? '-mt-14' : ''}`}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <AppIcon src={product.logoImage ?? product.posterImage} size={96} className="rounded-2xl border border-border bg-card shadow-xl" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-xl font-bold sm:text-2xl">{title}</h3>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {developer && (
+                  <span className="flex items-center gap-1.5">
+                    <User className="h-3.5 w-3.5" aria-hidden="true" />
+                    {developer}
+                  </span>
+                )}
+                {publisher && publisher !== developer && (
+                  <span className="flex items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {publisher}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            {rating !== null && (
+              <span className="flex items-center gap-1.5 rounded-lg border border-warning/20 bg-warning/10 px-3 py-1.5 text-xs font-medium">
+                <Star className="h-3.5 w-3.5 fill-warning text-warning" aria-hidden="true" />
+                <span className="text-warning">{rating.toFixed(1)}</span>
+                {product.ratingCount ? (
+                  <span className="border-l border-warning/20 pl-1.5 text-muted-foreground">{product.ratingCount.toLocaleString()} ratings</span>
+                ) : null}
+              </span>
+            )}
+            <span className="flex items-center gap-1.5 rounded-lg border border-primary/10 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">
+              {isGame ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Tag className="h-3.5 w-3.5" aria-hidden="true" />}
+              {safeText(product.category, 40) ?? (isGame ? 'Game' : 'App')}
+            </span>
+            {price && <span className="rounded-lg border border-border bg-muted px-3 py-1.5 text-xs font-medium">{price}</span>}
+            {product.isWin32 && (
+              <span className="rounded-lg border border-warning/20 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning">
+                Installer (exe/msi)
+              </span>
+            )}
+            {updated && (
+              <span className="flex items-center gap-1.5 rounded-lg border border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground">
+                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                Updated {updated}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button asChild className="flex-1 sm:flex-none">
+              <Link to={`/packages/${encodeURIComponent(product.productId)}?type=ProductId${environment !== 'Production' ? `&environment=${environment}` : ''}`}>
+                <Package className="h-4 w-4" aria-hidden="true" />
+                Get packages
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <a href={storeUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                Microsoft Store
+              </a>
+            </Button>
+            <Button variant="outline" onClick={share}>
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              Share
+            </Button>
+          </div>
+
+          <div className="mt-6">
+            <Description text={product.description ?? product.shortDescription} />
+          </div>
+        </div>
+      </div>
+
+      {screenshots.length > 0 && (
+        <section aria-label="Screenshots" className="rounded-xl border border-border bg-card p-4">
+          <h4 className="mb-3 text-sm font-semibold">Screenshots</h4>
+          <ul className="flex snap-x gap-3 overflow-x-auto pb-2">
+            {screenshots.map((src, i) => (
+              <li key={src} className="shrink-0 snap-start">
+                <a href={src} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-border">
+                  <img src={src} alt={`${title} screenshot ${i + 1}`} loading="lazy" decoding="async" className="h-40 w-auto max-w-none sm:h-48" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="rounded-xl border border-border bg-card p-4">
+        <h4 className="mb-3 text-sm font-semibold">Requirements and package</h4>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Fact icon={Shield} label="Requires" value={describeWindowsVersion(product.minWindowsVersion)} />
+          <Fact icon={Cpu} label="Architectures" value={product.architectures?.length ? product.architectures.join(', ') : undefined} />
+          <Fact icon={HardDrive} label="Download size" value={product.downloadSize ? formatBytes(product.downloadSize) : undefined} />
+          <Fact icon={HardDrive} label="Installed size" value={product.installSize ? formatBytes(product.installSize) : undefined} />
+          <Fact icon={Package} label="Current version" value={currentVersion} />
+          <Fact icon={Calendar} label="First released" value={released} />
+        </div>
+        {product.capabilities && product.capabilities.filter((c) => !c.includes('.')).length > 0 && (
+          <div className="mt-4">
+            <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Permissions it declares</p>
+            <ul className="flex flex-wrap gap-1.5">
+              {product.capabilities
+                .filter((c) => !c.includes('.'))
+                .map((c) => (
+                  <li key={c} className="rounded-full border border-border bg-muted/30 px-2.5 py-0.5 text-[11px]" title={c}>
+                    {CAPABILITY_LABELS[c] ?? c}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
+        {(website || support || privacy) && (
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {website && (
+              <a href={website} target="_blank" rel="noopener noreferrer nofollow" className="flex items-center gap-1 text-primary hover:underline">
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" /> Publisher website
+              </a>
+            )}
+            {support && (
+              <a href={support} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
+                Support
+              </a>
+            )}
+            {privacy && (
+              <a href={privacy} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
+                Privacy policy
+              </a>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-4">
+        <h4 className="mb-3 text-sm font-semibold">Identifiers</h4>
+        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-2 md:[&>*:last-child:nth-child(odd)]:col-span-2">
+          <IdRow label="Product ID" value={product.productId} />
+          <IdRow label="Package family name" value={product.packageFamilyName} />
+          <IdRow label="Windows Update category ID" value={product.wuCategoryId} />
+          <IdRow label="SKU ID" value={product.skuId} />
+          {product.alternateIds?.map((id) => (
+            <IdRow key={`${id.type}-${id.value}`} label={formatIdType(id.type)} value={id.value} />
+          ))}
+        </div>
+      </section>
+
+      {product.hasAddons && <Addons productId={product.productId} environment={environment} />}
+    </div>
+  );
+};
+
+const QueryTab = ({ initialProductId }: QueryTabProps) => {
+  const { session, updateTab } = useSession();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const urlId = searchParams.get('id') ?? initialProductId ?? '';
+  const urlType = searchParams.get('type');
+  const urlEnv = searchParams.get('environment');
+  // Links from search results carry type=ProductId; a bare /product/<id>
+  // link means a product ID too, never whatever type the form last used.
+  const requestType: IdType = isIdType(urlType) ? urlType : 'ProductId';
+  const requestEnv: Environment = isEnvironment(urlEnv) ? urlEnv : 'Production';
+
+  const [inputId, setInputId] = useState(urlId || session.query.inputId);
+  const [selectedType, setSelectedType] = useState<IdType>(
+    urlId ? requestType : isIdType(session.query.selectedType) ? session.query.selectedType : 'ProductId'
+  );
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(
+    urlId ? requestEnv : isEnvironment(session.query.selectedEnv) ? session.query.selectedEnv : 'Production'
+  );
+  const [detected, setDetected] = useState<IdType | null>(null);
+
+  useEffect(() => {
+    if (!urlId) return;
+    setInputId(urlId);
+    setSelectedType(requestType);
+    setSelectedEnv(requestEnv);
+  }, [urlId, requestType, requestEnv]);
+
+  useEffect(() => {
+    updateTab('query', { inputId, selectedType, selectedEnv });
+  }, [inputId, selectedType, selectedEnv, updateTab]);
+
+  const { data, error, isPending, isFetching, refetch } = useProductDetails(
+    urlId ? { id: urlId, type: requestType, environment: requestEnv } : null
+  );
+
+  const onInputChange = (value: string) => {
+    setInputId(value);
+    const guess = detectIdType(value);
+    if (guess && guess !== selectedType && !(guess === 'ProductId' && selectedType === 'url')) {
+      setSelectedType(guess);
+      setDetected(guess);
+    } else if (!guess) {
+      setDetected(null);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = inputId.trim();
+    if (!id) return;
+    if (id === urlId && selectedType === requestType && selectedEnv === requestEnv) {
+      refetch();
+      return;
+    }
+    const next = new URLSearchParams({ id, type: selectedType });
+    if (selectedEnv !== 'Production') next.set('environment', selectedEnv);
+    navigate(`/query?${next.toString()}`);
+  };
+
+  const apiErr = error ? getApiError(error) : null;
+
+  return (
+    <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
+      <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
+        <div>
+          <label htmlFor="query-id" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+            App, link or identifier
+          </label>
+          <div className="relative">
+            <FileQuestion className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id="query-id"
+              type="text"
+              placeholder={ID_TYPES.find((t) => t.id === selectedType)?.placeholder || 'Enter value...'}
+              value={inputId}
+              onChange={(e) => onInputChange(e.target.value)}
+              className="h-10 pl-9 font-mono text-sm"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          {detected && (
+            <p className="mt-1.5 flex items-center gap-1 text-[11px] text-primary" role="status">
+              <Wand2 className="h-3 w-3" aria-hidden="true" />
+              Detected a {ID_TYPES.find((t) => t.id === detected)?.label}
+            </p>
+          )}
+        </div>
+
+        <FieldSelect
+          id="query-type"
+          label="Identifier type"
+          value={selectedType}
+          options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
+          onChange={(v) => {
+            setSelectedType(v);
+            setDetected(null);
+          }}
+          icon={LinkIcon}
+        />
+        <FieldSelect
+          id="query-env"
+          label="Environment"
+          value={selectedEnv}
+          options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
+          onChange={setSelectedEnv}
+          icon={Server}
+        />
+
+        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isFetching || !inputId.trim()}>
+          {isFetching ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Looking up…
+            </>
+          ) : (
+            <>
+              <FileQuestion className="h-4 w-4" />
+              Look up app
+              <ArrowRight className="h-3.5 w-3.5" />
+            </>
+          )}
+        </Button>
+      </form>
+
+      <div className="min-w-0 space-y-4">
+        {!urlId && (
+          <div className="hidden flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center lg:flex">
+            <FileQuestion className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
+            <p className="mt-3 text-sm font-medium text-foreground">No app looked up yet</p>
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+              Paste a Microsoft Store link, Product ID or package family name to see the app’s publisher, requirements,
+              permissions and every identifier Microsoft uses for it.
+            </p>
+          </div>
+        )}
+
+        {urlId && isPending && (
+          <div className="mobile-tab-content">
+            <SkeletonProductDetail />
+          </div>
+        )}
+
+        {apiErr && !data && (
+          <EmptyState
+            type={apiErr.status === 429 ? 'rateLimit' : apiErr.status === 404 ? 'query' : 'error'}
+            retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
+            description={
+              apiErr.status === 429 ? (
+                <span className="mt-2 block text-xs text-muted-foreground">
+                  <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
+                </span>
+              ) : apiErr.status === 404 ? (
+                `Nothing was found for “${urlId}” as a ${ID_TYPES.find((t) => t.id === requestType)?.label ?? 'identifier'} in ${requestEnv}.`
+              ) : (
+                apiErr.message || 'Failed to look up this app.'
+              )
+            }
+            onRetry={apiErr.status === 404 ? undefined : () => refetch()}
+            retryText="Try again"
+          />
+        )}
+
+        {data?.found && <ProductView product={data} environment={requestEnv} />}
       </div>
     </div>
   );

@@ -22,7 +22,7 @@ test.describe('Search Functionality', () => {
 
         // Wait for results to load
         await page.waitForTimeout(1000); // Debounce delay
-        await expect(page.locator('.grid > div').first()).toBeVisible({ timeout: 10000 });
+        await expect(page.locator('article').first()).toBeVisible({ timeout: 15000 });
     });
 
     test('search result shows product details', async ({ page }) => {
@@ -30,14 +30,13 @@ test.describe('Search Functionality', () => {
         await searchInput.fill('Calculator');
 
         await page.waitForTimeout(1000);
-        const firstResult = page.locator('.grid > div').first();
-        await expect(firstResult).toBeVisible({ timeout: 10000 });
+        const firstResult = page.locator('article').filter({ hasText: /Calculator/i }).first();
+        await expect(firstResult).toBeVisible({ timeout: 15000 });
 
-        // Click details button
-        await firstResult.getByRole('button', { name: /details/i }).click();
-
-        // Should navigate to query tab
-        await expect(page.locator('h3')).toContainText(/Calculator/i, { timeout: 10000 });
+        // Details opens the app's page.
+        await firstResult.getByRole('link', { name: /^details$/i }).click();
+        await expect(page).toHaveURL(/\/product\/[A-Z0-9]+\?type=ProductId/);
+        await expect(page.getByRole('heading', { level: 3 })).toContainText(/Calculator/i, { timeout: 15000 });
     });
 });
 
@@ -77,14 +76,15 @@ test.describe('Keyboard Shortcuts', () => {
 
 test.describe('Packages Tab', () => {
     test('can lookup packages by product ID', async ({ page }) => {
+        test.slow();
         await page.goto('/packages');
 
         // Enter a known product ID (Windows Calculator)
-        await page.getByPlaceholder(/9wzdncrfj3tj/i).fill('9WZDNCRFHVN5');
+        await page.getByLabel('App, link or identifier').fill('9WZDNCRFHVN5');
         await page.getByRole('button', { name: /get packages/i }).click();
 
-        // Wait for packages to load
-        await expect(page.locator('table')).toBeVisible({ timeout: 30000 });
+        // Wait for packages to load (Windows Update can take a while).
+        await expect(page.locator('#package-list')).toBeVisible({ timeout: 60000 });
     });
 });
 

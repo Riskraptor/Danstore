@@ -24,9 +24,9 @@ const Header = () => {
   }, []);
 
   const tabs = [
-    { id: 'packages', label: 'Packages', icon: Package, path: '/packages' },
     { id: 'search', label: 'Search', icon: Search, path: '/' }, // Search is home
-    { id: 'query', label: 'Query', icon: FileQuestion, path: '/query' },
+    { id: 'packages', label: 'Packages', icon: Package, path: '/packages' },
+    { id: 'query', label: 'Details', icon: FileQuestion, path: '/query' },
     { id: 'convert', label: 'Convert', icon: ArrowLeftRight, path: '/convert' },
   ];
 
@@ -103,20 +103,20 @@ const Header = () => {
                 // /donate is its own page, not a tool tab, so no tab is active there.
                 const isActive = tab.path === '/'
                   ? currentPath === '/'
-                  : currentPath.startsWith(tab.path);
+                  : currentPath.startsWith(tab.path) || (tab.id === 'query' && currentPath.startsWith('/product'));
 
                 return (
                   <Link
                     key={tab.id}
                     to={tab.path}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200 touch-target whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background ${isActive
+                    className={`relative flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200 touch-target whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background ${isActive
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                       }`}
                   >
-                    <Icon className="h-4 w-4" />
-                    <span className="hidden md:inline">{tab.label}</span>
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    <span>{tab.label}</span>
                   </Link>
                 );
               })}
