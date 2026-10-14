@@ -38,6 +38,10 @@ jobs:
         working-directory: StoreWeb
         run: npx tsc -b --pretty
 
+      - name: Unit tests
+        working-directory: StoreWeb
+        run: npm run test:unit
+
       - name: Build
         working-directory: StoreWeb
         run: npm run build

@@ -6,15 +6,11 @@ interface SessionState {
         query: string;
         selectedEnv: string;
         selectedPackageFamily: string;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        results?: any;
     };
     query: {
         inputId: string;
         selectedType: string;
         selectedEnv: string;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        results?: any;
     };
     packages: {
         inputId: string;
@@ -22,19 +18,10 @@ interface SessionState {
         selectedEnv: string;
         filterText: string;
         selectedTypeFilter: string;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        results?: any;
     };
     convert: {
         inputId: string;
         selectedType: string;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        results?: any;
-    };
-    bulk: {
-        chips: string[];
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        results?: any;
     };
 }
 
@@ -46,7 +33,6 @@ const defaultState: SessionState = {
     query: { inputId: '', selectedType: 'ProductId', selectedEnv: 'Production' },
     packages: { inputId: '', selectedType: 'ProductId', selectedEnv: 'Production', filterText: '', selectedTypeFilter: 'All' },
     convert: { inputId: '', selectedType: 'ProductId' },
-    bulk: { chips: [] },
 };
 
 interface SessionContextType {
