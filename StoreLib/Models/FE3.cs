@@ -17,6 +17,26 @@ namespace StoreLib.Models
         public string FileDigest;
         public string RawPackageType;
 
+        // Filled in from the update's file metadata (see FE3UpdateParser).
+        // Null when the package came from the legacy index-matched path.
+        public string RevisionNumber;
+        /// <summary>The file's real extension, lower case and without the dot ("appx", "msixbundle", ...).</summary>
+        public string FileExtension;
+        /// <summary>Algorithm of <see cref="FileDigest"/> as reported by the service (normally "SHA1").</summary>
+        public string DigestAlgorithm;
+        public DateTime? ModifiedUtc;
+        /// <summary>Package identity name, e.g. "Microsoft.VCLibs.140.00.UWPDesktop".</summary>
+        public string PackageIdentityName;
+        /// <summary>True for framework packages (VCLibs, UI.Xaml, .NET Native ...).</summary>
+        public bool IsFramework;
+        public bool IsBundle;
+        /// <summary>Architectures of the packages inside a bundle, e.g. ["x64", "arm64"].</summary>
+        public IReadOnlyList<string> BundledArchitectures;
+        /// <summary>Lowest Windows version any target platform accepts, e.g. "10.0.17763.0".</summary>
+        public string MinWindowsVersion;
+        /// <summary>When the signed download link stops working (the URL's P1 parameter).</summary>
+        public DateTime? LinkExpiresUtc;
+
         public PackageInstance(string PackageMoniker, Uri PackageUri, PackageType PackageType, ApplicabilityBlob ApplicabilityBlob, String UpdateId, Version Version = null, string ResourceId = null, long SizeInBytes = 0, string FileDigest = null)
         {
             this.PackageMoniker = PackageMoniker;
