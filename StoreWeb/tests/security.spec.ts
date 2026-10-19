@@ -328,12 +328,13 @@ test.describe('Real Microsoft URL shapes still work', () => {
     );
     for (const rel of rels) expect(rel).not.toContain('noreferrer');
 
-    // Same tab: a new tab flashes open and shut, and browsers and download
-    // managers lose the download with it.
+    // Downloads open in a new tab: a plain click opens DanStore's download
+    // page there (which starts the file and stays open), and ctrl-click or
+    // "open in new tab" get the real link. This page is never navigated away.
     const targets = await page.locator('#package-list a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('target'))
     );
-    for (const target of targets) expect(target).toBeNull();
+    for (const target of targets) expect(target).toBe('_blank');
   });
 
   test('protocol-relative and http thumbnails still render', async ({ page }) => {

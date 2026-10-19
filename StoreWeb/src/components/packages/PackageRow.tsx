@@ -1,29 +1,13 @@
 import type { MouseEvent } from 'react';
-import { Check, ChevronDown, Download, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, Download } from 'lucide-react';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { CopyButton } from '../CopyButton';
-import { useDownloadHandoff } from '@/hooks/useDownloadHandoff';
-import type { HandoffPhase } from '@/lib/downloadHandoff';
+import { downloadPageUrl } from '@/lib/downloadPage';
 import { safeDownloadUrl, safeText, urlHost } from '@/lib/safeUrl';
 import { describeWindowsVersion, formatBytes, shortPackageName, verifyCommand, type PackageRow as Row } from '@/lib/packages';
 
 const tag = 'rounded border border-border px-1.5 leading-[18px]';
-
-const BUTTON_LABELS: Record<HandoffPhase, string> = {
-  idle: 'Download',
-  queued: 'Queued',
-  starting: 'Starting…',
-  started: 'Started',
-};
-
-const announcement = (phase: HandoffPhase, name: string) =>
-  ({
-    idle: '',
-    queued: `Download of ${name} queued`,
-    starting: `Starting download of ${name}`,
-    started: `Download of ${name} sent to your browser`,
-  })[phase];
 
 // Clicks the browser should handle itself: new tab or window, save link as.
 const isModifiedClick = (e: MouseEvent) => e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
@@ -87,13 +71,15 @@ export const PackageRow = ({
   const hashLabel = algorithm === 'SHA1' ? 'SHA-1' : algorithm === 'SHA256' ? 'SHA-256' : 'File digest';
   const verify = verifyCommand(row);
   const bundled = row.isBundle && row.bundledArchitectures?.length ? row.bundledArchitectures.join(' · ') : null;
-  const download = useDownloadHandoff(expired ? undefined : downloadUrl);
-  const buttonLabel = BUTTON_LABELS[download.phase];
-
+  // A plain click opens the download page in a new tab (see downloadPage.ts),
+  // which starts the file there and stays open with help; this page is left
+  // as it was. If a popup blocker stops the tab, the file starts here instead.
   const onDownloadClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (isModifiedClick(e)) return;
+    if (!downloadUrl || isModifiedClick(e)) return;
     e.preventDefault();
-    if (!download.busy) download.start();
+    const tab = window.open(downloadPageUrl({ url: downloadUrl, name: safeText(row.fileName, 200) ?? name, size: row.size }), '_blank');
+    if (tab) tab.opener = null;
+    else window.location.assign(downloadUrl);
   };
 
   return (
@@ -140,48 +126,21 @@ export const PackageRow = ({
               </>
             ) : null}
           </div>
-          {download.phase === 'started' && (
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-muted-foreground">
-              Sent to your browser or download manager.
-              {downloadUrl?.startsWith('http:') &&
-                ' If the browser blocks it as insecure, choose Keep in its downloads list: Microsoft only serves these files over HTTP.'}{' '}
-              Nothing started? Copy the link into your downloader.
-            </p>
-          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           {downloadUrl && !expired ? (
             <>
               <Button size="sm" variant="outline" asChild>
-                {/* A real link to the unmodified URL, so right-click "Save
-                    link as" and download managers' link menus keep working. A
-                    plain click starts the download in this tab (see
-                    downloadHandoff.ts): no target=_blank, whose tab flashes
-                    open and shut and loses the download. */}
-                <a
-                  href={downloadUrl}
-                  download
-                  onClick={onDownloadClick}
-                  aria-busy={download.busy || undefined}
-                  aria-disabled={download.busy || undefined}
-                >
-                  {download.busy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : download.phase === 'started' ? (
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span className="hidden sm:inline">{buttonLabel}</span>
-                  <span className="sr-only sm:hidden">
-                    {buttonLabel} {displayName}
-                  </span>
+                {/* The href is Microsoft's real link, so right-click "Save
+                    link as", download managers' link menus and ctrl-click
+                    get the file itself; a plain click opens the download tab. */}
+                <a href={downloadUrl} target="_blank" rel="noopener" onClick={onDownloadClick}>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Download</span>
+                  <span className="sr-only sm:hidden">Download {displayName}</span>
                 </a>
               </Button>
-              <span role="status" className="sr-only">
-                {announcement(download.phase, displayName)}
-              </span>
               <CopyButton value={downloadUrl} label={`Copy download link for ${displayName}`} className="h-8 w-8" />
             </>
           ) : (

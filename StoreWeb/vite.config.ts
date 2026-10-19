@@ -133,6 +133,11 @@ export default defineConfig(({ mode }) => {
   },
   build: {
     rollupOptions: {
+      // The app, and the page Download buttons open in a new tab.
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        download: path.resolve(__dirname, 'download.html'),
+      },
       output: {
         // Third-party code changes far less often than the app, so it gets
         // its own long-cached files: after a deploy, returning visitors only
@@ -142,6 +147,9 @@ export default defineConfig(({ mode }) => {
           if (!id.includes('node_modules')) return undefined;
           // Sentry is imported on demand (only with a DSN): leave it to its own lazy chunk.
           if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
+          // Font stylesheets go with each page's CSS: the download page uses
+          // them too, and must not pull in the app's JavaScript with them.
+          if (/[\\/]node_modules[\\/]@fontsource[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },
