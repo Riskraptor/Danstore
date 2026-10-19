@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Opened by the Download buttons (src/lib/downloadPage.ts): starts one
+       file from Microsoft's servers in its own tab and stays open as help. -->
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" href="/pwa-192x192.png" />
+  <title>Download | DanStore</title>
+</head>
+
+<body class="bg-background text-foreground antialiased">
+  <main class="mx-auto max-w-xl px-4 py-10 sm:py-16">
+    <a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+      <img src="/pwa-192x192.png" alt="" width="24" height="24" class="h-6 w-6 rounded-md" />
+      DanStore
+    </a>
+
+    <section id="starting" class="mt-8" hidden>
+      <p class="font-mono text-xs text-muted-foreground">Download</p>
+      <h1 class="mt-1 text-[24px] font-semibold tracking-[-0.02em]">Your download is starting</h1>
+      <p class="mt-3 break-all rounded-md border border-border bg-card px-3 py-2 font-mono text-[13px]">
+        <span id="file-name"></span>
+        <span id="file-size" class="whitespace-nowrap text-muted-foreground"></span>
+      </p>
+      <p class="mt-4 text-[15px] leading-relaxed text-muted-foreground">
+        Your browser or download manager (IDM, FDM and the like) takes it from here. Once it shows up in your
+        downloads you can close this tab.
+      </p>
+      <div class="mt-6 flex flex-wrap gap-2">
+        <a id="again" class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+          Start it again
+        </a>
+        <button id="copy" type="button" class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+          Copy link
+        </button>
+      </div>
+      <h2 class="mt-10 text-sm font-semibold">Nothing happened?</h2>
+      <ul class="mt-2 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-foreground">
+        <li>
+          <strong class="font-medium text-foreground">Flagged as insecure?</strong> Microsoft only serves these files
+          over HTTP. On Android, choose <em>Keep</em>. In Chrome on a computer, open Downloads
+          (<kbd class="font-mono text-xs">Ctrl+J</kbd>): the file is listed as “Insecure download blocked”; choose
+          <em>Download insecure file</em>. The checksum on DanStore proves the file is the one Microsoft published.
+        </li>
+        <li>
+          <strong class="font-medium text-foreground">Still nothing?</strong> Press and hold <em>Start it again</em> and
+          choose <em>Download link</em> (on a computer: right-click, <em>Save link as</em>), or copy the link into your
+          download manager.
+        </li>
+        <li>
+          <strong class="font-medium text-foreground">Error page instead of a file?</strong> The link has expired: go back
+          to DanStore and get fresh links.
+        </li>
+      </ul>
+    </section>
+
+    <section id="expired" class="mt-8" hidden>
+      <h1 class="text-[24px] font-semibold tracking-[-0.02em]">This link has expired</h1>
+      <p class="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+        Microsoft’s download links only work for a limited time. Go back to the DanStore tab and get fresh links,
+        then download again.
+      </p>
+    </section>
+
+    <section id="invalid" class="mt-8" hidden>
+      <h1 class="text-[24px] font-semibold tracking-[-0.02em]">Not a download link</h1>
+      <p class="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+        DanStore only starts downloads from Microsoft’s servers, and this page was opened without one.
+      </p>
+      <a href="/" class="mt-6 inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        Search apps
+      </a>
+    </section>
+
+    <noscript>
+      <p class="mt-8 text-[15px]">JavaScript is needed to start the download. Copy the link from DanStore into your
+        browser or download manager instead.</p>
+    </noscript>
+  </main>
+  <script type="module" src="/src/download/main.ts"></script>
+</body>
+
+</html>

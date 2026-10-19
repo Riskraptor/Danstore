@@ -7,6 +7,8 @@ Allow: /
 Disallow: /api/
 # /donation is a legacy alias for /donate; index the canonical page only.
 Disallow: /donation
+# Opened by Download buttons for one file at a time; nothing to index.
+Disallow: /download.html
 
 Sitemap: https://danstore.kavangi.co.ke/sitemap.xml
 Sitemap: https://danstore.kavangi.co.ke/sitemap-apps.xml

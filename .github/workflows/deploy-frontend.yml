@@ -100,13 +100,36 @@ jobs:
           # This is the regression guard for the "Vercel 404 on refresh"
           # bug: a broken rewrite pattern silently 404s all deep links.
           FAILED_ROUTES=""
-          for ROUTE in /packages /query /convert /donate /donation /product/9wzdncrfj3tj; do
+          for ROUTE in /packages /query /convert /donate /donation /product/9WZDNCRFJ3TJ; do
             ROUTE_STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")
             echo "$SITE_URL$ROUTE -> HTTP $ROUTE_STATUS"
             [ "$ROUTE_STATUS" != "200" ] && FAILED_ROUTES="$FAILED_ROUTES $ROUTE"
           done
           if [ -n "$FAILED_ROUTES" ]; then
             echo "::error::SPA routes returned non-200 on hard refresh:$FAILED_ROUTES: check the vercel.json rewrites."
+            exit 1
+          fi
+
+          # App pages are pre-rendered by api/app/[id].js: the HTML must name
+          # the app's own canonical address (retried: a cold backend makes the
+          # page answer 503), and lower-case IDs must redirect to it.
+          APP_URL="$SITE_URL/product/9WZDNCRFJ3TJ"
+          for i in 1 2 3 4 5 6; do
+            APP_HTML=$(curl -sS -m 30 "$APP_URL" || true)
+            echo "$APP_HTML" | grep -qF "rel=\"canonical\" href=\"$APP_URL\"" && break
+            echo "Attempt $i: $APP_URL is not pre-rendered yet"
+            APP_HTML=""
+            sleep 15
+          done
+          if [ -z "$APP_HTML" ]; then
+            echo "::error::$APP_URL was not served pre-rendered: check the /product rewrite and api/app/[id].js."
+            exit 1
+          fi
+          echo "$APP_URL is pre-rendered."
+          LOWER=$(curl -sS -m 20 -o /dev/null -w "%{http_code} %{redirect_url}" "$SITE_URL/product/9wzdncrfj3tj" || echo "000")
+          echo "$SITE_URL/product/9wzdncrfj3tj -> $LOWER"
+          if [ "$LOWER" != "301 $APP_URL" ]; then
+            echo "::error::Lower-case product IDs must 301 to the canonical address."
             exit 1
           fi
 

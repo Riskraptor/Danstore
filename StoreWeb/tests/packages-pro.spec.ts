@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 /**
  * The package explorer: the files a PC needs, the download script, link
@@ -11,7 +11,8 @@ import { expect, test, type Page } from '@playwright/test';
 const WINDOWS_X64_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36';
 
-const url = (n: number) => `http://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/file-${n}?P1=1&P2=sig`;
+// P1 is the link's expiry (Unix seconds): far in the future, so the download page accepts it.
+const url = (n: number) => `http://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/file-${n}?P1=4102444800&P2=sig`;
 const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 
 const dep = (name: string, arch: string, n: number) => ({
@@ -147,44 +148,46 @@ test.describe('Expiring download links', () => {
 });
 
 test.describe('Download button', () => {
-  // Microsoft's files come back as a bare octet-stream (no Content-Disposition),
-  // which the browser turns into a download without leaving the page.
-  const serveFiles = (page: Page) =>
-    page.route('http://tlu.dl.delivery.mp.microsoft.com/**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/octet-stream', body: 'PK\u0003\u0004' })
+  // Microsoft's files are served as attachments, which the browser turns
+  // into a download wherever the navigation happens.
+  const serveFiles = (context: BrowserContext) =>
+    context.route('http://tlu.dl.delivery.mp.microsoft.com/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/octet-stream',
+        headers: { 'content-disposition': 'attachment; filename=file.appx' },
+        body: 'PK\u0003\u0004',
+      })
     );
 
-  test('spins, then hands the download over in this tab without opening another', async ({ page, context }) => {
+  test('opens a tab that starts the download and stays open, leaving this page alone', async ({ page, context }) => {
     await stubPackages(page, terminal(inMinutes(12)));
-    await serveFiles(page);
+    await serveFiles(context);
     await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
 
     const link = page.locator(`#package-list a[href="${url(5)}"]`);
     await expect(link).toBeVisible({ timeout: 15000 });
-    // Same tab: a new tab flashes open and shut and loses the download.
-    await expect(link).not.toHaveAttribute('target', /.*/);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).not.toHaveAttribute('download', /.*/);
     const pageUrl = page.url();
-    let opened = 0;
-    context.on('page', () => opened++);
 
-    const download = page.waitForEvent('download');
-    await link.click();
-    await expect(link).toHaveAttribute('aria-busy', 'true');
-    await expect(link.locator('svg.animate-spin')).toBeVisible();
-
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    const download = tab.waitForEvent('download');
+    await expect(tab).toHaveURL(/\/download\.html\?u=/);
+    await expect(tab.getByRole('heading', { name: 'Your download is starting' })).toBeVisible();
+    await expect(tab.getByText('Microsoft.WindowsTerminal_3001.24.12741.0_neutral_~_8wekyb3d8bbwe.msixbundle')).toBeVisible();
+    await expect(tab.getByText('· 21.3 MB')).toBeVisible();
     expect((await download).url()).toBe(url(5));
-    expect(page.url()).toBe(pageUrl);
-    expect(opened).toBe(0);
 
-    // Once the capture window is over, the row says what happened and how to recover.
-    await expect(link).not.toHaveAttribute('aria-busy', /.*/, { timeout: 10000 });
-    await expect(page.getByText(/Sent to your browser or download manager/)).toBeVisible();
-    await expect(page.getByText(/choose Keep/)).toBeVisible();
+    // The tab stays, with a way to try again and the fix for a blocked download.
+    await expect(tab.getByRole('link', { name: 'Start it again' })).toHaveAttribute('href', url(5));
+    await expect(tab.getByText(/choose Keep/)).toBeVisible();
+    expect(page.url()).toBe(pageUrl);
   });
 
-  test('a second click waits its turn instead of cancelling the first download', async ({ page }) => {
+  test('each download gets its own tab, so quick clicks never cancel each other', async ({ page, context }) => {
     await stubPackages(page, terminal(inMinutes(12)));
-    await serveFiles(page);
+    await serveFiles(context);
     await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
 
     const first = page.locator(`#package-list a[href="${url(2)}"]`);
@@ -192,63 +195,95 @@ test.describe('Download button', () => {
     await expect(first).toBeVisible({ timeout: 15000 });
 
     const downloads: string[] = [];
-    page.on('download', (d) => downloads.push(d.url()));
+    context.on('page', (tab) => tab.on('download', (d) => downloads.push(d.url())));
     await first.click();
     await second.click();
-    await expect(second).toHaveAttribute('aria-busy', 'true');
-    await expect(page.getByRole('status').filter({ hasText: /queued/ })).toHaveCount(1);
-
-    await expect.poll(() => downloads, { timeout: 15000 }).toEqual([url(2), url(6)]);
-  });
-
-  test('ctrl/cmd-click is left to the browser', async ({ page }) => {
-    await stubPackages(page, terminal(inMinutes(12)));
-    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
-
-    const link = page.locator(`#package-list a[href="${url(5)}"]`);
-    await expect(link).toBeVisible({ timeout: 15000 });
-    // Not followed: only checks the page did not take over the click.
-    await link.evaluate((a) => a.addEventListener('click', (e) => e.preventDefault()));
-    await link.click({ modifiers: ['ControlOrMeta'] });
-    await expect(link).not.toHaveAttribute('aria-busy', /.*/);
+    await expect.poll(() => [...downloads].sort(), { timeout: 15000 }).toEqual([url(2), url(6)]);
   });
 
   // Chrome silently drops an http download that an https page opens itself;
-  // opened from a sandboxed frame it asks the visitor instead. This checks
-  // the frame is the one that opens the file.
-  test('opens http files from the sandboxed download frame', async ({ page }) => {
+  // opened from a sandboxed frame it asks the visitor instead. The download
+  // tab starts http files through that frame.
+  test('the download tab opens http files from the sandboxed download frame', async ({ page, context }) => {
     await stubPackages(page, terminal(inMinutes(12)));
-    await serveFiles(page);
-    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
-
-    const frame = page.locator('iframe[src="/download-frame.html"]');
-    await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-top-navigation allow-downloads', { timeout: 15000 });
-    // Collect the frame's confirmations of what it opened.
-    await page.evaluate(() => {
+    await serveFiles(context);
+    // Collect the frame's confirmations of what it opened, in every page.
+    await context.addInitScript(() => {
       const w = window as unknown as { __opened: string[] };
       w.__opened = [];
       window.addEventListener('message', (e) => {
         if (e.data?.type === 'danstore:download-started') w.__opened.push(e.data.url);
       });
     });
-
-    const download = page.waitForEvent('download');
-    await page.locator(`#package-list a[href="${url(5)}"]`).click();
-    expect((await download).url()).toBe(url(5));
-    expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual([url(5)]);
-  });
-
-  test('still downloads when the download frame cannot load', async ({ page }) => {
-    await stubPackages(page, terminal(inMinutes(12)));
-    await serveFiles(page);
-    await page.route('**/download-frame.html', (route) => route.fulfill({ status: 404, body: '' }));
     await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
 
     const link = page.locator(`#package-list a[href="${url(5)}"]`);
     await expect(link).toBeVisible({ timeout: 15000 });
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    const download = await tab.waitForEvent('download');
+    expect(download.url()).toBe(url(5));
+    await expect(tab.locator('iframe[src="/download-frame.html"]')).toHaveAttribute('sandbox', 'allow-scripts allow-top-navigation allow-downloads');
+    expect(await tab.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual([url(5)]);
+  });
+
+  test('the download tab still downloads when the download frame cannot load', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(context);
+    await context.route('**/download-frame.html', (route) => route.fulfill({ status: 404, body: '' }));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    expect((await tab.waitForEvent('download', { timeout: 15000 })).url()).toBe(url(5));
+  });
+
+  test('if a popup blocker stops the tab, the download starts from this page', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(context);
+    await page.addInitScript(() => {
+      window.open = () => null;
+    });
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    let opened = 0;
+    context.on('page', () => opened++);
     const download = page.waitForEvent('download', { timeout: 15000 });
     await link.click();
     expect((await download).url()).toBe(url(5));
+    expect(opened).toBe(0);
+  });
+
+  test('ctrl/cmd-click is left to the browser', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    let opened = 0;
+    context.on('page', () => opened++);
+    // Not followed: only checks the page did not take over the click.
+    await link.evaluate((a) => a.addEventListener('click', (e) => e.preventDefault()));
+    await link.click({ modifiers: ['ControlOrMeta'] });
+    await page.waitForTimeout(500);
+    expect(opened).toBe(0);
+  });
+});
+
+test.describe('Download page', () => {
+  test('refuses links that are not Microsoft downloads', async ({ page }) => {
+    await page.goto(`/download.html?u=${encodeURIComponent('https://evil.example/setup.exe')}`);
+    await expect(page.getByRole('heading', { name: 'Not a download link' })).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(page.url()).toContain('/download.html');
+  });
+
+  test('says when a link has expired instead of opening it', async ({ page }) => {
+    const expired = 'http://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/old?P1=1&P2=sig';
+    await page.goto(`/download.html?u=${encodeURIComponent(expired)}`);
+    await expect(page.getByRole('heading', { name: 'This link has expired' })).toBeVisible();
   });
 });
 
