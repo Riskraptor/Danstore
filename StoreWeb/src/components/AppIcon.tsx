@@ -15,10 +15,16 @@ interface AppIconProps {
 export const AppIcon = ({ src, size, className }: AppIconProps) => {
   // Remembered by source, so a reused icon slot retries a new app's logo.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const showImage = !!src && !!safeImageUrl(src) && failedSrc !== src;
+  const loading = showImage && loadedSrc !== src;
   return (
     <div
-      className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted/60', className)}
+      className={cn(
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+        loading ? 'shimmer' : 'bg-muted/60',
+        className,
+      )}
       style={{ width: size, height: size }}
     >
       {showImage ? (
@@ -27,6 +33,7 @@ export const AppIcon = ({ src, size, className }: AppIconProps) => {
           src={src}
           requestWidth={size * 2}
           onUnavailable={() => setFailedSrc(src)}
+          onLoaded={() => setLoadedSrc(src)}
           width={size}
           height={size}
           loading="lazy"

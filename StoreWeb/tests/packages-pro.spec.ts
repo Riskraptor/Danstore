@@ -212,6 +212,44 @@ test.describe('Download button', () => {
     await link.click({ modifiers: ['ControlOrMeta'] });
     await expect(link).not.toHaveAttribute('aria-busy', /.*/);
   });
+
+  // Chrome silently drops an http download that an https page opens itself;
+  // opened from a sandboxed frame it asks the visitor instead. This checks
+  // the frame is the one that opens the file.
+  test('opens http files from the sandboxed download frame', async ({ page }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(page);
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const frame = page.locator('iframe[src="/download-frame.html"]');
+    await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-top-navigation allow-downloads', { timeout: 15000 });
+    // Collect the frame's confirmations of what it opened.
+    await page.evaluate(() => {
+      const w = window as unknown as { __opened: string[] };
+      w.__opened = [];
+      window.addEventListener('message', (e) => {
+        if (e.data?.type === 'danstore:download-started') w.__opened.push(e.data.url);
+      });
+    });
+
+    const download = page.waitForEvent('download');
+    await page.locator(`#package-list a[href="${url(5)}"]`).click();
+    expect((await download).url()).toBe(url(5));
+    expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual([url(5)]);
+  });
+
+  test('still downloads when the download frame cannot load', async ({ page }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(page);
+    await page.route('**/download-frame.html', (route) => route.fulfill({ status: 404, body: '' }));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    const download = page.waitForEvent('download', { timeout: 15000 });
+    await link.click();
+    expect((await download).url()).toBe(url(5));
+  });
 });
 
 test.describe('Win32 installers', () => {
