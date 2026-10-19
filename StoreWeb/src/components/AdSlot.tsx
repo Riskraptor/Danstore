@@ -40,7 +40,7 @@ export const AdSlot = ({ placement, className = '' }: AdSlotProps) => {
   return (
     <aside
       aria-label="Advertisement"
-      className={`w-full ${MIN_HEIGHTS[placement]} my-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-border/60 bg-muted/20 text-muted-foreground ${className}`}
+      className={`w-full ${MIN_HEIGHTS[placement]} my-6 flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 text-muted-foreground ${className}`}
     >
       <span className="text-[10px] uppercase tracking-widest opacity-70">Advertisement</span>
       {!ADSENSE_CLIENT && (

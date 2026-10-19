@@ -29,15 +29,15 @@ interface FieldSelectProps<T extends string> {
  */
 export const FieldSelect = <T extends string>({ id, label, value, options, onChange, icon: Icon, className }: FieldSelectProps<T>) => (
   <div className={className}>
-    <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-muted-foreground">
+    <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium text-foreground">
       {label}
     </label>
     <Select value={value} onValueChange={(v) => onChange(v as T)}>
       <SelectPrimitive.Trigger
         id={id}
-        className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-card px-3 text-left text-sm transition-colors hover:border-primary/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-left text-sm transition-[border-color,box-shadow] hover:border-foreground/25 focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
+        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
         <span className="min-w-0 flex-1 truncate">
           <SelectPrimitive.Value />
         </span>
@@ -51,17 +51,17 @@ export const FieldSelect = <T extends string>({ id, label, value, options, onCha
             key={option.id}
             value={option.id}
             className={cn(
-              'relative flex w-full cursor-default select-none flex-col rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none',
+              'relative flex w-full cursor-default select-none flex-col rounded-[5px] py-1.5 pl-8 pr-2 text-sm outline-none',
               'focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
             )}
           >
             <span className="absolute left-2 top-2 flex h-3.5 w-3.5 items-center justify-center">
               <SelectPrimitive.ItemIndicator>
-                <Check className="h-4 w-4" />
+                <Check className="h-4 w-4 text-primary" />
               </SelectPrimitive.ItemIndicator>
             </span>
             <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-            {option.description && <span className="text-[11px] opacity-70">{option.description}</span>}
+            {option.description && <span className="text-xs text-muted-foreground">{option.description}</span>}
           </SelectPrimitive.Item>
         ))}
       </SelectContent>

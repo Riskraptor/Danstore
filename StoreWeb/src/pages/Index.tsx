@@ -12,31 +12,34 @@ import { PRODUCT_ID_RE, appPath } from '@/lib/appSeo';
 // unique SEO title/description/canonical (instead of every route sharing one).
 const TOOL_META: Record<string, { h1: string; intro: string; title: string; description: string; path: string }> = {
   search: {
-    h1: 'DanStore: Windows app & package explorer',
-    intro: 'Search the Microsoft Store, or paste a Store link to jump straight to an app.',
-    title: 'DanStore: Independent Windows App Explorer & Package Tools',
-    description: 'Search Windows apps, look up package details, resolve Product IDs, and find official sources. An independent Windows app discovery and package-information platform.',
+    h1: 'Download Microsoft Store apps as package files',
+    intro:
+      'Search the Store or paste a Store link. DanStore lists every package Microsoft publishes for an app, picks the ones your PC needs, and links straight to Microsoft’s servers.',
+    title: 'Download Microsoft Store apps as package files | DanStore',
+    description:
+      'Search the Microsoft Store, look up any app’s IDs, and download the MSIX and APPX files Microsoft publishes for it, straight from Microsoft’s servers.',
     path: '/',
   },
   packages: {
     h1: 'Package lookup',
-    intro: 'Every file Microsoft publishes for an app, with checksums, the exact set your PC needs and a one-click download script.',
-    title: 'Windows Package Lookup',
-    description: 'Look up Windows app package details: package family name, type, architecture (x64/ARM64/x86) and version, with links to official sources.',
+    intro: 'Paste a Store link or Product ID to list every file Microsoft publishes for an app, with checksums and the exact set your PC needs.',
+    title: 'Microsoft Store package lookup',
+    description:
+      'List the MSIX, APPX and dependency packages Microsoft publishes for a Store app, with architectures, versions, SHA checksums and direct download links.',
     path: '/packages',
   },
   query: {
     h1: 'App details',
     intro: 'Publisher, requirements, permissions and every identifier Microsoft uses for an app.',
-    title: 'Windows App Product Query',
-    description: 'Query a Microsoft Store Product ID to view an app’s publisher, description and identifiers.',
+    title: 'Microsoft Store app details',
+    description: 'Look up a Microsoft Store app by link or Product ID to see its publisher, requirements, permissions and identifiers.',
     path: '/query',
   },
   convert: {
     h1: 'ID converter',
-    intro: 'Translate between Microsoft Store identifier formats.',
-    title: 'Microsoft Store ID Converter',
-    description: 'Convert between Microsoft Store identifier formats: Product ID, Package Family Name and more.',
+    intro: 'Turn one Microsoft Store identifier into all the others, from Product IDs and package family names to legacy Windows Phone and Xbox IDs.',
+    title: 'Microsoft Store ID converter',
+    description: 'Convert between Microsoft Store identifiers: Product ID, package family name, Windows Update category ID and legacy IDs.',
     path: '/convert',
   },
 };
@@ -52,17 +55,16 @@ const Index = () => {
   else if (path.startsWith('/query') || path.startsWith('/product')) activeTab = 'query';
   else if (path.startsWith('/convert')) activeTab = 'convert';
 
-
   // An app's own page (/product/:id): the app view supplies the <h1> and its
   // own SEO tags; until it loads, the canonical already names this page.
   const appPageId = path.startsWith('/product/') && id && PRODUCT_ID_RE.test(id) ? id : null;
+  const meta = TOOL_META[activeTab] ?? TOOL_META.search;
+  const isHome = activeTab === 'search';
 
   const renderContent = () => {
     switch (activeTab) {
       case 'packages':
         return <PackagesTab initialProductId={id} />;
-      case 'search':
-        return <SearchTab />;
       case 'query':
         return <QueryTab initialProductId={id} />;
       case 'convert':
@@ -73,25 +75,31 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background mobile-scroll">
-      <div className="app-backdrop" aria-hidden="true" />
-
+    <div className="flex min-h-screen flex-col bg-background">
       <Header />
 
-      <main className="flex-1 container py-4 sm:py-8 relative">
-        {(() => {
-          const meta = TOOL_META[activeTab] ?? TOOL_META.search;
-          if (appPageId) return <SEO title={meta.title} description={meta.description} path={appPath(appPageId)} />;
-          return (
-            <>
-              <SEO title={meta.title} description={meta.description} path={meta.path} />
-              <div className="mb-5 sm:mb-6">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">{meta.h1}</h1>
-                <p className="mt-1 text-sm text-muted-foreground max-w-2xl">{meta.intro}</p>
-              </div>
-            </>
-          );
-        })()}
+      <main className={`container flex-1 ${isHome ? 'pb-16 pt-10 sm:pt-16' : 'pb-16 pt-8 sm:pt-10'}`}>
+        {appPageId ? (
+          <SEO title={meta.title} description={meta.description} path={appPath(appPageId)} />
+        ) : (
+          <>
+            <SEO title={meta.title} description={meta.description} path={meta.path} />
+            <div className={isHome ? 'mb-8 max-w-3xl' : 'mb-8 max-w-2xl'}>
+              <h1
+                className={
+                  isHome
+                    ? 'text-[32px] leading-[1.1] tracking-[-0.025em] text-foreground sm:text-[44px]'
+                    : 'text-2xl tracking-[-0.02em] text-foreground sm:text-[28px]'
+                }
+              >
+                {meta.h1}
+              </h1>
+              <p className={`mt-3 text-muted-foreground ${isHome ? 'text-base leading-relaxed sm:text-lg' : 'text-[15px] leading-relaxed'}`}>
+                {meta.intro}
+              </p>
+            </div>
+          </>
+        )}
         {renderContent()}
       </main>
 

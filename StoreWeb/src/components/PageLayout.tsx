@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Home } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 
@@ -25,24 +25,22 @@ interface PageLayoutProps {
 export const PageLayout = ({ children, breadcrumbs = [], narrow = true }: PageLayoutProps) => {
   const trail: Crumb[] = [{ name: 'Home', path: '/' }, ...breadcrumbs];
   return (
-    <div className="min-h-screen flex flex-col bg-background mobile-scroll">
-      <div className="app-backdrop" aria-hidden="true" />
+    <div className="flex min-h-screen flex-col bg-background">
       <Header />
-      <main className={`flex-1 container py-6 sm:py-10 relative ${narrow ? 'max-w-3xl' : ''}`}>
+      <main className={`container flex-1 py-8 sm:py-12 ${narrow ? 'max-w-3xl' : ''}`}>
         {breadcrumbs.length > 0 && (
           <nav aria-label="Breadcrumb" className="mb-6">
-            <ol className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+            <ol className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
               {trail.map((c, i) => {
                 const last = i === trail.length - 1;
                 return (
-                  <li key={c.path} className="flex items-center gap-1">
-                    {i === 0 && <Home className="h-3 w-3" aria-hidden="true" />}
+                  <li key={c.path} className="flex items-center gap-1.5">
                     {last ? (
-                      <span className="text-foreground font-medium" aria-current="page">{c.name}</span>
+                      <span className="text-foreground" aria-current="page">{c.name}</span>
                     ) : (
-                      <Link to={c.path} className="hover:text-primary hover:underline">{c.name}</Link>
+                      <Link to={c.path} className="transition-colors hover:text-foreground">{c.name}</Link>
                     )}
-                    {!last && <ChevronRight className="h-3 w-3" aria-hidden="true" />}
+                    {!last && <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />}
                   </li>
                 );
               })}

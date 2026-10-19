@@ -9,7 +9,7 @@ const Terms = () => (
   <PageLayout breadcrumbs={[{ name: 'Terms of Use', path: '/terms' }]}>
     <SEO
       title="Terms of Use"
-      description="The terms governing your use of DanStore, an independent Windows app discovery and package-information tool."
+      description="The terms for using DanStore, an independent tool for Microsoft Store app details and package files."
       path="/terms"
       jsonLd={breadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Terms of Use', path: '/terms' }])}
     />

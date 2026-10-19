@@ -1,4 +1,4 @@
-import { ExternalLink, Terminal } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { CopyButton } from './CopyButton';
 import { wingetCommand } from '@/lib/appSeo';
 
@@ -12,29 +12,31 @@ const onWindows = () => typeof navigator !== 'undefined' && /Windows/i.test(navi
 export const InstallOptions = ({ productId, className = '' }: { productId: string; className?: string }) => {
   const command = wingetCommand(productId);
   return (
-    <section aria-labelledby="install-heading" className={`rounded-xl border border-border bg-card p-4 ${className}`}>
+    <section aria-labelledby="install-heading" className={`rounded-lg border border-border bg-card p-5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id="install-heading" className="flex items-center gap-2 text-sm font-semibold">
-          <Terminal className="h-4 w-4 text-primary" aria-hidden="true" />
+        <h2 id="install-heading" className="text-[15px] font-medium text-foreground">
           Install with winget
-        </h4>
+        </h2>
         {onWindows() && (
           <a
             href={`ms-windows-store://pdp/?ProductId=${encodeURIComponent(productId.toUpperCase())}`}
-            className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            className="flex items-center gap-1 text-[13px] font-medium text-primary hover:underline"
           >
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Open in Store app
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         )}
       </div>
-      <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted/40 py-1.5 pl-3 pr-1.5">
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs" data-testid="winget-command">
+      <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-muted/50 py-1.5 pl-3.5 pr-1.5">
+        <span className="select-none font-mono text-[13px] text-muted-foreground" aria-hidden="true">
+          &gt;
+        </span>
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[13px] text-foreground" data-testid="winget-command">
           {command}
         </code>
         <CopyButton value={command} label="Copy winget command" />
       </div>
-      <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+      <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
         Paste into Terminal or PowerShell on Windows 10 or 11. winget installs the app from the Microsoft Store and keeps it
         updated.
       </p>

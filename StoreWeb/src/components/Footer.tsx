@@ -1,25 +1,38 @@
-import { Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useDonation } from '@/contexts/DonationContext';
 import { SITE } from '@/lib/site';
+import { LogoMark } from './Logo';
 
-const toolLinks = [
-  { label: 'Search apps', to: '/' },
-  { label: 'Package lookup', to: '/packages' },
-  { label: 'App details', to: '/query' },
-  { label: 'ID converter', to: '/convert' },
+const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
+  {
+    title: 'Tools',
+    links: [
+      { label: 'Search apps', to: '/' },
+      { label: 'Package files', to: '/packages' },
+      { label: 'App details', to: '/query' },
+      { label: 'ID converter', to: '/convert' },
+    ],
+  },
+  {
+    title: 'Guides',
+    links: [
+      { label: 'What is an MSIX file?', to: '/guides/what-is-msix' },
+      { label: 'APPX vs MSIX', to: '/guides/appx-vs-msix' },
+      { label: 'Find a Product ID', to: '/guides/find-microsoft-store-product-id' },
+      { label: 'All guides', to: '/guides' },
+    ],
+  },
+  {
+    title: 'DanStore',
+    links: [
+      { label: 'About', to: '/about' },
+      { label: 'Contact', to: '/contact' },
+      { label: 'Support the project', to: '/donate' },
+    ],
+  },
 ];
 
-const guideLinks = [
-  { label: 'All guides', to: '/guides' },
-  { label: 'What is an MSIX file?', to: '/guides/what-is-msix' },
-  { label: 'APPX vs MSIX', to: '/guides/appx-vs-msix' },
-  { label: 'Find a Product ID', to: '/guides/find-microsoft-store-product-id' },
-];
-
-const companyLinks = [
-  { label: 'About', to: '/about' },
-  { label: 'Contact', to: '/contact' },
+const LEGAL = [
   { label: 'Privacy Policy', to: '/privacy' },
   { label: 'Terms of Use', to: '/terms' },
   { label: 'Disclaimer', to: '/disclaimer' },
@@ -27,67 +40,69 @@ const companyLinks = [
   { label: 'Affiliate Disclosure', to: '/affiliate-disclosure' },
 ];
 
-const Column = ({ title, links }: { title: string; links: { label: string; to: string }[] }) => (
-  <div>
-    <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground mb-2">{title}</h2>
-    <ul className="space-y-1.5">
-      {links.map((l) => (
-        <li key={l.to + l.label}>
-          <Link to={l.to} className="text-xs text-muted-foreground hover:text-primary hover:underline">
-            {l.label}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  </div>
-);
+const linkClass = 'text-muted-foreground transition-colors hover:text-foreground';
 
 const Footer = () => {
   const { openDonation } = useDonation();
 
   return (
-    <footer className="border-t border-border bg-card/50 mt-auto">
-      <div className="container py-8">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-          <div className="col-span-2 md:col-span-1">
-            <div className="mb-2">
-              <span className="font-bold text-primary">{SITE.name}</span>
+    <footer className="mt-auto border-t border-border bg-muted/40">
+      <div className="container py-10 sm:py-12">
+        <div className="grid gap-10 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+          <div className="max-w-xs">
+            <div className="flex items-center gap-2">
+              <LogoMark size={22} />
+              <span className="font-semibold tracking-[-0.02em]">{SITE.name}</span>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              An independent Windows app discovery and package-information platform. Explore apps,
-              inspect package details, and reach official sources.
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              A free tool for finding Microsoft Store apps and the package files behind them. Built and run by {SITE.author}.
             </p>
             <button
+              type="button"
               onClick={() => openDonation()}
-              className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-destructive/30 bg-destructive/10 hover:bg-destructive/15 hover:border-destructive/60 transition-all text-destructive text-xs font-medium touch-target no-tap-zoom group focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
-              title="Support DanStore"
+              className="mt-4 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Heart className="h-3.5 w-3.5 group-hover:scale-110 transition-transform" />
-              <span>Support this project</span>
+              Support this project
             </button>
           </div>
 
-          <Column title="Tools" links={toolLinks} />
-          <Column title="Guides" links={guideLinks} />
-          <Column title="Company" links={companyLinks} />
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:col-span-3">
+            {COLUMNS.map((column) => (
+              <div key={column.title}>
+                <h2 className="text-sm font-medium text-foreground">{column.title}</h2>
+                <ul className="mt-3 space-y-2 text-sm">
+                  {column.links.map((link) => (
+                    <li key={link.to}>
+                      <Link to={link.to} className={linkClass}>
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </div>
 
-        {/* Microsoft independence statement: required wherever affiliation
-            could be implied. */}
-        <p className="mt-8 pt-4 border-t border-border/60 text-[11px] leading-relaxed text-muted-foreground">
-          {SITE.independence}
-        </p>
-
-        <div className="mt-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>© {new Date().getFullYear()} {SITE.name}. Built by {SITE.author}.</span>
-          <a
-            href={SITE.whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-primary hover:underline"
-          >
-            Contact via WhatsApp
-          </a>
+        <div className="mt-10 border-t border-border pt-6">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+            {LEGAL.map((link) => (
+              <li key={link.to}>
+                <Link to={link.to} className={linkClass}>
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {/* Microsoft independence statement: required wherever affiliation
+              could be implied. */}
+          <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">{SITE.independence}</p>
+          <div className="mt-4 flex flex-col gap-2 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span>© {new Date().getFullYear()} {SITE.name}</span>
+            <a href={SITE.whatsappUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Contact on WhatsApp
+            </a>
+          </div>
         </div>
       </div>
     </footer>

@@ -12,7 +12,7 @@ import {
   Package,
   Search,
   Sun,
-  Zap,
+  ArrowRight,
 } from 'lucide-react';
 import { setCommandPaletteCallback, SHORTCUT_DESCRIPTIONS } from '@/hooks/useKeyboardShortcuts';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -26,12 +26,12 @@ interface CommandPaletteProps {
 }
 
 const itemClass =
-  'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-foreground aria-selected:bg-muted data-[disabled=true]:opacity-50';
+  'flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm text-foreground aria-selected:bg-accent data-[disabled=true]:opacity-50';
 const groupClass =
   'mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground';
 
 const Kbd = ({ children }: { children: React.ReactNode }) => (
-  <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{children}</kbd>
+  <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[11px] text-muted-foreground">{children}</kbd>
 );
 
 /**
@@ -71,13 +71,13 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
       open={open}
       onOpenChange={onOpenChange}
       label="Command palette"
-      overlayClassName="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
-      contentClassName="fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover shadow-2xl animate-scale-in"
+      overlayClassName="fixed inset-0 z-50 bg-black/40"
+      contentClassName="animate-fade-in fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
     >
       {showShortcuts ? (
         <div className="p-5">
           <h2 className="mb-4 flex items-center gap-2 text-base font-semibold">
-            <Keyboard className="h-5 w-5 text-primary" aria-hidden="true" />
+            <Keyboard className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
             Keyboard shortcuts
           </h2>
           <dl className="space-y-3">
@@ -95,7 +95,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
           <button
             type="button"
             onClick={() => setShowShortcuts(false)}
-            className="mt-5 w-full rounded-lg bg-primary py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="mt-5 w-full rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Back
           </button>
@@ -123,7 +123,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
                   onSelect={() => run(() => navigate(`/packages/${productId}?type=ProductId`))}
                   className={itemClass}
                 >
-                  <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 text-primary" aria-hidden="true" />
                   Get packages for {productId}
                 </Command.Item>
                 <Command.Item
@@ -185,7 +185,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
                 Keyboard shortcuts
               </Command.Item>
               <Command.Item value="support donate" onSelect={() => run(() => openDonation())} className={itemClass}>
-                <Heart className="h-4 w-4 text-destructive" aria-hidden="true" />
+                <Heart className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 Support DanStore
               </Command.Item>
             </Command.Group>

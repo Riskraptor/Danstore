@@ -27,6 +27,9 @@ export const setCommandPaletteCallback = (cb: () => void) => {
     commandPaletteCallback = cb;
 };
 
+/** Opens the command palette from a button (the same as Ctrl+K). */
+export const openCommandPalette = () => commandPaletteCallback?.();
+
 export const getShortcuts = () => [...shortcuts];
 
 export const useKeyboardShortcuts = (

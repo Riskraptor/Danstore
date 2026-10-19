@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Clock, Gamepad2, Loader2, Package, Search, SlidersHorizontal, Star, X, Zap } from 'lucide-react';
+import { ArrowRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
@@ -16,13 +16,19 @@ import { AppIcon } from './AppIcon';
 import { findProductId, isWin32ProductId } from '@/lib/storeIds';
 import { POPULAR_APPS, clearRecentSearches, forgetSearch, readRecentSearches, rememberSearch } from '@/lib/discover';
 import { appPath } from '@/lib/appSeo';
-import { ChartSection } from './ChartSection';
+import { ChartSection, ListPanel, ListRow } from './ChartSection';
 
 const isEnvironment = (v: string | null): v is Environment => !!v && ENVIRONMENTS.some((e) => e.id === v);
 const isFamily = (v: string | null): v is PackageFamily => !!v && PACKAGE_FAMILIES.some((f) => f.id === v);
 
 const productPath = (id: string) => appPath(id);
 const packagesPath = (id: string) => `/packages/${encodeURIComponent(id)}?type=ProductId`;
+
+const Badge = ({ children, title }: { children: React.ReactNode; title?: string }) => (
+  <span className="rounded border border-border px-1.5 py-px text-[11px] leading-4 text-muted-foreground" title={title}>
+    {children}
+  </span>
+);
 
 const ResultCard = ({ product }: { product: SearchResult }) => {
   const title = safeText(product.title, 160) ?? 'Untitled app';
@@ -33,49 +39,45 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
       : null;
   const price = safeText(product.displayPrice, 24);
   const isGame = product.productKind?.toLowerCase() === 'game';
+  const isInstaller = product.isWin32 || isWin32ProductId(product.productId);
 
   return (
-    <article className="group relative flex gap-3 rounded-xl border border-border bg-card p-3 transition-all duration-200 hover:border-primary/50 hover:shadow-md">
-      <AppIcon src={product.thumbnail} size={72} className="rounded-lg" />
+    <article className="group relative flex gap-4 rounded-lg border border-border bg-card p-4 transition-colors hover:border-foreground/20">
+      <AppIcon src={product.thumbnail} size={60} className="rounded-lg" />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <h3 className="line-clamp-2 text-sm font-semibold leading-snug" title={title}>
-          {/* The whole card opens the details page; the buttons below sit above this link. */}
-          <Link to={productPath(product.productId)} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none">
+        <h3 className="line-clamp-2 text-[15px] font-medium leading-snug" title={title}>
+          {/* The whole card opens the details page; the links below sit above this one. */}
+          <Link to={productPath(product.productId)} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
             {title}
           </Link>
         </h3>
-        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-          {developer && <span className="truncate" title={developer}>{developer}</span>}
+        {developer && (
+          <p className="mt-0.5 truncate text-[13px] text-muted-foreground" title={developer}>
+            {developer}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
           {rating !== null && (
-            <span className="flex shrink-0 items-center gap-0.5">
+            <span className="flex items-center gap-1">
               <Star className="h-3 w-3 fill-warning text-warning" aria-hidden="true" />
-              {rating.toFixed(1)}
-              {product.ratingCount ? <span className="opacity-70">({String(product.ratingCount)})</span> : null}
+              <span className="text-foreground">{rating.toFixed(1)}</span>
+              {product.ratingCount ? <span>({String(product.ratingCount)})</span> : null}
             </span>
           )}
-        </div>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {price && <span className="rounded bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">{price}</span>}
-          {isGame && (
-            <span className="flex items-center gap-1 rounded bg-accent/15 px-1.5 py-px text-[10px] font-medium text-accent">
-              <Gamepad2 className="h-3 w-3" aria-hidden="true" /> Game
-            </span>
-          )}
-          {(product.isWin32 || isWin32ProductId(product.productId)) && (
-            <span className="rounded bg-warning/15 px-1.5 py-px text-[10px] font-medium text-warning" title="Distributed as the publisher’s installer (exe/msi), not an MSIX package">
-              Installer
-            </span>
-          )}
+          {price && <span>{price}</span>}
+          {isGame && <Badge>Game</Badge>}
+          {isInstaller && <Badge title="Distributed as the publisher’s installer (exe/msi), not an MSIX package">Installer</Badge>}
         </div>
 
-        <div className="relative z-10 mt-auto flex gap-2 pt-2">
-          <Button asChild variant="ghost" className="h-8 flex-1 border border-input bg-background text-xs hover:bg-accent">
+        <div className="relative z-10 mt-3 flex items-center gap-1 pt-0.5">
+          <Button asChild variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground">
             <Link to={productPath(product.productId)}>Details</Link>
           </Button>
-          <Button asChild variant="ghost" className="h-8 flex-1 bg-primary/10 text-xs text-primary hover:bg-primary/20 hover:text-primary">
+          <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-primary hover:text-primary">
             <Link to={packagesPath(product.productId)} aria-label={`Get packages for ${title}`}>
-              Get
+              <Download aria-hidden="true" />
+              Packages
             </Link>
           </Button>
         </div>
@@ -86,30 +88,40 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
 
 // Shown when the Store's live chart cannot be loaded.
 const popularDownloads = (
-  <section aria-labelledby="popular-heading">
-    <h2 id="popular-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-      Popular downloads
-    </h2>
-    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-      {POPULAR_APPS.map((app) => (
-        <li key={app.id}>
-          <Link
-            to={packagesPath(app.id)}
-            className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/50 hover:bg-muted/30"
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Package className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium">{app.title}</span>
-              <span className="block truncate text-[11px] text-muted-foreground">{app.publisher}</span>
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  </section>
+  <ListPanel id="popular-heading" title="Popular downloads">
+    {POPULAR_APPS.map((app) => (
+      <ListRow
+        key={app.id}
+        to={packagesPath(app.id)}
+        icon={
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+            <Download className="h-4 w-4" aria-hidden="true" />
+          </span>
+        }
+        name={app.title}
+        detail={app.publisher}
+      />
+    ))}
+  </ListPanel>
 );
+
+const TOOLS = [
+  {
+    to: '/packages',
+    title: 'Package files',
+    text: 'Every MSIX, APPX and dependency Microsoft publishes for an app, with SHA checksums and a PowerShell download script.',
+  },
+  {
+    to: '/query',
+    title: 'App details',
+    text: 'Publisher, system requirements, declared permissions, screenshots and the winget command for a Store app.',
+  },
+  {
+    to: '/convert',
+    title: 'ID converter',
+    text: 'Turn a Product ID into a package family name, Windows Update category ID or legacy Store ID, and back.',
+  },
+];
 
 const SearchTab = () => {
   const { session, updateTab } = useSession();
@@ -165,114 +177,118 @@ const SearchTab = () => {
   const apiErr = error ? getApiError(error) : null;
 
   return (
-    <div className="space-y-4 animate-fade-in-up">
-      <div className="flex gap-2">
-        <div className="relative flex flex-1 items-center rounded-xl border border-border bg-card shadow-sm transition-all focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
-          <Search className="ml-3.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <Input
-            ref={inputRef}
-            type="search"
-            placeholder="Search apps and games, or paste a Store link…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="h-11 border-0 bg-transparent text-base shadow-none focus-visible:ring-0"
-            aria-label="Search Windows apps"
-            enterKeyHint="search"
-            autoComplete="off"
-          />
-          {isLoading && searchable && <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />}
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                inputRef.current?.focus();
-              }}
-              className="mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label="Clear search"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
+    <div className="space-y-6">
+      <div className="max-w-3xl">
+        <div className="flex gap-2">
+          <div className="relative flex flex-1 items-center rounded-lg border border-input bg-background shadow-sm transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20">
+            <Search className="ml-4 h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Input
+              ref={inputRef}
+              type="search"
+              placeholder="Search apps and games, or paste a Store link…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-12 border-0 bg-transparent px-3 text-base shadow-none focus-visible:ring-0 md:text-base"
+              aria-label="Search Windows apps"
+              enterKeyHint="search"
+              autoComplete="off"
+            />
+            {isLoading && searchable && <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />}
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+                className="mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                aria-label="Clear search"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className={`h-12 w-12 shrink-0 rounded-lg px-0 ${showFilters ? 'bg-accent' : ''}`}
+            onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
+            aria-label="Search filters"
+            title="Search filters"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11 w-11 shrink-0 rounded-xl border px-0"
-          onClick={() => setShowFilters((v) => !v)}
-          aria-expanded={showFilters}
-          aria-label="Search filters"
-          title="Search filters"
-        >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-        </Button>
-      </div>
 
-      {showFilters && (
-        <div className="grid gap-3 rounded-xl border border-border bg-card/50 p-3 sm:grid-cols-2 lg:max-w-xl">
-          <FieldSelect
-            id="search-env"
-            label="Environment"
-            value={selectedEnv}
-            options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
-            onChange={setSelectedEnv}
-          />
-          <FieldSelect
-            id="search-family"
-            label="Device family"
-            value={selectedFamily}
-            options={PACKAGE_FAMILIES.map((f) => ({ id: f.id, label: f.label }))}
-            onChange={setSelectedFamily}
-          />
-        </div>
-      )}
+        {!query && (
+          <p className="mt-2.5 text-[13px] text-muted-foreground">
+            You can also paste a link like <span className="font-mono text-[12px] text-foreground">apps.microsoft.com/detail/9N0DX20HK701</span> or a
+            Product ID.
+          </p>
+        )}
 
-      {linkedId && (
-        <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/[0.06] p-4 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
-              <Zap className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">Microsoft Store app detected</p>
-              <p className="font-mono text-xs text-muted-foreground">{linkedId}</p>
+        {showFilters && (
+          <div className="mt-3 grid gap-4 rounded-lg border border-border bg-muted/40 p-4 sm:grid-cols-2">
+            <FieldSelect
+              id="search-env"
+              label="Environment"
+              value={selectedEnv}
+              options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
+              onChange={setSelectedEnv}
+            />
+            <FieldSelect
+              id="search-family"
+              label="Device family"
+              value={selectedFamily}
+              options={PACKAGE_FAMILIES.map((f) => ({ id: f.id, label: f.label }))}
+              onChange={setSelectedFamily}
+            />
+          </div>
+        )}
+
+        {linkedId && (
+          <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Microsoft Store app detected</p>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">{linkedId}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link to={productPath(linkedId)}>Details</Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link to={packagesPath(linkedId)}>
+                  Get packages <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
             </div>
           </div>
-          <div className="flex gap-2">
-            <Button asChild variant="outline" size="sm" className="h-9">
-              <Link to={productPath(linkedId)}>Details</Link>
-            </Button>
-            <Button asChild size="sm" className="h-9">
-              <Link to={packagesPath(linkedId)}>
-                Get packages <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {!searchable && !linkedId && (
-        <div className="space-y-6 pt-2">
+        <div className="space-y-10 pt-2">
           {recent.length > 0 && (
             <section aria-labelledby="recent-heading">
-              <div className="mb-2 flex items-center justify-between">
-                <h2 id="recent-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Recent searches
+              <div className="mb-3 flex items-center gap-3">
+                <h2 id="recent-heading" className="text-sm font-semibold text-foreground">
+                  Recent searches
                 </h2>
-                <button type="button" onClick={() => setRecent(clearRecentSearches())} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+                <button type="button" onClick={() => setRecent(clearRecentSearches())} className="text-[13px] text-muted-foreground hover:text-foreground">
                   Clear
                 </button>
               </div>
               <ul className="flex flex-wrap gap-2">
                 {recent.map((r) => (
-                  <li key={r} className="flex items-center rounded-full border border-border bg-card text-xs">
-                    <button type="button" onClick={() => setQuery(r)} className="py-1.5 pl-3 pr-1.5 hover:text-primary">
+                  <li key={r} className="flex items-center rounded-md border border-border bg-card text-[13px]">
+                    <button type="button" onClick={() => setQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
                       {r}
                     </button>
                     <button
                       type="button"
                       onClick={() => setRecent(forgetSearch(r))}
-                      className="mr-1 flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="mr-1 flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
                       aria-label={`Remove ${r} from recent searches`}
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
@@ -283,13 +299,37 @@ const SearchTab = () => {
             </section>
           )}
 
-          <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
-          <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" limit={8} />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
+            <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
+          </div>
+
+          <section aria-labelledby="tools-heading">
+            <h2 id="tools-heading" className="text-sm font-semibold text-foreground">
+              More tools
+            </h2>
+            <ul className="mt-3 grid gap-4 md:grid-cols-3">
+              {TOOLS.map((tool) => (
+                <li key={tool.to}>
+                  <Link
+                    to={tool.to}
+                    className="group flex h-full flex-col rounded-lg border border-border bg-card p-5 transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex items-center justify-between text-[15px] font-medium text-foreground">
+                      {tool.title}
+                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
+                    </span>
+                    <span className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{tool.text}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
       )}
 
       {searchable && (
-        <div className="mobile-tab-content mt-2">
+        <div>
           {isLoading && <SkeletonSearchResults count={9} />}
 
           {apiErr && (
@@ -312,16 +352,16 @@ const SearchTab = () => {
 
           {!isLoading && !apiErr && results.length > 0 && (
             <>
-              <p className="mb-3 text-xs text-muted-foreground" aria-live="polite">
+              <p className="mb-4 text-[13px] text-muted-foreground" aria-live="polite">
                 {results.length} {results.length === 1 ? 'result' : 'results'} for “{searchable}”
               </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {results.map((product) => (
                   <ResultCard key={product.productId} product={product} />
                 ))}
               </div>
               {hasNextPage && (
-                <div className="mt-5 flex justify-center">
+                <div className="mt-8 flex justify-center">
                   <Button variant="outline" onClick={() => fetchNextPage()} disabled={isFetchingNextPage} className="min-w-[160px]">
                     {isFetchingNextPage ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                     Load more

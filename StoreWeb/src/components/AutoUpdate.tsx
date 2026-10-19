@@ -19,8 +19,8 @@ export const AutoUpdate = () => {
                     console.log("New version detected! Forcing update...");
 
                     toast({
-                        title: "Update Available",
-                        description: "Installing new updates...",
+                        title: "Updating DanStore",
+                        description: "A new version is out. Reloading…",
                     });
 
                     // AGGRESSIVE CACHE CLEARING

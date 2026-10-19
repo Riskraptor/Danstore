@@ -33,9 +33,7 @@ interface EmptyStateProps {
   className?: string;
 }
 
-/**
- * Standardized empty state component for consistent UX
- */
+/** Empty, error and rate-limit states for the results area of every tool. */
 export const EmptyState = ({
   type = 'general',
   title,
@@ -51,38 +49,38 @@ export const EmptyState = ({
   // Default configurations for different types
   const defaults = {
     search: {
-      title: 'No Results Found',
-      description: 'Try a different search term or check your filters',
+      title: 'No results',
+      description: 'Try a different name, or check the filters.',
       icon: Search,
     },
     packages: {
-      title: 'No Packages Found',
-      description: 'No packages available for this product ID',
+      title: 'No packages found',
+      description: 'Microsoft lists no downloadable packages for this app.',
       icon: Package,
     },
     query: {
-      title: 'Product Not Found',
-      description: 'Could not find a product with the specified ID',
+      title: 'App not found',
+      description: 'No app matches that identifier.',
       icon: FileQuestion,
     },
     convert: {
-      title: 'No Conversion Results',
-      description: 'Unable to convert the provided ID',
+      title: 'Nothing to convert',
+      description: 'That identifier did not match any app.',
       icon: ArrowLeftRight,
     },
     error: {
-      title: 'Something Went Wrong',
-      description: 'An error occurred while processing your request',
+      title: 'Something went wrong',
+      description: 'The request could not be completed.',
       icon: AlertCircle,
     },
     rateLimit: {
-      title: 'Rate Limit Reached',
-      description: 'You have made too many requests. Please wait before trying again.',
+      title: 'Too many requests',
+      description: 'Please wait a moment before trying again.',
       icon: Server,
     },
     general: {
-      title: 'No Data Available',
-      description: 'There is no data to display at this time',
+      title: 'Nothing to show',
+      description: 'There is nothing here yet.',
       icon: Database,
     },
   };
@@ -103,113 +101,28 @@ export const EmptyState = ({
     ? 'text-destructive'
     : type === 'rateLimit'
       ? 'text-warning'
-      : 'text-muted-foreground/40';
-  const ring = offlineError || type === 'error'
-    ? 'bg-destructive/10 border-destructive/20'
-    : type === 'rateLimit'
-      ? 'bg-warning/10 border-warning/20'
-      : 'bg-muted/50 border-border';
+      : 'text-muted-foreground';
 
   return (
-    <div className={`text-center py-12 px-6 animate-fade-in ${className}`} role="status">
-      <div className="mb-5">
-        <div className={`inline-flex items-center justify-center w-16 h-16 rounded-2xl border ${ring}`}>
-          <FinalIcon className={`w-7 h-7 ${tone}`} aria-hidden="true" />
+    <div className={`animate-fade-in rounded-lg border border-border bg-card px-6 py-12 text-center ${className}`} role="status">
+      <FinalIcon className={`mx-auto h-6 w-6 ${tone}`} aria-hidden="true" />
+      <h3 className="mt-3 text-[15px] font-medium text-foreground">{finalTitle}</h3>
+      <div className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">{finalDescription}</div>
+
+      {((onAction && actionText) || (onRetry && retryText)) && (
+        <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
+          {onAction && actionText && <Button onClick={onAction}>{actionText}</Button>}
+          {onRetry && retryText && (
+            <Button
+              variant={onAction ? 'outline' : 'default'}
+              onClick={onRetry}
+              disabled={retryAfter !== undefined && retryAfter > 0}
+            >
+              {retryAfter !== undefined && retryAfter > 0 ? `Try again in ${Math.ceil(retryAfter)}s` : retryText}
+            </Button>
+          )}
         </div>
-      </div>
-
-      <h3 className="text-base font-semibold text-foreground mb-1.5">{finalTitle}</h3>
-      <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-6">{finalDescription}</p>
-      
-      <div className="flex flex-col sm:flex-row gap-3 justify-center">
-        {onAction && actionText && (
-          <Button onClick={onAction} className="min-w-[140px]">
-            {actionText}
-          </Button>
-        )}
-        
-        {onRetry && retryText && (
-          <Button 
-            variant={onAction ? "outline" : "default"} 
-            onClick={onRetry}
-            className="min-w-[140px]"
-            disabled={retryAfter !== undefined && retryAfter > 0}
-          >
-            {retryAfter !== undefined && retryAfter > 0 ? `Try again in ${Math.ceil(retryAfter)}s` : retryText}
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-};
-
-/**
- * Compact empty state for smaller containers
- */
-export const EmptyStateCompact = ({
-  type = 'general',
-  title,
-  description,
-  icon: Icon,
-  className = '',
-}: Omit<EmptyStateProps, 'actionText' | 'onAction' | 'retryText' | 'onRetry' | 'retryAfter'>) => {
-  const defaults = {
-    search: { title: 'No results', icon: Search },
-    packages: { title: 'No packages', icon: Package },
-    query: { title: 'No data', icon: FileQuestion },
-    convert: { title: 'No results', icon: ArrowLeftRight },
-    error: { title: 'Error', icon: AlertCircle },
-    general: { title: 'No data', icon: Database },
-  };
-
-  const config = defaults[type];
-  const FinalIcon = Icon || config.icon;
-  const finalTitle = title || config.title;
-  const finalDescription = description;
-
-  return (
-    <div className={`text-center py-8 px-4 animate-fade-in ${className}`}>
-      <FinalIcon className="w-8 h-8 mx-auto mb-3 text-muted-foreground/30" />
-      <p className="text-sm font-medium text-muted-foreground">{finalTitle}</p>
-      {finalDescription && (
-        <p className="text-xs text-muted-foreground/70 mt-1">{finalDescription}</p>
       )}
-    </div>
-  );
-};
-
-/**
- * Full page loading state with optional message
- */
-export const FullPageLoading = ({ 
-  message = 'Loading...', 
-  className = '' 
-}: { 
-  message?: string; 
-  className?: string; 
-}) => {
-  return (
-    <div className={`flex-1 flex flex-col items-center justify-center py-16 ${className}`}>
-      <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent mb-4" />
-      <p className="text-primary font-medium animate-pulse">{message}</p>
-    </div>
-  );
-};
-
-/**
- * Inline loading state for smaller sections
- */
-export const InlineLoading = ({ 
-  message = 'Loading...', 
-  className = '' 
-}: { 
-  message?: string; 
-  className?: string; 
-}) => {
-  return (
-    <div className={`flex items-center justify-center gap-2 py-6 ${className}`}>
-      <div className="animate-spin rounded-full h-5 w-5 border-2 border-primary border-t-transparent" />
-      <p className="text-sm text-muted-foreground">{message}</p>
     </div>
   );
 };

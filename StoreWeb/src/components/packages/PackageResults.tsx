@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Clock, Cpu, FileCode2, Layers, Link2, RefreshCw, Sparkles, X } from 'lucide-react';
+import { Clock, FileCode2, Link2, RefreshCw, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
@@ -106,15 +106,15 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
   const renderGroup = (title: string, description: string, list: Row[]) =>
     list.length > 0 && (
-      <section aria-label={title} className="overflow-hidden rounded-xl border border-border bg-card">
-        <header className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-2.5">
+      <section aria-label={title} className="overflow-hidden rounded-lg border border-border bg-card">
+        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <h4 className="text-sm font-semibold">
-              {title} <span className="font-normal text-muted-foreground">({list.length})</span>
-            </h4>
-            <p className="text-[11px] text-muted-foreground">{description}</p>
+            <h3 className="text-sm font-semibold">
+              {title} <span className="font-normal text-muted-foreground">{list.length}</span>
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
           </div>
-          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
+          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
             <Checkbox
               checked={list.every((r) => selected.has(r.key)) ? true : list.some((r) => selected.has(r.key)) ? 'indeterminate' : false}
               onCheckedChange={(checked) =>
@@ -151,13 +151,13 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
     );
 
   return (
-    <div className="space-y-4 animate-fade-in-up">
+    <div className="animate-fade-in space-y-4">
       {/* Product header */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <AppIcon src={data.logoImage} size={48} />
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <AppIcon src={data.logoImage} size={48} className="rounded-lg" />
           <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold">
+            <h2 className="truncate text-base font-semibold">
               {PRODUCT_ID_RE.test(data.productId) ? (
                 <Link to={appPath(data.productId)} className="hover:text-primary hover:underline" title="App details">
                   {productName}
@@ -165,8 +165,8 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
               ) : (
                 productName
               )}
-            </h3>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+            </h2>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
               <span className="font-mono">{data.productId}</span>
               {data.packageFamilyName && (
                 <span className="flex min-w-0 items-center">
@@ -174,7 +174,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
                   <CopyButton value={data.packageFamilyName} label="Copy package family name" className="h-6 w-6" />
                 </span>
               )}
-              <span className="rounded bg-muted px-1.5 py-px">
+              <span>
                 {isWin32 ? 'Win32 installer' : 'MSIX / APPX'} · {data.totalPackages} {data.totalPackages === 1 ? 'file' : 'files'}
               </span>
             </div>
@@ -183,18 +183,18 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
         {remaining !== null && (
           <div
-            className={`flex items-center gap-2 self-start rounded-lg border px-3 py-1.5 text-xs sm:self-auto ${
+            className={`flex items-center gap-2 self-start rounded-md border py-1 pl-3 pr-1 text-xs sm:self-auto ${
               expired
-                ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                ? 'border-destructive/30 bg-destructive/[0.06] text-destructive'
                 : remaining < 3 * 60_000
-                  ? 'border-warning/40 bg-warning/10 text-warning'
-                  : 'border-border bg-muted/40 text-muted-foreground'
+                  ? 'border-warning/30 bg-warning/[0.08] text-warning'
+                  : 'border-border text-muted-foreground'
             }`}
             role="status"
           >
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{expired ? 'Links expired' : <>Links valid for <span className="font-mono">{formatCountdown(remaining)}</span></>}</span>
-            <Button size="sm" variant={expired ? 'default' : 'ghost'} className="h-7 px-2 text-xs" onClick={onRefresh} disabled={refreshing}>
+            <Button size="sm" variant={expired ? 'default' : 'ghost'} className="h-7 px-2" onClick={onRefresh} disabled={refreshing}>
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               {expired ? 'Get fresh links' : 'Refresh'}
             </Button>
@@ -204,53 +204,47 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
       {/* What this PC needs */}
       {archReady && (
-        <div className="rounded-xl border border-success/30 bg-success/[0.06] p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">
-                  {targetArch
-                    ? recommended.size > 0
-                      ? `${recommended.size} ${recommended.size === 1 ? 'file installs' : 'files install'} this app on ${chosenArch ? 'an' : 'your'} ${targetArch} PC`
-                      : `Nothing here runs on ${targetArch}`
-                    : 'Which PC is this for?'}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {targetArch
-                    ? isWin32
-                      ? 'The installer built for this processor.'
-                      : 'The newest app package plus the matching version of each dependency.'
-                    : 'Pick the processor of the PC you will install on and DanStore picks the files it needs.'}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Target processor">
-                  <Cpu className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  {ARCH_CHOICES.map((choice) => (
-                    <button
-                      key={choice.id}
-                      type="button"
-                      onClick={() => setChosenArch(choice.id === detectedArch ? null : choice.id)}
-                      aria-pressed={targetArch === choice.id}
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        targetArch === choice.id ? 'bg-success text-success-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {choice.label}
-                      {choice.id === detectedArch && ' · this PC'}
-                    </button>
-                  ))}
-                </div>
+        <div className="rounded-lg border border-border bg-card p-4">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">
+                {targetArch
+                  ? recommended.size > 0
+                    ? `${recommended.size} ${recommended.size === 1 ? 'file installs' : 'files install'} this app on ${chosenArch ? 'an' : 'your'} ${targetArch} PC`
+                    : `Nothing here runs on ${targetArch}`
+                  : 'Which PC is this for?'}
+              </p>
+              <p className="mt-0.5 text-[13px] text-muted-foreground">
+                {targetArch
+                  ? isWin32
+                    ? 'The installer built for this processor.'
+                    : 'The newest app package plus the matching version of each dependency.'
+                  : 'Pick the processor of the PC you will install on and DanStore picks the files it needs.'}
+              </p>
+              <div className="mt-3 inline-flex flex-wrap gap-1 rounded-md bg-muted p-0.5" role="group" aria-label="Target processor">
+                {ARCH_CHOICES.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    onClick={() => setChosenArch(choice.id === detectedArch ? null : choice.id)}
+                    aria-pressed={targetArch === choice.id}
+                    className={`rounded-[5px] px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      targetArch === choice.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {choice.label}
+                    {choice.id === detectedArch && <span className="font-normal text-muted-foreground"> · this PC</span>}
+                  </button>
+                ))}
               </div>
             </div>
             {recommended.size > 0 && (
               <div className="flex shrink-0 flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={selectRecommended} className="h-9">
+                <Button variant="outline" onClick={selectRecommended}>
                   Select these
                 </Button>
-                <Button size="sm" variant="success" onClick={() => exportScript(rows.filter((r) => recommended.has(r.key)))} disabled={expired} className="h-9">
-                  <FileCode2 className="h-4 w-4" aria-hidden="true" />
+                <Button onClick={() => exportScript(rows.filter((r) => recommended.has(r.key)))} disabled={expired}>
+                  <FileCode2 aria-hidden="true" />
                   Download script
                 </Button>
               </div>
@@ -266,20 +260,20 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
           placeholder="Filter by name, version, type…"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          className="h-9 sm:max-w-xs"
+          className="h-9 sm:max-w-xs md:text-sm"
           aria-label="Filter packages"
         />
         {hiddenOld > 0 && (
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
             <Switch checked={latestOnly} onCheckedChange={setLatestOnly} aria-label="Latest versions only" />
             Latest versions only
-            {latestOnly && <span className="text-[11px]">({hiddenOld} older hidden)</span>}
+            {latestOnly && <span className="text-xs">({hiddenOld} older hidden)</span>}
           </label>
         )}
       </div>
 
       {visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-border px-4 py-10 text-center text-sm text-muted-foreground">
           No files match “{filter}”.
         </p>
       ) : (
@@ -297,34 +291,31 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
       {/* Bulk actions */}
       {selectedRows.length > 0 && (
-        <div className="sticky bottom-3 z-30 flex flex-col gap-3 rounded-xl border border-primary/30 bg-popover/95 p-3 shadow-xl backdrop-blur sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-            <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
+        <div className="sticky bottom-3 z-30 flex flex-col gap-3 rounded-lg border border-border bg-popover/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-center gap-2 pl-1 text-sm">
             <span className="font-medium">
               {selectedRows.length} selected
             </span>
             <span className="text-muted-foreground">· {formatBytes(selectedSize)}</span>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
             <Checkbox checked={installAfter} onCheckedChange={(c) => setInstallAfter(c === true)} />
             Install after download
           </label>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => exportScript(selectedRows)} disabled={expired} className="h-9">
+            <Button onClick={() => exportScript(selectedRows)} disabled={expired}>
               <FileCode2 className="h-4 w-4" aria-hidden="true" />
               PowerShell script
             </Button>
             <Button
-              size="sm"
               variant="outline"
-              className="h-9"
               disabled={expired}
               onClick={() => copyToClipboard(buildLinkList(selectedRows), `${selectedRows.length} links copied`)}
             >
               <Link2 className="h-4 w-4" aria-hidden="true" />
               Copy links
             </Button>
-            <Button size="sm" variant="ghost" className="h-9" onClick={() => setSelected(new Set())} aria-label="Clear selection">
+            <Button variant="ghost" size="icon" onClick={() => setSelected(new Set())} aria-label="Clear selection">
               <X className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>

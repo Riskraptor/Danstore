@@ -45,8 +45,8 @@ export default async function handler(req, res) {
     const id = rawId;
 
     let title = 'DanStore';
-    let description = 'Explore the Microsoft Store like never before.';
-    const fallbackImage = `${SITE_URL}/pwa-512x512.png`;
+    let description = 'App details, identifiers and package files for Microsoft Store apps.';
+    const fallbackImage = `${SITE_URL}/og-image.png`;
     let image = fallbackImage;
 
     try {

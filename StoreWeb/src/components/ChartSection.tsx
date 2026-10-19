@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { AppIcon } from './AppIcon';
 import { Skeleton } from './ui/skeleton';
 import { useChart } from '@/hooks/useStoreApi';
+import { useRegion } from '@/contexts/RegionContext';
 import { appPath } from '@/lib/appSeo';
+import { marketName } from '@/lib/region';
 import { safeText } from '@/lib/safeUrl';
 import type { ChartId, ChartMedia } from '@/services/api';
 
@@ -13,59 +15,93 @@ interface ChartSectionProps {
   chart: ChartId;
   media: ChartMedia;
   limit?: number;
+  /** Lay the list out in two columns from small screens up. */
+  columns?: 1 | 2;
   /** Leave this app out (the page it is shown on). */
   excludeId?: string;
   /** Shown instead when the chart cannot be loaded. */
   fallback?: ReactNode;
 }
 
-/** A Microsoft Store chart as a grid of links to app pages. */
-export const ChartSection = ({ id, title, chart, media, limit = 12, excludeId, fallback = null }: ChartSectionProps) => {
+/** A titled panel holding a ranked list of apps. */
+export const ListPanel = ({
+  id,
+  title,
+  meta,
+  columns = 1,
+  children,
+}: {
+  id: string;
+  title: string;
+  meta?: string;
+  columns?: 1 | 2;
+  children: ReactNode;
+}) => (
+  <section aria-labelledby={id} className="rounded-lg border border-border bg-card">
+    <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
+      <h2 id={id} className="text-sm font-semibold text-foreground">
+        {title}
+      </h2>
+      {meta && <span className="truncate text-xs text-muted-foreground">{meta}</span>}
+    </div>
+    <ol className={`grid gap-x-2 p-1.5 ${columns === 2 ? 'sm:grid-cols-2' : ''}`}>{children}</ol>
+  </section>
+);
+
+/** One row of a ListPanel: rank, icon, name and a line of detail. */
+export const ListRow = ({ to, rank, icon, name, detail }: { to: string; rank?: number; icon: ReactNode; name: string; detail?: string }) => (
+  <li>
+    <Link
+      to={to}
+      className="flex items-center gap-3 rounded-md px-2.5 py-2 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {rank !== undefined && <span className="w-5 shrink-0 text-right font-mono text-xs text-muted-foreground">{rank}</span>}
+      {icon}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground">{name}</span>
+        {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}
+      </span>
+    </Link>
+  </li>
+);
+
+/** A Microsoft Store chart as a ranked list of links to app pages. */
+export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1, excludeId, fallback = null }: ChartSectionProps) => {
   const { data, isPending, isError } = useChart(chart, media, limit + 1);
+  const { region } = useRegion();
   const exclude = excludeId?.toUpperCase();
   const apps = (data?.results ?? []).filter((a) => a.productId.toUpperCase() !== exclude).slice(0, limit);
 
   if (isError || (!isPending && apps.length === 0)) return <>{fallback}</>;
 
   return (
-    <section aria-labelledby={id}>
-      <h2 id={id} className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {title}
-      </h2>
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {isPending
-          ? Array.from({ length: Math.min(limit, 8) }, (_, i) => (
-              <li key={i} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5" aria-hidden="true">
-                <Skeleton className="h-10 w-10 rounded-lg" />
-                <div className="flex-1 space-y-1.5">
-                  <Skeleton className="h-3 w-3/4" />
-                  <Skeleton className="h-2.5 w-1/2" />
-                </div>
-              </li>
-            ))
-          : apps.map((app, i) => {
-              const name = safeText(app.title, 80) ?? app.productId;
-              const by = safeText(app.publisher ?? app.developer, 60);
-              const price = safeText(app.displayPrice, 16);
-              return (
-                <li key={app.productId}>
-                  <Link
-                    to={appPath(app.productId)}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/50 hover:bg-muted/30"
-                  >
-                    <span className="w-4 shrink-0 text-right text-[11px] font-semibold tabular-nums text-muted-foreground">{i + 1}</span>
-                    <AppIcon src={app.thumbnail} size={40} className="rounded-lg" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{name}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {[by, price].filter(Boolean).join(' · ')}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-      </ul>
-    </section>
+    <ListPanel id={id} title={title} meta={`Microsoft Store, ${marketName(region.market)}`} columns={columns}>
+      {isPending
+        ? Array.from({ length: Math.min(limit, 8) }, (_, i) => (
+            <li key={i} className="flex items-center gap-3 px-2.5 py-2" aria-hidden="true">
+              <Skeleton className="h-3 w-5" />
+              <Skeleton className="h-9 w-9 rounded-md" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-3 w-2/3" />
+                <Skeleton className="h-2.5 w-1/3" />
+              </div>
+            </li>
+          ))
+        : apps.map((app, i) => {
+            const name = safeText(app.title, 80) ?? app.productId;
+            const by = safeText(app.publisher ?? app.developer, 60);
+            const price = safeText(app.displayPrice, 16);
+            return (
+              <ListRow
+                key={app.productId}
+                to={appPath(app.productId)}
+                rank={i + 1}
+                icon={<AppIcon src={app.thumbnail} size={36} className="rounded-md" />}
+                name={name}
+                detail={[by, price].filter(Boolean).join(' · ')}
+              />
+            );
+          })}
+    </ListPanel>
   );
 };

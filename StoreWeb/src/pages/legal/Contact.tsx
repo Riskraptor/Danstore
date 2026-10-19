@@ -2,16 +2,15 @@ import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
 import { SEO, breadcrumbLd } from '@/components/SEO';
 import { SITE } from '@/lib/site';
-import { MessageCircle } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 
 const CATEGORIES: { label: string; note: string; prefill: string }[] = [
-  { label: 'General inquiry', note: 'Questions about DanStore or how it works.', prefill: 'DanStore | General inquiry: ' },
-  { label: 'Bug report', note: 'Something is broken or behaving unexpectedly.', prefill: 'DanStore | Bug report: ' },
-  { label: 'Security report', note: 'Report a vulnerability or security concern.', prefill: 'DanStore | Security report: ' },
-  { label: 'Copyright / DMCA', note: 'Report infringing content or request review.', prefill: 'DanStore | Copyright/DMCA: ' },
-  { label: 'App removal request', note: 'Publishers requesting a listing be hidden.', prefill: 'DanStore | App removal request: ' },
-  { label: 'Partnership', note: 'Collaboration or partnership proposals.', prefill: 'DanStore | Partnership: ' },
-  { label: 'Advertising', note: 'Advertising or sponsorship enquiries.', prefill: 'DanStore | Advertising: ' },
+  { label: 'A question', note: 'About DanStore, or about using it.', prefill: 'DanStore | General inquiry: ' },
+  { label: 'Something is broken', note: 'A page, a lookup or a download that does not work.', prefill: 'DanStore | Bug report: ' },
+  { label: 'A security issue', note: 'A vulnerability or security concern.', prefill: 'DanStore | Security report: ' },
+  { label: 'Copyright or DMCA', note: 'Content you believe infringes your rights.', prefill: 'DanStore | Copyright/DMCA: ' },
+  { label: 'Removing an app', note: 'For publishers who want a listing hidden.', prefill: 'DanStore | App removal request: ' },
+  { label: 'Advertising or partnerships', note: 'Sponsorship or working together.', prefill: 'DanStore | Partnership: ' },
 ];
 
 const waLink = (prefill: string) => `${SITE.whatsappUrl}?text=${encodeURIComponent(prefill)}`;
@@ -20,47 +19,50 @@ const Contact = () => (
   <PageLayout breadcrumbs={[{ name: 'Contact', path: '/contact' }]}>
     <SEO
       title="Contact DanStore"
-      description="Get in touch with DanStore for general questions, bug reports, security disclosures, copyright/DMCA matters, app removal requests, partnerships or advertising."
+      description="Contact DanStore on WhatsApp about questions, bugs, security issues, copyright and DMCA matters, or app removal requests."
       path="/contact"
       jsonLd={breadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Contact', path: '/contact' }])}
     />
     <Prose>
       <h1>Contact</h1>
       <p>
-        The fastest way to reach {SITE.name} is via WhatsApp. Pick the category that best matches your
-        message so it can be routed and answered quickly.
+        The quickest way to reach {SITE.name} is WhatsApp. Pick what your message is about and it opens a chat with the
+        topic already filled in.
       </p>
     </Prose>
 
-    <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <ul className="mt-6 max-w-[68ch] divide-y divide-border overflow-hidden rounded-lg border border-border">
       {CATEGORIES.map((c) => (
-        <a
-          key={c.label}
-          href={waLink(c.prefill)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group rounded-xl border border-border bg-card/40 p-4 hover:border-primary/50 hover:bg-primary/5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring"
-        >
-          <div className="flex items-center gap-2 mb-1">
-            <MessageCircle className="h-4 w-4 text-primary" aria-hidden="true" />
-            <span className="text-sm font-semibold text-foreground">{c.label}</span>
-          </div>
-          <p className="text-xs text-muted-foreground">{c.note}</p>
-        </a>
+        <li key={c.label}>
+          <a
+            href={waLink(c.prefill)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-center gap-4 bg-card px-4 py-3.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-medium text-foreground">{c.label}</span>
+              <span className="mt-0.5 block text-[13px] text-muted-foreground">{c.note}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground group-hover:text-foreground">
+              WhatsApp
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          </a>
+        </li>
       ))}
-    </div>
+    </ul>
 
     <Prose className="mt-8">
-      <h2>Security disclosures</h2>
+      <h2>Security reports</h2>
       <p>
-        If you are reporting a security vulnerability, please avoid including exploit details in a
-        first message; share enough to start a private conversation and we will follow up. We
-        appreciate responsible disclosure.
+        Please leave exploit details out of the first message. Say enough to start a private conversation, and the
+        details can follow there.
       </p>
-      <h2>Response times</h2>
+      <h2>Replies</h2>
       <p>
-        {SITE.name} is maintained by an independent developer, so responses are best-effort. Valid
-        copyright, security, and removal requests are prioritised.
+        {SITE.name} is run by one developer, so replies can take a while. Copyright, security and removal requests are
+        answered first.
       </p>
     </Prose>
   </PageLayout>
