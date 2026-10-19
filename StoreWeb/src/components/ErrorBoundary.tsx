@@ -60,7 +60,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
         return (
             <div className="min-h-screen flex items-center justify-center bg-background p-6">
-                <div className="max-w-md w-full rounded-xl border border-border bg-card p-6 shadow-lg space-y-4">
+                <div className="max-w-md w-full rounded-lg border border-border bg-card p-6 shadow-sm space-y-4">
                     <h2 className="text-xl font-semibold">{title}</h2>
                     <p className="text-sm text-muted-foreground">{body}</p>
                     {/* Raw error text is for the console, not the visitor: it is
@@ -74,13 +74,13 @@ export class ErrorBoundary extends Component<Props, State> {
                     <div className="flex gap-2">
                         <button
                             onClick={this.handleReset}
-                            className="flex-1 h-9 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
+                            className="flex-1 h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
                         >
                             Try again
                         </button>
                         <button
                             onClick={this.handleReload}
-                            className="flex-1 h-9 px-4 rounded-lg border border-border text-sm font-medium hover:bg-muted/50 transition-colors"
+                            className="flex-1 h-9 px-4 rounded-md border border-input text-sm font-medium hover:bg-accent transition-colors"
                         >
                             Reload
                         </button>

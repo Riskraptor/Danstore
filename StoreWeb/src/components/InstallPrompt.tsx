@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { X, Download, Smartphone } from 'lucide-react';
+import { X } from 'lucide-react';
+import { LogoMark } from './Logo';
 import { Button } from './ui/button';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -66,51 +67,30 @@ export const InstallPrompt = () => {
     if (!showPrompt || isInstalled) return null;
 
     return (
-        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-80 z-50 animate-slide-up">
-            <div className="bg-card border border-border rounded-xl shadow-xl p-4 space-y-3">
-                {/* Header */}
-                <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                        <div className="h-12 w-12 rounded-xl bg-primary/20 flex items-center justify-center">
-                            <Smartphone className="h-6 w-6 text-primary" />
-                        </div>
-                        <div>
-                            <h3 className="font-semibold text-sm">Install DanStore</h3>
-                            <p className="text-xs text-muted-foreground">Microsoft Store Explorer</p>
-                        </div>
+        <div className="animate-fade-in fixed bottom-4 left-4 right-4 z-50 md:left-auto md:right-4 md:w-80" role="dialog" aria-labelledby="install-title">
+            <div className="rounded-lg border border-border bg-popover p-4 shadow-lg">
+                <div className="flex items-start gap-3">
+                    <LogoMark size={36} />
+                    <div className="min-w-0 flex-1">
+                        <h2 id="install-title" className="text-sm font-semibold">Install DanStore</h2>
+                        <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
+                            Open it from your Start menu or home screen, in its own window.
+                        </p>
                     </div>
                     <button
+                        type="button"
                         onClick={handleDismiss}
-                        className="p-1 hover:bg-muted rounded transition-colors"
+                        className="-mr-1 -mt-1 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        aria-label="Dismiss"
                     >
-                        <X className="h-4 w-4 text-muted-foreground" />
+                        <X className="h-4 w-4" aria-hidden="true" />
                     </button>
                 </div>
-
-                {/* Benefits */}
-                <div className="text-xs text-muted-foreground space-y-1">
-                    <p>✨ Works offline after install</p>
-                    <p>⚡ Faster loading times</p>
-                    <p>📱 Native app experience</p>
-                </div>
-
-                {/* Actions */}
-                <div className="flex gap-2">
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        onClick={handleDismiss}
-                    >
+                <div className="mt-4 flex gap-2">
+                    <Button variant="outline" size="sm" className="flex-1" onClick={handleDismiss}>
                         Not now
                     </Button>
-                    <Button
-                       
-                        size="sm"
-                        className="flex-1"
-                        onClick={handleInstall}
-                    >
-                        <Download className="h-4 w-4 mr-1" />
+                    <Button size="sm" className="flex-1" onClick={handleInstall}>
                         Install
                     </Button>
                 </div>

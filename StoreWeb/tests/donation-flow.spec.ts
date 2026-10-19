@@ -103,7 +103,7 @@ test.describe('Support popup', () => {
 
     const checkout = dialog.getByTestId('kofi-checkout-link');
     await expect(checkout).toBeVisible();
-    await expect(checkout).toHaveText(/continue to secure checkout/i);
+    await expect(checkout).toHaveText(/continue to ko-fi/i);
     await expect(checkout).toHaveAttribute('href', 'https://ko-fi.com/danstore');
     await expect(checkout).toHaveAttribute('target', '_blank');
     await expect(checkout).toHaveAttribute('rel', /noopener/);

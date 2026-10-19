@@ -4,7 +4,7 @@ import { useRegion } from '@/contexts/RegionContext';
 import { LANGUAGES, MARKETS, languageName, marketName } from '@/lib/region';
 
 const selectClass =
-  'mt-1 h-9 w-full rounded-lg border border-input bg-card px-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20';
 
 /**
  * Header control for the Store market and language. Native selects keep a
@@ -37,14 +37,14 @@ export const RegionPicker = () => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 transition-colors hover:bg-muted/50 touch-target no-tap-zoom focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
+        className="flex h-9 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground no-tap-zoom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title={label}
         aria-label={label}
         aria-expanded={open}
         aria-controls="region-panel"
       >
-        <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
-        <span className="text-xs font-semibold tabular-nums">{region.market}</span>
+        <Globe className="h-[18px] w-[18px]" aria-hidden="true" />
+        <span className="font-mono text-xs font-medium">{region.market}</span>
       </button>
 
       {open && (
@@ -52,10 +52,10 @@ export const RegionPicker = () => {
           id="region-panel"
           role="group"
           aria-label="Store region and language"
-          className="absolute right-0 top-full z-50 mt-1 w-64 space-y-3 rounded-xl border border-border bg-popover p-3 shadow-xl animate-scale-in"
+          className="animate-pop absolute right-0 top-full z-50 mt-1.5 w-72 space-y-3 rounded-lg border border-border bg-popover p-3.5 shadow-lg"
         >
           <div>
-            <label htmlFor="region-market" className="block text-xs font-medium text-muted-foreground">
+            <label htmlFor="region-market" className="block text-[13px] font-medium text-foreground">
               Store region
             </label>
             <select
@@ -72,7 +72,7 @@ export const RegionPicker = () => {
             </select>
           </div>
           <div>
-            <label htmlFor="region-lang" className="block text-xs font-medium text-muted-foreground">
+            <label htmlFor="region-lang" className="block text-[13px] font-medium text-foreground">
               Language
             </label>
             <select
@@ -88,7 +88,7 @@ export const RegionPicker = () => {
               ))}
             </select>
           </div>
-          <p className="text-[11px] leading-snug text-muted-foreground">
+          <p className="text-xs leading-snug text-muted-foreground">
             Search results, prices, availability and charts follow the Microsoft Store in this region.
           </p>
         </div>

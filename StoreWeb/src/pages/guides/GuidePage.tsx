@@ -34,18 +34,18 @@ const GuidePage = () => {
 
       <Prose>{guide.body}</Prose>
 
-      <p className="mt-4 text-xs text-muted-foreground">Last updated: {guide.updated}</p>
+      <p className="mt-6 text-[13px] text-muted-foreground">Last updated {guide.updated}</p>
 
       {guide.faqs && guide.faqs.length > 0 && (
-        <section className="mt-10" aria-labelledby="faq-heading">
-          <h2 id="faq-heading" className="text-lg font-semibold text-foreground mb-3">
+        <section className="mt-12 max-w-[68ch]" aria-labelledby="faq-heading">
+          <h2 id="faq-heading" className="text-xl font-semibold tracking-[-0.015em] text-foreground">
             Frequently asked questions
           </h2>
-          <dl className="space-y-4">
+          <dl className="mt-4 divide-y divide-border border-y border-border">
             {guide.faqs.map((f) => (
-              <div key={f.q} className="rounded-xl border border-border bg-card/40 p-4">
-                <dt className="text-sm font-semibold text-foreground">{f.q}</dt>
-                <dd className="mt-1 text-sm text-muted-foreground">{f.a}</dd>
+              <div key={f.q} className="py-4">
+                <dt className="text-[15px] font-medium text-foreground">{f.q}</dt>
+                <dd className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{f.a}</dd>
               </div>
             ))}
           </dl>
@@ -54,16 +54,16 @@ const GuidePage = () => {
 
       <AdSlot placement="in-article" />
 
-      <section className="mt-8" aria-labelledby="related-heading">
-        <h2 id="related-heading" className="text-sm font-semibold text-foreground mb-2">
-          Related guides
+      <section className="mt-12" aria-labelledby="related-heading">
+        <h2 id="related-heading" className="text-sm font-semibold text-foreground">
+          More guides
         </h2>
-        <ul className="flex flex-wrap gap-2">
+        <ul className="mt-3 grid gap-3 sm:grid-cols-3">
           {related.map((g) => (
             <li key={g.slug}>
               <Link
                 to={`/guides/${g.slug}`}
-                className="inline-block rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                className="block h-full rounded-lg border border-border p-4 text-sm font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary"
               >
                 {g.title}
               </Link>

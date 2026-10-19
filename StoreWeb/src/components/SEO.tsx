@@ -13,7 +13,7 @@ interface SEOProps {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   /** og:type override (default "website"). */
   type?: string;
-  /** Absolute https URL for og:image / twitter:image (default: the site icon). */
+  /** Absolute https URL for og:image / twitter:image (default: the site's share card). */
   image?: string;
   /**
    * Emit the site-wide WebSite + Organization schema. Set this only on the
@@ -54,13 +54,13 @@ const organizationSchema = {
 
 export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', image: pageImage, includeSiteSchema = false }: SEOProps) => {
   const fullTitle = !title
-    ? `${SITE.name}: ${SITE.tagline}`
+    ? `${SITE.tagline} | ${SITE.name}`
     : title.includes(SITE.name)
       ? title
       : `${title} | ${SITE.name}`;
   const desc = description || SITE.description;
   const canonical = absoluteUrl(path);
-  const image = pageImage || `${SITE.url}/pwa-512x512.png`;
+  const image = pageImage || `${SITE.url}/og-image.png`;
 
   const extra = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
 

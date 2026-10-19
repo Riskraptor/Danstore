@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Package, Loader2, Link as LinkIcon, Server, Wand2 } from 'lucide-react';
+import { Loader2, Link as LinkIcon, Server } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
 import { PackageResults } from './packages/PackageResults';
+import { ToolExamples } from './ToolExamples';
+import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { SkeletonPackageTable } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
 import { RateLimitTimer } from './RateLimitTimer';
@@ -12,6 +14,13 @@ import { usePackages } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
 import { detectIdType } from '@/lib/storeIds';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type IdType, type Environment } from '@/services/api';
+
+const EXAMPLES = [
+  { label: 'Windows Terminal', value: '9N0DX20HK701' },
+  { label: 'WhatsApp', value: '9NKSQGP7F2NH' },
+  { label: 'Python 3.12', value: '9NCVDN91XZQP' },
+  { label: 'App Installer (winget)', value: '9NBLGGH4NNS1' },
+].map((e) => ({ ...e, to: `/packages?id=${e.value}&type=ProductId` }));
 
 interface PackagesTabProps {
   initialProductId?: string;
@@ -90,113 +99,104 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
   const typeLabel = ID_TYPES.find((t) => t.id === selectedType)?.label;
 
   return (
-    <div className="animate-fade-in-up">
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-        <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
-          <div>
-            <label htmlFor="packages-id" className="mb-1.5 block text-xs font-medium text-muted-foreground">
-              App, link or identifier
-            </label>
-            <Input
-              id="packages-id"
-              type="text"
-              placeholder={ID_TYPES.find((t) => t.id === selectedType)?.placeholder || 'Enter identifier...'}
-              value={inputId}
-              onChange={(e) => onInputChange(e.target.value)}
-              className="h-10 font-mono text-sm"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {detected && (
-              <p className="mt-1.5 flex items-center gap-1 text-[11px] text-primary" role="status">
-                <Wand2 className="h-3 w-3" aria-hidden="true" />
-                Detected a {typeLabel}
-              </p>
-            )}
-          </div>
-
-          <FieldSelect
-            id="packages-type"
-            label="Identifier type"
-            value={selectedType}
-            options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
-            onChange={(v) => {
-              setSelectedType(v);
-              setDetected(null);
-            }}
-            icon={LinkIcon}
+    <div className={toolGridClass}>
+      <form onSubmit={handleSubmit} className={`${toolFormClass} ${urlId ? 'order-last lg:order-first' : ''}`}>
+        <div>
+          <label htmlFor="packages-id" className={fieldLabelClass}>
+            App, link or identifier
+          </label>
+          <Input
+            id="packages-id"
+            type="text"
+            placeholder={ID_TYPES.find((t) => t.id === selectedType)?.placeholder || 'Enter identifier...'}
+            value={inputId}
+            onChange={(e) => onInputChange(e.target.value)}
+            className="font-mono text-sm md:text-sm"
+            autoComplete="off"
+            spellCheck={false}
           />
-
-          <FieldSelect
-            id="packages-env"
-            label="Environment"
-            value={selectedEnv}
-            options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
-            onChange={setSelectedEnv}
-            icon={Server}
-          />
-
-          <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isFetching || !inputId.trim()}>
-            {isFetching ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Fetching…
-              </>
-            ) : (
-              <>
-                <Package className="h-4 w-4" />
-                Get packages
-              </>
-            )}
-          </Button>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Files come straight from Microsoft’s servers. Large apps can take up to a minute the first time.
-          </p>
-        </form>
-
-        <div className="min-w-0 space-y-4">
-          {!urlId && (
-            <div className="hidden flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center lg:flex">
-              <Package className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
-              <p className="mt-3 text-sm font-medium text-foreground">No lookup yet</p>
-              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                Paste a Microsoft Store link, a Product ID or a package family name and choose “Get packages” to list
-                every file Microsoft publishes for that app.
-              </p>
-            </div>
+          {detected && (
+            <p className="mt-1.5 text-xs text-muted-foreground" role="status">
+              Detected a {typeLabel}
+            </p>
           )}
-
-          {loading && (
-            <div className="mobile-tab-content space-y-3" aria-busy="true">
-              <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                Asking Windows Update for this app’s files…
-              </p>
-              <SkeletonPackageTable rows={5} />
-            </div>
-          )}
-
-          {apiErr && !data && (
-            <EmptyState
-              type={apiErr.status === 429 ? 'rateLimit' : apiErr.status === 404 ? 'packages' : 'error'}
-              title={errorBody?.downloadProhibited ? 'Downloads not offered' : undefined}
-              retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
-              description={
-                apiErr.status === 429 ? (
-                  <span className="mt-2 block text-xs text-muted-foreground">
-                    <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
-                  </span>
-                ) : (
-                  apiErr.message || 'Failed to fetch packages. Check your input and try again.'
-                )
-              }
-              onRetry={apiErr.status === 404 ? undefined : () => refetch()}
-              retryText="Try again"
-            />
-          )}
-
-          {data && <PackageResults data={data} refreshing={isFetching} onRefresh={() => refetch()} />}
         </div>
+
+        <FieldSelect
+          id="packages-type"
+          label="Identifier type"
+          value={selectedType}
+          options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
+          onChange={(v) => {
+            setSelectedType(v);
+            setDetected(null);
+          }}
+          icon={LinkIcon}
+        />
+
+        <FieldSelect
+          id="packages-env"
+          label="Environment"
+          value={selectedEnv}
+          options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
+          onChange={setSelectedEnv}
+          icon={Server}
+        />
+
+        <Button type="submit" size="lg" className="w-full no-tap-zoom" disabled={isFetching || !inputId.trim()}>
+          {isFetching ? (
+            <>
+              <Loader2 className="animate-spin" aria-hidden="true" />
+              Fetching…
+            </>
+          ) : (
+            'Get packages'
+          )}
+        </Button>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Files come straight from Microsoft’s servers. Large apps can take up to a minute the first time.
+        </p>
+      </form>
+
+      <div className="min-w-0 space-y-4">
+        {!urlId && (
+          <ToolExamples
+            title="Every file behind a Store app"
+            description="Paste a Microsoft Store link, a Product ID or a package family name. You get the app package, each dependency, their checksums, and the exact set your PC needs, with links that download straight from Microsoft."
+            examples={EXAMPLES}
+          />
+        )}
+
+        {loading && (
+          <div className="space-y-3" aria-busy="true">
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              Asking Windows Update for this app’s files…
+            </p>
+            <SkeletonPackageTable rows={5} />
+          </div>
+        )}
+
+        {apiErr && !data && (
+          <EmptyState
+            type={apiErr.status === 429 ? 'rateLimit' : apiErr.status === 404 ? 'packages' : 'error'}
+            title={errorBody?.downloadProhibited ? 'Downloads not offered' : undefined}
+            retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
+            description={
+              apiErr.status === 429 ? (
+                <span className="mt-2 block text-xs text-muted-foreground">
+                  <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
+                </span>
+              ) : (
+                apiErr.message || 'Failed to fetch packages. Check your input and try again.'
+              )
+            }
+            onRetry={apiErr.status === 404 ? undefined : () => refetch()}
+            retryText="Try again"
+          />
+        )}
+
+        {data && <PackageResults data={data} refreshing={isFetching} onRefresh={() => refetch()} />}
       </div>
     </div>
   );
