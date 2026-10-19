@@ -31,6 +31,7 @@
 
     <!-- Named HttpClient with Polly v8 resilience pipeline. -->
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.1.0" />
+    <PackageReference Include="Sentry.AspNetCore" Version="6.12.0" />
   </ItemGroup>
 
   <!--
