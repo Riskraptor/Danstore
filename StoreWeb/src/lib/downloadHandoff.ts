@@ -3,11 +3,12 @@
  * browser's own download manager or an extension such as IDM or FDM.
  *
  * The download is started in THIS tab, not a new one. A new tab opens, sees
- * the response is a file, and closes again within a fraction of a second;
- * browsers block http downloads started from an https page, and that block
- * (or a download manager missing the short-lived tab) leaves nothing but the
- * flash of a tab. Navigating the current tab to a file does not leave the
- * page: the browser turns the response into a download and the page stays.
+ * the response is a file, and closes again within a fraction of a second,
+ * and a download manager can miss a tab that short-lived. Navigating the
+ * current tab to a file does not leave the page: the browser turns the
+ * response into a download and the page stays. http files are opened through
+ * a sandboxed frame (downloadFrame.ts), because Chrome silently drops an http
+ * download that an https page opens itself.
  *
  * Each hand-off runs in three steps, one at a time across the whole page:
  *   1. a short spinner, so the click visibly registered before anything
@@ -19,6 +20,8 @@
  *      clicking several Download buttons quickly would otherwise cancel all
  *      but the last.
  */
+
+import { openViaDownloadFrame } from './downloadFrame';
 
 /** Spinner shown before navigating. */
 export const HANDOFF_DELAY_MS = 700;
@@ -42,8 +45,16 @@ export interface HandoffOptions {
   navigate?: (url: string) => void;
 }
 
+// http files open through the sandboxed download frame, so a browser that
+// would drop them silently asks the visitor instead (see downloadFrame.ts).
 const navigateTo = (url: string) => {
-  window.location.assign(url);
+  if (!url.startsWith('http:')) {
+    window.location.assign(url);
+    return;
+  }
+  void openViaDownloadFrame(url).then((opened) => {
+    if (!opened) window.location.assign(url);
+  });
 };
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

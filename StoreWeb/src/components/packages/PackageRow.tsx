@@ -144,8 +144,8 @@ export const PackageRow = ({
             <p className="mt-2 max-w-xl text-xs leading-relaxed text-muted-foreground">
               Sent to your browser or download manager.
               {downloadUrl?.startsWith('http:') &&
-                ' If the browser blocks it as insecure, choose Keep in its downloads list: Microsoft only serves these files over HTTP.'}{' '}
-              Nothing started? Copy the link into your downloader.
+                ' Microsoft only serves these files over HTTP, so your browser may flag the download as insecure: choose Keep (in Chrome on a computer, open Downloads and choose Download insecure file).'}{' '}
+              Nothing started? Press and hold Download and choose Download link (on a computer: right-click, Save link as).
             </p>
           )}
         </div>

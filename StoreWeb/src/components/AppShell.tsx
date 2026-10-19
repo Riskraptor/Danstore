@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import CommandPalette from './CommandPalette';
 import RateLimitBanner from './RateLimitBanner';
+import { TopProgress } from './TopProgress';
 
 interface AppShellProps {
     children: React.ReactNode;
@@ -20,6 +21,7 @@ export const AppShell = ({ children }: AppShellProps) => {
 
     return (
         <>
+            <TopProgress />
             <RateLimitBanner />
             {children}
             <CommandPalette
