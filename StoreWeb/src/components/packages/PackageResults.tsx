@@ -24,6 +24,7 @@ import {
 import type { PackagesResponse } from '@/services/api';
 import { Link } from 'react-router-dom';
 import { InstallOptions } from '../InstallOptions';
+import { prepareDownloadFrame } from '@/lib/downloadFrame';
 import { PRODUCT_ID_RE, appPath } from '@/lib/appSeo';
 
 const ARCH_CHOICES: { id: ClientArch; label: string }[] = [
@@ -58,6 +59,11 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
   const rows = useMemo(() => annotatePackages(data), [data]);
   const recommended = useMemo(() => recommendedKeys(rows, targetArch), [rows, targetArch]);
+
+  // Ready before the first Download click, so it does not wait on a load.
+  useEffect(() => {
+    void prepareDownloadFrame();
+  }, []);
 
   // A new listing (or refreshed links) starts with nothing selected or open.
   useEffect(() => {

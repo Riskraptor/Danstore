@@ -201,6 +201,61 @@ test.describe('Download button', () => {
     await expect.poll(() => [...downloads].sort(), { timeout: 15000 }).toEqual([url(2), url(6)]);
   });
 
+  // Chrome silently drops an http download that an https page opens itself;
+  // opened from a sandboxed frame it asks the visitor instead. The download
+  // tab starts http files through that frame.
+  test('the download tab opens http files from the sandboxed download frame', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(context);
+    // Collect the frame's confirmations of what it opened, in every page.
+    await context.addInitScript(() => {
+      const w = window as unknown as { __opened: string[] };
+      w.__opened = [];
+      window.addEventListener('message', (e) => {
+        if (e.data?.type === 'danstore:download-started') w.__opened.push(e.data.url);
+      });
+    });
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    const download = await tab.waitForEvent('download');
+    expect(download.url()).toBe(url(5));
+    await expect(tab.locator('iframe[src="/download-frame.html"]')).toHaveAttribute('sandbox', 'allow-scripts allow-top-navigation allow-downloads');
+    expect(await tab.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual([url(5)]);
+  });
+
+  test('the download tab still downloads when the download frame cannot load', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(context);
+    await context.route('**/download-frame.html', (route) => route.fulfill({ status: 404, body: '' }));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    expect((await tab.waitForEvent('download', { timeout: 15000 })).url()).toBe(url(5));
+  });
+
+  test('if a popup blocker stops the tab, the download starts from this page', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(context);
+    await page.addInitScript(() => {
+      window.open = () => null;
+    });
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    let opened = 0;
+    context.on('page', () => opened++);
+    const download = page.waitForEvent('download', { timeout: 15000 });
+    await link.click();
+    expect((await download).url()).toBe(url(5));
+    expect(opened).toBe(0);
+  });
+
   test('ctrl/cmd-click is left to the browser', async ({ page, context }) => {
     await stubPackages(page, terminal(inMinutes(12)));
     await page.goto('/packages?id=9N0DX20HK701&type=ProductId');

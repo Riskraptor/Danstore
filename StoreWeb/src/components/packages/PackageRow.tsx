@@ -4,6 +4,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { CopyButton } from '../CopyButton';
 import { downloadPageUrl } from '@/lib/downloadPage';
+import { openViaDownloadFrame } from '@/lib/downloadFrame';
 import { safeDownloadUrl, safeText, urlHost } from '@/lib/safeUrl';
 import { describeWindowsVersion, formatBytes, shortPackageName, verifyCommand, type PackageRow as Row } from '@/lib/packages';
 
@@ -73,13 +74,20 @@ export const PackageRow = ({
   const bundled = row.isBundle && row.bundledArchitectures?.length ? row.bundledArchitectures.join(' · ') : null;
   // A plain click opens the download page in a new tab (see downloadPage.ts),
   // which starts the file there and stays open with help; this page is left
-  // as it was. If a popup blocker stops the tab, the file starts here instead.
+  // as it was. If a popup blocker stops the tab, the file starts from this
+  // page instead, through the download frame like the tab would.
   const onDownloadClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!downloadUrl || isModifiedClick(e)) return;
     e.preventDefault();
     const tab = window.open(downloadPageUrl({ url: downloadUrl, name: safeText(row.fileName, 200) ?? name, size: row.size }), '_blank');
-    if (tab) tab.opener = null;
-    else window.location.assign(downloadUrl);
+    if (tab) {
+      tab.opener = null;
+      return;
+    }
+    const url = downloadUrl;
+    void (url.startsWith('http:') ? openViaDownloadFrame(url) : Promise.resolve(false)).then((opened) => {
+      if (!opened) window.location.assign(url);
+    });
   };
 
   return (

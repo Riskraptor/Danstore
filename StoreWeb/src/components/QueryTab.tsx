@@ -116,6 +116,32 @@ const Panel = ({ title, children, action, id }: { title: string; children: React
   </section>
 );
 
+/** One screenshot: a 16:9 placeholder until the image arrives, then its own width. */
+const Screenshot = ({ src, full, alt }: { src: string; full: string; alt: string }) => {
+  const [loaded, setLoaded] = useState(false);
+  const [gone, setGone] = useState(false);
+  if (gone) return null;
+  return (
+    <a
+      href={full}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`block h-40 overflow-hidden rounded-md border border-border sm:h-52 ${loaded ? '' : 'shimmer aspect-video'}`}
+    >
+      <StoreImage
+        src={src}
+        requestWidth={640}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onLoaded={() => setLoaded(true)}
+        onUnavailable={() => setGone(true)}
+        className="h-full w-auto max-w-none"
+      />
+    </a>
+  );
+};
+
 const Description = ({ text }: { text?: string | null }) => {
   const [expanded, setExpanded] = useState(false);
   const clean = safeText(text, 6000);
@@ -199,6 +225,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
   const rating = typeof product.rating === 'number' && product.rating > 0 && product.rating <= 5 ? product.rating : null;
   // Remembered by URL, so the next app looked up gets its own chance.
   const [failedHero, setFailedHero] = useState<string | null>(null);
+  const [loadedHero, setLoadedHero] = useState<string | null>(null);
   const hero = safeImageUrl(product.heroImage) && product.heroImage !== failedHero ? product.heroImage : null;
   const screenshots = (product.images ?? [])
     .filter((i) => i.purpose?.toLowerCase() === 'screenshot')
@@ -248,13 +275,14 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
       />
       <div className="animate-fade-in overflow-hidden rounded-lg border border-border bg-card">
         {hero && (
-          <div className="h-32 overflow-hidden border-b border-border bg-muted sm:h-44">
+          <div className={`h-32 overflow-hidden border-b border-border sm:h-44 ${loadedHero === hero ? 'bg-muted' : 'shimmer'}`}>
             <StoreImage
               key={hero}
               src={hero}
               requestWidth={1200}
               minNaturalWidth={600}
               onUnavailable={() => setFailedHero(hero)}
+              onLoaded={() => setLoadedHero(hero)}
               className="h-full w-full object-cover"
             />
           </div>
@@ -332,16 +360,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
           <ul className="scrollbar-none -mx-5 flex snap-x gap-3 overflow-x-auto px-5 pb-1">
             {screenshots.map((shot, i) => (
               <li key={shot.src} className="shrink-0 snap-start">
-                <a href={shot.full} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-md border border-border">
-                  <StoreImage
-                    src={shot.src}
-                    requestWidth={640}
-                    alt={`${title} screenshot ${i + 1}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-40 w-auto max-w-none sm:h-52"
-                  />
-                </a>
+                <Screenshot src={shot.src} full={shot.full} alt={`${title} screenshot ${i + 1}`} />
               </li>
             ))}
           </ul>
