@@ -13,6 +13,7 @@ import { useSession } from '@/contexts/SessionContext';
 import { detectIdType, formatIdType } from '@/lib/storeIds';
 import { safeText } from '@/lib/safeUrl';
 import { ID_TYPES, getApiError, type IdType } from '@/services/api';
+import { appPath } from '@/lib/appSeo';
 
 const isIdType = (value: string | null): value is IdType => !!value && ID_TYPES.some((t) => t.id === value);
 
@@ -179,7 +180,7 @@ const ConvertTab = () => {
               </h3>
               <div className="flex gap-2">
                 <Button asChild size="sm" variant="outline" className="h-8">
-                  <Link to={`/product/${encodeURIComponent(data.productId)}?type=ProductId`}>
+                  <Link to={appPath(data.productId)}>
                     <FileQuestion className="h-3.5 w-3.5" aria-hidden="true" /> Details
                   </Link>
                 </Button>

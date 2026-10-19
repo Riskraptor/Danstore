@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { isRateLimited, rateLimitRemainingSeconds, setRateLimited } from '@/lib/rateLimit';
+import type { Region } from '@/lib/region';
 
 /** Thrown locally when a request is blocked by an active rate-limit window. */
 export class RateLimitedError extends Error {
@@ -152,6 +153,17 @@ export interface SearchResponse {
   /** Pass back as `cursor` to load the next page (storefront search only). */
   nextCursor?: string | null;
   source?: 'storefront' | 'displaycatalog';
+}
+
+export type ChartId = 'top-free' | 'top-grossing' | 'trending';
+export type ChartMedia = 'apps' | 'games';
+
+export interface ChartResponse {
+  chart: ChartId;
+  media: ChartMedia;
+  totalResults: number;
+  /** Chart entries in chart order, in the same shape as search results. */
+  results: SearchResult[];
 }
 
 export interface ProductImage {
@@ -374,6 +386,9 @@ export interface DonationSupportersResponse {
 // API FUNCTIONS
 // ============================================
 
+/** The Store market and language a request is made in (the API defaults to US English). */
+const regionParams = (region?: Region) => (region ? { market: region.market, lang: region.lang } : {});
+
 /**
  * Search products in Microsoft Store
  */
@@ -381,10 +396,27 @@ export const searchProducts = async (
   query: string,
   environment?: Environment,
   packageFamily?: PackageFamily,
-  cursor?: string | null
+  cursor?: string | null,
+  region?: Region
 ): Promise<SearchResponse> => {
   const { data } = await api.get('/search', {
-    params: { query, environment, packageFamily, cursor: cursor || undefined }
+    params: { query, environment, packageFamily, cursor: cursor || undefined, ...regionParams(region) }
+  });
+  return data;
+};
+
+/**
+ * One of the Microsoft Store's charts (top free, top grossing, trending) for
+ * apps or games, in chart order.
+ */
+export const getChart = async (
+  chart: ChartId,
+  media: ChartMedia,
+  size = 24,
+  region?: Region
+): Promise<ChartResponse> => {
+  const { data } = await api.get('/charts', {
+    params: { chart, media, size, ...regionParams(region) }
   });
   return data;
 };
@@ -395,10 +427,11 @@ export const searchProducts = async (
 export const getProduct = async (
   id: string,
   type?: IdType,
-  environment?: Environment
+  environment?: Environment,
+  region?: Region
 ): Promise<Product> => {
   const { data } = await api.get('/query', {
-    params: { id, type, environment }
+    params: { id, type, environment, ...regionParams(region) }
   });
   return data;
 };
@@ -409,10 +442,11 @@ export const getProduct = async (
 export const getPackages = async (
   id: string,
   type: IdType = 'ProductId',
-  environment: Environment = 'Production'
+  environment: Environment = 'Production',
+  region?: Region
 ): Promise<PackagesResponse> => {
   const { data } = await api.get('/packages', {
-    params: { id, type, environment }
+    params: { id, type, environment, ...regionParams(region) }
   });
   return data;
 };
@@ -420,9 +454,9 @@ export const getPackages = async (
 /**
  * Get addons/DLCs for a product
  */
-export const getAddons = async (id: string, environment?: Environment): Promise<AddonsResponse> => {
+export const getAddons = async (id: string, environment?: Environment, region?: Region): Promise<AddonsResponse> => {
   const { data } = await api.get('/addons', {
-    params: { id, environment }
+    params: { id, environment, ...regionParams(region) }
   });
   return data;
 };

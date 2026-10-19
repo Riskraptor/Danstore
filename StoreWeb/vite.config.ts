@@ -140,6 +140,8 @@ export default defineConfig(({ mode }) => {
         // up front with the entry, never on demand.
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+          // Sentry is imported on demand (only with a DSN): leave it to its own lazy chunk.
+          if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },

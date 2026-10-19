@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { sizedImageUrl } from '@/lib/safeUrl';
+import { safeImageUrl } from '@/lib/safeUrl';
+import { StoreImage } from './StoreImage';
 
 interface AppIconProps {
   src?: string | null;
@@ -12,22 +13,24 @@ interface AppIconProps {
 
 /** An app's logo, or a neutral placeholder when there is none or it fails to load. */
 export const AppIcon = ({ src, size, className }: AppIconProps) => {
-  const [failed, setFailed] = useState(false);
-  const url = sizedImageUrl(src, size * 2);
+  // Remembered by source, so a reused icon slot retries a new app's logo.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = !!src && !!safeImageUrl(src) && failedSrc !== src;
   return (
     <div
       className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted/60', className)}
       style={{ width: size, height: size }}
     >
-      {url && !failed ? (
-        <img
-          src={url}
-          alt=""
+      {showImage ? (
+        <StoreImage
+          key={src}
+          src={src}
+          requestWidth={size * 2}
+          onUnavailable={() => setFailedSrc(src)}
           width={size}
           height={size}
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
           className="h-full w-full object-contain p-[8%]"
         />
       ) : (

@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
+import { reportError } from '@/lib/sentry';
 
 interface Props {
     children: ReactNode;
@@ -24,6 +25,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
     componentDidCatch(error: Error, info: ErrorInfo) {
         console.error('[DanStore ErrorBoundary]', error, info.componentStack);
+        reportError(error, { componentStack: info.componentStack });
     }
 
     private handleReload = () => {

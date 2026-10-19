@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
+import { RegionProvider } from "@/contexts/RegionContext";
 import { SEO } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
 import { DonationProvider } from "@/contexts/DonationContext";
@@ -90,16 +91,18 @@ const AppContent = () => {
 const App = () => (
   <ThemeProvider>
     <QueryClientProvider client={queryClient}>
-      <SessionProvider>
-        <TooltipProvider>
-          <SEO includeSiteSchema />
-          <AutoUpdate />
-          <InstallPrompt />
-          <Toaster />
-          <Sonner />
-          <AppContent />
-        </TooltipProvider>
-      </SessionProvider>
+      <RegionProvider>
+        <SessionProvider>
+          <TooltipProvider>
+            <SEO includeSiteSchema />
+            <AutoUpdate />
+            <InstallPrompt />
+            <Toaster />
+            <Sonner />
+            <AppContent />
+          </TooltipProvider>
+        </SessionProvider>
+      </RegionProvider>
     </QueryClientProvider>
   </ThemeProvider>
 );

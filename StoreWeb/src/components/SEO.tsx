@@ -13,6 +13,8 @@ interface SEOProps {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   /** og:type override (default "website"). */
   type?: string;
+  /** Absolute https URL for og:image / twitter:image (default: the site icon). */
+  image?: string;
   /**
    * Emit the site-wide WebSite + Organization schema. Set this only on the
    * single global instance so page-level <SEO> usages don't duplicate it.
@@ -50,7 +52,7 @@ const organizationSchema = {
   disclaimer: SITE.independence,
 };
 
-export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', includeSiteSchema = false }: SEOProps) => {
+export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', image: pageImage, includeSiteSchema = false }: SEOProps) => {
   const fullTitle = !title
     ? `${SITE.name}: ${SITE.tagline}`
     : title.includes(SITE.name)
@@ -58,7 +60,7 @@ export const SEO = ({ title, description, path = '', noindex = false, jsonLd, ty
       : `${title} | ${SITE.name}`;
   const desc = description || SITE.description;
   const canonical = absoluteUrl(path);
-  const image = `${SITE.url}/pwa-512x512.png`;
+  const image = pageImage || `${SITE.url}/pwa-512x512.png`;
 
   const extra = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
 
@@ -81,7 +83,8 @@ export const SEO = ({ title, description, path = '', noindex = false, jsonLd, ty
       <meta property="og:locale" content="en_US" />
 
       {/* Twitter */}
-      <meta name="twitter:card" content="summary_large_image" />
+      {/* App icons are square: a large card would crop them. */}
+      <meta name="twitter:card" content={pageImage ? 'summary' : 'summary_large_image'} />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={desc} />
       <meta name="twitter:image" content={image} />

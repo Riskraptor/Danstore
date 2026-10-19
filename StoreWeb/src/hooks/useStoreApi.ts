@@ -1,6 +1,11 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as api from '../services/api';
-import type { IdType, Environment, PackageFamily } from '../services/api';
+import type { ChartId, ChartMedia, IdType, Environment, PackageFamily } from '../services/api';
+import { useRegion } from '@/contexts/RegionContext';
+
+// Every Store request is made in the visitor's region (market + language),
+// and each query key carries it so switching region never shows results
+// cached for another one.
 
 /** Store search, one page at a time ("Load more" fetches the next cursor). */
 export const useSearch = (
@@ -8,9 +13,10 @@ export const useSearch = (
   environment?: Environment,
   packageFamily?: PackageFamily
 ) => {
+  const { region } = useRegion();
   return useInfiniteQuery({
-    queryKey: ['search', query, environment, packageFamily],
-    queryFn: ({ pageParam }) => api.searchProducts(query, environment, packageFamily, pageParam),
+    queryKey: ['search', query, environment, packageFamily, region.market, region.lang],
+    queryFn: ({ pageParam }) => api.searchProducts(query, environment, packageFamily, pageParam, region),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? null,
     enabled: query.length > 0,
@@ -21,9 +27,10 @@ export const useSearch = (
 
 /** Product details for one lookup (null = nothing requested yet). */
 export const useProductDetails = (request: LookupRequest | null) => {
+  const { region } = useRegion();
   return useQuery({
-    queryKey: ['product', request?.id, request?.type, request?.environment],
-    queryFn: () => api.getProduct(request!.id, request!.type, request!.environment),
+    queryKey: ['product', request?.id, request?.type, request?.environment, region.market, region.lang],
+    queryFn: () => api.getProduct(request!.id, request!.type, request!.environment, region),
     enabled: !!request?.id,
     staleTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -49,9 +56,10 @@ const statusOf = (error: unknown): number | undefined =>
  * waking up) is retried, once.
  */
 export const usePackages = (request: LookupRequest | null) => {
+  const { region } = useRegion();
   return useQuery({
-    queryKey: ['packages', request?.id, request?.type, request?.environment],
-    queryFn: () => api.getPackages(request!.id, request!.type, request!.environment),
+    queryKey: ['packages', request?.id, request?.type, request?.environment, region.market, region.lang],
+    queryFn: () => api.getPackages(request!.id, request!.type, request!.environment, region),
     enabled: !!request?.id,
     staleTime: 60 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -61,12 +69,30 @@ export const usePackages = (request: LookupRequest | null) => {
 };
 
 export const useAddons = (id: string, enabled: boolean = true, environment?: Environment) => {
+  const { region } = useRegion();
   return useQuery({
-    queryKey: ['addons', id, environment],
-    queryFn: () => api.getAddons(id, environment),
+    queryKey: ['addons', id, environment, region.market, region.lang],
+    queryFn: () => api.getAddons(id, environment, region),
     enabled: enabled && !!id,
     staleTime: 60 * 60 * 1000,
     retry: 2,
+  });
+};
+
+/**
+ * A Store chart. Charts change slowly (the API caches them for hours), so
+ * they stay fresh for the whole visit.
+ */
+export const useChart = (chart: ChartId, media: ChartMedia, size = 24, enabled = true) => {
+  const { region } = useRegion();
+  return useQuery({
+    queryKey: ['chart', chart, media, size, region.market, region.lang],
+    queryFn: () => api.getChart(chart, media, size, region),
+    enabled,
+    staleTime: 60 * 60 * 1000,
+    gcTime: 2 * 60 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => failureCount < 2 && [502, 503, 504].includes(statusOf(error) ?? 0),
   });
 };
 

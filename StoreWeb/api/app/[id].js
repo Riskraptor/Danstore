@@ -1,0 +1,118 @@
+// /product/:id (rewritten here by vercel.json): the app page, pre-rendered.
+// Serves the built index.html with the app's own title, description,
+// canonical URL, structured data and a readable copy of the page in #root,
+// so search engines can index every app without running JavaScript. In a
+// browser the React app starts from the same HTML as any other page.
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { PRODUCT_ID_RE, appPath } from '../../src/lib/appSeo.js';
+import { injectIntoTemplate, renderAppBody, renderAppHead, renderMissingBody, renderMissingHead } from '../_appPage.js';
+
+const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
+const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
+const BACKEND_TIMEOUT_MS = 12000;
+
+// Hosts this deployment answers on; the template is only ever fetched from one.
+const TEMPLATE_HOSTS = new Set(
+  ['danstore.kavangi.co.ke', process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+    .filter(Boolean)
+    .map((h) => h.toLowerCase()),
+);
+
+let template = null;
+
+// The built index.html: shipped with the function when vercel.json's
+// includeFiles finds it, otherwise fetched once from this deployment.
+async function loadTemplate(req) {
+  if (template) return template;
+  for (const candidate of [path.join(process.cwd(), 'dist', 'index.html'), path.join(process.cwd(), 'index.html')]) {
+    try {
+      const html = await fs.readFile(candidate, 'utf8');
+      // The source index.html (no built assets) is not usable.
+      if (html.includes('/assets/')) return (template = html);
+    } catch {
+      // Not shipped with the function; try the next source.
+    }
+  }
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+  if (!TEMPLATE_HOSTS.has(host)) return null;
+  try {
+    const response = await fetch(`https://${host}/index.html`, { signal: AbortSignal.timeout(5000) });
+    const html = response.ok ? await response.text() : '';
+    if (html.includes('<div id="root"></div>')) return (template = html);
+  } catch (error) {
+    console.error('App page: template fetch failed:', error?.message || error);
+  }
+  return null;
+}
+
+async function backendJson(pathAndQuery, req) {
+  const headers = { accept: 'application/json', 'user-agent': 'DanStore-AppPage/1.0' };
+  if (SHARED_SECRET) headers['x-danstore-secret'] = SHARED_SECRET;
+  // Rate limiting is per visitor; attest the real one, as the API proxy does.
+  const clientIp = req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  if (clientIp) headers['x-danstore-client-ip'] = clientIp;
+  const response = await fetch(`${BACKEND_HOST}${pathAndQuery}`, { headers, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
+  const body = await response.json().catch(() => null);
+  return { status: response.status, body };
+}
+
+function send(res, status, html, cacheControl) {
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.setHeader('cache-control', cacheControl);
+  return res.status(status).send(html);
+}
+
+export default async function handler(req, res) {
+  const rawId = typeof req.query?.id === 'string' ? req.query.id : '';
+  const html = await loadTemplate(req);
+
+  if (!PRODUCT_ID_RE.test(rawId)) {
+    const page = injectIntoTemplate(html, renderMissingHead(rawId.slice(0, 40)), renderMissingBody(rawId.slice(0, 40)));
+    return send(res, 404, page ?? 'Not found', 'public, max-age=0, s-maxage=86400');
+  }
+  // One canonical address per app.
+  const id = rawId.toUpperCase();
+  if (rawId !== id) {
+    res.setHeader('location', appPath(id));
+    res.setHeader('cache-control', 'public, max-age=86400');
+    return res.status(301).end();
+  }
+
+  if (!html) {
+    // Without the template the app cannot start, so hand the visitor to the
+    // regular details page instead of an empty one.
+    console.error('App page: no index.html template available');
+    res.setHeader('location', `/query?id=${id}&type=ProductId`);
+    res.setHeader('cache-control', 'no-store');
+    return res.status(302).end();
+  }
+
+  let product;
+  let popular = [];
+  try {
+    const [lookup, chart] = await Promise.all([
+      backendJson(`/api/query?id=${id}&type=ProductId`, req),
+      backendJson(`/api/charts?chart=top-free&media=apps&size=24`, req).catch(() => null),
+    ]);
+    if (lookup.status === 404 || (lookup.status === 200 && lookup.body?.found === false)) {
+      const page = injectIntoTemplate(html, renderMissingHead(id), renderMissingBody(id));
+      return send(res, 404, page, 'public, max-age=0, s-maxage=3600');
+    }
+    if (lookup.status !== 200 || !lookup.body?.found) throw new Error(`backend returned ${lookup.status}`);
+    product = lookup.body;
+    if (chart?.status === 200 && Array.isArray(chart.body?.results)) popular = chart.body.results;
+  } catch (error) {
+    // The API is down or slow: serve the plain app (it retries on its own)
+    // and tell crawlers to come back later rather than index an empty page.
+    console.error(`App page ${id}: lookup failed:`, error?.message || error);
+    res.setHeader('retry-after', '300');
+    return send(res, 503, html, 'no-store');
+  }
+
+  const page = injectIntoTemplate(html, renderAppHead(product), renderAppBody(product, popular));
+  // Each deployment has its own edge cache, so a new build never serves an
+  // older build's asset names.
+  return send(res, 200, page, 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400');
+}

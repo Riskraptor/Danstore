@@ -32,13 +32,18 @@ import { CopyButton } from './CopyButton';
 import { RateLimitTimer } from './RateLimitTimer';
 import { SkeletonProductDetail } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
+import { SEO } from './SEO';
+import { InstallOptions } from './InstallOptions';
+import { ChartSection } from './ChartSection';
+import { StoreImage } from './StoreImage';
 import { useAddons, useProductDetails } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
 import { copyToClipboard } from '@/lib/utils';
 import { absoluteUrl } from '@/lib/site';
+import { appDescription, appImage, appJsonLd, appPath, appTitle, storePageUrl, versionOf } from '@/lib/appSeo';
 import { detectIdType, formatIdType } from '@/lib/storeIds';
 import { describeWindowsVersion, formatBytes } from '@/lib/packages';
-import { safeLinkUrl, safeText, sizedImageUrl } from '@/lib/safeUrl';
+import { safeImageUrl, safeLinkUrl, safeText } from '@/lib/safeUrl';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type Environment, type IdType, type Product } from '@/services/api';
 
 interface QueryTabProps {
@@ -88,11 +93,6 @@ const describePrice = (product: Product) => {
   } catch {
     return String(product.price.amount);
   }
-};
-
-const versionOf = (packageFullName?: string | null) => {
-  const parts = packageFullName?.split('_');
-  return parts && parts.length === 5 ? parts[1] : undefined;
 };
 
 const Fact = ({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value?: string | null }) =>
@@ -178,7 +178,7 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
                 <p className="truncate text-sm">{safeText(addon.title, 120) ?? addon.productId}</p>
                 <p className="font-mono text-[11px] text-muted-foreground">{addon.productId}</p>
               </div>
-              <Link to={`/product/${encodeURIComponent(addon.productId)}?type=ProductId`} className="shrink-0 text-xs text-primary hover:underline">
+              <Link to={appPath(addon.productId)} className="shrink-0 text-xs text-primary hover:underline">
                 Details
               </Link>
             </li>
@@ -189,16 +189,26 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
   );
 };
 
-const ProductView = ({ product, environment }: { product: Product; environment: Environment }) => {
+interface ProductViewProps {
+  product: Product;
+  environment: Environment;
+  /** On the app's own page (/product/:id) the title is the page's <h1>. */
+  isAppPage: boolean;
+}
+
+const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
+  const Heading = isAppPage ? 'h1' : 'h2';
   const title = safeText(product.title, 160) ?? product.productId;
   const developer = safeText(product.developer, 100);
   const publisher = safeText(product.publisher, 100);
   const rating = typeof product.rating === 'number' && product.rating > 0 && product.rating <= 5 ? product.rating : null;
-  const hero = sizedImageUrl(product.heroImage, 1200);
+  // Remembered by URL, so the next app looked up gets its own chance.
+  const [failedHero, setFailedHero] = useState<string | null>(null);
+  const hero = safeImageUrl(product.heroImage) && product.heroImage !== failedHero ? product.heroImage : null;
   const screenshots = (product.images ?? [])
     .filter((i) => i.purpose?.toLowerCase() === 'screenshot')
-    .map((i) => sizedImageUrl(i.url, 640))
-    .filter((u): u is string => !!u)
+    .map((i) => ({ src: i.url, full: safeImageUrl(i.url) }))
+    .filter((i): i is { src: string; full: string } => !!i.full)
     .slice(0, 10);
   const price = describePrice(product);
   const isGame = product.productKind?.toLowerCase() === 'game';
@@ -206,7 +216,7 @@ const ProductView = ({ product, environment }: { product: Product; environment: 
   const released = formatDate(product.releaseDate);
   const currentVersion = versionOf(product.currentPackage);
   const shareUrl = absoluteUrl(`/share/${encodeURIComponent(product.productId)}`);
-  const storeUrl = `https://apps.microsoft.com/detail/${encodeURIComponent(product.productId)}`;
+  const storeUrl = storePageUrl(product.productId);
   const website = safeLinkUrl(product.websiteUrl);
   const support = safeLinkUrl(product.supportUrl);
   const privacy = safeLinkUrl(product.privacyUrl);
@@ -225,10 +235,27 @@ const ProductView = ({ product, environment }: { product: Product; environment: 
 
   return (
     <div className="space-y-4 animate-fade-in-up mobile-tab-content">
+      {/* Matches what api/app/[id].js serves to crawlers for this page. Apps
+          from test environments are not real Store listings: kept out of search. */}
+      <SEO
+        title={appTitle(product)}
+        description={appDescription(product)}
+        path={appPath(product.productId)}
+        image={appImage(product)}
+        jsonLd={environment === 'Production' ? appJsonLd(product) : undefined}
+        noindex={environment !== 'Production'}
+      />
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {hero && (
           <div className="relative h-36 overflow-hidden sm:h-44">
-            <img src={hero} alt="" className="h-full w-full object-cover opacity-60" />
+            <StoreImage
+              key={hero}
+              src={hero}
+              requestWidth={1200}
+              minNaturalWidth={600}
+              onUnavailable={() => setFailedHero(hero)}
+              className="h-full w-full object-cover opacity-60"
+            />
             <div className="absolute inset-0 bg-gradient-to-t from-card to-transparent" />
           </div>
         )}
@@ -236,7 +263,7 @@ const ProductView = ({ product, environment }: { product: Product; environment: 
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
             <AppIcon src={product.logoImage ?? product.posterImage} size={96} className="rounded-2xl border border-border bg-card shadow-xl" />
             <div className="min-w-0 flex-1">
-              <h3 className="text-xl font-bold sm:text-2xl">{title}</h3>
+              <Heading className="text-xl font-bold sm:text-2xl">{title}</Heading>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 {developer && (
                   <span className="flex items-center gap-1.5">
@@ -307,14 +334,23 @@ const ProductView = ({ product, environment }: { product: Product; environment: 
         </div>
       </div>
 
+      <InstallOptions productId={product.productId} />
+
       {screenshots.length > 0 && (
         <section aria-label="Screenshots" className="rounded-xl border border-border bg-card p-4">
           <h4 className="mb-3 text-sm font-semibold">Screenshots</h4>
           <ul className="flex snap-x gap-3 overflow-x-auto pb-2">
-            {screenshots.map((src, i) => (
-              <li key={src} className="shrink-0 snap-start">
-                <a href={src} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-border">
-                  <img src={src} alt={`${title} screenshot ${i + 1}`} loading="lazy" decoding="async" className="h-40 w-auto max-w-none sm:h-48" />
+            {screenshots.map((shot, i) => (
+              <li key={shot.src} className="shrink-0 snap-start">
+                <a href={shot.full} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-border">
+                  <StoreImage
+                    src={shot.src}
+                    requestWidth={640}
+                    alt={`${title} screenshot ${i + 1}`}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-40 w-auto max-w-none sm:h-48"
+                  />
                 </a>
               </li>
             ))}
@@ -381,6 +417,18 @@ const ProductView = ({ product, environment }: { product: Product; environment: 
       </section>
 
       {product.hasAddons && <Addons productId={product.productId} environment={environment} />}
+
+      {environment === 'Production' && (
+        <div className="pt-2">
+          <ChartSection
+            id="related-apps"
+            title={isGame ? 'Popular games on the Store' : 'Popular apps on the Store'}
+            chart="top-free"
+            media={isGame ? 'games' : 'apps'}
+            excludeId={product.productId}
+          />
+        </div>
+      )}
     </div>
   );
 };
@@ -550,7 +598,7 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
           />
         )}
 
-        {data?.found && <ProductView product={data} environment={requestEnv} />}
+        {data?.found && <ProductView product={data} environment={requestEnv} isAppPage={!!initialProductId} />}
       </div>
     </div>
   );

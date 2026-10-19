@@ -49,6 +49,9 @@ const EDGE_CACHE_RULES = [
     // The donate page polls this to detect a Ko-fi confirmation, so keep the
     // edge TTL tiny: it only exists to absorb bursts, not to delay thanks.
     { pattern: /^\/api\/donate\/supporters\/?$/, cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' },
+    // The Store's charts (home page, app pages) change over hours, and the
+    // backend caches them for six; the query string keys region and chart.
+    { pattern: /^\/api\/charts\/?$/, cacheControl: 'public, s-maxage=1800, stale-while-revalidate=21600' },
 ];
 
 function isHostAllowed(value, selfHost) {

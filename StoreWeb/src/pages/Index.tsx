@@ -6,6 +6,7 @@ import SearchTab from '@/components/SearchTab';
 import PackagesTab from '@/components/PackagesTab';
 import QueryTab from '@/components/QueryTab';
 import ConvertTab from '@/components/ConvertTab';
+import { PRODUCT_ID_RE, appPath } from '@/lib/appSeo';
 
 // Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
 // unique SEO title/description/canonical (instead of every route sharing one).
@@ -52,6 +53,10 @@ const Index = () => {
   else if (path.startsWith('/convert')) activeTab = 'convert';
 
 
+  // An app's own page (/product/:id): the app view supplies the <h1> and its
+  // own SEO tags; until it loads, the canonical already names this page.
+  const appPageId = path.startsWith('/product/') && id && PRODUCT_ID_RE.test(id) ? id : null;
+
   const renderContent = () => {
     switch (activeTab) {
       case 'packages':
@@ -76,6 +81,7 @@ const Index = () => {
       <main className="flex-1 container py-4 sm:py-8 relative">
         {(() => {
           const meta = TOOL_META[activeTab] ?? TOOL_META.search;
+          if (appPageId) return <SEO title={meta.title} description={meta.description} path={appPath(appPageId)} />;
           return (
             <>
               <SEO title={meta.title} description={meta.description} path={meta.path} />
