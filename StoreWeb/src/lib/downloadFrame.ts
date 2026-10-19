@@ -7,9 +7,9 @@
  * drops it without any message, on Android and desktop alike: the button
  * appears to work and nothing arrives. Opened from a sandboxed frame, whose
  * origin is opaque, the same file is an ordinary insecure download instead:
- * Chrome asks whether to keep it (a dialog on Android, Keep in the downloads
- * list on desktop) and the visitor decides. Download managers capture it
- * either way.
+ * Chrome asks whether to keep it (a Keep dialog on Android; on desktop an
+ * "Insecure download blocked" entry with Download insecure file) and the
+ * visitor decides. Download managers capture it either way.
  *
  * The frame is public/download-frame.html. If it cannot load (an old service
  * worker, a blocked header) or does not confirm a request, the caller falls
