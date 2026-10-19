@@ -51,11 +51,33 @@ public class KeepAliveTests
 
     private sealed class RecordingHandler(HttpStatusCode status) : HttpMessageHandler
     {
-        public List<Uri> Requests { get; } = new();
+        private readonly List<Uri> _requests = new();
+        private readonly SemaphoreSlim _received = new(0);
+
+        public IReadOnlyList<Uri> Requests
+        {
+            get { lock (_requests) return _requests.ToList(); }
+        }
+
+        /// <summary>Waits until <paramref name="count"/> requests have arrived in total.</summary>
+        public async Task<bool> WaitForAsync(int count, TimeSpan timeout)
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            try
+            {
+                for (var seen = 0; seen < count; seen++) await _received.WaitAsync(cts.Token);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add(request.RequestUri!);
+            lock (_requests) _requests.Add(request.RequestUri!);
+            _received.Release();
             return Task.FromResult(new HttpResponseMessage(status));
         }
     }
@@ -91,9 +113,11 @@ public class KeepAliveTests
             NullLogger<KeepAliveService>.Instance, handler);
 
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(400);
+        // Wait for the pings rather than a fixed time: a busy CI runner can
+        // stretch a 50ms tick well past its schedule.
+        var pinged = await handler.WaitForAsync(3, TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
-        Assert.True(handler.Requests.Count >= 3, $"expected several pings, got {handler.Requests.Count}");
+        Assert.True(pinged, $"expected several pings, got {handler.Requests.Count}");
     }
 }
