@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowRight, Check, FileQuestion, Loader2, Package, Wand2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
 import { CopyButton } from './CopyButton';
+import { ToolExamples } from './ToolExamples';
+import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { RateLimitTimer } from './RateLimitTimer';
 import { SkeletonConvertResults } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
@@ -17,14 +19,21 @@ import { appPath } from '@/lib/appSeo';
 
 const isIdType = (value: string | null): value is IdType => !!value && ID_TYPES.some((t) => t.id === value);
 
+// Windows Terminal, under three of its identifiers.
+const EXAMPLES = [
+  { label: 'Product ID', value: '9N0DX20HK701', type: 'ProductId' },
+  { label: 'Package family name', value: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe', type: 'PackageFamilyName' },
+  { label: 'Xbox title ID', value: '1907601028', type: 'XboxTitleId' },
+].map((e) => ({ label: e.label, value: e.value, to: `/convert?${new URLSearchParams({ id: e.value, type: e.type }).toString()}` }));
+
 const ResultRow = ({ label, value, highlight }: { label: string; value?: string | null; highlight?: boolean }) => {
   const text = safeText(value, 200);
   if (!text) return null;
   return (
-    <div className={`flex items-center justify-between gap-3 px-4 py-3 ${highlight ? 'bg-primary/5' : ''}`}>
+    <div className="flex items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="mb-0.5 text-xs font-medium text-muted-foreground">{label}</p>
-        <p className={`break-all font-mono text-sm ${highlight ? 'font-semibold text-primary' : ''}`}>{text}</p>
+        <p className="mb-0.5 text-xs text-muted-foreground">{label}</p>
+        <p className={`break-all font-mono text-sm ${highlight ? 'font-medium text-foreground' : 'text-foreground'}`}>{text}</p>
       </div>
       <CopyButton value={text} label={`Copy ${label}`} className="h-8 w-8" />
     </div>
@@ -84,10 +93,10 @@ const ConvertTab = () => {
   const alternates = (data?.alternateIds ?? []).filter((a) => a.type !== 'LegacyProductId');
 
   return (
-    <div className="grid items-start gap-6 animate-fade-in-up lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-      <form onSubmit={handleSubmit} className="space-y-4 mobile-form lg:sticky lg:top-20">
+    <div className={toolGridClass}>
+      <form onSubmit={handleSubmit} className={`${toolFormClass} ${urlId ? 'order-last lg:order-first' : ''}`}>
         <div>
-          <label htmlFor="convert-id" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+          <label htmlFor="convert-id" className={fieldLabelClass}>
             Identifier to convert
           </label>
           <Input
@@ -96,13 +105,12 @@ const ConvertTab = () => {
             placeholder={ID_TYPES.find((t) => t.id === selectedType)?.placeholder || 'Enter value...'}
             value={inputId}
             onChange={(e) => onInputChange(e.target.value)}
-            className="h-10 font-mono text-sm"
+            className="font-mono text-sm md:text-sm"
             autoComplete="off"
             spellCheck={false}
           />
           {detected && (
-            <p className="mt-1.5 flex items-center gap-1 text-[11px] text-primary" role="status">
-              <Wand2 className="h-3 w-3" aria-hidden="true" />
+            <p className="mt-1.5 text-xs text-muted-foreground" role="status">
               Detected a {ID_TYPES.find((t) => t.id === detected)?.label}
             </p>
           )}
@@ -119,39 +127,28 @@ const ConvertTab = () => {
           }}
         />
 
-        <Button type="submit" size="lg" className="w-full touch-target no-tap-zoom" disabled={isFetching || !inputId.trim()}>
+        <Button type="submit" size="lg" className="w-full no-tap-zoom" disabled={isFetching || !inputId.trim()}>
           {isFetching ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="animate-spin" aria-hidden="true" />
               Converting…
             </>
           ) : (
-            <>
-              <ArrowLeftRight className="h-4 w-4" />
-              Convert
-              <ArrowRight className="h-3.5 w-3.5" />
-            </>
+            'Convert'
           )}
         </Button>
       </form>
 
       <div className="min-w-0 space-y-4">
         {!urlId && (
-          <div className="hidden flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/40 px-6 py-16 text-center lg:flex">
-            <ArrowLeftRight className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium text-foreground">Nothing converted yet</p>
-            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-              Enter any identifier to see all of its equivalents: Product ID, package family name, Windows Update category
-              and the legacy Windows Phone, Windows 8 and Xbox IDs.
-            </p>
-          </div>
+          <ToolExamples
+            title="One app, many identifiers"
+            description="Microsoft identifies the same app in several ways: a Product ID in Store links, a package family name on the PC, a Windows Update category ID for its files, and older IDs from Windows 8, Windows Phone and Xbox. Enter any one to see the rest."
+            examples={EXAMPLES}
+          />
         )}
 
-        {urlId && isPending && (
-          <div className="mobile-tab-content">
-            <SkeletonConvertResults />
-          </div>
-        )}
+        {urlId && isPending && <SkeletonConvertResults />}
 
         {apiErr && !data && (
           <EmptyState
@@ -172,22 +169,15 @@ const ConvertTab = () => {
         )}
 
         {data && (
-          <div className="max-w-3xl overflow-hidden rounded-xl border border-border bg-card shadow-lg animate-scale-in mobile-tab-content">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 py-3">
-              <h3 className="flex min-w-0 items-center gap-2 font-semibold">
-                <Check className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-                <span className="truncate">{safeText(data.title, 120) ?? 'Conversion results'}</span>
-              </h3>
+          <div className="animate-fade-in max-w-3xl overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <h2 className="min-w-0 truncate text-[15px] font-medium">{safeText(data.title, 120) ?? 'Conversion results'}</h2>
               <div className="flex gap-2">
-                <Button asChild size="sm" variant="outline" className="h-8">
-                  <Link to={appPath(data.productId)}>
-                    <FileQuestion className="h-3.5 w-3.5" aria-hidden="true" /> Details
-                  </Link>
+                <Button asChild size="sm" variant="outline">
+                  <Link to={appPath(data.productId)}>Details</Link>
                 </Button>
-                <Button asChild size="sm" className="h-8">
-                  <Link to={`/packages/${encodeURIComponent(data.productId)}?type=ProductId`}>
-                    <Package className="h-3.5 w-3.5" aria-hidden="true" /> Packages
-                  </Link>
+                <Button asChild size="sm">
+                  <Link to={`/packages/${encodeURIComponent(data.productId)}?type=ProductId`}>Packages</Link>
                 </Button>
               </div>
             </div>
@@ -200,7 +190,7 @@ const ConvertTab = () => {
               ))}
             </div>
             {data.isWin32 && (
-              <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+              <p className="border-t border-border bg-muted/40 px-4 py-3 text-[13px] text-muted-foreground">
                 This is a Win32 app: the Store installs it from the publisher’s installer, so it has no package family name
                 or Windows Update IDs.
               </p>

@@ -20,7 +20,7 @@ test.describe('Routing refresh and URL state', () => {
 
         // Unknown sub-routes fall back to the search tool.
         await page.goto('/user/demo');
-        await expect(page.getByRole('heading', { level: 1, name: /DanStore/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: /Microsoft Store apps/i })).toBeVisible();
     });
 
     test('search state is URL-driven', async ({ page }) => {

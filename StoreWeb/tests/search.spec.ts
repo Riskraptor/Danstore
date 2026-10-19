@@ -15,7 +15,7 @@ test.describe('Search Functionality', () => {
     test('homepage loads successfully', async ({ page }) => {
         // The page heading is a single <h1> (provided by Index.tsx); the tab
         // no longer renders a duplicate brand hero.
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('DanStore');
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('Microsoft Store apps');
         await expect(page.getByPlaceholder(/search/i)).toBeVisible();
     });
 

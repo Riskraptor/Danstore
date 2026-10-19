@@ -4,7 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { SessionProvider } from "@/contexts/SessionContext";
-import { ThemeProvider } from "@/contexts/ThemeContext";
+import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 import { RegionProvider } from "@/contexts/RegionContext";
 import { SEO } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
@@ -47,6 +47,12 @@ const queryClient = new QueryClient({
     }
   },
 });
+
+// Copy confirmations and other notices, in the page's own theme and type.
+const Notices = () => {
+  const { resolvedTheme } = useTheme();
+  return <Sonner theme={resolvedTheme} toastOptions={{ className: "font-sans" }} />;
+};
 
 const AppContent = () => {
   return (
@@ -98,7 +104,7 @@ const App = () => (
             <AutoUpdate />
             <InstallPrompt />
             <Toaster />
-            <Sonner />
+            <Notices />
             <AppContent />
           </TooltipProvider>
         </SessionProvider>

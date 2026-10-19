@@ -1,132 +1,182 @@
-import { useState, useRef, useEffect } from 'react';
-import { Package, Search, ArrowLeftRight, FileQuestion, Sun, Moon, Monitor, Heart } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Heart, Monitor, Moon, Search, Sun } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useDonation } from '@/contexts/DonationContext';
+import { openCommandPalette } from '@/hooks/useKeyboardShortcuts';
 import { RegionPicker } from './RegionPicker';
+import { Logo } from './Logo';
 
-const Header = () => {
-  const location = useLocation();
-  const currentPath = location.pathname;
+const NAV = [
+  { label: 'Search', short: 'Search', path: '/' },
+  { label: 'Packages', short: 'Packages', path: '/packages' },
+  { label: 'App details', short: 'Details', path: '/query' },
+  { label: 'ID converter', short: 'Convert', path: '/convert' },
+  { label: 'Guides', short: 'Guides', path: '/guides' },
+];
+
+const isCurrent = (path: string, current: string) => {
+  if (path === '/') return current === '/';
+  // An app's own page is part of "App details".
+  if (path === '/query') return current.startsWith('/query') || current.startsWith('/product');
+  return current.startsWith(path);
+};
+
+const THEMES = [
+  { id: 'light' as const, label: 'Light', icon: Sun },
+  { id: 'dark' as const, label: 'Dark', icon: Moon },
+  { id: 'system' as const, label: 'System', icon: Monitor },
+];
+
+const iconButton =
+  'flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom';
+
+const ThemeMenu = () => {
   const { theme, setTheme, resolvedTheme } = useTheme();
-  const [showThemeDropdown, setShowThemeDropdown] = useState(false);
-  const { openDonation } = useDonation();
-  const themeRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
-  // Close dropdown on outside click
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (themeRef.current && !themeRef.current.contains(e.target as Node)) {
-        setShowThemeDropdown(false);
-      }
+    if (!open) return;
+    const onPointer = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
-  const tabs = [
-    { id: 'search', label: 'Search', icon: Search, path: '/' }, // Search is home
-    { id: 'packages', label: 'Packages', icon: Package, path: '/packages' },
-    { id: 'query', label: 'Details', icon: FileQuestion, path: '/query' },
-    { id: 'convert', label: 'Convert', icon: ArrowLeftRight, path: '/convert' },
-  ];
-
-  const themeOptions = [
-    { id: 'light' as const, label: 'Light', icon: Sun },
-    { id: 'dark' as const, label: 'Dark', icon: Moon },
-    { id: 'system' as const, label: 'System', icon: Monitor },
-  ];
+  const Current = resolvedTheme === 'dark' ? Moon : Sun;
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur-sm">
-      <div className="container py-2 mobile-header">
-        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:h-14">
-          <Link to="/" className="flex items-center gap-2 cursor-pointer group touchable no-tap-zoom min-w-0">
-          <img src="/pwa-192x192.png" alt="DanStore Logo" className="h-8 w-8 rounded-lg shadow-sm" />
-          <div className="hidden sm:block">
-            {/* Brand wordmark: not a heading, so each page keeps a single,
-                content-specific <h1> for correct heading hierarchy/SEO. */}
-            <span className="text-sm font-bold">DanStore</span>
-            <p className="text-[10px] text-muted-foreground">App Explorer</p>
-          </div>
-          </Link>
-
-          <div className="order-2 ml-auto flex items-center gap-2 sm:order-3 sm:ml-0">
-            <button
-              onClick={() => openDonation()}
-              className="flex items-center justify-center gap-1.5 h-10 px-3 sm:px-4 rounded-full border border-destructive/30 bg-destructive/10 hover:bg-destructive/15 hover:border-destructive/60 transition-all duration-200 shadow-sm hover:shadow-md touch-target no-tap-zoom group focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
-              title="Support DanStore"
-              aria-label="Support DanStore"
-            >
-              <Heart className="h-4 w-4 text-destructive group-hover:scale-110 transition-transform" />
-              <span className="hidden lg:inline text-sm font-medium text-destructive">Donate</span>
-            </button>
-
-            <RegionPicker />
-
-            <div className="relative" ref={themeRef}>
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={iconButton}
+        title="Change theme"
+        aria-label="Change theme"
+        aria-expanded={open}
+      >
+        <Current className="h-[18px] w-[18px]" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="animate-pop absolute right-0 top-full z-50 mt-1.5 min-w-[150px] rounded-lg border border-border bg-popover p-1 shadow-lg">
+          {THEMES.map((option) => {
+            const Icon = option.icon;
+            const active = theme === option.id;
+            return (
               <button
-                onClick={() => setShowThemeDropdown(!showThemeDropdown)}
-                className="flex items-center justify-center gap-1.5 h-10 px-3 rounded-full border border-border bg-card hover:bg-muted/50 transition-colors touch-target no-tap-zoom focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
-                title="Change theme"
-                aria-label="Change theme"
+                key={option.id}
+                type="button"
+                onClick={() => {
+                  setTheme(option.id);
+                  setOpen(false);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-1.5 text-sm text-foreground hover:bg-accent"
               >
-                {resolvedTheme === 'dark' ? (
-                  <Moon className="h-4 w-4 text-primary" />
-                ) : (
-                  <Sun className="h-4 w-4 text-warning" />
-                )}
-                <span className="hidden xl:inline text-sm">Theme</span>
+                <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1 text-left">{option.label}</span>
+                {active && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
               </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
-              {showThemeDropdown && (
-                <div className="absolute top-full right-0 mt-1 bg-popover border border-border rounded-xl shadow-xl z-50 animate-scale-in min-w-[140px] overflow-hidden">
-                  {themeOptions.map((option) => {
-                    const Icon = option.icon;
-                    return (
-                      <button
-                        key={option.id}
-                        onClick={() => { setTheme(option.id); setShowThemeDropdown(false); }}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50 transition-colors touch-target ${theme === option.id ? 'bg-primary/10 text-primary' : ''}`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
+const Header = () => {
+  const { pathname } = useLocation();
+  const { openDonation } = useDonation();
 
-          <nav className="order-3 w-full sm:order-2 sm:w-auto sm:flex-1 sm:min-w-0">
-            <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1 border border-border/50 mobile-nav overflow-x-auto">
-              {tabs.map((tab) => {
-                const Icon = tab.icon;
-                // /donate is its own page, not a tool tab, so no tab is active there.
-                const isActive = tab.path === '/'
-                  ? currentPath === '/'
-                  : currentPath.startsWith(tab.path) || (tab.id === 'query' && currentPath.startsWith('/product'));
+  return (
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
+      <div className="container flex h-14 items-center gap-6">
+        <Link
+          to="/"
+          className="-ml-1 flex shrink-0 items-center rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="DanStore home"
+        >
+          <Logo />
+        </Link>
 
-                return (
+        <nav aria-label="Main" className="hidden h-full md:flex">
+          <ul className="flex h-full items-stretch gap-1">
+            {NAV.map((item) => {
+              const current = isCurrent(item.path, pathname);
+              return (
+                <li key={item.path} className="flex">
                   <Link
-                    key={tab.id}
-                    to={tab.path}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`relative flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200 touch-target whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background ${isActive
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                      }`}
+                    to={item.path}
+                    aria-current={current ? 'page' : undefined}
+                    className={`relative flex items-center px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                      current ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    <span>{tab.label}</span>
+                    {item.label}
+                    {current && <span className="absolute inset-x-2.5 -bottom-px h-0.5 rounded-full bg-primary" aria-hidden="true" />}
                   </Link>
-                );
-              })}
-            </div>
-          </nav>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div className="ml-auto flex items-center gap-1">
+          {pathname !== '/' && (
+            <button
+              type="button"
+              onClick={openCommandPalette}
+              className="mr-1 hidden h-9 w-56 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span className="flex-1 text-left">Find an app…</span>
+              <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[11px]">Ctrl K</kbd>
+            </button>
+          )}
+          <RegionPicker />
+          <ThemeMenu />
+          <button
+            type="button"
+            onClick={() => openDonation()}
+            className="flex h-9 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom sm:ml-1 sm:border-input sm:px-3"
+            title="Support DanStore"
+            aria-label="Support DanStore"
+          >
+            <Heart className="h-4 w-4 text-destructive" aria-hidden="true" />
+            <span className="hidden sm:inline">Support</span>
+          </button>
         </div>
       </div>
+
+      {/* Phones and small tablets: the same links as a scrollable row. */}
+      <nav aria-label="Main" className="border-t border-border md:hidden">
+        <ul className="container scrollbar-none flex justify-between overflow-x-auto sm:justify-start sm:gap-1">
+          {NAV.map((item) => {
+            const current = isCurrent(item.path, pathname);
+            return (
+              <li key={item.path} className="shrink-0">
+                <Link
+                  to={item.path}
+                  aria-current={current ? 'page' : undefined}
+                  className={`relative flex h-11 items-center px-2.5 text-sm ${
+                    current ? 'font-medium text-foreground' : 'text-muted-foreground'
+                  }`}
+                >
+                  {item.short}
+                  {current && <span className="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-primary" aria-hidden="true" />}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </header>
   );
 };

@@ -28,11 +28,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             root.classList.add(newTheme);
             setResolvedTheme(newTheme);
 
-            // Update meta theme-color for mobile browsers
-            const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-            if (metaThemeColor) {
-                metaThemeColor.setAttribute('content', newTheme === 'dark' ? '#0f172a' : '#ffffff');
-            }
+            // Browser chrome follows the page. index.html has one tag per
+            // system scheme; a chosen theme overrides both.
+            document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+                meta.setAttribute('content', newTheme === 'dark' ? '#111215' : '#ffffff');
+            });
         };
 
         if (theme === 'system') {

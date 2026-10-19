@@ -7,14 +7,14 @@ const NotFound = () => (
   <PageLayout>
     <SEO title="Page not found" noindex />
     <div className="mx-auto max-w-md py-16 text-center">
-      <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">404</p>
-      <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+      <p className="font-mono text-sm text-muted-foreground">404</p>
+      <h1 className="mt-2 text-[28px] font-semibold tracking-[-0.02em] text-foreground">
         That page doesn’t exist
       </h1>
-      <p className="mt-3 text-sm text-muted-foreground">
+      <p className="mt-3 text-[15px] text-muted-foreground">
         The link may be out of date, or the address was typed incorrectly.
       </p>
-      <div className="mt-6 flex flex-wrap justify-center gap-2">
+      <div className="mt-8 flex flex-wrap justify-center gap-2">
         <Button asChild>
           <Link to="/">Search apps</Link>
         </Button>

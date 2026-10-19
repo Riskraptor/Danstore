@@ -1,302 +1,184 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Design tokens. Neutral surfaces with one accent: the accent marks what is
+ * actionable (primary buttons, links, focus, the current page) and nothing
+ * else, so colour always means something.
+ *
+ * The theme follows the system until the visitor picks one; ThemeContext
+ * then sets .light or .dark on <html>. The media query covers the first paint
+ * (and the pre-rendered app pages) before any script runs.
+ */
 @layer base {
   :root {
-    --background: 222 47% 6%;
-    --foreground: 210 40% 98%;
-
-    --card: 222 47% 9%;
-    --card-foreground: 210 40% 98%;
-
-    --popover: 222 47% 11%;
-    --popover-foreground: 210 40% 98%;
-
-    --primary: 217 91% 60%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 210 40% 98%;
-
-    --muted: 217 33% 14%;
-    --muted-foreground: 215 20% 55%;
-
-    --accent: 262 83% 58%;
-    --accent-foreground: 0 0% 100%;
-
-    --success: 142 76% 45%;
-    --success-foreground: 0 0% 100%;
-
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 0%;
-
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 217 33% 18%;
-    --input: 217 33% 18%;
-    --ring: 217 91% 60%;
-
-    --radius: 0.625rem;
-
-    /* Custom design tokens */
-    --gradient-primary: linear-gradient(135deg, hsl(217 91% 55%), hsl(262 83% 55%));
-    --gradient-hero: linear-gradient(135deg, hsl(217 91% 55%) 0%, hsl(262 83% 55%) 50%, hsl(328 85% 55%) 100%);
-    --gradient-card: linear-gradient(180deg, hsl(222 47% 11%) 0%, hsl(222 47% 8%) 100%);
-    
-    --shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.3);
-    --shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.4), 0 2px 4px -2px hsl(0 0% 0% / 0.3);
-    --shadow-lg: 0 10px 15px -3px hsl(0 0% 0% / 0.4), 0 4px 6px -4px hsl(0 0% 0% / 0.3);
-    --shadow-xl: 0 20px 25px -5px hsl(0 0% 0% / 0.4), 0 8px 10px -6px hsl(0 0% 0% / 0.3);
-    --shadow-glow: 0 0 30px -5px hsl(217 91% 60% / 0.5);
-    --shadow-glow-accent: 0 0 30px -5px hsl(262 83% 58% / 0.5);
-
-    --sidebar-background: 222 47% 8%;
-    --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 217 91% 60%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 217 33% 17%;
-    --sidebar-accent-foreground: 210 40% 98%;
-    --sidebar-border: 217 33% 18%;
-    --sidebar-ring: 217 91% 60%;
-  }
-
-  /* ========== LIGHT THEME ========== */
-  .light {
     --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
+    --foreground: 224 18% 11%;
 
-    --card: 0 0% 98%;
-    --card-foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 224 18% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 224 18% 11%;
 
-    --primary: 217 91% 50%;
+    --primary: 216 88% 44%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 220 14% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 220 16% 96%;
+    --secondary-foreground: 224 18% 11%;
 
-    --muted: 220 14% 96%;
-    --muted-foreground: 220 9% 46%;
+    --muted: 220 16% 96.5%;
+    --muted-foreground: 220 9% 40%;
 
-    --accent: 262 83% 58%;
-    --accent-foreground: 0 0% 100%;
+    /* Hover and highlight surface (menus, ghost buttons). */
+    --accent: 220 16% 94.5%;
+    --accent-foreground: 224 18% 11%;
 
-    --success: 142 76% 36%;
+    --success: 152 62% 31%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 0%;
+    --warning: 30 92% 37%;
+    --warning-foreground: 0 0% 100%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 70% 47%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 220 13% 91%;
-    --input: 220 13% 91%;
-    --ring: 217 91% 50%;
+    --border: 220 13% 90%;
+    --input: 220 13% 84%;
+    --ring: 216 88% 44%;
 
-    /* Light theme design tokens */
-    --gradient-card: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(220 14% 96%) 100%);
-    
-    --shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.05);
-    --shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.1), 0 2px 4px -2px hsl(0 0% 0% / 0.06);
-    --shadow-lg: 0 10px 15px -3px hsl(0 0% 0% / 0.1), 0 4px 6px -4px hsl(0 0% 0% / 0.06);
-    --shadow-xl: 0 20px 25px -5px hsl(0 0% 0% / 0.1), 0 8px 10px -6px hsl(0 0% 0% / 0.06);
-    --shadow-glow: 0 0 30px -5px hsl(217 91% 60% / 0.3);
-    --shadow-glow-accent: 0 0 30px -5px hsl(262 83% 58% / 0.3);
+    --radius: 0.5rem;
 
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 222 47% 11%;
-    --sidebar-primary: 217 91% 50%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 14% 96%;
-    --sidebar-accent-foreground: 222 47% 11%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217 91% 50%;
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not(.light) {
+      --background: 225 9% 7%;
+      --foreground: 220 14% 93%;
+      --card: 225 8% 9.5%;
+      --card-foreground: 220 14% 93%;
+      --popover: 225 8% 11%;
+      --popover-foreground: 220 14% 93%;
+      --primary: 214 92% 67%;
+      --primary-foreground: 225 30% 8%;
+      --secondary: 225 7% 14%;
+      --secondary-foreground: 220 14% 93%;
+      --muted: 225 7% 12.5%;
+      --muted-foreground: 220 8% 63%;
+      --accent: 225 7% 15.5%;
+      --accent-foreground: 220 14% 93%;
+      --success: 150 50% 52%;
+      --success-foreground: 150 60% 8%;
+      --warning: 36 90% 60%;
+      --warning-foreground: 36 80% 8%;
+      --destructive: 0 72% 63%;
+      --destructive-foreground: 0 0% 100%;
+      --border: 225 7% 17%;
+      --input: 225 7% 23%;
+      --ring: 214 92% 67%;
+      color-scheme: dark;
+    }
+  }
+
+  .dark {
+    --background: 225 9% 7%;
+    --foreground: 220 14% 93%;
+    --card: 225 8% 9.5%;
+    --card-foreground: 220 14% 93%;
+    --popover: 225 8% 11%;
+    --popover-foreground: 220 14% 93%;
+    --primary: 214 92% 67%;
+    --primary-foreground: 225 30% 8%;
+    --secondary: 225 7% 14%;
+    --secondary-foreground: 220 14% 93%;
+    --muted: 225 7% 12.5%;
+    --muted-foreground: 220 8% 63%;
+    --accent: 225 7% 15.5%;
+    --accent-foreground: 220 14% 93%;
+    --success: 150 50% 52%;
+    --success-foreground: 150 60% 8%;
+    --warning: 36 90% 60%;
+    --warning-foreground: 36 80% 8%;
+    --destructive: 0 72% 63%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 225 7% 17%;
+    --input: 225 7% 23%;
+    --ring: 214 92% 67%;
+    color-scheme: dark;
   }
 }
-
 
 @layer base {
   * {
     @apply border-border;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    @apply bg-background text-foreground antialiased;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    @apply bg-background font-sans text-foreground antialiased;
+    font-feature-settings: 'kern', 'liga';
+    text-rendering: optimizeLegibility;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    @apply font-semibold tracking-tight;
+    @apply font-semibold;
+    letter-spacing: -0.011em;
+    text-wrap: balance;
   }
 
-  code, pre {
-    font-family: 'JetBrains Mono', monospace;
+  code, pre, kbd, samp {
+    @apply font-mono;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.22);
   }
 }
 
 @layer utilities {
-  /* Page backdrop: a single soft wash from the top plus a fine dot grid.
-     Deliberately restrained: it should read as depth behind the content,
-     never as decoration competing with it. */
-  .app-backdrop {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    background:
-      radial-gradient(
-        60rem 30rem at 50% -12rem,
-        hsl(var(--primary) / 0.10),
-        transparent 70%
-      ),
-      radial-gradient(
-        40rem 24rem at 100% 0%,
-        hsl(var(--accent) / 0.06),
-        transparent 65%
-      );
+  /* Popovers and menus: a short, quiet entrance. */
+  .animate-pop {
+    animation: pop 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+    transform-origin: top right;
   }
 
-  .app-backdrop::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(
-      circle at 1px 1px,
-      hsl(var(--foreground) / 0.05) 1px,
-      transparent 0
-    );
-    background-size: 22px 22px;
-    /* Fade the grid out down the page so it never distracts from content. */
-    mask-image: linear-gradient(to bottom, black, transparent 60%);
-    -webkit-mask-image: linear-gradient(to bottom, black, transparent 60%);
-  }
-
-  /* Three-dot loader: calmer than a spinning ring at small sizes. */
-  .loader-dot {
-    animation: loader-bounce 1.2s ease-in-out infinite;
-  }
-
-  .glass {
-    backdrop-filter: blur(12px) saturate(150%);
-    background: hsl(var(--card) / 0.85);
-  }
-
-  /* Animations */
   .animate-fade-in {
-    animation: fadeIn 0.4s ease-out forwards;
+    animation: fade-in 0.2s ease-out;
   }
 
-  .animate-fade-in-up {
-    animation: fadeInUp 0.5s ease-out forwards;
+  .no-tap-zoom {
+    touch-action: manipulation;
   }
 
-  .animate-fade-in-down {
-    animation: fadeInDown 0.4s ease-out forwards;
-  }
-
-  .animate-scale-in {
-    animation: scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  }
-
-  .animate-slide-up {
-    animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  }
-
-  .transition-all-fast {
-    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  .transition-transform-fast {
-    transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes fadeInDown {
-  from { opacity: 0; transform: translateY(-16px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* ========== MOBILE LAYOUT ENHANCEMENTS ========== */
-@layer utilities {
-  /* Mobile-specific touch targets */
   .touch-target {
     min-height: 44px;
     min-width: 44px;
   }
-  
-  .touch-target-lg {
-    min-height: 48px;
-    min-width: 48px;
+
+  /* Horizontal scrollers (header nav, screenshots) without a visible bar. */
+  .scrollbar-none {
+    scrollbar-width: none;
   }
-  
-  /* Mobile input improvements */
-  .mobile-input {
-    @apply text-base py-3;
-  }
-  
-  /* Mobile button improvements */
-  .mobile-btn {
-    @apply px-4 py-3 text-base;
-  }
-  
-  /* Prevent double tap zoom on buttons */
-  .no-tap-zoom {
-    touch-action: manipulation;
-  }
-  
-  /* Mobile card spacing */
-  .mobile-card {
-    @apply p-4 space-y-3;
-  }
-  
-  /* Mobile grid adjustments */
-  .mobile-grid-2 {
-    @apply grid-cols-2 gap-2;
-  }
-  
-  .mobile-grid-1 {
-    @apply grid-cols-1 gap-3;
-  }
-  
-  /* Mobile form improvements */
-  .mobile-form {
-    @apply space-y-4;
-  }
-  
-  /* Mobile text scaling */
-  .mobile-text-balance {
-    text-wrap: balance;
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 }
 
-/* Honour reduced motion on every screen size (it used to apply to phones only). */
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -306,129 +188,51 @@
   }
 }
 
-/* Mobile-specific styles */
 @media (max-width: 767px) {
-  /* Adjust container padding on mobile */
-  .container {
-    @apply px-3;
-  }
-  
-  /* Mobile header adjustments */
-  .mobile-header {
-    @apply py-2 px-0;
-  }
-  
-  /* Mobile navigation improvements */
-  .mobile-nav {
-    @apply gap-1 max-w-full;
-  }
-  
-  /* Mobile tab content */
-  .mobile-tab-content {
-    @apply -mx-3 px-3;
+  /* Comfortable touch targets. Checkboxes and switches are <button>s too,
+     but stretching them to 44px squares distorts them; their labels give
+     the larger hit area instead. */
+  button:not([role="checkbox"]):not([role="switch"]),
+  [role="button"] {
+    min-height: 44px;
+    min-width: 44px;
   }
 
-  /* Ensure touch targets for interactive elements. Checkboxes and switches
-     are <button>s too, but stretching them to 44px squares distorts them;
-     their labels provide the larger hit area instead. */
-  button:not([role="checkbox"]):not([role="switch"]),
-  [role="button"],
-  .touchable {
-    @apply min-h-[44px] min-w-[44px];
-  }
-  
-  /* Mobile form input improvements */
+  /* 16px inputs stop iOS zooming in on focus. */
   input,
   select,
   textarea {
-    @apply text-base;
+    font-size: 16px;
   }
-  
-  /* Mobile dropdown improvements */
-  .dropdown-menu {
-    @apply min-w-full;
-  }
-  
-  /* Mobile modal dialog improvements */
-  .dialog-content {
-    @apply w-[calc(100%-2rem)] max-w-lg;
-  }
-  
-  /* Mobile toast/notification improvements */
-  .toast {
-    @apply mx-2;
-  }
-  
-  /* Mobile tooltip positioning */
-  .tooltip-content {
-    @apply max-w-xs text-sm;
-  }
-  
-  /* Prevent horizontal overflow */
+
   html, body {
     overflow-x: hidden;
   }
-  
-  /* Better mobile scrolling */
-  .mobile-scroll {
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  
-  .mobile-scroll::-webkit-scrollbar {
-    display: none;
-  }
 }
 
-/* Tablet styles (768px - 1023px) */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .tablet-grid {
-    @apply grid-cols-3;
-  }
-  
-  .tablet-form {
-    @apply max-w-md;
-  }
+/* Scrollbars that match the theme instead of the OS default grey slab. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
 }
 
-/* Small desktop (1024px - 1279px) */
-@media (min-width: 1024px) and (max-width: 1279px) {
-  .sm-desktop-grid {
-    @apply grid-cols-4;
-  }
-}
-
-/* Custom scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
-  background: hsl(var(--muted));
-  border-radius: 3px;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.4);
-  border-radius: 3px;
+  background: hsl(var(--muted-foreground) / 0.3);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.6);
-}
-
-::selection {
-  background: hsl(var(--primary) / 0.3);
-  color: hsl(var(--primary));
-}
-
-@keyframes loader-bounce {
-  0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
-  40% { transform: translateY(-4px); opacity: 1; }
-}
-
-/* Respect users who ask for less motion. */
-@media (prefers-reduced-motion: reduce) {
-  .loader-dot { animation: none; opacity: 0.7; }
+  background: hsl(var(--muted-foreground) / 0.5);
+  background-clip: content-box;
 }

@@ -1,18 +1,32 @@
-import { ChevronDown, Download, Sparkles } from 'lucide-react';
+import type { MouseEvent } from 'react';
+import { Check, ChevronDown, Download, Loader2 } from 'lucide-react';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { CopyButton } from '../CopyButton';
+import { useDownloadHandoff } from '@/hooks/useDownloadHandoff';
+import type { HandoffPhase } from '@/lib/downloadHandoff';
 import { safeDownloadUrl, safeText, urlHost } from '@/lib/safeUrl';
 import { describeWindowsVersion, formatBytes, shortPackageName, verifyCommand, type PackageRow as Row } from '@/lib/packages';
 
-const TYPE_STYLES: Record<string, string> = {
-  appx: 'bg-primary/15 text-primary',
-  msix: 'bg-success/15 text-success',
-  appxbundle: 'bg-accent/15 text-accent',
-  msixbundle: 'bg-warning/15 text-warning',
+const tag = 'rounded border border-border px-1.5 leading-[18px]';
+
+const BUTTON_LABELS: Record<HandoffPhase, string> = {
+  idle: 'Download',
+  queued: 'Queued',
+  starting: 'Starting…',
+  started: 'Started',
 };
 
-const typeStyle = (type: string) => TYPE_STYLES[type.toLowerCase()] ?? 'bg-muted text-muted-foreground';
+const announcement = (phase: HandoffPhase, name: string) =>
+  ({
+    idle: '',
+    queued: `Download of ${name} queued`,
+    starting: `Starting download of ${name}`,
+    started: `Download of ${name} sent to your browser`,
+  })[phase];
+
+// Clicks the browser should handle itself: new tab or window, save link as.
+const isModifiedClick = (e: MouseEvent) => e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
 
 // "eappx", "emsixbundle" ...: encrypted packages (mostly games) that only the
 // Store can license and install.
@@ -29,12 +43,12 @@ const Detail = ({ label, value, mono, hint, copy }: { label: string; value?: str
   if (!text) return null;
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 flex items-start gap-1">
-        <span className={`min-w-0 flex-1 break-all text-xs text-foreground ${mono ? 'font-mono' : ''}`}>{text}</span>
+        <span className={`min-w-0 flex-1 break-all text-[13px] text-foreground ${mono ? 'font-mono text-xs leading-5' : ''}`}>{text}</span>
         {copy && <CopyButton value={copy} label={`Copy ${label.toLowerCase()}`} className="-mt-1" />}
       </dd>
-      {hint && <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-1 text-xs leading-snug text-muted-foreground">{hint}</p>}
     </div>
   );
 };
@@ -73,10 +87,18 @@ export const PackageRow = ({
   const hashLabel = algorithm === 'SHA1' ? 'SHA-1' : algorithm === 'SHA256' ? 'SHA-256' : 'File digest';
   const verify = verifyCommand(row);
   const bundled = row.isBundle && row.bundledArchitectures?.length ? row.bundledArchitectures.join(' · ') : null;
+  const download = useDownloadHandoff(expired ? undefined : downloadUrl);
+  const buttonLabel = BUTTON_LABELS[download.phase];
+
+  const onDownloadClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (isModifiedClick(e)) return;
+    e.preventDefault();
+    if (!download.busy) download.start();
+  };
 
   return (
-    <li className={`group ${selected ? 'bg-primary/[0.04]' : ''}`}>
-      <div className="flex items-start gap-3 px-3 py-3 sm:items-center sm:px-4">
+    <li className={`group ${selected ? 'bg-primary/[0.05]' : ''}`}>
+      <div className="flex items-start gap-3 px-3 py-3.5 sm:items-center sm:px-4">
         <Checkbox
           checked={selected}
           onCheckedChange={onToggleSelected}
@@ -90,24 +112,24 @@ export const PackageRow = ({
               {displayName}
             </span>
             {recommended && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 text-[11px] font-medium leading-[18px] text-success">
+                <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
                 For your PC
               </span>
             )}
             {showLatestBadge && row.isLatest && (
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">Latest</span>
+              <span className={`${tag} text-[11px] font-medium text-foreground`}>Latest</span>
             )}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{safeText(row.version, 40) ?? '–'}</span>
             <span aria-hidden="true">·</span>
-            <span className={`rounded px-1.5 py-px font-medium ${typeStyle(type)}`}>{type}</span>
-            <span className="rounded border border-border px-1.5 py-px font-medium text-foreground/80" title={bundled ? `Contains ${bundled}` : undefined}>
+            <span className={`${tag} font-mono text-[11px]`}>{type}</span>
+            <span className={`${tag} font-mono text-[11px]`} title={bundled ? `Contains ${bundled}` : undefined}>
               {bundled ?? arch}
             </span>
             {isEncrypted(type) && (
-              <span className="rounded bg-destructive/10 px-1.5 py-px font-medium text-destructive" title="Encrypted package: only the Microsoft Store can install it">
+              <span className={`${tag} border-destructive/30 text-[11px] text-destructive`} title="Encrypted package: only the Microsoft Store can install it">
                 encrypted
               </span>
             )}
@@ -118,26 +140,52 @@ export const PackageRow = ({
               </>
             ) : null}
           </div>
+          {download.phase === 'started' && (
+            <p className="mt-2 max-w-xl text-xs leading-relaxed text-muted-foreground">
+              Sent to your browser or download manager.
+              {downloadUrl?.startsWith('http:') &&
+                ' If the browser blocks it as insecure, choose Keep in its downloads list: Microsoft only serves these files over HTTP.'}{' '}
+              Nothing started? Copy the link into your downloader.
+            </p>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           {downloadUrl && !expired ? (
             <>
-              <Button size="sm" asChild className="h-8 px-3 text-xs">
-                {/* A plain link to the unmodified URL, so a download manager
-                    can capture it. target=_blank keeps this page intact if an
-                    extension cancels the navigation; rel=noopener (not
-                    noreferrer) keeps the Referer the CDN may expect. */}
-                <a href={downloadUrl} download target="_blank" rel="noopener">
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Download</span>
-                  <span className="sr-only sm:hidden">Download {displayName}</span>
+              <Button size="sm" variant="outline" asChild>
+                {/* A real link to the unmodified URL, so right-click "Save
+                    link as" and download managers' link menus keep working. A
+                    plain click starts the download in this tab (see
+                    downloadHandoff.ts): no target=_blank, whose tab flashes
+                    open and shut and loses the download. */}
+                <a
+                  href={downloadUrl}
+                  download
+                  onClick={onDownloadClick}
+                  aria-busy={download.busy || undefined}
+                  aria-disabled={download.busy || undefined}
+                >
+                  {download.busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : download.phase === 'started' ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">{buttonLabel}</span>
+                  <span className="sr-only sm:hidden">
+                    {buttonLabel} {displayName}
+                  </span>
                 </a>
               </Button>
+              <span role="status" className="sr-only">
+                {announcement(download.phase, displayName)}
+              </span>
               <CopyButton value={downloadUrl} label={`Copy download link for ${displayName}`} className="h-8 w-8" />
             </>
           ) : (
-            <span className="px-2 text-[11px] text-muted-foreground" title={expired ? 'Refresh the links above' : 'DanStore only links to files served by Microsoft.'}>
+            <span className="px-2 text-xs text-muted-foreground" title={expired ? 'Refresh the links above' : 'DanStore only links to files served by Microsoft.'}>
               {expired ? 'Link expired' : 'No verified link'}
             </span>
           )}
@@ -146,7 +194,7 @@ export const PackageRow = ({
             onClick={onToggleExpanded}
             aria-expanded={expanded}
             aria-controls={detailsId}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
             <span className="sr-only">
@@ -157,7 +205,7 @@ export const PackageRow = ({
       </div>
 
       {expanded && (
-        <dl id={detailsId} className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-dashed border-border bg-muted/20 px-4 py-3 sm:grid-cols-2 sm:pl-11">
+        <dl id={detailsId} className="grid grid-cols-1 gap-x-8 gap-y-4 border-t border-border bg-muted/40 px-4 py-4 sm:grid-cols-2 sm:pl-11">
           <Detail
             label="File name"
             value={row.fileName}

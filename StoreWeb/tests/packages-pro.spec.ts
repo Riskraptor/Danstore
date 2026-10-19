@@ -146,6 +146,74 @@ test.describe('Expiring download links', () => {
   });
 });
 
+test.describe('Download button', () => {
+  // Microsoft's files come back as a bare octet-stream (no Content-Disposition),
+  // which the browser turns into a download without leaving the page.
+  const serveFiles = (page: Page) =>
+    page.route('http://tlu.dl.delivery.mp.microsoft.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/octet-stream', body: 'PK\u0003\u0004' })
+    );
+
+  test('spins, then hands the download over in this tab without opening another', async ({ page, context }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(page);
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    // Same tab: a new tab flashes open and shut and loses the download.
+    await expect(link).not.toHaveAttribute('target', /.*/);
+    const pageUrl = page.url();
+    let opened = 0;
+    context.on('page', () => opened++);
+
+    const download = page.waitForEvent('download');
+    await link.click();
+    await expect(link).toHaveAttribute('aria-busy', 'true');
+    await expect(link.locator('svg.animate-spin')).toBeVisible();
+
+    expect((await download).url()).toBe(url(5));
+    expect(page.url()).toBe(pageUrl);
+    expect(opened).toBe(0);
+
+    // Once the capture window is over, the row says what happened and how to recover.
+    await expect(link).not.toHaveAttribute('aria-busy', /.*/, { timeout: 10000 });
+    await expect(page.getByText(/Sent to your browser or download manager/)).toBeVisible();
+    await expect(page.getByText(/choose Keep/)).toBeVisible();
+  });
+
+  test('a second click waits its turn instead of cancelling the first download', async ({ page }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await serveFiles(page);
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const first = page.locator(`#package-list a[href="${url(2)}"]`);
+    const second = page.locator(`#package-list a[href="${url(6)}"]`);
+    await expect(first).toBeVisible({ timeout: 15000 });
+
+    const downloads: string[] = [];
+    page.on('download', (d) => downloads.push(d.url()));
+    await first.click();
+    await second.click();
+    await expect(second).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('status').filter({ hasText: /queued/ })).toHaveCount(1);
+
+    await expect.poll(() => downloads, { timeout: 15000 }).toEqual([url(2), url(6)]);
+  });
+
+  test('ctrl/cmd-click is left to the browser', async ({ page }) => {
+    await stubPackages(page, terminal(inMinutes(12)));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+
+    const link = page.locator(`#package-list a[href="${url(5)}"]`);
+    await expect(link).toBeVisible({ timeout: 15000 });
+    // Not followed: only checks the page did not take over the click.
+    await link.evaluate((a) => a.addEventListener('click', (e) => e.preventDefault()));
+    await link.click({ modifiers: ['ControlOrMeta'] });
+    await expect(link).not.toHaveAttribute('aria-busy', /.*/);
+  });
+});
+
 test.describe('Win32 installers', () => {
   test('lists the publisher installers with SHA-256 checksums', async ({ page }) => {
     await stubPackages(page, {

@@ -5,10 +5,10 @@
 export const SITE = {
   name: 'DanStore',
   // Tagline used across metadata and the homepage H1.
-  tagline: 'Windows app discovery & package tools',
+  tagline: 'Download Microsoft Store apps as package files',
   url: 'https://danstore.kavangi.co.ke',
   description:
-    'DanStore is an independent Windows application discovery and package-information platform. Search apps, look up package details, resolve Product IDs and convert Microsoft Store identifiers, with links to official sources.',
+    'Search the Microsoft Store, look up any app’s IDs, and download the MSIX and APPX files Microsoft publishes for it, straight from Microsoft’s servers.',
   author: 'Daniel Mwendwa',
   // Public contact channel already published by the project owner.
   whatsapp: '+254715417220',

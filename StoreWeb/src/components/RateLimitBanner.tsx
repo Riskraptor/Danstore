@@ -46,11 +46,11 @@ export const RateLimitBanner = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-warning/30 bg-card/95 shadow-lg backdrop-blur-sm animate-fade-in-up"
+      className="animate-fade-in fixed bottom-4 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
     >
       <div className="flex items-center gap-3 px-4 py-2.5">
         <Timer className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-xs text-foreground">
+        <p className="min-w-0 flex-1 text-[13px] text-foreground">
           <span className="font-medium">Request limit reached.</span>{' '}
           <span className="text-muted-foreground">
             Lookups resume in{' '}
@@ -61,7 +61,7 @@ export const RateLimitBanner = () => {
         </p>
         <Link
           to="/donate"
-          className="shrink-0 rounded text-xs font-medium text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="shrink-0 rounded text-[13px] font-medium text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Why?
         </Link>

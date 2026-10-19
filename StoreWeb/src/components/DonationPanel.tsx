@@ -1,4 +1,4 @@
-import { Coffee, ExternalLink, Heart, Loader2, PartyPopper } from 'lucide-react';
+import { Check, ExternalLink, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDonationConfig, useDonationSupporters } from '@/hooks/useStoreApi';
 import type { DonationSupporter, KofiLinks } from '@/services/api';
@@ -28,6 +28,8 @@ const fallbackLinks = (): KofiLinks | null => {
 interface DonationPanelProps {
   /** Called from the thank-you screen's button when hosted in the popup. */
   onDone?: () => void;
+  /** The heading and pitch; the /donate page has its own. */
+  showIntro?: boolean;
 }
 
 /**
@@ -38,7 +40,7 @@ interface DonationPanelProps {
  * a frame on another domain. This panel is the friendly front door and the
  * place the thank-you appears the moment the payment is confirmed.
  */
-export const DonationPanel = ({ onDone }: DonationPanelProps) => {
+export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) => {
   const [checkoutOpened, setCheckoutOpened] = useState(false);
   const [since, setSince] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
@@ -108,26 +110,27 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
   return (
     <div className="flex flex-col" data-testid="donation-panel">
       {/* Intro */}
-      <div className="px-5 pt-5 sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10">
-            <Heart className="h-[18px] w-[18px] text-destructive" aria-hidden="true" />
-          </span>
-          <h2 id="donation-panel-title" className="text-lg font-bold tracking-tight text-foreground">
-            Support DanStore
-          </h2>
+      {(showIntro || config.data?.customMessage) && (
+        <div className="px-5 pt-5 sm:px-6 sm:pt-6">
+          {showIntro && (
+            <>
+              <h2 id="donation-panel-title" className="text-lg font-semibold tracking-[-0.015em] text-foreground">
+                Support DanStore
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                DanStore is free to use. If it saved you time, a contribution helps pay for hosting and keeps it running.
+              </p>
+            </>
+          )}
+          {config.data?.customMessage && (
+            <p className="mt-1.5 text-sm italic text-muted-foreground">“{config.data.customMessage}”</p>
+          )}
         </div>
-        <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-          Enjoying DanStore? Buy me a coffee. It keeps the site free, fast and online.
-        </p>
-        {config.data?.customMessage && (
-          <p className="mt-1.5 text-sm italic text-muted-foreground">“{config.data.customMessage}”</p>
-        )}
-      </div>
+      )}
 
       {/* Goal */}
       {goal && !confirmed && (
-        <div className="mx-5 mt-4 rounded-xl border border-border bg-muted/30 px-3.5 py-3 sm:mx-6">
+        <div className="mx-5 mt-5 rounded-md border border-border px-3.5 py-3 sm:mx-6">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-medium text-foreground">{goal.title}</span>
             <span className="text-muted-foreground">
@@ -135,7 +138,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
             </span>
           </div>
           <div
-            className="mt-2 h-2 overflow-hidden rounded-full bg-muted"
+            className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -153,21 +156,21 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
       {/* Thank you */}
       {confirmed && (
         <div
-          className="mx-5 my-5 rounded-2xl border border-success/40 bg-success/10 px-5 py-8 text-center sm:mx-6"
+          className="mx-5 my-5 rounded-md border border-success/30 bg-success/[0.06] px-5 py-7 text-center sm:mx-6"
           role="status"
           aria-live="polite"
           data-testid="donation-confirmed"
         >
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-success/20">
-            <PartyPopper className="h-7 w-7 text-success" aria-hidden="true" />
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-success text-success-foreground">
+            <Check className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
           </div>
-          <h3 className="mt-3 text-xl font-bold">Thank you{firstName ? `, ${firstName}` : ''}!</h3>
+          <h3 className="mt-3 text-lg font-semibold">Thank you{firstName ? `, ${firstName}` : ''}</h3>
           <p className="mt-1.5 text-sm text-muted-foreground">
             Your support{confirmed.amount > 0 ? ` of ${formatMoney(confirmed.amount, confirmed.currency)}` : ''} just
             came through. It means a lot and keeps DanStore running.
           </p>
           {onDone && (
-            <Button onClick={onDone} className="mt-5 h-10 rounded-xl px-6">
+            <Button onClick={onDone} className="mt-5 px-6">
               Done
             </Button>
           )}
@@ -178,14 +181,14 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
       {!confirmed && (
         <div className="px-5 py-5 sm:px-6">
           {config.isLoading && (
-            <div className="flex h-28 items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 text-sm text-muted-foreground">
+            <div className="flex h-24 items-center justify-center gap-2 rounded-md border border-border text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               One moment…
             </div>
           )}
 
           {unavailable && (
-            <div className="rounded-xl border border-border bg-muted/30 px-4 py-8 text-center" role="status">
+            <div className="rounded-md border border-border px-4 py-7 text-center" role="status">
               <p className="text-sm font-medium text-foreground">Donations are taking a short break.</p>
               <p className="mt-1 text-xs text-muted-foreground">Please try again in a few minutes.</p>
               {config.isError && (
@@ -202,7 +205,7 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
 
           {kofi && !checkoutOpened && (
             <>
-              <Button asChild className="h-12 w-full rounded-xl text-base font-semibold shadow-sm">
+              <Button asChild size="lg" className="w-full">
                 <a
                   href={kofi.url}
                   target="_blank"
@@ -210,21 +213,20 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
                   onClick={startCheckout}
                   data-testid="kofi-checkout-link"
                 >
-                  <Coffee className="mr-2 h-5 w-5" aria-hidden="true" />
-                  Continue to secure checkout
-                  <ExternalLink className="ml-2 h-4 w-4 opacity-70" aria-hidden="true" />
+                  Continue to Ko-fi
+                  <ExternalLink className="opacity-70" aria-hidden="true" />
                 </a>
               </Button>
               <p className="mt-3 text-center text-xs leading-relaxed text-muted-foreground">
-                Card, PayPal, Apple Pay and Google Pay, handled securely by Ko-fi. Pick any amount, one-off or
-                monthly. DanStore never sees your payment details.
+                Ko-fi handles the payment: card, PayPal, Apple Pay or Google Pay, any amount, once or monthly. DanStore
+                never sees your payment details.
               </p>
             </>
           )}
 
           {kofi && checkoutOpened && (
             <div
-              className="rounded-xl border border-border bg-muted/30 px-4 py-5 text-center"
+              className="rounded-md border border-border px-4 py-5 text-center"
               role="status"
               aria-live="polite"
               data-testid="donation-waiting"
@@ -251,8 +253,8 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
 
       {/* Supporters */}
       {(recent.length > 0 || supporterCount > 0) && (
-        <div className="border-t border-border bg-muted/20 px-5 py-3.5 sm:px-6" data-testid="supporter-wall">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <div className="border-t border-border bg-muted/40 px-5 py-4 sm:px-6" data-testid="supporter-wall">
+          <p className="text-xs font-medium text-muted-foreground">
             {supporterCount > 0
               ? `Joined by ${supporterCount} supporter${supporterCount === 1 ? '' : 's'}`
               : 'Recent supporters'}
@@ -262,10 +264,9 @@ export const DonationPanel = ({ onDone }: DonationPanelProps) => {
               {recent.slice(0, 6).map((s) => (
                 <li
                   key={`${s.atUtc}-${s.name}-${s.amount}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-xs"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs"
                   title={s.message ? `“${s.message}”` : undefined}
                 >
-                  <Heart className="h-3 w-3 text-destructive" aria-hidden="true" />
                   <span className="font-medium text-foreground">{s.name}</span>
                   <span className="text-muted-foreground">{formatMoney(s.amount, s.currency)}</span>
                 </li>
