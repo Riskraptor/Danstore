@@ -13,6 +13,7 @@ import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import { AutoUpdate } from "@/components/AutoUpdate";
 import { InstallPrompt } from "@/components/InstallPrompt";
+import { ScrollToTop } from "@/components/ScrollToTop";
 
 // Every page ships in the main bundle on purpose. Code-split chunks were a
 // second download each page depended on: when one failed (flaky mobile data,
@@ -57,6 +58,7 @@ const Notices = () => {
 const AppContent = () => {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <DonationProvider>
         <AppShell>
           <Routes>

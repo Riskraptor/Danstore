@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
 import { SEO, breadcrumbLd } from '@/components/SEO';
@@ -39,7 +40,7 @@ const Copyright = () => (
         </li>
       </ul>
       <p>
-        Send the request through the <a href="/contact">contact page</a>. Valid, actionable requests
+        Send the request through the <Link to="/contact">contact page</Link>. Valid, actionable requests
         are reviewed and handled promptly.
       </p>
 
