@@ -1,7 +1,10 @@
-import { ChevronDown, Download, Sparkles } from 'lucide-react';
+import type { MouseEvent } from 'react';
+import { Check, ChevronDown, Download, Loader2, Sparkles } from 'lucide-react';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { CopyButton } from '../CopyButton';
+import { useDownloadHandoff } from '@/hooks/useDownloadHandoff';
+import type { HandoffPhase } from '@/lib/downloadHandoff';
 import { safeDownloadUrl, safeText, urlHost } from '@/lib/safeUrl';
 import { describeWindowsVersion, formatBytes, shortPackageName, verifyCommand, type PackageRow as Row } from '@/lib/packages';
 
@@ -13,6 +16,24 @@ const TYPE_STYLES: Record<string, string> = {
 };
 
 const typeStyle = (type: string) => TYPE_STYLES[type.toLowerCase()] ?? 'bg-muted text-muted-foreground';
+
+const BUTTON_LABELS: Record<HandoffPhase, string> = {
+  idle: 'Download',
+  queued: 'Queued',
+  starting: 'Starting…',
+  started: 'Started',
+};
+
+const announcement = (phase: HandoffPhase, name: string) =>
+  ({
+    idle: '',
+    queued: `Download of ${name} queued`,
+    starting: `Starting download of ${name}`,
+    started: `Download of ${name} sent to your browser`,
+  })[phase];
+
+// Clicks the browser should handle itself: new tab or window, save link as.
+const isModifiedClick = (e: MouseEvent) => e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
 
 // "eappx", "emsixbundle" ...: encrypted packages (mostly games) that only the
 // Store can license and install.
@@ -73,6 +94,14 @@ export const PackageRow = ({
   const hashLabel = algorithm === 'SHA1' ? 'SHA-1' : algorithm === 'SHA256' ? 'SHA-256' : 'File digest';
   const verify = verifyCommand(row);
   const bundled = row.isBundle && row.bundledArchitectures?.length ? row.bundledArchitectures.join(' · ') : null;
+  const download = useDownloadHandoff(expired ? undefined : downloadUrl);
+  const buttonLabel = BUTTON_LABELS[download.phase];
+
+  const onDownloadClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (isModifiedClick(e)) return;
+    e.preventDefault();
+    if (!download.busy) download.start();
+  };
 
   return (
     <li className={`group ${selected ? 'bg-primary/[0.04]' : ''}`}>
@@ -118,22 +147,48 @@ export const PackageRow = ({
               </>
             ) : null}
           </div>
+          {download.phase === 'started' && (
+            <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+              Sent to your browser or download manager.
+              {downloadUrl?.startsWith('http:') &&
+                ' If the browser blocks it as insecure, choose Keep in its downloads list: Microsoft only serves these files over HTTP.'}{' '}
+              Nothing started? Copy the link into your downloader.
+            </p>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           {downloadUrl && !expired ? (
             <>
               <Button size="sm" asChild className="h-8 px-3 text-xs">
-                {/* A plain link to the unmodified URL, so a download manager
-                    can capture it. target=_blank keeps this page intact if an
-                    extension cancels the navigation; rel=noopener (not
-                    noreferrer) keeps the Referer the CDN may expect. */}
-                <a href={downloadUrl} download target="_blank" rel="noopener">
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Download</span>
-                  <span className="sr-only sm:hidden">Download {displayName}</span>
+                {/* A real link to the unmodified URL, so right-click "Save
+                    link as" and download managers' link menus keep working. A
+                    plain click starts the download in this tab (see
+                    downloadHandoff.ts): no target=_blank, whose tab flashes
+                    open and shut and loses the download. */}
+                <a
+                  href={downloadUrl}
+                  download
+                  onClick={onDownloadClick}
+                  aria-busy={download.busy || undefined}
+                  aria-disabled={download.busy || undefined}
+                >
+                  {download.busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : download.phase === 'started' ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">{buttonLabel}</span>
+                  <span className="sr-only sm:hidden">
+                    {buttonLabel} {displayName}
+                  </span>
                 </a>
               </Button>
+              <span role="status" className="sr-only">
+                {announcement(download.phase, displayName)}
+              </span>
               <CopyButton value={downloadUrl} label={`Copy download link for ${displayName}`} className="h-8 w-8" />
             </>
           ) : (

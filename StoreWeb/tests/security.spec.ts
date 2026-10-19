@@ -328,12 +328,12 @@ test.describe('Real Microsoft URL shapes still work', () => {
     );
     for (const rel of rels) expect(rel).not.toContain('noreferrer');
 
-    // Opening in a new tab keeps this page intact if an extension intercepts
-    // and cancels the navigation.
+    // Same tab: a new tab flashes open and shut, and browsers and download
+    // managers lose the download with it.
     const targets = await page.locator('#package-list a[href]').evaluateAll((els) =>
       els.map((el) => (el as HTMLAnchorElement).getAttribute('target'))
     );
-    for (const target of targets) expect(target).toBe('_blank');
+    for (const target of targets) expect(target).toBeNull();
   });
 
   test('protocol-relative and http thumbnails still render', async ({ page }) => {
