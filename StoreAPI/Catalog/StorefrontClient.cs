@@ -78,6 +78,20 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
         return ParseSearch(doc?.RootElement);
     }
 
+    /// <summary>
+    /// One of the Store's charts. collectionId is the Store's own name
+    /// ("TopFree", "TopGrossing", "toptrendingvariant"); mediaType is "Apps"
+    /// or "Games".
+    /// </summary>
+    public async Task<IReadOnlyList<StorefrontCard>> GetCollectionAsync(string collectionId, string mediaType, string market, string locale, int pageSize, CancellationToken ct)
+    {
+        var url = $"{BaseUrl}/recommendations/collections/{Uri.EscapeDataString(collectionId)}?market={Uri.EscapeDataString(market)}" +
+                  $"&locale={Uri.EscapeDataString(locale)}&mediaType={Uri.EscapeDataString(mediaType)}&deviceFamily=Windows.Desktop" +
+                  $"&pageSize={Math.Clamp(pageSize, 1, 100)}&cardsEnabled=true";
+        using var doc = await GetJsonAsync(url, ct);
+        return ParseCollection(doc?.RootElement);
+    }
+
     public async Task<StorefrontProduct?> GetProductAsync(string productId, string market, string locale, CancellationToken ct)
     {
         var url = $"{BaseUrl}/products/{Uri.EscapeDataString(productId)}?market={Uri.EscapeDataString(market)}" +
@@ -115,29 +129,8 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
     {
         var payload = Payload(root);
         var results = new List<StorefrontCard>();
-        if (payload is { } p && p.TryGetProperty("SearchResults", out var items) && items.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in items.EnumerateArray())
-            {
-                var id = Str(item, "ProductId");
-                var title = Str(item, "Title");
-                if (id is null || title is null) continue;
-                var kind = Str(item, "TypeTag")?.ToLowerInvariant() == "game" ? "Game" : "Application";
-                results.Add(new StorefrontCard(
-                    id.ToUpperInvariant(),
-                    title,
-                    Str(item, "PublisherName"),
-                    Str(item, "Description"),
-                    PickImage(item, "Images", "logo", "tile", "boxart", "poster"),
-                    Num(item, "AverageRating") is { } r and > 0 and <= 5 ? Math.Round(r, 1) : null,
-                    Str(item, "RatingsCount"),
-                    Dec(item, "Price"),
-                    Str(item, "DisplayPrice"),
-                    kind,
-                    StrList(item, "Categories"),
-                    StoreIds.IsWin32ProductId(id)));
-            }
-        }
+        if (payload is { } p && p.TryGetProperty("SearchResults", out var items))
+            results.AddRange(ParseCards(items));
         string? cursor = null;
         if (payload is { } pp && Str(pp, "NextUri") is { } next)
         {
@@ -145,6 +138,41 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
             cursor = System.Web.HttpUtility.ParseQueryString(query)["cursor"];
         }
         return new StorefrontSearchPage(results, string.IsNullOrEmpty(cursor) ? null : cursor);
+    }
+
+    /// <summary>A Store chart (top free, top grossing, trending), in chart order.</summary>
+    public static IReadOnlyList<StorefrontCard> ParseCollection(JsonElement? root)
+    {
+        var payload = Payload(root);
+        return payload is { } p && p.TryGetProperty("Cards", out var cards) ? ParseCards(cards) : Array.Empty<StorefrontCard>();
+    }
+
+    // Search results and chart entries share one card shape.
+    private static List<StorefrontCard> ParseCards(JsonElement items)
+    {
+        var results = new List<StorefrontCard>();
+        if (items.ValueKind != JsonValueKind.Array) return results;
+        foreach (var item in items.EnumerateArray())
+        {
+            var id = Str(item, "ProductId");
+            var title = Str(item, "Title");
+            if (id is null || title is null) continue;
+            var kind = Str(item, "TypeTag")?.ToLowerInvariant() == "game" ? "Game" : "Application";
+            results.Add(new StorefrontCard(
+                id.ToUpperInvariant(),
+                title,
+                Str(item, "PublisherName"),
+                Str(item, "Description"),
+                PickImage(item, "Images", "logo", "tile", "boxart", "poster"),
+                Num(item, "AverageRating") is { } r and > 0 and <= 5 ? Math.Round(r, 1) : null,
+                Str(item, "RatingsCount"),
+                Dec(item, "Price"),
+                Str(item, "DisplayPrice"),
+                kind,
+                StrList(item, "Categories"),
+                StoreIds.IsWin32ProductId(id)));
+        }
+        return results;
     }
 
     public static StorefrontProduct? ParseProduct(JsonElement? root)

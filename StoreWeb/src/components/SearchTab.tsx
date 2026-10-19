@@ -15,11 +15,13 @@ import { safeText } from '@/lib/safeUrl';
 import { AppIcon } from './AppIcon';
 import { findProductId, isWin32ProductId } from '@/lib/storeIds';
 import { POPULAR_APPS, clearRecentSearches, forgetSearch, readRecentSearches, rememberSearch } from '@/lib/discover';
+import { appPath } from '@/lib/appSeo';
+import { ChartSection } from './ChartSection';
 
 const isEnvironment = (v: string | null): v is Environment => !!v && ENVIRONMENTS.some((e) => e.id === v);
 const isFamily = (v: string | null): v is PackageFamily => !!v && PACKAGE_FAMILIES.some((f) => f.id === v);
 
-const productPath = (id: string) => `/product/${encodeURIComponent(id)}?type=ProductId`;
+const productPath = (id: string) => appPath(id);
 const packagesPath = (id: string) => `/packages/${encodeURIComponent(id)}?type=ProductId`;
 
 const ResultCard = ({ product }: { product: SearchResult }) => {
@@ -81,6 +83,33 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
     </article>
   );
 };
+
+// Shown when the Store's live chart cannot be loaded.
+const popularDownloads = (
+  <section aria-labelledby="popular-heading">
+    <h2 id="popular-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      Popular downloads
+    </h2>
+    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {POPULAR_APPS.map((app) => (
+        <li key={app.id}>
+          <Link
+            to={packagesPath(app.id)}
+            className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/50 hover:bg-muted/30"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Package className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium">{app.title}</span>
+              <span className="block truncate text-[11px] text-muted-foreground">{app.publisher}</span>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
 
 const SearchTab = () => {
   const { session, updateTab } = useSession();
@@ -254,29 +283,8 @@ const SearchTab = () => {
             </section>
           )}
 
-          <section aria-labelledby="popular-heading">
-            <h2 id="popular-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Popular downloads
-            </h2>
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {POPULAR_APPS.map((app) => (
-                <li key={app.id}>
-                  <Link
-                    to={packagesPath(app.id)}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/50 hover:bg-muted/30"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Package className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{app.title}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">{app.publisher}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
+          <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" limit={8} />
         </div>
       )}
 

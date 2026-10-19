@@ -3,6 +3,7 @@ import { Package, Search, ArrowLeftRight, FileQuestion, Sun, Moon, Monitor, Hear
 import { Link, useLocation } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useDonation } from '@/contexts/DonationContext';
+import { RegionPicker } from './RegionPicker';
 
 const Header = () => {
   const location = useLocation();
@@ -60,6 +61,8 @@ const Header = () => {
               <Heart className="h-4 w-4 text-destructive group-hover:scale-110 transition-transform" />
               <span className="hidden lg:inline text-sm font-medium text-destructive">Donate</span>
             </button>
+
+            <RegionPicker />
 
             <div className="relative" ref={themeRef}>
               <button

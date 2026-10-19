@@ -9,3 +9,4 @@ Disallow: /api/
 Disallow: /donation
 
 Sitemap: https://danstore.kavangi.co.ke/sitemap.xml
+Sitemap: https://danstore.kavangi.co.ke/sitemap-apps.xml

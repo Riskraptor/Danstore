@@ -106,6 +106,25 @@ jobs:
           VITE_ENVIRONMENT: staging
         run: npm run build
 
+      # End-to-end tests on the build just made (vite preview), Chromium on
+      # desktop and phone. API responses are stubbed in the specs; tests
+      # tagged @live need the real backend and are skipped here.
+      - name: Install Playwright Chromium
+        working-directory: StoreWeb
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        working-directory: StoreWeb
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: StoreWeb/playwright-report
+          retention-days: 7
+
   deploy-staging:
     needs: verify
     runs-on: ubuntu-latest

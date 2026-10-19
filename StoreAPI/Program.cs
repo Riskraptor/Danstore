@@ -13,17 +13,34 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using StoreAPI.Catalog;
+using StoreAPI.Hosting;
 using StoreAPI.Donations;
 using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.5.0";
+const string ApiVersion = "2.6.0";
 
 var builder = WebApplication.CreateBuilder(args);
 
 // PERF: never advertise the server, and shave a header off every response.
 builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
+
+// Error tracking: on only when SENTRY_DSN is set. Unhandled exceptions and
+// error-level logs only: no tracing, no request bodies, no personal data.
+var sentryDsn = Environment.GetEnvironmentVariable("SENTRY_DSN");
+if (!string.IsNullOrWhiteSpace(sentryDsn))
+{
+    builder.WebHost.UseSentry(o =>
+    {
+        o.Dsn = sentryDsn;
+        o.Release = $"danstore-api@{ApiVersion}";
+        o.Environment = builder.Environment.EnvironmentName.ToLowerInvariant();
+        o.SendDefaultPii = false;
+        o.MaxRequestBodySize = Sentry.Extensibility.RequestSize.None;
+        o.TracesSampleRate = 0;
+    });
+}
 
 // ============================================
 // CONFIG (env-driven, never hardcoded)
@@ -209,6 +226,11 @@ builder.Services.AddSingleton<MSHttpClient>(sp =>
 });
 
 builder.Services.AddSingleton<StorefrontClient>();
+
+// Keeps the API warm on Render's free plan (see Hosting/KeepAliveService.cs).
+var keepAlive = KeepAliveOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+builder.Services.AddSingleton(keepAlive);
+builder.Services.AddHostedService<KeepAliveService>();
 
 builder.Services.AddProblemDetails();
 
@@ -475,6 +497,13 @@ app.MapGet("/health", () => Results.Json(new
     timestamp = DateTime.UtcNow,
     version = ApiVersion,
     environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production",
+    errorTracking = !string.IsNullOrWhiteSpace(sentryDsn),
+    keepAlive = new
+    {
+        enabled = keepAlive.Enabled,
+        intervalMinutes = keepAlive.Interval.TotalMinutes,
+        lastSuccessUtc = KeepAliveService.LastSuccessUtc,
+    },
 }));
 
 // Bump the unauthenticated /health (and /health/*) past the rate limiter:
@@ -523,6 +552,40 @@ static IResult InvalidId() => Results.BadRequest(new ProblemDetails
 // The storefront service takes a locale like "en-us".
 static string StorefrontLocale(Locale locale) =>
     $"{locale.LanguageAsString}-{locale.MarketAsString}".ToLowerInvariant();
+
+// The Store's chart names, by the names this API exposes.
+static string? ChartCollection(string? chart) => chart?.Trim().ToLowerInvariant() switch
+{
+    null or "" or "top-free" => "TopFree",
+    "top-grossing" => "TopGrossing",
+    "trending" => "toptrendingvariant",
+    _ => null,
+};
+
+static string? ChartMediaType(string? media) => media?.Trim().ToLowerInvariant() switch
+{
+    null or "" or "apps" => "Apps",
+    "games" => "Games",
+    _ => null,
+};
+
+// A storefront card in the shape search results use.
+static object ShapeCard(StorefrontCard r) => new
+{
+    productId = r.ProductId,
+    title = r.Title,
+    developer = r.Publisher,
+    publisher = r.Publisher,
+    thumbnail = SizedImage(r.Thumbnail, 160),
+    productKind = r.ProductKind,
+    description = Truncate(r.Description, 300),
+    averageRating = r.AverageRating,
+    ratingCount = r.RatingCount,
+    price = r.Price,
+    displayPrice = r.DisplayPrice,
+    categories = r.Categories,
+    isWin32 = r.IsWin32,
+};
 
 static string? Truncate(string? value, int max) =>
     value is null || value.Length <= max ? value : value[..max].TrimEnd() + "…";
@@ -862,22 +925,7 @@ app.MapGet("/api/search", async (StorefrontClient storefront, string query, stri
                 var storefrontResponse = new
                 {
                     totalResults = page.Results.Count,
-                    results = page.Results.Select(r => new
-                    {
-                        productId = r.ProductId,
-                        title = r.Title,
-                        developer = r.Publisher,
-                        publisher = r.Publisher,
-                        thumbnail = SizedImage(r.Thumbnail, 160),
-                        productKind = r.ProductKind,
-                        description = Truncate(r.Description, 300),
-                        averageRating = r.AverageRating,
-                        ratingCount = r.RatingCount,
-                        price = r.Price,
-                        displayPrice = r.DisplayPrice,
-                        categories = r.Categories,
-                        isWin32 = r.IsWin32,
-                    }).ToList(),
+                    results = page.Results.Select(ShapeCard).ToList(),
                     nextCursor = page.NextCursor,
                     source = "storefront",
                 };
@@ -945,6 +993,95 @@ app.MapGet("/api/search", async (StorefrontClient storefront, string query, stri
         cache.Set(cacheKey, (object)response, CacheOptions(TimeSpan.FromMinutes(30)));
         return response;
     }));
+});
+
+// /api/charts: the Store's own charts (top free, top grossing, trending) for
+// apps or games, in chart order. They change slowly, so they are cached for
+// six hours; the home page and app pages use them for "popular" lists.
+app.MapGet("/api/charts", async (StorefrontClient storefront, string? chart, string? media, string? market, string? lang, int? size) =>
+{
+    var collection = ChartCollection(chart);
+    var mediaType = ChartMediaType(media);
+    if (collection is null || mediaType is null)
+        return Results.BadRequest(new ProblemDetails
+        {
+            Title = "Invalid chart",
+            Detail = "chart must be top-free, top-grossing or trending; media must be apps or games.",
+        });
+
+    var locale = ParseLocale(market, lang);
+    var take = Math.Clamp(size ?? 24, 1, 100);
+    var cacheKey = $"chart_{collection}_{mediaType}_{locale.MarketAsString}_{locale.LanguageAsString}";
+    if (!cache.TryGetValue(cacheKey, out List<object>? entries) || entries is null)
+    {
+        try
+        {
+            entries = await CoalesceAsync(cacheKey, async () =>
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var cards = await storefront.GetCollectionAsync(collection, mediaType, locale.MarketAsString, StorefrontLocale(locale), 100, cts.Token);
+                var list = cards.Select(ShapeCard).ToList();
+                cache.Set(cacheKey, list, CacheOptions(TimeSpan.FromHours(6)));
+                return list;
+            });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Chart {Chart}/{Media} failed", collection, mediaType);
+            return Results.Json(new { error = "The Microsoft Store charts are unavailable right now." }, statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    return Results.Json(new
+    {
+        chart = chart ?? "top-free",
+        media = media ?? "apps",
+        totalResults = entries.Count,
+        results = entries.Take(take),
+    });
+});
+
+// /api/sitemap/apps: every app on the Store's charts (apps and games, top
+// free, top grossing and trending), each once, for the app-page sitemap.
+// Cached for 12 hours; a chart that fails is skipped rather than failing
+// the whole list.
+app.MapGet("/api/sitemap/apps", async (StorefrontClient storefront) =>
+{
+    const string cacheKey = "sitemap_apps";
+    if (cache.TryGetValue(cacheKey, out object? cachedApps) && cachedApps is not null)
+        return Results.Json(cachedApps);
+
+    var response = await CoalesceAsync<object>(cacheKey, async () =>
+    {
+        var sources = new[] { "TopFree", "TopGrossing", "toptrendingvariant" }
+            .SelectMany(c => new[] { "Apps", "Games" }, (c, m) => (Collection: c, Media: m))
+            .ToList();
+        var lists = await Task.WhenAll(sources.Select(async source =>
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                return await storefront.GetCollectionAsync(source.Collection, source.Media, "US", "en-us", 100, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Sitemap chart {Chart}/{Media} failed", source.Collection, source.Media);
+                return (IReadOnlyList<StorefrontCard>)Array.Empty<StorefrontCard>();
+            }
+        }));
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var apps = lists.SelectMany(l => l)
+            .Where(c => seen.Add(c.ProductId))
+            .Select(c => new { productId = c.ProductId, title = c.Title, productKind = c.ProductKind })
+            .ToList();
+        var result = new { generatedAt = DateTime.UtcNow, totalApps = apps.Count, apps };
+        // An empty list means every chart failed: retry soon instead of
+        // serving an empty sitemap for half a day.
+        cache.Set(cacheKey, (object)result, CacheOptions(apps.Count > 0 ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(5)));
+        return result;
+    });
+    return Results.Json(response);
 });
 
 // /api/query: product details by id/type.

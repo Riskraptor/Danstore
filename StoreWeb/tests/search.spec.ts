@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 
 /**
  * DanStore E2E Tests - Search Functionality
+ *
+ * Tests tagged @live search the real Microsoft Store through the backend, so
+ * they only run where one is reachable (not in CI).
  */
 
 test.describe('Search Functionality', () => {
@@ -16,7 +19,7 @@ test.describe('Search Functionality', () => {
         await expect(page.getByPlaceholder(/search/i)).toBeVisible();
     });
 
-    test('search returns results', async ({ page }) => {
+    test('search returns results @live', async ({ page }) => {
         const searchInput = page.getByPlaceholder(/search/i);
         await searchInput.fill('Netflix');
 
@@ -25,7 +28,7 @@ test.describe('Search Functionality', () => {
         await expect(page.locator('article').first()).toBeVisible({ timeout: 15000 });
     });
 
-    test('search result shows product details', async ({ page }) => {
+    test('search result shows product details @live', async ({ page }) => {
         const searchInput = page.getByPlaceholder(/search/i);
         await searchInput.fill('Calculator');
 
@@ -35,8 +38,8 @@ test.describe('Search Functionality', () => {
 
         // Details opens the app's page.
         await firstResult.getByRole('link', { name: /^details$/i }).click();
-        await expect(page).toHaveURL(/\/product\/[A-Z0-9]+\?type=ProductId/);
-        await expect(page.getByRole('heading', { level: 3 })).toContainText(/Calculator/i, { timeout: 15000 });
+        await expect(page).toHaveURL(/\/product\/[A-Z0-9]+$/);
+        await expect(page.getByRole('heading', { level: 1 })).toContainText(/Calculator/i, { timeout: 15000 });
     });
 });
 
@@ -75,7 +78,7 @@ test.describe('Keyboard Shortcuts', () => {
 });
 
 test.describe('Packages Tab', () => {
-    test('can lookup packages by product ID', async ({ page }) => {
+    test('can lookup packages by product ID @live', async ({ page }) => {
         test.slow();
         await page.goto('/packages');
 

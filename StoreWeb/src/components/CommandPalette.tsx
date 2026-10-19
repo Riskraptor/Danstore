@@ -18,6 +18,7 @@ import { setCommandPaletteCallback, SHORTCUT_DESCRIPTIONS } from '@/hooks/useKey
 import { useTheme } from '@/contexts/ThemeContext';
 import { useDonation } from '@/contexts/DonationContext';
 import { findProductId } from '@/lib/storeIds';
+import { appPath } from '@/lib/appSeo';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -128,7 +129,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
                 <Command.Item
                   forceMount
                   value={`details ${productId}`}
-                  onSelect={() => run(() => navigate(`/product/${productId}?type=ProductId`))}
+                  onSelect={() => run(() => navigate(appPath(productId)))}
                   className={itemClass}
                 >
                   <FileQuestion className="h-4 w-4 text-muted-foreground" aria-hidden="true" />

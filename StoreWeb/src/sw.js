@@ -21,11 +21,12 @@ clientsClaim();
 
 // SPA navigation fallback: serve the precached index.html for page
 // navigations (deep links, refreshes) so the app shell loads instantly
-// and keeps working offline. /api/* must hit the server, and /share/*
-// must reach the OG-preview function, so both are excluded.
+// and keeps working offline. /api/* must hit the server, /share/* must
+// reach the OG-preview function and the app sitemap is generated on the
+// server, so those are excluded.
 registerRoute(
     new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-        denylist: [/^\/api\//, /^\/share\//],
+        denylist: [/^\/api\//, /^\/share\//, /^\/sitemap-apps\.xml$/],
     })
 );
 

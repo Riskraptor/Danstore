@@ -22,6 +22,9 @@ import {
   type PackageRow as Row,
 } from '@/lib/packages';
 import type { PackagesResponse } from '@/services/api';
+import { Link } from 'react-router-dom';
+import { InstallOptions } from '../InstallOptions';
+import { PRODUCT_ID_RE, appPath } from '@/lib/appSeo';
 
 const ARCH_CHOICES: { id: ClientArch; label: string }[] = [
   { id: 'x64', label: 'x64 (Intel/AMD)' },
@@ -154,7 +157,15 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <AppIcon src={data.logoImage} size={48} />
           <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold">{productName}</h3>
+            <h3 className="truncate text-base font-semibold">
+              {PRODUCT_ID_RE.test(data.productId) ? (
+                <Link to={appPath(data.productId)} className="hover:text-primary hover:underline" title="App details">
+                  {productName}
+                </Link>
+              ) : (
+                productName
+              )}
+            </h3>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
               <span className="font-mono">{data.productId}</span>
               {data.packageFamilyName && (
@@ -281,6 +292,8 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
           {renderGroup('Dependencies', 'Frameworks the app needs. Install these first, matching your processor.', deps)}
         </div>
       )}
+
+      {PRODUCT_ID_RE.test(data.productId) && <InstallOptions productId={data.productId} />}
 
       {/* Bulk actions */}
       {selectedRows.length > 0 && (

@@ -1,80 +1,71 @@
-// Sentry Error Tracking Configuration
-// To enable: Add VITE_SENTRY_DSN to your environment variables
+// Error tracking with Sentry. Off unless VITE_SENTRY_DSN is set at build
+// time; when it is, the SDK loads as its own chunk after start-up, so it
+// never delays the first render and costs nothing when tracking is off.
+// Errors only: no performance tracing, no session replay, no personal data.
 
-interface SentryConfig {
-    dsn: string | undefined;
-    environment: string;
-    enabled: boolean;
-}
+type SentryModule = typeof import('./sentryClient');
 
-export const sentryConfig: SentryConfig = {
-    dsn: import.meta.env.VITE_SENTRY_DSN,
-    environment: import.meta.env.VITE_ENVIRONMENT || import.meta.env.MODE || 'production',
-    enabled: !!import.meta.env.VITE_SENTRY_DSN,
+export const sentryConfig = {
+  dsn: import.meta.env.VITE_SENTRY_DSN,
+  environment: import.meta.env.VITE_ENVIRONMENT || import.meta.env.MODE || 'production',
+  enabled: !!import.meta.env.VITE_SENTRY_DSN,
 };
 
-// Lightweight error tracking (no external dependencies required)
-// If you want full Sentry, install @sentry/react and uncomment below
+let sentry: Promise<SentryModule | null> | null = null;
+
+// Noise that says nothing about DanStore's own code: browser quirks,
+// extensions, aborted or offline requests, and the rate limit (expected).
+const IGNORE_ERRORS: (string | RegExp)[] = [
+  'ResizeObserver loop limit exceeded',
+  'ResizeObserver loop completed with undelivered notifications',
+  'Network Error',
+  'Load failed',
+  'Failed to fetch',
+  'AbortError',
+  'canceled',
+  'Rate limit reached',
+  /^Request failed with status code (4\d\d)$/,
+];
+
+const DENY_URLS = [/extensions\//i, /^chrome(-extension)?:\/\//i, /^moz-extension:\/\//i, /^safari-(web-)?extension:\/\//i];
+
 export const initErrorTracking = () => {
-    if (!sentryConfig.enabled) {
-        console.log('[DanStore] Error tracking disabled (no VITE_SENTRY_DSN set)');
-        return;
-    }
+  if (!sentryConfig.enabled || sentry) return;
 
-    // Global error handler
-    window.addEventListener('error', (event) => {
-        console.error('[DanStore Error]', {
-            message: event.message,
-            filename: event.filename,
-            lineno: event.lineno,
-            colno: event.colno,
-            error: event.error,
-        });
+  // Errors thrown before the SDK has loaded are held and sent once it has.
+  const early: unknown[] = [];
+  const onError = (e: ErrorEvent) => early.push(e.error ?? e.message);
+  const onRejection = (e: PromiseRejectionEvent) => early.push(e.reason);
+  window.addEventListener('error', onError);
+  window.addEventListener('unhandledrejection', onRejection);
 
-        // Send to Sentry if configured (manual beacon)
-        if (sentryConfig.dsn) {
-            const errorData = {
-                message: event.message,
-                filename: event.filename,
-                lineno: event.lineno,
-                environment: sentryConfig.environment,
-                timestamp: new Date().toISOString(),
-                userAgent: navigator.userAgent,
-                url: window.location.href,
-            };
-
-            // Log for now - replace with actual Sentry SDK if needed
-            console.log('[Sentry] Would report:', errorData);
-        }
+  sentry = import('./sentryClient')
+    .then((Sentry) => {
+      Sentry.init({
+        dsn: sentryConfig.dsn,
+        environment: sentryConfig.environment,
+        release: import.meta.env.VITE_RELEASE,
+        sendDefaultPii: false,
+        tracesSampleRate: 0,
+        ignoreErrors: IGNORE_ERRORS,
+        denyUrls: DENY_URLS,
+      });
+      return Sentry;
+    })
+    .catch((error) => {
+      // A blocked or failed chunk must never break the app.
+      console.warn('[DanStore] Error tracking unavailable:', error);
+      return null;
+    })
+    .finally(() => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
     });
 
-    // Unhandled promise rejection handler
-    window.addEventListener('unhandledrejection', (event) => {
-        console.error('[DanStore Unhandled Promise]', event.reason);
-    });
-
-    console.log(`[DanStore] Error tracking initialized (${sentryConfig.environment})`);
+  void sentry.then((Sentry) => early.forEach((error) => Sentry?.captureException(error)));
 };
 
-// Optional: Full Sentry integration
-// Uncomment and install @sentry/react if you want full Sentry features
-/*
-import * as Sentry from '@sentry/react';
-
-export const initSentry = () => {
-  if (sentryConfig.dsn) {
-    Sentry.init({
-      dsn: sentryConfig.dsn,
-      environment: sentryConfig.environment,
-      integrations: [
-        Sentry.browserTracingIntegration(),
-      ],
-      tracesSampleRate: 0.1, // 10% of transactions
-      replaysSessionSampleRate: 0.1,
-      replaysOnErrorSampleRate: 1.0,
-    });
-  }
+/** Reports a caught error (for example from an error boundary). */
+export const reportError = (error: unknown, context?: Record<string, unknown>) => {
+  void sentry?.then((Sentry) => Sentry?.captureException(error, context ? { extra: context } : undefined));
 };
-*/
-
-export default { initErrorTracking, sentryConfig };

@@ -15,11 +15,17 @@ npm run dev
 ## Tests
 
 ```sh
-npm run test:unit   # Vitest: package grouping, PC recommendations, script generation, ID parsing
-npm test            # Playwright end-to-end (API responses are stubbed in most specs)
+npm run test:unit   # Vitest: packages, IDs, regions, app-page SEO and pre-rendering
+npm test            # Playwright end-to-end, every browser, against `npm run dev`
+CI=1 npm test       # As CI runs it: Chromium desktop + phone, against `vite preview` (build first)
 ```
 
-CI runs lint, type check, unit tests and the build on every pull request.
+API responses are stubbed in the specs. Tests tagged `@live` search the real
+Store through the backend; CI skips them, so run them locally with
+`npx playwright test --grep @live` and `VITE_DEV_PROXY_TARGET` pointing at an API.
+
+On every pull request CI runs lint, type check, unit tests, the build and the
+end-to-end tests (the Playwright report is uploaded when they fail).
 
 ## What the package explorer does
 
@@ -34,6 +40,44 @@ CI runs lint, type check, unit tests and the build on every pull request.
   counts down and fetches fresh ones on request.
 - **Win32 Store apps** (XP... IDs such as VS Code) list the publisher's
   installers mirrored on Microsoft's CDN, with SHA-256 checksums.
+
+## App pages for search engines
+
+Every Store app has a page at `/product/<ProductID>` that search engines can
+index without running JavaScript:
+
+- `vercel.json` rewrites `/product/:id` to `api/app/[id].js`, which looks the
+  app up through the backend and serves the built `index.html` with the app's
+  title, description, canonical URL, Open Graph tags and `SoftwareApplication`
+  structured data in `<head>`, and a readable copy of the page in `#root`
+  (HTML from `api/_appPage.js`). In a browser React replaces `#root` as usual
+  and react-helmet takes over every tag marked `data-rh`.
+- `src/lib/appSeo.js` builds the titles, descriptions and structured data for
+  both the function and the React page, so the two always agree. The
+  structured data carries no ratings: they belong to the Microsoft Store, and
+  Google does not allow marking up ratings collected elsewhere.
+- `/sitemap-apps.xml` (`api/sitemap-apps.js`) lists every app on the Store's
+  charts (`GET /api/sitemap/apps`, refreshed twice a day); `robots.txt` points
+  to it next to the static `sitemap.xml`.
+- Unknown IDs answer 404 with `noindex`; lower-case IDs redirect to the
+  upper-case canonical address; if the API is down the page answers 503 so
+  crawlers come back later, and visitors still get the app.
+
+## Store region
+
+The globe button in the header picks the Microsoft Store market and language
+(`src/lib/region.ts`, `RegionContext`). It starts from the browser's locale,
+is remembered in `localStorage`, and is sent as `market`/`lang` on every API
+request; query keys include it, so switching region refetches. Prices,
+availability, search results and the charts on the home page follow it.
+
+## Error tracking
+
+Set `VITE_SENTRY_DSN` in the Vercel project (and optionally `VITE_ENVIRONMENT`)
+to report browser errors to Sentry. The SDK is a separate chunk loaded after
+start-up; without a DSN the build contains no Sentry code at all. Only errors
+are sent: no tracing, no replay, no personal data. The API reports its own
+errors when `SENTRY_DSN` is set on Render (see `../.env.example`).
 
 ## Technologies
 

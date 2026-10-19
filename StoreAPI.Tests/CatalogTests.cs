@@ -201,6 +201,25 @@ public class StorefrontParsingTests
     }
 
     [Fact]
+    public void Parses_chart_cards_in_chart_order()
+    {
+        var chart = StorefrontClient.ParseCollection(Parse("""
+        {"Payload":{"ListType":"Collection","ListId":"TopFree","Cards":[
+          {"ProductId":"9NKSQGP7F2NH","Title":"WhatsApp","PublisherName":"WhatsApp Inc.","TypeTag":"app",
+           "Images":[{"ImageType":"tile","Url":"https://img.test/tile"},{"ImageType":"logo","Url":"https://img.test/logo"}]},
+          {"ProductId":"9nblggh4r32n","Title":"Some Game","TypeTag":"game"},
+          {"Title":"No id"}
+        ]}}
+        """));
+
+        Assert.Equal(new[] { "9NKSQGP7F2NH", "9NBLGGH4R32N" }, chart.Select(c => c.ProductId));
+        Assert.Equal("https://img.test/logo", chart[0].Thumbnail);
+        Assert.Equal("Game", chart[1].ProductKind);
+        Assert.Empty(StorefrontClient.ParseCollection(Parse("""{"Payload":{}}""")));
+        Assert.Empty(StorefrontClient.ParseCollection(null));
+    }
+
+    [Fact]
     public void Parses_installers_and_skips_ones_the_publisher_prohibits()
     {
         var manifest = StorefrontClient.ParseManifest(Parse("""
