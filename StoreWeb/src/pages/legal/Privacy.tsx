@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
 import { SEO, breadcrumbLd } from '@/components/SEO';
@@ -80,7 +81,7 @@ const Privacy = () => (
       <h2>Your choices</h2>
       <p>
         Because {SITE.name} holds no account data about you, there is generally nothing to export or
-        delete on our side. For questions about privacy, use the <a href="/contact">contact page</a>.
+        delete on our side. For questions about privacy, use the <Link to="/contact">contact page</Link>.
       </p>
     </Prose>
   </PageLayout>

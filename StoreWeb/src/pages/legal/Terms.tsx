@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
 import { SEO, breadcrumbLd } from '@/components/SEO';
@@ -67,7 +68,7 @@ const Terms = () => (
       </p>
 
       <h2>Contact</h2>
-      <p>Questions about these terms can be sent via the <a href="/contact">contact page</a>.</p>
+      <p>Questions about these terms can be sent via the <Link to="/contact">contact page</Link>.</p>
     </Prose>
   </PageLayout>
 );

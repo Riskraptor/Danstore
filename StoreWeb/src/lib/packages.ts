@@ -292,6 +292,7 @@ export const downloadText = (fileName: string, text: string, type = 'text/plain'
   document.body.appendChild(a);
   a.click();
   a.remove();
-  // Revoke on the next tick: some browsers start the download asynchronously.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // Keep the URL alive for a while: browsers start the download
+  // asynchronously, and Safari on iOS reads the blob well after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };

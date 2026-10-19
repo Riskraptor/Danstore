@@ -43,13 +43,13 @@ const chart = (media: string) => ({
 });
 
 /** Stubs the API; returns every /api URL the page requested. */
-const stubApi = async (page: Page, options: { chartsFail?: boolean } = {}) => {
+const stubApi = async (page: Page, options: { chartsFail?: boolean; product?: object } = {}) => {
   const requested: string[] = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     requested.push(url.pathname + url.search);
     if (url.pathname === '/api/query') {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(terminal) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.product ?? terminal) });
     }
     if (url.pathname === '/api/charts') {
       if (options.chartsFail) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
@@ -107,6 +107,109 @@ test.describe('App page', () => {
     );
     await page.goto('/?q=terminal');
     await expect(page.locator('article').getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/product/9N0DX20HK701');
+  });
+});
+
+// A 16x9 PNG, served for every Store image.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAFElEQVR4nGOo6FlFEmIY1TAoNAAARznx4d70gYYAAAAASUVORK5CYII=', 'base64');
+const withScreenshots = {
+  ...terminal,
+  images: [1, 2, 3].map((n) => ({ purpose: 'Screenshot', url: `//store-images.s-microsoft.com/image/apps.shot${n}`, width: 1920, height: 1080 })),
+};
+
+test.describe('Screenshots', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubApi(page, { product: withScreenshots });
+    await page.route('**/store-images.s-microsoft.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+  });
+
+  test('open in a viewer on the page and move between screenshots', async ({ page, context }) => {
+    let newTabs = 0;
+    context.on('page', () => newTabs++);
+    await page.goto('/product/9N0DX20HK701');
+
+    await page.getByRole('button', { name: 'Open screenshot 2 of 3' }).click();
+    const viewer = page.getByTestId('screenshot-viewer');
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 2' })).toBeVisible();
+    await expect(viewer.getByText('2 / 3')).toBeVisible();
+    await expect(viewer.getByText('Screenshot 2 of 3')).toBeAttached();
+    await expect(page).toHaveURL(/\/product\/9N0DX20HK701$/);
+
+    await viewer.getByRole('button', { name: 'Next screenshot' }).click();
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 3' })).toBeVisible();
+    await expect(viewer.getByRole('button', { name: 'Next screenshot' })).toHaveCount(0);
+
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 1' })).toBeVisible();
+    await expect(viewer.getByRole('button', { name: 'Previous screenshot' })).toHaveCount(0);
+
+    await viewer.getByRole('button', { name: 'Show screenshot 3' }).click();
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 3' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+    // Focus returns to the screenshot last viewed.
+    await expect(page.getByRole('button', { name: 'Open screenshot 3 of 3' })).toBeFocused();
+    expect(newTabs).toBe(0);
+  });
+
+  test('swiping moves between screenshots', async ({ page }) => {
+    await page.goto('/product/9N0DX20HK701');
+    await page.getByRole('button', { name: 'Open screenshot 1 of 3' }).click();
+    const viewer = page.getByTestId('screenshot-viewer');
+    const shot = viewer.getByRole('img', { name: 'Windows Terminal screenshot 1' });
+    await expect(shot).toBeVisible();
+
+    // A finger dragged right to left across the middle of the screen.
+    const { width, height } = page.viewportSize()!;
+    await page.mouse.move(width * 0.75, height / 2);
+    await page.mouse.down();
+    await page.mouse.move(width * 0.3, height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 2' })).toBeVisible();
+    await expect(viewer).toBeVisible();
+  });
+
+  test('Back closes the viewer and keeps the app page', async ({ page }) => {
+    await page.goto('/about');
+    await page.goto('/product/9N0DX20HK701');
+
+    await page.getByRole('button', { name: 'Open screenshot 1 of 3' }).click();
+    await expect(page.getByTestId('screenshot-viewer')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('screenshot-viewer')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/product\/9N0DX20HK701$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Windows Terminal');
+
+    // Closed with the X, the viewer leaves no extra history entry behind.
+    await page.getByRole('button', { name: 'Open screenshot 1 of 3' }).click();
+    await page.getByTestId('screenshot-viewer').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('screenshot-viewer')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/about$/);
+  });
+});
+
+test.describe('Moving between pages', () => {
+  test('an app picked at the bottom of a page opens at the top', async ({ page }) => {
+    await stubApi(page);
+    await page.goto('/product/9N0DX20HK701');
+    const link = page.locator('section[aria-labelledby="related-apps"]').getByRole('link', { name: /WhatsApp/ });
+    await link.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+
+    await link.click();
+    await expect(page).toHaveURL(/\/product\/9NKSQGP7F2NH$/);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test('the legal pages link to the contact page without reloading', async ({ page }) => {
+    await page.goto('/terms');
+    await page.evaluate(() => ((window as unknown as { __sameDocument: boolean }).__sameDocument = true));
+    await page.getByRole('link', { name: 'contact page' }).click();
+    await expect(page).toHaveURL(/\/contact$/);
+    expect(await page.evaluate(() => (window as unknown as { __sameDocument?: boolean }).__sameDocument)).toBe(true);
   });
 });
 

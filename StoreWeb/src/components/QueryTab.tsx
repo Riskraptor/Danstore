@@ -15,6 +15,7 @@ import { ToolExamples } from './ToolExamples';
 import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { ChartSection } from './ChartSection';
 import { StoreImage } from './StoreImage';
+import { ScreenshotGallery, type Shot } from './ScreenshotGallery';
 import { useAddons, useProductDetails } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
 import { copyToClipboard } from '@/lib/utils';
@@ -116,32 +117,6 @@ const Panel = ({ title, children, action, id }: { title: string; children: React
   </section>
 );
 
-/** One screenshot: a 16:9 placeholder until the image arrives, then its own width. */
-const Screenshot = ({ src, full, alt }: { src: string; full: string; alt: string }) => {
-  const [loaded, setLoaded] = useState(false);
-  const [gone, setGone] = useState(false);
-  if (gone) return null;
-  return (
-    <a
-      href={full}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`block h-40 overflow-hidden rounded-md border border-border sm:h-52 ${loaded ? '' : 'shimmer aspect-video'}`}
-    >
-      <StoreImage
-        src={src}
-        requestWidth={640}
-        alt={alt}
-        loading="lazy"
-        decoding="async"
-        onLoaded={() => setLoaded(true)}
-        onUnavailable={() => setGone(true)}
-        className="h-full w-auto max-w-none"
-      />
-    </a>
-  );
-};
-
 const Description = ({ text }: { text?: string | null }) => {
   const [expanded, setExpanded] = useState(false);
   const clean = safeText(text, 6000);
@@ -227,10 +202,9 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
   const [failedHero, setFailedHero] = useState<string | null>(null);
   const [loadedHero, setLoadedHero] = useState<string | null>(null);
   const hero = safeImageUrl(product.heroImage) && product.heroImage !== failedHero ? product.heroImage : null;
-  const screenshots = (product.images ?? [])
-    .filter((i) => i.purpose?.toLowerCase() === 'screenshot')
-    .map((i) => ({ src: i.url, full: safeImageUrl(i.url) }))
-    .filter((i): i is { src: string; full: string } => !!i.full)
+  const screenshots: Shot[] = (product.images ?? [])
+    .filter((i) => i.purpose?.toLowerCase() === 'screenshot' && !!safeImageUrl(i.url))
+    .map((i) => ({ src: i.url, width: i.width, height: i.height }))
     .slice(0, 10);
   const price = describePrice(product);
   const isGame = product.productKind?.toLowerCase() === 'game';
@@ -357,13 +331,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
 
       {screenshots.length > 0 && (
         <Panel id="screenshots-heading" title="Screenshots">
-          <ul className="scrollbar-none -mx-5 flex snap-x gap-3 overflow-x-auto px-5 pb-1">
-            {screenshots.map((shot, i) => (
-              <li key={shot.src} className="shrink-0 snap-start">
-                <Screenshot src={shot.src} full={shot.full} alt={`${title} screenshot ${i + 1}`} />
-              </li>
-            ))}
-          </ul>
+          <ScreenshotGallery shots={screenshots} title={title} />
         </Panel>
       )}
 
