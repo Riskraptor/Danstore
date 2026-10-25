@@ -15,11 +15,6 @@ interface SEOProps {
   type?: string;
   /** Absolute https URL for og:image / twitter:image (default: the site's share card). */
   image?: string;
-  /**
-   * Emit the site-wide WebSite + Organization schema. Set this only on the
-   * single global instance so page-level <SEO> usages don't duplicate it.
-   */
-  includeSiteSchema?: boolean;
 }
 
 // Truthful, site-wide structured data. Deliberately contains NO ratings,
@@ -51,7 +46,7 @@ const organizationSchema = {
   founder: { '@type': 'Person', name: SITE.author },
 };
 
-export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', image: pageImage, includeSiteSchema = false }: SEOProps) => {
+export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', image: pageImage }: SEOProps) => {
   const fullTitle = !title
     ? `${SITE.tagline} | ${SITE.name}`
     : title.includes(SITE.name)
@@ -89,20 +84,25 @@ export const SEO = ({ title, description, path = '', noindex = false, jsonLd, ty
       <meta name="twitter:description" content={desc} />
       <meta name="twitter:image" content={image} />
 
-      {/* Site-wide structured data (truthful; no fabricated ratings/reviews).
-          Emitted once from the global instance to avoid duplication. */}
-      {includeSiteSchema && (
-        <script type="application/ld+json">{JSON.stringify(websiteSchema)}</script>
-      )}
-      {includeSiteSchema && (
-        <script type="application/ld+json">{JSON.stringify(organizationSchema)}</script>
-      )}
       {extra.map((node, i) => (
         <script key={i} type="application/ld+json">{JSON.stringify(node)}</script>
       ))}
     </Helmet>
   );
 };
+
+/**
+ * The site-wide WebSite and Organization structured data, rendered once by
+ * the app. Only this: every page sets its own title, description and
+ * canonical link with <SEO>, and site-wide defaults here leaked a canonical
+ * link onto pages that must not have one (the 404 page).
+ */
+export const SiteSchema = () => (
+  <Helmet>
+    <script type="application/ld+json">{JSON.stringify(websiteSchema)}</script>
+    <script type="application/ld+json">{JSON.stringify(organizationSchema)}</script>
+  </Helmet>
+);
 
 /** Helper to build a truthful BreadcrumbList JSON-LD node. */
 export const breadcrumbLd = (items: { name: string; path: string }[]) => ({

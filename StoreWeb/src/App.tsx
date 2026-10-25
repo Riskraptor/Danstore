@@ -7,7 +7,7 @@ import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 import { RegionProvider } from "@/contexts/RegionContext";
-import { SEO } from "@/components/SEO";
+import { SiteSchema } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
 import { DonationProvider } from "@/contexts/DonationContext";
 import Index from "./pages/Index";
@@ -107,7 +107,7 @@ export const AppProviders = ({ children }: { children: ReactNode }) => (
       <RegionProvider>
         <SessionProvider>
           <TooltipProvider>
-            <SEO includeSiteSchema />
+            <SiteSchema />
             <AutoUpdate />
             <InstallPrompt />
             <Toaster />
