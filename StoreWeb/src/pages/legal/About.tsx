@@ -23,8 +23,8 @@ const About = () => (
       <h2>What you can do with it</h2>
       <ul>
         <li>
-          <strong>Search the Store</strong> in your own region and language, or paste a Store link to go straight to an
-          app.
+          <strong>Search the Store.</strong> Search in your own region and language, or paste a Store link to go
+          straight to an app.
         </li>
         <li>
           <strong>Get the package files.</strong> See every MSIX, APPX and dependency Microsoft publishes for an app,
@@ -32,12 +32,12 @@ const About = () => (
           write a PowerShell script that downloads and installs them.
         </li>
         <li>
-          <strong>Read an app’s details:</strong> publisher, requirements, permissions, screenshots and the winget
-          command.
+          <strong>Read an app’s details.</strong> See its publisher, requirements, permissions, screenshots and the
+          winget command.
         </li>
         <li>
-          <strong>Convert identifiers</strong> between Product IDs, package family names, Windows Update category IDs
-          and the older Windows 8, Windows Phone and Xbox IDs.
+          <strong>Convert identifiers.</strong> Translate between Product IDs, package family names, Windows Update
+          category IDs and the older Windows 8, Windows Phone and Xbox IDs.
         </li>
       </ul>
 
@@ -51,8 +51,9 @@ const About = () => (
 
       <h2>When it helps</h2>
       <p>
-        When you need to install an app on a PC where the Store app is blocked, broken or missing, prepare an offline
-        install for several machines, or find the identifiers a script or policy needs.
+        When you need to install an app on a PC where the Store app is blocked, broken or missing (see{' '}
+        <Link to="/guides/install-store-apps-without-store">installing Store apps without the Store</Link>), prepare an
+        offline install for several machines, or find the identifiers a script or policy needs.
       </p>
 
       <h2>Independence</h2>

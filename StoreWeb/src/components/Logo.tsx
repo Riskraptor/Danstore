@@ -25,7 +25,7 @@ export const LogoMark = ({ size = 28, className }: { size?: number; className?: 
 export const Logo = ({ className }: { className?: string }) => (
   <span className={cn('inline-flex items-center gap-2', className)}>
     <LogoMark size={26} />
-    <span className="text-[15px] font-semibold tracking-[-0.02em] text-foreground">DanStore</span>
+    <span className="text-[0.9375rem] font-semibold tracking-[-0.02em] text-foreground">DanStore</span>
   </span>
 );
 

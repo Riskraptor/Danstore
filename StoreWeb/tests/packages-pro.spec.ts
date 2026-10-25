@@ -84,9 +84,9 @@ test.describe('Packages for this PC', () => {
 
     await expect(page.getByText('3 files install this app on your x64 PC')).toBeVisible({ timeout: 15000 });
     // The older bundle is hidden until asked for.
-    await expect(page.getByText('3001.24.10921.0')).toHaveCount(0);
+    await expect(page.getByText('3001.24.10921.0', { exact: true })).toHaveCount(0);
     await page.getByRole('switch', { name: 'Latest versions only' }).click();
-    await expect(page.getByText('3001.24.10921.0')).toBeVisible();
+    await expect(page.getByText('3001.24.10921.0', { exact: true })).toBeVisible();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -120,7 +120,7 @@ test.describe('Packages from a phone', () => {
     await stubPackages(page, terminal(inMinutes(12)));
     await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
     await expect(page.getByText('Which PC is this for?')).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: 'ARM64' }).click();
+    await page.getByRole('button', { name: 'ARM64', exact: true }).click();
     await expect(page.getByText('3 files install this app on an arm64 PC')).toBeVisible();
   });
 });
@@ -359,6 +359,9 @@ test.describe('Shortcuts into an app', () => {
     await page.goto('/packages');
     await page.getByLabel('App, link or identifier').fill('Microsoft.WindowsTerminal_8wekyb3d8bbwe');
     await expect(page.getByText('Detected a Package Family Name')).toBeVisible();
+    // The type sits under Advanced options, which shows the detected value while closed.
+    await expect(page.getByRole('button', { name: /Advanced options/ })).toContainText('Package Family Name');
+    await page.getByRole('button', { name: /Advanced options/ }).click();
     await expect(page.getByRole('combobox', { name: 'Identifier type' })).toContainText('Package Family Name');
   });
 
@@ -419,7 +422,7 @@ test.describe('App details', () => {
     await page.goto('/query');
     // Leave a different type selected in the session, as a previous lookup would.
     await page.getByLabel('App, link or identifier').fill('Microsoft.WindowsTerminal_8wekyb3d8bbwe');
-    await expect(page.getByRole('combobox', { name: 'Identifier type' })).toContainText('Package Family Name');
+    await expect(page.getByRole('button', { name: /Advanced options/ })).toContainText('Package Family Name');
     await page.waitForTimeout(500); // session state is saved after a short debounce
     await page.goto('/product/9N0DX20HK701');
     await expect(page.getByRole('heading', { name: 'Windows Terminal' })).toBeVisible({ timeout: 15000 });

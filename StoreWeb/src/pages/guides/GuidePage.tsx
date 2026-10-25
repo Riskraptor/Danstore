@@ -1,16 +1,18 @@
-import { useParams, Navigate, Link } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
 import AdSlot from '@/components/AdSlot';
 import { SEO, breadcrumbLd, faqLd } from '@/components/SEO';
 import { getGuide, GUIDES } from '@/content/guides';
+import { formatMonth } from '@/content/pageDates';
+import NotFound from '@/pages/NotFound';
 
 const GuidePage = () => {
   const { slug } = useParams();
   const guide = getGuide(slug);
 
-  // Unknown slug → let the app's 404 handle it (keeps sitemap honest).
-  if (!guide) return <Navigate to="/404" replace />;
+  // An unknown guide is a missing page (the server answers it with 404.html).
+  if (!guide) return <NotFound />;
 
   const related = GUIDES.filter((g) => g.slug !== guide.slug).slice(0, 3);
 
@@ -34,7 +36,7 @@ const GuidePage = () => {
 
       <Prose>{guide.body}</Prose>
 
-      <p className="mt-6 text-[13px] text-muted-foreground">Last updated {guide.updated}</p>
+      <p className="mt-6 text-[0.8125rem] text-muted-foreground">Last updated {formatMonth(guide.updated)}</p>
 
       {guide.faqs && guide.faqs.length > 0 && (
         <section className="mt-12 max-w-[68ch]" aria-labelledby="faq-heading">
@@ -44,8 +46,8 @@ const GuidePage = () => {
           <dl className="mt-4 divide-y divide-border border-y border-border">
             {guide.faqs.map((f) => (
               <div key={f.q} className="py-4">
-                <dt className="text-[15px] font-medium text-foreground">{f.q}</dt>
-                <dd className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{f.a}</dd>
+                <dt className="text-[0.9375rem] font-medium text-foreground">{f.q}</dt>
+                <dd className="mt-1.5 text-[0.9375rem] leading-relaxed text-muted-foreground">{f.a}</dd>
               </div>
             ))}
           </dl>
@@ -55,7 +57,7 @@ const GuidePage = () => {
       <AdSlot placement="in-article" />
 
       <section className="mt-12" aria-labelledby="related-heading">
-        <h2 id="related-heading" className="text-sm font-semibold text-foreground">
+        <h2 id="related-heading" className="text-xl font-semibold tracking-[-0.015em] text-foreground">
           More guides
         </h2>
         <ul className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -63,7 +65,7 @@ const GuidePage = () => {
             <li key={g.slug}>
               <Link
                 to={`/guides/${g.slug}`}
-                className="block h-full rounded-lg border border-border p-4 text-sm font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary"
+                className="block h-full rounded-lg border border-border p-4 text-[0.9375rem] font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary"
               >
                 {g.title}
               </Link>

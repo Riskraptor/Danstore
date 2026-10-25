@@ -169,9 +169,9 @@ const ConvertTab = () => {
         )}
 
         {data && (
-          <div className="animate-fade-in max-w-3xl overflow-hidden rounded-lg border border-border bg-card">
+          <div className="animate-fade-in overflow-hidden rounded-lg border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-              <h2 className="min-w-0 truncate text-[15px] font-medium">{safeText(data.title, 120) ?? 'Conversion results'}</h2>
+              <h2 className="min-w-0 truncate text-[0.9375rem] font-medium">{safeText(data.title, 120) ?? 'Conversion results'}</h2>
               <div className="flex gap-2">
                 <Button asChild size="sm" variant="outline">
                   <Link to={appPath(data.productId)}>Details</Link>
@@ -190,7 +190,7 @@ const ConvertTab = () => {
               ))}
             </div>
             {data.isWin32 && (
-              <p className="border-t border-border bg-muted/40 px-4 py-3 text-[13px] text-muted-foreground">
+              <p className="border-t border-border bg-muted/40 px-4 py-3 text-[0.8125rem] text-muted-foreground">
                 This is a Win32 app: the Store installs it from the publisher’s installer, so it has no package family name
                 or Windows Update IDs.
               </p>

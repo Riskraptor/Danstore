@@ -70,7 +70,11 @@ export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1,
   const { data, isPending, isError } = useChart(chart, media, limit + 1);
   const { region } = useRegion();
   const exclude = excludeId?.toUpperCase();
-  const apps = (data?.results ?? []).filter((a) => a.productId.toUpperCase() !== exclude).slice(0, limit);
+  // Each app keeps its place in the chart: leaving one out must not renumber the rest.
+  const apps = (data?.results ?? [])
+    .map((app, i) => ({ app, rank: i + 1 }))
+    .filter(({ app }) => app.productId.toUpperCase() !== exclude)
+    .slice(0, limit);
 
   if (isError || (!isPending && apps.length === 0)) return <>{fallback}</>;
 
@@ -87,7 +91,7 @@ export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1,
               </div>
             </li>
           ))
-        : apps.map((app, i) => {
+        : apps.map(({ app, rank }) => {
             const name = safeText(app.title, 80) ?? app.productId;
             const by = safeText(app.publisher ?? app.developer, 60);
             const price = safeText(app.displayPrice, 16);
@@ -95,7 +99,7 @@ export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1,
               <ListRow
                 key={app.productId}
                 to={appPath(app.productId)}
-                rank={i + 1}
+                rank={rank}
                 icon={<AppIcon src={app.thumbnail} size={36} className="rounded-md" />}
                 name={name}
                 detail={[by, price].filter(Boolean).join(' · ')}

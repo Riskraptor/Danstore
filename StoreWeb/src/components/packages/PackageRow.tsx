@@ -8,7 +8,7 @@ import { openViaDownloadFrame } from '@/lib/downloadFrame';
 import { safeDownloadUrl, safeText, urlHost } from '@/lib/safeUrl';
 import { describeWindowsVersion, formatBytes, shortPackageName, verifyCommand, type PackageRow as Row } from '@/lib/packages';
 
-const tag = 'rounded border border-border px-1.5 leading-[18px]';
+const tag = 'rounded border border-border px-1.5 leading-[1.125rem]';
 
 // Clicks the browser should handle itself: new tab or window, save link as.
 const isModifiedClick = (e: MouseEvent) => e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
@@ -16,6 +16,9 @@ const isModifiedClick = (e: MouseEvent) => e.button !== 0 || e.ctrlKey || e.meta
 // "eappx", "emsixbundle" ...: encrypted packages (mostly games) that only the
 // Store can license and install.
 const isEncrypted = (type: string) => /^e(appx|msix)/i.test(type);
+
+// Win32 installers' install scope, in words.
+const SCOPE_LABELS: Record<string, string> = { machine: 'All users', user: 'Current user' };
 
 const formatDate = (iso?: string | null) => {
   if (!iso) return undefined;
@@ -30,7 +33,7 @@ const Detail = ({ label, value, mono, hint, copy }: { label: string; value?: str
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 flex items-start gap-1">
-        <span className={`min-w-0 flex-1 break-all text-[13px] text-foreground ${mono ? 'font-mono text-xs leading-5' : ''}`}>{text}</span>
+        <span className={`min-w-0 flex-1 break-all text-[0.8125rem] text-foreground ${mono ? 'font-mono text-xs leading-5' : ''}`}>{text}</span>
         {copy && <CopyButton value={copy} label={`Copy ${label.toLowerCase()}`} className="-mt-1" />}
       </dd>
       {hint && <p className="mt-1 text-xs leading-snug text-muted-foreground">{hint}</p>}
@@ -72,6 +75,8 @@ export const PackageRow = ({
   const hashLabel = algorithm === 'SHA1' ? 'SHA-1' : algorithm === 'SHA256' ? 'SHA-256' : 'File digest';
   const verify = verifyCommand(row);
   const bundled = row.isBundle && row.bundledArchitectures?.length ? row.bundledArchitectures.join(' · ') : null;
+  const fileName = safeText(row.fileName, 200);
+  const scope = SCOPE_LABELS[(row.scope ?? '').toLowerCase()];
   // A plain click opens the download page in a new tab (see downloadPage.ts),
   // which starts the file there and stays open with help; this page is left
   // as it was. If a popup blocker stops the tab, the file starts from this
@@ -106,25 +111,35 @@ export const PackageRow = ({
               {displayName}
             </span>
             {recommended && (
-              <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 text-[11px] font-medium leading-[18px] text-success">
+              <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 text-[0.6875rem] font-medium leading-[1.125rem] text-success">
                 <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
                 For your PC
               </span>
             )}
             {showLatestBadge && row.isLatest && (
-              <span className={`${tag} text-[11px] font-medium text-foreground`}>Latest</span>
+              <span className={`${tag} text-[0.6875rem] font-medium text-foreground`}>Latest</span>
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{safeText(row.version, 40) ?? '–'}</span>
             <span aria-hidden="true">·</span>
-            <span className={`${tag} font-mono text-[11px]`}>{type}</span>
-            <span className={`${tag} font-mono text-[11px]`} title={bundled ? `Contains ${bundled}` : undefined}>
+            <span className={`${tag} font-mono text-[0.6875rem]`}>{type}</span>
+            <span className={`${tag} font-mono text-[0.6875rem]`} title={bundled ? `Contains ${bundled}` : undefined}>
               {bundled ?? arch}
             </span>
             {isEncrypted(type) && (
-              <span className={`${tag} border-destructive/30 text-[11px] text-destructive`} title="Encrypted package: only the Microsoft Store can install it">
+              <span className={`${tag} border-destructive/30 text-[0.6875rem] text-destructive`} title="Encrypted package: only the Microsoft Store can install it">
                 encrypted
+              </span>
+            )}
+            {row.locales.length > 0 && (
+              <span className={`${tag} text-[0.6875rem]`} title="Languages this file is offered in">
+                {row.locales.join(', ')}
+              </span>
+            )}
+            {scope && (
+              <span className={`${tag} text-[0.6875rem]`} title="Who the installer installs for">
+                {scope}
               </span>
             )}
             {row.size ? (
@@ -134,6 +149,16 @@ export const PackageRow = ({
               </>
             ) : null}
           </div>
+          {fileName && (
+            // Microsoft serves files without their names, so browsers save
+            // them under a random one: this is what to rename it to.
+            <div className="mt-1 flex min-w-0 items-center gap-0.5 text-muted-foreground">
+              <span className="truncate font-mono text-[0.6875rem]" title={`Save as ${fileName}`}>
+                {fileName}
+              </span>
+              <CopyButton value={fileName} label={`Copy the file name of ${displayName} ${arch}`} className="h-6 w-6 shrink-0" />
+            </div>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -178,7 +203,7 @@ export const PackageRow = ({
             value={row.fileName}
             mono
             copy={row.fileName}
-            hint="Browsers save this file under a random name. Rename it to this, or use the download script."
+            hint="Microsoft serves the file without its name, so browsers save it under a random one. Rename it to this, or use the download script, which does it for you."
           />
           <Detail label={hashLabel} value={row.digestHex ?? row.digest} mono copy={row.digestHex ?? row.digest} />
           {verify && (

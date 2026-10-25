@@ -14,13 +14,13 @@ export const InstallOptions = ({ productId, className = '' }: { productId: strin
   return (
     <section aria-labelledby="install-heading" className={`rounded-lg border border-border bg-card p-5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="install-heading" className="text-[15px] font-medium text-foreground">
+        <h2 id="install-heading" className="text-[0.9375rem] font-medium text-foreground">
           Install with winget
         </h2>
         {onWindows() && (
           <a
             href={`ms-windows-store://pdp/?ProductId=${encodeURIComponent(productId.toUpperCase())}`}
-            className="flex items-center gap-1 text-[13px] font-medium text-primary hover:underline"
+            className="flex items-center gap-1 text-[0.8125rem] font-medium text-primary hover:underline"
           >
             Open in Store app
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -28,15 +28,15 @@ export const InstallOptions = ({ productId, className = '' }: { productId: strin
         )}
       </div>
       <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-muted/50 py-1.5 pl-3.5 pr-1.5">
-        <span className="select-none font-mono text-[13px] text-muted-foreground" aria-hidden="true">
+        <span className="select-none font-mono text-[0.8125rem] text-muted-foreground" aria-hidden="true">
           &gt;
         </span>
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[13px] text-foreground" data-testid="winget-command">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[0.8125rem] text-foreground" data-testid="winget-command">
           {command}
         </code>
         <CopyButton value={command} label="Copy winget command" />
       </div>
-      <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground">
         Paste into Terminal or PowerShell on Windows 10 or 11. winget installs the app from the Microsoft Store and keeps it
         updated.
       </p>

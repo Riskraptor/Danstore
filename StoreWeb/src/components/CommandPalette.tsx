@@ -14,7 +14,7 @@ import {
   Sun,
   ArrowRight,
 } from 'lucide-react';
-import { setCommandPaletteCallback, SHORTCUT_DESCRIPTIONS } from '@/hooks/useKeyboardShortcuts';
+import { SHORTCUT_DESCRIPTIONS } from '@/hooks/useKeyboardShortcuts';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useDonation } from '@/contexts/DonationContext';
 import { findProductId } from '@/lib/storeIds';
@@ -31,7 +31,7 @@ const groupClass =
   'mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground';
 
 const Kbd = ({ children }: { children: React.ReactNode }) => (
-  <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[11px] text-muted-foreground">{children}</kbd>
+  <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[0.6875rem] text-muted-foreground">{children}</kbd>
 );
 
 /**
@@ -45,11 +45,6 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
   const { openDonation } = useDonation();
   const [search, setSearch] = useState('');
   const [showShortcuts, setShowShortcuts] = useState(false);
-
-  useEffect(() => {
-    setCommandPaletteCallback(() => onOpenChange(true));
-    return () => setCommandPaletteCallback(() => {});
-  }, [onOpenChange]);
 
   useEffect(() => {
     if (!open) {
@@ -105,7 +100,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
           <div className="flex items-center border-b border-border px-3">
             <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <Command.Input
-              placeholder="Type a command, or paste a Store link…"
+              placeholder="Search for an app, paste a Store link, or type a command…"
               value={search}
               onValueChange={setSearch}
               className="flex h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -113,7 +108,11 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
           </div>
 
           <Command.List className="max-h-[min(60vh,22rem)] overflow-y-auto p-2">
-            <Command.Empty className="py-6 text-center text-sm text-muted-foreground">No matching commands.</Command.Empty>
+            {/* Longer text always offers a Store search (below), so "no
+                matches" would be wrong there. */}
+            {!productId && text.length <= 1 && (
+              <Command.Empty className="py-6 text-center text-sm text-muted-foreground">No matching commands.</Command.Empty>
+            )}
 
             {productId && (
               <Command.Group heading={`App ${productId}`} className={groupClass} forceMount>
@@ -146,13 +145,11 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
               </Command.Item>
               <Command.Item value="packages download" onSelect={() => run(() => navigate('/packages'))} className={itemClass}>
                 <Package className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1">Packages</span>
-                <Kbd>Ctrl P</Kbd>
+                Packages
               </Command.Item>
               <Command.Item value="app details query" onSelect={() => run(() => navigate('/query'))} className={itemClass}>
                 <FileQuestion className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1">App details</span>
-                <Kbd>Ctrl Q</Kbd>
+                App details
               </Command.Item>
               <Command.Item value="convert identifiers" onSelect={() => run(() => navigate('/convert'))} className={itemClass}>
                 <ArrowLeftRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />

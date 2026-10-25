@@ -1,7 +1,11 @@
 import { Link } from 'react-router-dom';
 import { useDonation } from '@/contexts/DonationContext';
 import { SITE } from '@/lib/site';
+import { GUIDES } from '@/content/guides';
 import { LogoMark } from './Logo';
+
+// The guides most visitors need; the rest are a click away.
+const FOOTER_GUIDES = ['what-is-msix', 'install-msix-powershell', 'fix-app-package-install-errors', 'find-microsoft-store-product-id', 'x64-vs-arm64'];
 
 const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
   {
@@ -16,10 +20,8 @@ const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
   {
     title: 'Guides',
     links: [
-      { label: 'What is an MSIX file?', to: '/guides/what-is-msix' },
-      { label: 'APPX vs MSIX', to: '/guides/appx-vs-msix' },
-      { label: 'Find a Product ID', to: '/guides/find-microsoft-store-product-id' },
-      { label: 'All guides', to: '/guides' },
+      ...GUIDES.filter((g) => FOOTER_GUIDES.includes(g.slug)).map((g) => ({ label: g.shortTitle, to: `/guides/${g.slug}` })),
+      { label: `All ${GUIDES.length} guides`, to: '/guides' },
     ],
   },
   {
@@ -85,7 +87,7 @@ const Footer = () => {
         </div>
 
         <div className="mt-10 border-t border-border pt-6">
-          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
             {LEGAL.map((link) => (
               <li key={link.to}>
                 <Link to={link.to} className={linkClass}>

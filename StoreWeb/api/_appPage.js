@@ -13,6 +13,7 @@ import {
   appPath,
   appTitle,
   clip,
+  descriptionText,
   httpsUrl,
   storePageUrl,
   versionOf,
@@ -53,7 +54,7 @@ const formatDate = (value) => {
   if (typeof value !== 'string') return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime()) || date.getUTCFullYear() < 1990) return null;
-  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return date.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 };
 
 const formatBytes = (bytes) => {
@@ -130,7 +131,7 @@ export const renderAppBody = (product, popular = []) => {
   const name = clip(product.title, 160) || id;
   const developer = clip(product.developer, 100);
   const publisher = clip(product.publisher, 100);
-  const description = clip(product.description || product.shortDescription, 4000);
+  const description = descriptionText(product.description || product.shortDescription, 4000);
   const icon = sized(product.logoImage || product.posterImage, 192);
   const screenshots = (Array.isArray(product.images) ? product.images : [])
     .filter((image) => String(image?.purpose ?? '').toLowerCase() === 'screenshot')

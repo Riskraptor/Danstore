@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
+import { PAGE_UPDATED, formatMonth } from '@/content/pageDates';
 import { SEO, breadcrumbLd } from '@/components/SEO';
 import { SITE } from '@/lib/site';
 
-const UPDATED = 'August 2026';
+const UPDATED = formatMonth(PAGE_UPDATED['/terms']);
 
 const Terms = () => (
   <PageLayout breadcrumbs={[{ name: 'Terms of Use', path: '/terms' }]}>

@@ -73,7 +73,7 @@ export const InstallPrompt = () => {
                     <LogoMark size={36} />
                     <div className="min-w-0 flex-1">
                         <h2 id="install-title" className="text-sm font-semibold">Install DanStore</h2>
-                        <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
+                        <p className="mt-0.5 text-[0.8125rem] leading-snug text-muted-foreground">
                             Open it from your Start menu or home screen, in its own window.
                         </p>
                     </div>

@@ -4,12 +4,16 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
+import { AdvancedFields } from './AdvancedFields';
 import { PackageResults } from './packages/PackageResults';
 import { ToolExamples } from './ToolExamples';
 import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { SkeletonPackageTable } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
 import { RateLimitTimer } from './RateLimitTimer';
+import { NotFoundHelp } from './NotFoundHelp';
+import { SEO } from './SEO';
+import { safeText } from '@/lib/safeUrl';
 import { usePackages } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
 import { detectIdType } from '@/lib/storeIds';
@@ -122,26 +126,32 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           )}
         </div>
 
-        <FieldSelect
-          id="packages-type"
-          label="Identifier type"
-          value={selectedType}
-          options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
-          onChange={(v) => {
-            setSelectedType(v);
-            setDetected(null);
-          }}
-          icon={LinkIcon}
-        />
+        <AdvancedFields
+          id="packages-advanced"
+          forceOpen={selectedEnv !== 'Production' || !['ProductId', 'url', 'PackageFamilyName'].includes(selectedType)}
+          summary={`${ID_TYPES.find((t) => t.id === selectedType)?.label ?? selectedType} · ${selectedEnv}`}
+        >
+          <FieldSelect
+            id="packages-type"
+            label="Identifier type"
+            value={selectedType}
+            options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
+            onChange={(v) => {
+              setSelectedType(v);
+              setDetected(null);
+            }}
+            icon={LinkIcon}
+          />
 
-        <FieldSelect
-          id="packages-env"
-          label="Environment"
-          value={selectedEnv}
-          options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
-          onChange={setSelectedEnv}
-          icon={Server}
-        />
+          <FieldSelect
+            id="packages-env"
+            label="Environment"
+            value={selectedEnv}
+            options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
+            onChange={setSelectedEnv}
+            icon={Server}
+          />
+        </AdvancedFields>
 
         <Button type="submit" size="lg" className="w-full no-tap-zoom" disabled={isFetching || !inputId.trim()}>
           {isFetching ? (
@@ -169,7 +179,7 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
 
         {loading && (
           <div className="space-y-3" aria-busy="true">
-            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               Asking Windows Update for this app’s files…
             </p>
@@ -187,6 +197,8 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
                 <span className="mt-2 block text-xs text-muted-foreground">
                   <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
                 </span>
+              ) : apiErr.status === 404 && !errorBody?.downloadProhibited ? (
+                <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
               ) : (
                 apiErr.message || 'Failed to fetch packages. Check your input and try again.'
               )
@@ -196,7 +208,17 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
           />
         )}
 
-        {data && <PackageResults data={data} refreshing={isFetching} onRefresh={() => refetch()} />}
+        {data && (
+          <>
+            {/* Each app's package page has its own title (shared links and tabs). */}
+            <SEO
+              title={`${safeText(data.name, 80) ?? data.productId} packages (${data.productId})`}
+              description={`Download the package files Microsoft publishes for ${safeText(data.name, 80) ?? data.productId}: the app and each dependency, with SHA-256 checksums, straight from Microsoft’s servers.`}
+              path={`/packages/${encodeURIComponent(data.productId)}`}
+            />
+            <PackageResults data={data} refreshing={isFetching} onRefresh={() => refetch()} />
+          </>
+        )}
       </div>
     </div>
   );

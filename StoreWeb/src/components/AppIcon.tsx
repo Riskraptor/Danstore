@@ -22,7 +22,9 @@ export const AppIcon = ({ src, size, className }: AppIconProps) => {
     <div
       className={cn(
         'flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
-        loading ? 'shimmer' : 'bg-muted/60',
+        // In dark mode every icon sits on the same soft light tile, so logos
+        // drawn on white (ChatGPT, many others) don't glow as bright squares.
+        loading ? 'shimmer' : showImage ? 'bg-muted/60 dark:bg-[hsl(220_12%_88%)]' : 'bg-muted/60',
         className,
       )}
       style={{ width: size, height: size }}
@@ -38,7 +40,7 @@ export const AppIcon = ({ src, size, className }: AppIconProps) => {
           height={size}
           loading="lazy"
           decoding="async"
-          className="h-full w-full object-contain p-[8%]"
+          className="h-full w-full object-contain p-[8%] dark:brightness-95"
         />
       ) : (
         <Package className="h-1/2 w-1/2 text-muted-foreground/40" aria-hidden="true" />

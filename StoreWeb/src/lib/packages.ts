@@ -11,7 +11,24 @@ export interface PackageRow extends Package {
   role: 'app' | 'dependency';
   /** Newest version among packages with the same name, architecture and form. */
   isLatest: boolean;
+  /**
+   * Languages this file is listed for, e.g. ["en-US", "en-GB"]. Publishers
+   * often list the very same installer once per language; those rows are
+   * merged into one.
+   */
+  locales: string[];
 }
+
+/** "en-us" → "en-US", "zh-hans-cn" → "zh-Hans-CN": how language tags are usually written. */
+export const formatLocale = (tag: string): string =>
+  tag
+    .split('-')
+    .map((part, i) =>
+      i === 0 ? part.toLowerCase() : part.length === 4 ? part[0].toUpperCase() + part.slice(1).toLowerCase() : part.toUpperCase(),
+    )
+    .join('-');
+
+const digestOf = (p: Package) => (p.digestHex || p.digest || '').toLowerCase();
 
 /**
  * Compares dotted version strings numerically ("10.0.2" > "9.9.9"). Missing
@@ -44,13 +61,34 @@ export const annotatePackages = (response: Pick<PackagesResponse, 'packages' | '
     if (current === undefined || compareVersions(p.version, current) > 0) newest.set(key, p.version ?? '');
   }
   const main = response.mainPackageName?.toLowerCase();
-  return response.packages.map((p, index) => ({
-    ...p,
-    key: String(index),
-    // Win32 listings only contain the app's own installers.
-    role: response.source === 'storefront' || (main ? p.name.toLowerCase() === main : !p.isFramework) ? 'app' : 'dependency',
-    isLatest: compareVersions(p.version, newest.get(groupKey(p))) === 0,
-  }));
+
+  // The same file (same package, version and checksum) listed again for
+  // another language becomes one row naming every language.
+  const rows: PackageRow[] = [];
+  const byFile = new Map<string, PackageRow>();
+  response.packages.forEach((p, index) => {
+    const digest = digestOf(p);
+    const fileKey = digest
+      ? [digest, p.name.toLowerCase(), p.version ?? '', (p.architecture || 'neutral').toLowerCase(), p.type.toLowerCase()].join('|')
+      : null;
+    const locale = p.locale ? formatLocale(p.locale) : null;
+    const same = fileKey ? byFile.get(fileKey) : undefined;
+    if (same) {
+      if (locale && !same.locales.includes(locale)) same.locales.push(locale);
+      return;
+    }
+    const row: PackageRow = {
+      ...p,
+      key: String(index),
+      // Win32 listings only contain the app's own installers.
+      role: response.source === 'storefront' || (main ? p.name.toLowerCase() === main : !p.isFramework) ? 'app' : 'dependency',
+      isLatest: compareVersions(p.version, newest.get(groupKey(p))) === 0,
+      locales: locale ? [locale] : [],
+    };
+    if (fileKey) byFile.set(fileKey, row);
+    rows.push(row);
+  });
+  return rows;
 };
 
 /** Architectures each device can run natively or through emulation, best first. */

@@ -203,11 +203,13 @@ test.describe('Support popup', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('contentinfo')).toBeVisible();
 
+    // The old address leads to the same page.
     await page.goto('/donation');
+    await expect(page).toHaveURL(/\/donate$/);
     await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
   });
 
-  test('explains itself gently when the backend is unavailable', async ({ page }) => {
+  test('still offers Ko-fi when the backend is unavailable', async ({ page }) => {
     await page.route('**/api/donate', (route) =>
       route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"Bad Gateway"}' })
     );
@@ -216,7 +218,8 @@ test.describe('Support popup', () => {
     );
     await page.goto('/donate');
 
-    await expect(page.getByText(/taking a short break/i)).toBeVisible({ timeout: 30_000 });
+    // The Ko-fi page is public, so checkout never waits on the backend.
+    await expect(page.getByTestId('kofi-checkout-link')).toHaveAttribute('href', 'https://ko-fi.com/dkavangi');
     await expect(page.getByText(/server|502|gateway|misconfigured/i)).toHaveCount(0);
   });
 

@@ -4,9 +4,11 @@ import { ChevronDown, ChevronUp, ExternalLink, Loader2, Link as LinkIcon, Server
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
+import { AdvancedFields } from './AdvancedFields';
 import { AppIcon } from './AppIcon';
 import { CopyButton } from './CopyButton';
 import { RateLimitTimer } from './RateLimitTimer';
+import { NotFoundHelp } from './NotFoundHelp';
 import { SkeletonProductDetail } from './ui/SkeletonSearchResults';
 import { EmptyState } from './ui/EmptyStates';
 import { SEO } from './SEO';
@@ -23,7 +25,7 @@ import { absoluteUrl } from '@/lib/site';
 import { appDescription, appImage, appJsonLd, appPath, appTitle, storePageUrl, versionOf } from '@/lib/appSeo';
 import { detectIdType, formatIdType } from '@/lib/storeIds';
 import { describeWindowsVersion, formatBytes } from '@/lib/packages';
-import { safeImageUrl, safeLinkUrl, safeText } from '@/lib/safeUrl';
+import { safeImageUrl, safeLinkUrl, safeMultilineText, safeText } from '@/lib/safeUrl';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type Environment, type IdType, type Product } from '@/services/api';
 import { POPULAR_APPS } from '@/lib/discover';
 
@@ -97,7 +99,7 @@ const IdRow = ({ label, value }: { label: string; value?: string | null }) => {
     <div className="flex items-center justify-between gap-2 bg-card px-4 py-3">
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="mt-0.5 break-all font-mono text-[13px] text-foreground">{text}</p>
+        <p className="mt-0.5 break-all font-mono text-[0.8125rem] text-foreground">{text}</p>
       </div>
       <CopyButton value={text} label={`Copy ${label}`} />
     </div>
@@ -108,7 +110,7 @@ const IdRow = ({ label, value }: { label: string; value?: string | null }) => {
 const Panel = ({ title, children, action, id }: { title: string; children: React.ReactNode; action?: React.ReactNode; id?: string }) => (
   <section aria-labelledby={id} className="rounded-lg border border-border bg-card">
     <div className="flex items-center justify-between gap-3 px-5 pt-4">
-      <h2 id={id} className="text-[15px] font-medium text-foreground">
+      <h2 id={id} className="text-[0.9375rem] font-medium text-foreground">
         {title}
       </h2>
       {action}
@@ -119,17 +121,17 @@ const Panel = ({ title, children, action, id }: { title: string; children: React
 
 const Description = ({ text }: { text?: string | null }) => {
   const [expanded, setExpanded] = useState(false);
-  const clean = safeText(text, 6000);
+  const clean = safeMultilineText(text, 6000);
   if (!clean) return null;
   const long = clean.length > 280;
   return (
     <div>
-      <p className={`whitespace-pre-line text-[15px] leading-relaxed text-muted-foreground ${!expanded && long ? 'line-clamp-4' : ''}`}>{clean}</p>
+      <p className={`whitespace-pre-line text-[0.9375rem] leading-relaxed text-muted-foreground ${!expanded && long ? 'line-clamp-4' : ''}`}>{clean}</p>
       {long && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-2 flex items-center gap-1 text-[13px] font-medium text-primary hover:underline"
+          className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium text-primary hover:underline"
           aria-expanded={expanded}
         >
           {expanded ? (
@@ -174,7 +176,7 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
                 <p className="truncate text-sm">{safeText(addon.title, 120) ?? addon.productId}</p>
                 <p className="font-mono text-xs text-muted-foreground">{addon.productId}</p>
               </div>
-              <Link to={appPath(addon.productId)} className="shrink-0 text-[13px] text-primary hover:underline">
+              <Link to={appPath(addon.productId)} className="shrink-0 text-[0.8125rem] text-primary hover:underline">
                 Details
               </Link>
             </li>
@@ -269,14 +271,14 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
               className={`rounded-2xl border border-border bg-card ${hero ? '-mt-14 sm:-mt-16' : ''}`}
             />
             <div className="min-w-0 flex-1">
-              <Heading className="text-2xl tracking-[-0.02em] text-foreground sm:text-[28px]">{title}</Heading>
+              <Heading className="text-2xl tracking-[-0.02em] text-foreground sm:text-[1.75rem]">{title}</Heading>
               {(developer || publisher) && (
                 <p className="mt-1 text-sm text-muted-foreground">
                   {developer ?? publisher}
                   {developer && publisher && publisher !== developer && <> · Published by {publisher}</>}
                 </p>
               )}
-              <p className="mt-3 text-[13px] leading-6 text-muted-foreground">
+              <p className="mt-3 text-[0.8125rem] leading-6 text-muted-foreground">
                 {rating !== null && (
                   <span className="whitespace-nowrap">
                     <Star className="-mt-0.5 mr-1 inline h-3.5 w-3.5 fill-warning text-warning" aria-hidden="true" />
@@ -346,7 +348,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
         </dl>
         {capabilities.length > 0 && (
           <div className="mt-5">
-            <h3 className="text-[13px] font-medium text-foreground">Permissions it declares</h3>
+            <h3 className="text-[0.8125rem] font-medium text-foreground">Permissions it declares</h3>
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {capabilities.map((c) => (
                 <li key={c} className="rounded border border-border px-2 py-0.5 text-xs text-muted-foreground" title={c}>
@@ -357,7 +359,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
           </div>
         )}
         {(website || support || privacy) && (
-          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem]">
             {website && (
               <a href={website} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
                 Publisher website
@@ -495,25 +497,31 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
           )}
         </div>
 
-        <FieldSelect
-          id="query-type"
-          label="Identifier type"
-          value={selectedType}
-          options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
-          onChange={(v) => {
-            setSelectedType(v);
-            setDetected(null);
-          }}
-          icon={LinkIcon}
-        />
-        <FieldSelect
-          id="query-env"
-          label="Environment"
-          value={selectedEnv}
-          options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
-          onChange={setSelectedEnv}
-          icon={Server}
-        />
+        <AdvancedFields
+          id="query-advanced"
+          forceOpen={selectedEnv !== 'Production' || !['ProductId', 'url', 'PackageFamilyName'].includes(selectedType)}
+          summary={`${ID_TYPES.find((t) => t.id === selectedType)?.label ?? selectedType} · ${selectedEnv}`}
+        >
+          <FieldSelect
+            id="query-type"
+            label="Identifier type"
+            value={selectedType}
+            options={ID_TYPES.map((t) => ({ id: t.id, label: t.label }))}
+            onChange={(v) => {
+              setSelectedType(v);
+              setDetected(null);
+            }}
+            icon={LinkIcon}
+          />
+          <FieldSelect
+            id="query-env"
+            label="Environment"
+            value={selectedEnv}
+            options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
+            onChange={setSelectedEnv}
+            icon={Server}
+          />
+        </AdvancedFields>
 
         <Button type="submit" size="lg" className="w-full no-tap-zoom" disabled={isFetching || !inputId.trim()}>
           {isFetching ? (
@@ -548,7 +556,7 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
                   <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
                 </span>
               ) : apiErr.status === 404 ? (
-                `Nothing was found for “${urlId}” as a ${ID_TYPES.find((t) => t.id === requestType)?.label ?? 'identifier'} in ${requestEnv}.`
+                <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
               ) : (
                 apiErr.message || 'Failed to look up this app.'
               )

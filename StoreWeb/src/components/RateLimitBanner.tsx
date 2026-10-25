@@ -50,7 +50,7 @@ export const RateLimitBanner = () => {
     >
       <div className="flex items-center gap-3 px-4 py-2.5">
         <Timer className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-[13px] text-foreground">
+        <p className="min-w-0 flex-1 text-[0.8125rem] text-foreground">
           <span className="font-medium">Request limit reached.</span>{' '}
           <span className="text-muted-foreground">
             Lookups resume in{' '}
@@ -61,7 +61,7 @@ export const RateLimitBanner = () => {
         </p>
         <Link
           to="/donate"
-          className="shrink-0 rounded text-[13px] font-medium text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="shrink-0 rounded text-[0.8125rem] font-medium text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Why?
         </Link>

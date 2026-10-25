@@ -228,11 +228,12 @@
     min-width: 44px;
   }
 
-  /* 16px inputs stop iOS zooming in on focus. */
+  /* At least 16px stops iOS zooming in on focus; larger when the visitor
+     has asked their browser for bigger text. */
   input,
   select,
   textarea {
-    font-size: 16px;
+    font-size: max(16px, 1rem);
   }
 
   html, body {

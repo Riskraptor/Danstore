@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Clock, FileCode2, Link2, RefreshCw, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Clock, FileCode2, Info, Link2, RefreshCw, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
@@ -14,10 +14,12 @@ import {
   annotatePackages,
   buildLinkList,
   buildPowerShellScript,
+  compareVersions,
   downloadText,
   formatBytes,
   recommendedKeys,
   safeFileName,
+  shortPackageName,
   type ClientArch,
   type PackageRow as Row,
 } from '@/lib/packages';
@@ -56,6 +58,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<string | null>(null);
   const [installAfter, setInstallAfter] = useState(false);
+  const [allArchs, setAllArchs] = useState(false);
 
   const rows = useMemo(() => annotatePackages(data), [data]);
   const recommended = useMemo(() => recommendedKeys(rows, targetArch), [rows, targetArch]);
@@ -77,6 +80,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
   const expired = remaining !== null && remaining <= 0;
 
   const isWin32 = data.source === 'storefront';
+  const hasHttpLinks = rows.some((r) => r.url?.startsWith('http:'));
   const hiddenOld = rows.filter((r) => !r.isLatest).length;
   const needle = filter.trim().toLowerCase();
   const visible = rows.filter(
@@ -89,7 +93,25 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
         r.type.toLowerCase().includes(needle))
   );
   const apps = visible.filter((r) => r.role === 'app');
-  const deps = visible.filter((r) => r.role === 'dependency');
+  // Dependencies must match the processor, so by default only this PC's
+  // builds are listed (recommended ones always are).
+  const forThisPc = (r: Row) => {
+    const arch = (r.architecture || 'neutral').toLowerCase();
+    return !targetArch || arch === 'neutral' || arch === targetArch || recommended.has(r.key);
+  };
+  const allDeps = visible.filter((r) => r.role === 'dependency');
+  const otherArchDeps = allDeps.filter((r) => !forThisPc(r)).length;
+  // Grouped by package (with a heading when a package has several files),
+  // the pick for this PC first, then newest first.
+  const deps = allDeps
+    .filter((r) => allArchs || forThisPc(r))
+    .sort(
+      (a, b) =>
+        shortPackageName(a.name).localeCompare(shortPackageName(b.name)) ||
+        Number(recommended.has(b.key)) - Number(recommended.has(a.key)) ||
+        compareVersions(b.version, a.version) ||
+        (a.architecture ?? '').localeCompare(b.architecture ?? ''),
+    );
 
   const selectedRows = rows.filter((r) => selected.has(r.key));
   const selectedSize = selectedRows.reduce((sum, r) => sum + (r.size || 0), 0);
@@ -110,7 +132,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
     downloadText(`${safeFileName(productName).replace(/\s+/g, '-')}-download.ps1`, script, 'text/plain', true);
   };
 
-  const renderGroup = (title: string, description: string, list: Row[]) =>
+  const renderGroup = (title: string, description: string, list: Row[], { byName = false, footer }: { byName?: boolean; footer?: ReactNode } = {}) =>
     list.length > 0 && (
       <section aria-label={title} className="overflow-hidden rounded-lg border border-border bg-card">
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -139,20 +161,27 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
           </label>
         </header>
         <ul className="divide-y divide-border">
-          {list.map((row) => (
-            <PackageRow
-              key={row.key}
-              row={row}
-              selected={selected.has(row.key)}
-              recommended={recommended.has(row.key)}
-              expanded={expanded === row.key}
-              expired={expired}
-              showLatestBadge={!latestOnly}
-              onToggleSelected={() => toggle(row.key)}
-              onToggleExpanded={() => setExpanded((cur) => (cur === row.key ? null : row.key))}
-            />
+          {list.map((row, i) => (
+            <Fragment key={row.key}>
+              {byName && (i === 0 || list[i - 1].name !== row.name) && list.filter((r) => r.name === row.name).length > 1 && (
+                <li className="bg-muted/50 px-4 py-1.5 text-xs font-medium text-muted-foreground">
+                  <span className="font-mono">{shortPackageName(safeText(row.name, 120) ?? '')}</span>
+                </li>
+              )}
+              <PackageRow
+                row={row}
+                selected={selected.has(row.key)}
+                recommended={recommended.has(row.key)}
+                expanded={expanded === row.key}
+                expired={expired}
+                showLatestBadge={!latestOnly}
+                onToggleSelected={() => toggle(row.key)}
+                onToggleExpanded={() => setExpanded((cur) => (cur === row.key ? null : row.key))}
+              />
+            </Fragment>
           ))}
         </ul>
+        {footer}
       </section>
     );
 
@@ -181,7 +210,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
                 </span>
               )}
               <span>
-                {isWin32 ? 'Win32 installer' : 'MSIX / APPX'} · {data.totalPackages} {data.totalPackages === 1 ? 'file' : 'files'}
+                {isWin32 ? 'Win32 installer' : 'MSIX / APPX'} · {rows.length} {rows.length === 1 ? 'file' : 'files'}
               </span>
             </div>
           </div>
@@ -220,7 +249,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
                     : `Nothing here runs on ${targetArch}`
                   : 'Which PC is this for?'}
               </p>
-              <p className="mt-0.5 text-[13px] text-muted-foreground">
+              <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
                 {targetArch
                   ? isWin32
                     ? 'The installer built for this processor.'
@@ -270,13 +299,25 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
           aria-label="Filter packages"
         />
         {hiddenOld > 0 && (
-          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-muted-foreground">
             <Switch checked={latestOnly} onCheckedChange={setLatestOnly} aria-label="Latest versions only" />
             Latest versions only
             {latestOnly && <span className="text-xs">({hiddenOld} older hidden)</span>}
           </label>
         )}
       </div>
+
+      {hasHttpLinks && (
+        <p className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3.5 py-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Microsoft serves these files over plain HTTP and without their names. Your browser may call a download insecure (choose{' '}
+            <strong className="font-medium text-foreground">Keep</strong>) and save it under a random name: rename it to the name shown
+            under the file. Each file’s SHA-256, in its details, proves it is the one Microsoft published.{' '}
+            <strong className="font-medium text-foreground">The download script</strong> does all of this for you.
+          </span>
+        </p>
+      )}
 
       {visible.length === 0 ? (
         <p className="rounded-lg border border-border px-4 py-10 text-center text-sm text-muted-foreground">
@@ -289,7 +330,18 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
             isWin32 ? 'The publisher’s installer, mirrored on Microsoft’s servers.' : 'The app itself. A bundle contains every architecture listed.',
             apps
           )}
-          {renderGroup('Dependencies', 'Frameworks the app needs. Install these first, matching your processor.', deps)}
+          {renderGroup('Dependencies', 'Frameworks the app needs. Install these first, matching your processor.', deps, {
+            byName: true,
+            footer:
+              targetArch && otherArchDeps > 0 ? (
+                <div className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+                  {allArchs ? 'Showing builds for every processor. ' : `Showing the ${targetArch} builds. `}
+                  <button type="button" onClick={() => setAllArchs((v) => !v)} className="font-medium text-primary hover:underline">
+                    {allArchs ? `Only ${targetArch}` : `Show all processors (${otherArchDeps} more)`}
+                  </button>
+                </div>
+              ) : undefined,
+          })}
         </div>
       )}
 
@@ -304,7 +356,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
             </span>
             <span className="text-muted-foreground">· {formatBytes(selectedSize)}</span>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-muted-foreground">
             <Checkbox checked={installAfter} onCheckedChange={(c) => setInstallAfter(c === true)} />
             Install after download
           </label>

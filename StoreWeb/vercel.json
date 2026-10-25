@@ -5,11 +5,19 @@
       "maxDuration": 60
     }
   },
+  "redirects": [
+    { "source": "/donation", "destination": "/donate", "permanent": true },
+    { "source": "/dmca", "destination": "/copyright", "permanent": true }
+  ],
   "rewrites": [
     { "source": "/share/:id", "destination": "/api/share/:id" },
     { "source": "/product/:id", "destination": "/api/app/:id" },
     { "source": "/sitemap-apps.xml", "destination": "/api/sitemap-apps" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/:page(packages|query|convert|donate|about|contact|privacy|terms|disclaimer|copyright|affiliate-disclosure|guides)", "destination": "/:page.html" },
+    { "source": "/guides/:slug(what-is-msix|install-msix-powershell|fix-app-package-install-errors|install-store-apps-without-store|appx-vs-msix|find-microsoft-store-product-id|x64-vs-arm64)", "destination": "/guides/:slug.html" },
+    { "source": "/packages/:id", "destination": "/packages.html" },
+    { "source": "/:section(user|users)/:id", "destination": "/index.html" },
+    { "source": "/share", "destination": "/index.html" }
   ],
   "headers": [
     {
@@ -22,7 +30,7 @@
         { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; connect-src 'self' https:; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests"
+          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: https:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https:; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests"
         }
       ]
     },

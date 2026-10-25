@@ -25,7 +25,7 @@ const productPath = (id: string) => appPath(id);
 const packagesPath = (id: string) => `/packages/${encodeURIComponent(id)}?type=ProductId`;
 
 const Badge = ({ children, title }: { children: React.ReactNode; title?: string }) => (
-  <span className="rounded border border-border px-1.5 py-px text-[11px] leading-4 text-muted-foreground" title={title}>
+  <span className="rounded border border-border px-1.5 py-px text-[0.6875rem] leading-4 text-muted-foreground" title={title}>
     {children}
   </span>
 );
@@ -46,14 +46,14 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
       <AppIcon src={product.thumbnail} size={60} className="rounded-lg" />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <h3 className="line-clamp-2 text-[15px] font-medium leading-snug" title={title}>
+        <h3 className="line-clamp-2 text-[0.9375rem] font-medium leading-snug" title={title}>
           {/* The whole card opens the details page; the links below sit above this one. */}
           <Link to={productPath(product.productId)} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
             {title}
           </Link>
         </h3>
         {developer && (
-          <p className="mt-0.5 truncate text-[13px] text-muted-foreground" title={developer}>
+          <p className="mt-0.5 truncate text-[0.8125rem] text-muted-foreground" title={developer}>
             {developer}
           </p>
         )}
@@ -70,7 +70,8 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
           {isInstaller && <Badge title="Distributed as the publisher’s installer (exe/msi), not an MSIX package">Installer</Badge>}
         </div>
 
-        <div className="relative z-10 mt-3 flex items-center gap-1 pt-0.5">
+        {/* Pinned to the bottom, so neighbouring cards line up whatever their badges. */}
+        <div className="relative z-10 mt-auto flex items-center gap-1 pt-3.5">
           <Button asChild variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground">
             <Link to={productPath(product.productId)}>Details</Link>
           </Button>
@@ -123,20 +124,47 @@ const TOOLS = [
   },
 ];
 
+const fold = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Whether any result's name or publisher contains a word of the query. The
+ * Store answers even gibberish with its nearest titles; those are labelled
+ * as closest matches rather than presented as results for the query.
+ */
+const hasCloseMatch = (results: SearchResult[], query: string) => {
+  const words = fold(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 2);
+  if (words.length === 0) return true;
+  return results.some((r) => {
+    const text = fold(`${r.title ?? ''} ${r.publisher ?? ''} ${r.developer ?? ''}`);
+    return words.some((w) => text.includes(w));
+  });
+};
+
 const SearchTab = () => {
-  const { session, updateTab } = useSession();
+  const { updateTab } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlQuery = searchParams.get('q') ?? '';
   const urlEnv = searchParams.get('environment');
   const urlFamily = searchParams.get('packageFamily');
 
-  const [query, setQuery] = useState(urlQuery || session.search.query);
-  const [selectedEnv, setSelectedEnv] = useState<Environment>(
-    isEnvironment(urlEnv) ? urlEnv : isEnvironment(session.search.selectedEnv) ? session.search.selectedEnv : 'Production'
-  );
-  const [selectedFamily, setSelectedFamily] = useState<PackageFamily>(
-    isFamily(urlFamily) ? urlFamily : isFamily(session.search.selectedPackageFamily) ? session.search.selectedPackageFamily : 'Desktop'
-  );
+  // The address is the search: "/" is always the home page (the logo and
+  // the Search link lead there), and a shared or bookmarked link reopens
+  // its own search, never the last one typed in this tab.
+  const urlEnvironment: Environment = isEnvironment(urlEnv) ? urlEnv : 'Production';
+  const urlPackageFamily: PackageFamily = isFamily(urlFamily) ? urlFamily : 'Desktop';
+  const [query, setQuery] = useState(urlQuery);
+  const [selectedEnv, setSelectedEnv] = useState<Environment>(urlEnvironment);
+  const [selectedFamily, setSelectedFamily] = useState<PackageFamily>(urlPackageFamily);
+
+  // Follow the address when it changes from outside the search box: the
+  // logo, back and forward, or the command palette.
+  useEffect(() => {
+    setQuery((current) => (current.trim() === urlQuery ? current : urlQuery));
+    setSelectedEnv(urlEnvironment);
+    setSelectedFamily(urlPackageFamily);
+  }, [urlQuery, urlEnvironment, urlPackageFamily]);
   const [showFilters, setShowFilters] = useState(selectedEnv !== 'Production' || selectedFamily !== 'Desktop');
   const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -161,13 +189,24 @@ const SearchTab = () => {
     updateTab('search', { query, selectedEnv, selectedPackageFamily: selectedFamily });
   }, [query, selectedEnv, selectedFamily, updateTab]);
 
-  useEffect(() => {
-    const next = new URLSearchParams();
-    if (query.trim()) next.set('q', query.trim());
-    if (selectedEnv !== 'Production') next.set('environment', selectedEnv);
-    if (selectedFamily !== 'Desktop') next.set('packageFamily', selectedFamily);
-    setSearchParams(next, { replace: true });
-  }, [query, selectedEnv, selectedFamily, setSearchParams]);
+  // What the visitor types or picks goes into the address straight away
+  // (replacing the entry, so typing doesn't fill the history). Only these
+  // handlers write it: an effect would also fire when the address changed
+  // from outside, and put the old search back.
+  const update = (next: { query?: string; env?: Environment; family?: PackageFamily }) => {
+    const q = next.query ?? query;
+    const env = next.env ?? selectedEnv;
+    const family = next.family ?? selectedFamily;
+    if (next.query !== undefined) setQuery(q);
+    if (next.env) setSelectedEnv(env);
+    if (next.family) setSelectedFamily(family);
+    const params = new URLSearchParams();
+    if (q.trim()) params.set('q', q.trim());
+    if (env !== 'Production') params.set('environment', env);
+    if (family !== 'Desktop') params.set('packageFamily', family);
+    setSearchParams(params, { replace: true });
+  };
+  const setSearchQuery = (value: string) => update({ query: value });
 
   // Remember searches that found something.
   useEffect(() => {
@@ -187,8 +226,8 @@ const SearchTab = () => {
               type="search"
               placeholder="Search apps and games, or paste a Store link…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="h-12 border-0 bg-transparent px-3 text-base shadow-none focus-visible:ring-0 md:text-base"
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-12 border-0 bg-transparent px-3 text-base shadow-none focus-visible:ring-0 md:text-base [&::-webkit-search-cancel-button]:appearance-none"
               aria-label="Search Windows apps"
               enterKeyHint="search"
               autoComplete="off"
@@ -198,7 +237,7 @@ const SearchTab = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setQuery('');
+                  setSearchQuery('');
                   inputRef.current?.focus();
                 }}
                 className="mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -222,8 +261,8 @@ const SearchTab = () => {
         </div>
 
         {!query && (
-          <p className="mt-2.5 text-[13px] text-muted-foreground">
-            You can also paste a link like <span className="font-mono text-[12px] text-foreground">apps.microsoft.com/detail/9N0DX20HK701</span> or a
+          <p className="mt-2.5 text-[0.8125rem] text-muted-foreground">
+            You can also paste a link like <span className="font-mono text-xs text-foreground">apps.microsoft.com/detail/9N0DX20HK701</span> or a
             Product ID.
           </p>
         )}
@@ -235,14 +274,14 @@ const SearchTab = () => {
               label="Environment"
               value={selectedEnv}
               options={ENVIRONMENTS.map((e) => ({ id: e.id, label: e.label, description: e.description }))}
-              onChange={setSelectedEnv}
+              onChange={(env) => update({ env })}
             />
             <FieldSelect
               id="search-family"
               label="Device family"
               value={selectedFamily}
               options={PACKAGE_FAMILIES.map((f) => ({ id: f.id, label: f.label }))}
-              onChange={setSelectedFamily}
+              onChange={(family) => update({ family })}
             />
           </div>
         )}
@@ -275,14 +314,14 @@ const SearchTab = () => {
                 <h2 id="recent-heading" className="text-sm font-semibold text-foreground">
                   Recent searches
                 </h2>
-                <button type="button" onClick={() => setRecent(clearRecentSearches())} className="text-[13px] text-muted-foreground hover:text-foreground">
+                <button type="button" onClick={() => setRecent(clearRecentSearches())} className="text-[0.8125rem] text-muted-foreground hover:text-foreground">
                   Clear
                 </button>
               </div>
               <ul className="flex flex-wrap gap-2">
                 {recent.map((r) => (
-                  <li key={r} className="flex items-center rounded-md border border-border bg-card text-[13px]">
-                    <button type="button" onClick={() => setQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
+                  <li key={r} className="flex items-center rounded-md border border-border bg-card text-[0.8125rem]">
+                    <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
                       {r}
                     </button>
                     <button
@@ -315,7 +354,7 @@ const SearchTab = () => {
                     to={tool.to}
                     className="group flex h-full flex-col rounded-lg border border-border bg-card p-5 transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className="flex items-center justify-between text-[15px] font-medium text-foreground">
+                    <span className="flex items-center justify-between text-[0.9375rem] font-medium text-foreground">
                       {tool.title}
                       <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
                     </span>
@@ -352,8 +391,12 @@ const SearchTab = () => {
 
           {!isLoading && !apiErr && results.length > 0 && (
             <>
-              <p className="mb-4 text-[13px] text-muted-foreground" aria-live="polite">
-                {results.length} {results.length === 1 ? 'result' : 'results'} for “{searchable}”
+              <p className="mb-4 text-[0.8125rem] text-muted-foreground" aria-live="polite">
+                {!hasCloseMatch(results, searchable)
+                  ? `Nothing matches “${searchable}”. Closest matches:`
+                  : hasNextPage
+                    ? `Showing the first ${results.length} results for “${searchable}”`
+                    : `${results.length} ${results.length === 1 ? 'result' : 'results'} for “${searchable}”`}
               </p>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {results.map((product) => (
@@ -376,7 +419,7 @@ const SearchTab = () => {
               type="search"
               description={`No results found for “${searchable}”. Try another name, or paste the app’s Store link.`}
               actionText="Clear search"
-              onAction={() => setQuery('')}
+              onAction={() => setSearchQuery('')}
             />
           )}
         </div>

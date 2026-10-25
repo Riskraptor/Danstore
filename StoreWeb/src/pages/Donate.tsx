@@ -8,7 +8,7 @@ import { SITE } from '@/lib/site';
  * panel opens as a popup; this page exists for direct links and search.
  */
 const Donate = () => (
-  <PageLayout narrow breadcrumbs={[{ name: 'Support DanStore', path: '/donate' }]}>
+  <PageLayout breadcrumbs={[{ name: 'Support DanStore', path: '/donate' }]}>
     <SEO
       title="Support DanStore"
       description="DanStore is free and run by one developer. If it saves you time, you can support it on Ko-fi."
@@ -16,11 +16,11 @@ const Donate = () => (
       jsonLd={[breadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Support DanStore', path: '/donate' }])]}
     />
 
-    <div className="mx-auto max-w-md">
-      <h1 className="text-center text-[28px] font-semibold tracking-[-0.02em] text-foreground sm:text-[32px]">
+    <div className="max-w-xl">
+      <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[2.125rem]">
         Help keep {SITE.name} running
       </h1>
-      <p className="mx-auto mt-3 max-w-sm text-center text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-4 text-[0.9375rem] leading-7 text-muted-foreground">
         {SITE.name} is free to use and run by one person. If it saved you time, a contribution helps pay for hosting.
       </p>
       <div className="mt-8 overflow-hidden rounded-lg border border-border bg-card shadow-sm">

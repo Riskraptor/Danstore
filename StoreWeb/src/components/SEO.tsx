@@ -31,7 +31,7 @@ const websiteSchema = {
   name: SITE.name,
   url: `${SITE.url}/`,
   description: SITE.description,
-  inLanguage: 'en',
+  inLanguage: 'en-GB',
   potentialAction: {
     '@type': 'SearchAction',
     target: {
@@ -49,7 +49,6 @@ const organizationSchema = {
   url: `${SITE.url}/`,
   logo: `${SITE.url}/pwa-512x512.png`,
   founder: { '@type': 'Person', name: SITE.author },
-  disclaimer: SITE.independence,
 };
 
 export const SEO = ({ title, description, path = '', noindex = false, jsonLd, type = 'website', image: pageImage, includeSiteSchema = false }: SEOProps) => {
@@ -71,7 +70,8 @@ export const SEO = ({ title, description, path = '', noindex = false, jsonLd, ty
       <meta name="author" content={SITE.author} />
       <meta name="application-name" content={SITE.name} />
       <meta name="robots" content={noindex ? 'noindex, follow' : 'index, follow'} />
-      <link rel="canonical" href={canonical} />
+      {/* A page kept out of the index names no canonical: the two together are a mixed signal. */}
+      {!noindex && <link rel="canonical" href={canonical} />}
 
       {/* Open Graph */}
       <meta property="og:site_name" content={SITE.name} />
@@ -80,7 +80,7 @@ export const SEO = ({ title, description, path = '', noindex = false, jsonLd, ty
       <meta property="og:url" content={canonical} />
       <meta property="og:type" content={type} />
       <meta property="og:image" content={image} />
-      <meta property="og:locale" content="en_US" />
+      <meta property="og:locale" content="en_GB" />
 
       {/* Twitter */}
       {/* App icons are square: a large card would crop them. */}
@@ -88,8 +88,6 @@ export const SEO = ({ title, description, path = '', noindex = false, jsonLd, ty
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={desc} />
       <meta name="twitter:image" content={image} />
-
-      <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
 
       {/* Site-wide structured data (truthful; no fabricated ratings/reviews).
           Emitted once from the global instance to avoid duplication. */}

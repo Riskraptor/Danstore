@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Package } from '@/services/api';
 import {
   annotatePackages,
+  formatLocale,
   buildLinkList,
   buildPowerShellScript,
   compareVersions,
@@ -66,6 +67,40 @@ describe('annotatePackages', () => {
       source: 'storefront',
     });
     expect(win32[0].role).toBe('app');
+  });
+
+  it('lists the same installer once, naming each language it is offered in', () => {
+    // VLC: one x64 installer listed for two languages, plus an arm64 one.
+    const hash = '20ad191348684b470ddc4e05204316f3d8e39655f412b3e392a0eef97639daaf';
+    const vlc = annotatePackages({
+      packages: [
+        pkg({ name: 'VLC', type: 'exe', architecture: 'x64', digestHex: hash, locale: 'en-um', scope: 'machine' }),
+        pkg({ name: 'VLC', type: 'exe', architecture: 'x64', digestHex: hash, locale: 'en-gb', scope: 'machine' }),
+        pkg({ name: 'VLC', type: 'exe', architecture: 'arm64', digestHex: 'f1fe', locale: 'en' }),
+      ],
+      mainPackageName: 'VLC',
+      source: 'storefront',
+    });
+    expect(vlc.map((r) => [r.key, r.architecture, r.locales])).toEqual([
+      ['0', 'x64', ['en-UM', 'en-GB']],
+      ['2', 'arm64', ['en']],
+    ]);
+  });
+
+  it('keeps files without a checksum apart', () => {
+    const rowsWithout = annotatePackages({
+      packages: [pkg({ name: 'A', type: 'exe', architecture: 'x64' }), pkg({ name: 'A', type: 'exe', architecture: 'x64' })],
+      source: 'storefront',
+    });
+    expect(rowsWithout).toHaveLength(2);
+  });
+});
+
+describe('formatLocale', () => {
+  it('writes language tags the usual way', () => {
+    expect(formatLocale('en-us')).toBe('en-US');
+    expect(formatLocale('zh-hans-cn')).toBe('zh-Hans-CN');
+    expect(formatLocale('EN')).toBe('en');
   });
 });
 

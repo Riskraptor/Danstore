@@ -27,6 +27,24 @@ export const clip = (value, max) => {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:–-]+$/, '')}…`;
 };
 
+/**
+ * An app's description for display (white-space: pre-line): keeps its
+ * paragraphs whatever the line endings, drops divider lines such as
+ * "-------", and caps the length.
+ */
+export const descriptionText = (value, max) => {
+  if (typeof value !== 'string') return '';
+  const text = value
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => !/^[\s\-_=*~.·•]{3,}$/.test(line))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+};
+
 const nameOf = (product) => clip(product?.title, 120) || String(product?.productId ?? '').toUpperCase();
 
 // Store categories mapped to the application categories schema.org defines.
