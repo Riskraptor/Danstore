@@ -64,10 +64,19 @@ test.describe('Command Palette', () => {
 });
 
 test.describe('Keyboard Shortcuts', () => {
-    test('Ctrl+P navigates to packages', async ({ page }) => {
+    test('Ctrl+P and Ctrl+Q are left to the browser', async ({ page }) => {
         await page.goto('/');
-        await page.keyboard.press('Control+p');
-        await expect(page).toHaveURL(/\/packages/);
+        const prevented = await page.evaluate(() => {
+            const results: boolean[] = [];
+            for (const key of ['p', 'q']) {
+                const event = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+                document.body.dispatchEvent(event);
+                results.push(event.defaultPrevented);
+            }
+            return results;
+        });
+        expect(prevented).toEqual([false, false]);
+        await expect(page).toHaveURL(/\/$/);
     });
 
     test('/ focuses search input', async ({ page }) => {

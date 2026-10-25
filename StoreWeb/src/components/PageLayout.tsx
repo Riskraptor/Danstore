@@ -30,7 +30,7 @@ export const PageLayout = ({ children, breadcrumbs = [], narrow = true }: PageLa
       <main className={`container flex-1 py-8 sm:py-12 ${narrow ? 'max-w-3xl' : ''}`}>
         {breadcrumbs.length > 0 && (
           <nav aria-label="Breadcrumb" className="mb-6">
-            <ol className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
+            <ol className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
               {trail.map((c, i) => {
                 const last = i === trail.length - 1;
                 return (

@@ -137,7 +137,7 @@ const Header = () => {
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               <span className="flex-1 text-left">Find an app…</span>
-              <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[11px]">Ctrl K</kbd>
+              <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[0.6875rem]">Ctrl K</kbd>
             </button>
           )}
           <RegionPicker />

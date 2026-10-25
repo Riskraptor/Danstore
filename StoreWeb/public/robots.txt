@@ -5,8 +5,6 @@ User-agent: *
 Allow: /
 # API + proxy endpoints are not content; keep them out of the index.
 Disallow: /api/
-# /donation is a legacy alias for /donate; index the canonical page only.
-Disallow: /donation
 # Opened by Download buttons for one file at a time; nothing to index.
 Disallow: /download.html
 

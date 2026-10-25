@@ -2,11 +2,12 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import type { ReactNode } from "react";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 import { RegionProvider } from "@/contexts/RegionContext";
-import { SEO } from "@/components/SEO";
+import { SiteSchema } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
 import { DonationProvider } from "@/contexts/DonationContext";
 import Index from "./pages/Index";
@@ -55,64 +56,77 @@ const Notices = () => {
   return <Sonner theme={resolvedTheme} toastOptions={{ className: "font-sans" }} />;
 };
 
-const AppContent = () => {
+/**
+ * Every route, inside the router the caller supplies: BrowserRouter in the
+ * browser, StaticRouter when pages are rendered to HTML at build time
+ * (src/prerender.tsx).
+ */
+export const AppRoutes = () => {
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <DonationProvider>
-        <AppShell>
-          <Routes>
-            <Route path="/" element={<Index />} />
-            <Route path="/packages" element={<Index />} />
-            <Route path="/packages/:id" element={<Index />} />
-            <Route path="/query" element={<Index />} />
-            <Route path="/product/:id" element={<Index />} />
-            <Route path="/convert" element={<Index />} />
-            {/* Donation is a standalone page; /donation is a legacy alias. */}
-            <Route path="/donate" element={<Donate />} />
-            <Route path="/donation" element={<Donate />} />
-            <Route path="/user/:id" element={<Index />} />
-            <Route path="/users/:id" element={<Index />} />
+    <DonationProvider>
+      <AppShell>
+        <Routes>
+          <Route path="/" element={<Index />} />
+          <Route path="/packages" element={<Index />} />
+          <Route path="/packages/:id" element={<Index />} />
+          <Route path="/query" element={<Index />} />
+          <Route path="/product/:id" element={<Index />} />
+          <Route path="/convert" element={<Index />} />
+          {/* Donation is a standalone page. /donation and /dmca are old
+              addresses: the server redirects them (vercel.json), and these
+              cover visits the service worker answers. */}
+          <Route path="/donate" element={<Donate />} />
+          <Route path="/donation" element={<Navigate to="/donate" replace />} />
+          <Route path="/user/:id" element={<Index />} />
+          <Route path="/users/:id" element={<Index />} />
 
-            {/* Static, crawlable content pages */}
-            <Route path="/about" element={<About />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/privacy" element={<Privacy />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/disclaimer" element={<Disclaimer />} />
-            <Route path="/copyright" element={<Copyright />} />
-            {/* /dmca is an alias for the copyright/DMCA policy */}
-            <Route path="/dmca" element={<Copyright />} />
-            <Route path="/affiliate-disclosure" element={<AffiliateDisclosure />} />
-            <Route path="/guides" element={<GuidesIndex />} />
-            <Route path="/guides/:slug" element={<GuidePage />} />
+          {/* Static, crawlable content pages */}
+          <Route path="/about" element={<About />} />
+          <Route path="/contact" element={<Contact />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/disclaimer" element={<Disclaimer />} />
+          <Route path="/copyright" element={<Copyright />} />
+          <Route path="/dmca" element={<Navigate to="/copyright" replace />} />
+          <Route path="/affiliate-disclosure" element={<AffiliateDisclosure />} />
+          <Route path="/guides" element={<GuidesIndex />} />
+          <Route path="/guides/:slug" element={<GuidePage />} />
 
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </AppShell>
-      </DonationProvider>
-    </BrowserRouter>
+          {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AppShell>
+    </DonationProvider>
   );
 };
 
-const App = () => (
+/** Providers and app-wide pieces that sit outside the router. */
+export const AppProviders = ({ children }: { children: ReactNode }) => (
   <ThemeProvider>
     <QueryClientProvider client={queryClient}>
       <RegionProvider>
         <SessionProvider>
           <TooltipProvider>
-            <SEO includeSiteSchema />
+            <SiteSchema />
             <AutoUpdate />
             <InstallPrompt />
             <Toaster />
             <Notices />
-            <AppContent />
+            {children}
           </TooltipProvider>
         </SessionProvider>
       </RegionProvider>
     </QueryClientProvider>
   </ThemeProvider>
+);
+
+const App = () => (
+  <AppProviders>
+    <BrowserRouter>
+      <ScrollToTop />
+      <AppRoutes />
+    </BrowserRouter>
+  </AppProviders>
 );
 
 export default App;

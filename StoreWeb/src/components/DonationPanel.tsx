@@ -4,12 +4,14 @@ import { useDonationConfig, useDonationSupporters } from '@/hooks/useStoreApi';
 import type { DonationSupporter, KofiLinks } from '@/services/api';
 import { formatMoney } from '@/lib/money';
 import { Button } from './ui/button';
+import { SITE } from '@/lib/site';
 
 /**
- * Backup handle so checkout still works while the backend is waking up.
- * The backend's DANSTORE_KOFI_USERNAME is the source of truth.
+ * The Ko-fi handle to use until the backend answers, so the button shows at
+ * once instead of after the backend wakes up (several seconds on a cold
+ * start). The backend's DANSTORE_KOFI_USERNAME is the source of truth.
  */
-const FALLBACK_KOFI_USERNAME = (import.meta.env.VITE_KOFI_USERNAME || '').trim();
+const FALLBACK_KOFI_USERNAME = (import.meta.env.VITE_KOFI_USERNAME || SITE.kofiUsername).trim();
 
 const POLL_INTERVAL_MS = 8_000;
 const WATCH_WINDOW_MS = 30 * 60 * 1000;
@@ -180,7 +182,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
       {/* Checkout */}
       {!confirmed && (
         <div className="px-5 py-5 sm:px-6">
-          {config.isLoading && (
+          {config.isLoading && !kofi && (
             <div className="flex h-24 items-center justify-center gap-2 rounded-md border border-border text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               One moment…

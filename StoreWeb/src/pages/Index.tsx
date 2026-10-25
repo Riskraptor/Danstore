@@ -44,6 +44,29 @@ const TOOL_META: Record<string, { h1: string; intro: string; title: string; desc
   },
 };
 
+const STEPS = [
+  { title: 'Search or paste a link', text: 'Find any app in the Microsoft Store for your region, or paste its Store link.' },
+  { title: 'Get the files your PC needs', text: 'DanStore picks the app package and the dependencies for your processor.' },
+  { title: 'Download from Microsoft', text: 'Files come straight from Microsoft’s servers, with SHA-256 checksums to prove it.' },
+];
+
+/** How the site works, beside the home page's heading on wide screens. */
+const HowItWorks = () => (
+  <ol className="hidden rounded-lg border border-border bg-card p-5 lg:block" aria-label="How DanStore works">
+    {STEPS.map((step, i) => (
+      <li key={step.title} className="flex gap-3 [&+li]:mt-4">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-medium text-primary">
+          {i + 1}
+        </span>
+        <span>
+          <span className="block text-sm font-medium text-foreground">{step.title}</span>
+          <span className="mt-0.5 block text-[0.8125rem] leading-relaxed text-muted-foreground">{step.text}</span>
+        </span>
+      </li>
+    ))}
+  </ol>
+);
+
 const Index = () => {
   const location = useLocation();
   const { id } = useParams();
@@ -84,19 +107,22 @@ const Index = () => {
         ) : (
           <>
             <SEO title={meta.title} description={meta.description} path={meta.path} />
-            <div className={isHome ? 'mb-8 max-w-3xl' : 'mb-8 max-w-2xl'}>
-              <h1
-                className={
-                  isHome
-                    ? 'text-[32px] leading-[1.1] tracking-[-0.025em] text-foreground sm:text-[44px]'
-                    : 'text-2xl tracking-[-0.02em] text-foreground sm:text-[28px]'
-                }
-              >
-                {meta.h1}
-              </h1>
-              <p className={`mt-3 text-muted-foreground ${isHome ? 'text-base leading-relaxed sm:text-lg' : 'text-[15px] leading-relaxed'}`}>
-                {meta.intro}
-              </p>
+            <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] lg:items-start lg:gap-12' : 'mb-8 max-w-2xl'}>
+              <div>
+                <h1
+                  className={
+                    isHome
+                      ? 'text-[2rem] leading-[1.1] tracking-[-0.025em] text-foreground sm:text-[2.75rem]'
+                      : 'text-2xl tracking-[-0.02em] text-foreground sm:text-[1.75rem]'
+                  }
+                >
+                  {meta.h1}
+                </h1>
+                <p className={`mt-3 text-muted-foreground ${isHome ? 'text-base leading-relaxed sm:text-lg' : 'text-[0.9375rem] leading-relaxed'}`}>
+                  {meta.intro}
+                </p>
+              </div>
+              {isHome && <HowItWorks />}
             </div>
           </>
         )}

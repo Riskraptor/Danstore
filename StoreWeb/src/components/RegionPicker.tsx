@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { useRegion } from '@/contexts/RegionContext';
 import { LANGUAGES, MARKETS, languageName, marketName } from '@/lib/region';
+import { FieldSelect } from './FieldSelect';
 
-const selectClass =
-  'mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20';
+/** Inside an open dropdown list, which Radix renders outside the panel. */
+const inOpenList = (target: EventTarget | null) =>
+  target instanceof Element && !!target.closest('[data-radix-popper-content-wrapper]');
 
 /**
- * Header control for the Store market and language. Native selects keep a
- * 56-country list usable on phones (the system picker) and need no portal,
- * so a click inside never counts as a click outside the panel.
+ * Header control for the Store market and language, with the same dropdowns
+ * as the rest of the site. Their lists open in a portal, so clicks and
+ * Escape inside an open list are not taken as leaving the panel.
  */
 export const RegionPicker = () => {
   const { region, setRegion } = useRegion();
@@ -19,9 +21,10 @@ export const RegionPicker = () => {
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node) && !inOpenList(e.target)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    // Escape in an open list closes just the list.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[data-radix-popper-content-wrapper]') && setOpen(false);
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -54,40 +57,20 @@ export const RegionPicker = () => {
           aria-label="Store region and language"
           className="animate-pop absolute right-0 top-full z-50 mt-1.5 w-72 space-y-3 rounded-lg border border-border bg-popover p-3.5 shadow-lg"
         >
-          <div>
-            <label htmlFor="region-market" className="block text-[13px] font-medium text-foreground">
-              Store region
-            </label>
-            <select
-              id="region-market"
-              className={selectClass}
-              value={region.market}
-              onChange={(e) => setRegion({ ...region, market: e.target.value })}
-            >
-              {MARKETS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="region-lang" className="block text-[13px] font-medium text-foreground">
-              Language
-            </label>
-            <select
-              id="region-lang"
-              className={selectClass}
-              value={region.lang}
-              onChange={(e) => setRegion({ ...region, lang: e.target.value })}
-            >
-              {LANGUAGES.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FieldSelect
+            id="region-market"
+            label="Store region"
+            value={region.market}
+            options={MARKETS.map((m) => ({ id: m.id, label: m.name }))}
+            onChange={(market) => setRegion({ ...region, market })}
+          />
+          <FieldSelect
+            id="region-lang"
+            label="Language"
+            value={region.lang}
+            options={LANGUAGES.map((l) => ({ id: l.id, label: l.name }))}
+            onChange={(lang) => setRegion({ ...region, lang })}
+          />
           <p className="text-xs leading-snug text-muted-foreground">
             Search results, prices, availability and charts follow the Microsoft Store in this region.
           </p>

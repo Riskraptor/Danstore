@@ -126,6 +126,27 @@ const isUnsafeChar = (code: number) =>
   (code >= 0x2066 && code <= 0x2069) || // bidi isolates
   code === 0xfeff; // zero-width no-break space / BOM
 
+/** A line that is only a divider, such as "-------" or "=====": dropped from descriptions. */
+const DIVIDER_LINE = /^[\s\-_=*~.·•]{3,}$/;
+
+/**
+ * Like safeText, for long text with paragraphs (an app's description):
+ * keeps its line breaks, whatever the line-ending convention, drops lines
+ * that are only dividers and collapses runs of blank lines. Render it with
+ * `white-space: pre-line`.
+ */
+export const safeMultilineText = (value?: string | null, maxLength = MAX_FIELD_LENGTH): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const lines = value
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => safeText(line, Number.MAX_SAFE_INTEGER) ?? '')
+    .filter((line) => !DIVIDER_LINE.test(line));
+  const cleaned = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength)}…` : cleaned;
+};
+
 /**
  * Renders an upstream string safely as text: strips control characters, and
  * bidirectional overrides that can visually reverse a file name so an
@@ -137,7 +158,8 @@ export const safeText = (
   maxLength = MAX_FIELD_LENGTH
 ): string | undefined => {
   if (typeof value !== 'string') return undefined;
-  const cleaned = Array.from(value)
+  // Line breaks and tabs separate words: keep a space, not nothing.
+  const cleaned = Array.from(value.replace(/[\t\r\n]+/g, ' '))
     .filter((char) => !isUnsafeChar(char.codePointAt(0) ?? 0))
     .join('')
     .trim();
@@ -157,7 +179,15 @@ export const sizedImageUrl = (value: string | null | undefined, px: number): str
   const safe = safeImageUrl(value);
   if (!safe) return undefined;
   const url = new URL(safe);
-  if (!RESIZABLE_IMAGE_HOSTS.includes(url.hostname) || url.searchParams.has('w')) return safe;
+  if (!RESIZABLE_IMAGE_HOSTS.includes(url.hostname)) return safe;
+  // Icons come sized already (w=160&h=160): scale those down to what is
+  // shown, keeping the shape, but never ask for more than the link does.
+  const current = Number(url.searchParams.get('w'));
+  if (current > 0) {
+    if (px >= current) return safe;
+    const height = Number(url.searchParams.get('h'));
+    if (height > 0) url.searchParams.set('h', String(Math.round((height * px) / current)));
+  }
   url.searchParams.set('w', String(px));
   return url.toString();
 };

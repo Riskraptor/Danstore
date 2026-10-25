@@ -41,10 +41,10 @@ const Contact = () => (
             className="group flex items-center gap-4 bg-card px-4 py-3.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-medium text-foreground">{c.label}</span>
-              <span className="mt-0.5 block text-[13px] text-muted-foreground">{c.note}</span>
+              <span className="block text-[0.9375rem] font-medium text-foreground">{c.label}</span>
+              <span className="mt-0.5 block text-[0.8125rem] text-muted-foreground">{c.note}</span>
             </span>
-            <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground group-hover:text-foreground">
+            <span className="flex shrink-0 items-center gap-1 text-[0.8125rem] text-muted-foreground group-hover:text-foreground">
               WhatsApp
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </span>

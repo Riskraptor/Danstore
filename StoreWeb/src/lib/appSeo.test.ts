@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PRODUCT_ID_RE, appCategory, appDescription, appJsonLd, appPath, appTitle, clip, httpsUrl, wingetCommand } from './appSeo';
+import { PRODUCT_ID_RE, appCategory, appDescription, appJsonLd, appPath, appTitle, clip, descriptionText, httpsUrl, wingetCommand } from './appSeo';
 
 const terminal = {
   found: true,
@@ -74,5 +74,16 @@ describe('app page metadata', () => {
     expect(app.image).toBe('https://store-images.s-microsoft.com/image/apps.1.logo');
     expect(app.offers).toEqual({ '@type': 'Offer', price: 0, priceCurrency: 'USD' });
     expect((breadcrumbs.itemListElement as unknown[]).length).toBe(2);
+  });
+});
+
+describe('descriptionText', () => {
+  it('keeps paragraphs and drops divider lines', () => {
+    const text = 'No subscription fees*.\r\n\r\nPrivate messaging\r\n\r\n------------\r\n\r\nFeedback: Settings > Help';
+    expect(descriptionText(text, 4000)).toBe('No subscription fees*.\n\nPrivate messaging\n\nFeedback: Settings > Help');
+  });
+
+  it('caps the length', () => {
+    expect(descriptionText('abcdef', 4)).toBe('abc…');
   });
 });

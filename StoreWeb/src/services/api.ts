@@ -499,8 +499,8 @@ export const getDonationSupporters = async (
 // ============================================
 
 export const ID_TYPES: { id: IdType; label: string; placeholder: string }[] = [
-  { id: 'url', label: 'URL (link)', placeholder: 'https://apps.microsoft.com/detail/9N0DX20HK701' },
-  { id: 'ProductId', label: 'Product ID or Store link', placeholder: '9N0DX20HK701 or a Store link' },
+  { id: 'ProductId', label: 'Product ID', placeholder: '9N0DX20HK701 or a Store link' },
+  { id: 'url', label: 'Store web link', placeholder: 'https://apps.microsoft.com/detail/9N0DX20HK701' },
   { id: 'PackageFamilyName', label: 'Package Family Name', placeholder: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe' },
   { id: 'ContentId', label: 'Content ID', placeholder: '12345678-1234-1234-1234-123456789012' },
   { id: 'XboxTitleId', label: 'Xbox Title ID', placeholder: '1234567890' },
@@ -510,13 +510,13 @@ export const ID_TYPES: { id: IdType; label: string; placeholder: string }[] = [
 ];
 
 export const ENVIRONMENTS: { id: Environment; label: string; description: string }[] = [
-  { id: 'Production', label: 'Production', description: 'Live Microsoft Store' },
-  { id: 'Int', label: 'Int', description: 'Integration environment' },
-  { id: 'Xbox', label: 'Xbox', description: 'Xbox Store' },
-  { id: 'XboxInt', label: 'Xbox Int', description: 'Xbox Integration' },
-  { id: 'Dev', label: 'Dev', description: 'Development environment' },
-  { id: 'OneP', label: 'One P', description: 'First Party' },
-  { id: 'OnePInt', label: 'One P Int', description: 'First Party Integration' },
+  { id: 'Production', label: 'Production', description: 'The live Microsoft Store (what everyone uses)' },
+  { id: 'Int', label: 'Int', description: 'Microsoft-internal test ring' },
+  { id: 'Xbox', label: 'Xbox', description: 'Xbox Store catalog' },
+  { id: 'XboxInt', label: 'Xbox Int', description: 'Microsoft-internal Xbox test ring' },
+  { id: 'Dev', label: 'Dev', description: 'Microsoft-internal development ring' },
+  { id: 'OneP', label: 'One P', description: 'Microsoft first-party ring' },
+  { id: 'OnePInt', label: 'One P Int', description: 'Microsoft-internal first-party test ring' },
 ];
 
 export const PACKAGE_FAMILIES: { id: PackageFamily; label: string }[] = [

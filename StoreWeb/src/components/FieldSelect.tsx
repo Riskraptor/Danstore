@@ -29,7 +29,7 @@ interface FieldSelectProps<T extends string> {
  */
 export const FieldSelect = <T extends string>({ id, label, value, options, onChange, icon: Icon, className }: FieldSelectProps<T>) => (
   <div className={className}>
-    <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium text-foreground">
+    <label htmlFor={id} className="mb-1.5 block text-[0.8125rem] font-medium text-foreground">
       {label}
     </label>
     <Select value={value} onValueChange={(v) => onChange(v as T)}>

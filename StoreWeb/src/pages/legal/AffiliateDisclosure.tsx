@@ -36,7 +36,7 @@ const AffiliateDisclosure = () => (
         <li>Ads and affiliate links will never imitate download buttons or navigation.</li>
         <li>Monetised placements will not cover content or cause accidental clicks.</li>
         <li>An affiliate relationship, where one exists, will be disclosed on the relevant page.</li>
-        <li>We will only add an affiliate link when the destination program is genuinely configured.</li>
+        <li>We will only add an affiliate link when the destination programme is genuinely configured.</li>
       </ul>
 
       <h2>Independence</h2>

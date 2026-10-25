@@ -51,7 +51,11 @@ const EDGE_CACHE_RULES = [
     { pattern: /^\/api\/donate\/supporters\/?$/, cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' },
     // The Store's charts (home page, app pages) change over hours, and the
     // backend caches them for six; the query string keys region and chart.
-    { pattern: /^\/api\/charts\/?$/, cacheControl: 'public, s-maxage=1800, stale-while-revalidate=21600' },
+    { pattern: /^\/api\/charts\/?$/, cacheControl: 'public, s-maxage=3600, stale-while-revalidate=86400' },
+    // Searches are the same for everyone in a region (the query string keys
+    // query, region and page), so popular ones are answered from the edge
+    // without waiting on the backend.
+    { pattern: /^\/api\/search\/?$/, cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600' },
 ];
 
 function isHostAllowed(value, selfHost) {
@@ -194,7 +198,7 @@ export default async function handleProxy(req, res) {
         res.setHeader(key, value);
     }
 
-    // Edge caching for public config endpoints (successful responses only).
+    // Edge caching for public endpoints (successful responses only).
     if (isIdempotent && response.status === 200) {
         const rule = EDGE_CACHE_RULES.find(r => r.pattern.test(requestPath));
         if (rule) res.setHeader('cache-control', rule.cacheControl);

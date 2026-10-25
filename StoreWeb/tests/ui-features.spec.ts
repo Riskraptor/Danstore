@@ -72,9 +72,8 @@ test.describe('Package details row', () => {
     await expect(page.getByText('11111111-2222-3333-4444-555555555555')).toBeVisible();
     await expect(page.getByText('res-9001')).toBeVisible();
     await expect(page.getByText('Zm9vYmFyZGlnZXN0dmFsdWU9PQ==')).toBeVisible();
-    await expect(
-      page.getByText('Contoso.TestApp_1.2.3.0_x64__8wekyb3d8bbwe.msixbundle')
-    ).toBeVisible();
+    // The file name shows on the row and again in the details.
+    await expect(page.getByText('Contoso.TestApp_1.2.3.0_x64__8wekyb3d8bbwe.msixbundle')).toHaveCount(2);
     // Source is derived from the real download URL host.
     await expect(page.getByText('tlu.dl.delivery.mp.microsoft.com', { exact: true })).toBeVisible();
 
@@ -169,7 +168,7 @@ test.describe('Guides index', () => {
 
     // Every guide is reachable: one featured + the rest as cards.
     const guideLinks = page.locator('main a[href^="/guides/"]');
-    await expect(guideLinks).toHaveCount(4);
+    await expect(guideLinks).toHaveCount(7);
 
     // Featured link actually navigates.
     await featured.click();

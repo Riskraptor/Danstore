@@ -14,9 +14,9 @@ export interface ToolExample {
  */
 export const ToolExamples = ({ title, description, examples }: { title: string; description: string; examples: ToolExample[] }) => (
   <div className="rounded-lg border border-border bg-muted/30 p-5 sm:p-6">
-    <h2 className="text-[15px] font-medium text-foreground">{title}</h2>
+    <h2 className="text-[0.9375rem] font-medium text-foreground">{title}</h2>
     <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">{description}</p>
-    <h3 className="mt-6 text-[13px] font-medium text-foreground">Try one</h3>
+    <h3 className="mt-6 text-[0.8125rem] font-medium text-foreground">Try one</h3>
     <ul className="mt-2 divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
       {examples.map((example) => (
         <li key={example.to}>

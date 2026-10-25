@@ -792,6 +792,11 @@ static string? PickImage(IEnumerable<StoreLib.Models.Image>? images, params stri
     return list.FirstOrDefault()?.Uri;
 }
 
+// App details (/api/query). Kept short: the package list (/api/packages) is
+// fetched fresh far more often, and a longer cache showed an older "current
+// version" on the app page than its own packages page listed.
+static TimeSpan ProductDetailsTtl() => TimeSpan.FromMinutes(30);
+
 static MemoryCacheEntryOptions CacheOptions(TimeSpan absolute) => new()
 {
     Size = 1,
@@ -894,7 +899,9 @@ static string HumanizeTimeAgo(DateTime utc)
 // as the Store app, covering MSIX and Win32 apps with icons, ratings and prices
 // in one request. Other environments and device families use DisplayCatalog's
 // autosuggest, enriched with one batched lookup instead of a request per hit.
-app.MapGet("/api/search", async (StorefrontClient storefront, string query, string? environment, string? packageFamily,
+// Parameters are optional in the signatures so a missing one gets the same
+// JSON error as a malformed one, instead of ASP.NET's empty 400.
+app.MapGet("/api/search", async (StorefrontClient storefront, string? query, string? environment, string? packageFamily,
     string? market, string? lang, string? cursor) =>
 {
     var q = Regex.Replace(query ?? "", @"\s+", " ").Trim();
@@ -1085,7 +1092,7 @@ app.MapGet("/api/sitemap/apps", async (StorefrontClient storefront) =>
 });
 
 // /api/query: product details by id/type.
-app.MapGet("/api/query", async (StorefrontClient storefront, string id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string? type, string? environment, string? market, string? lang) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))
@@ -1119,7 +1126,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string id, string? 
                 return Results.Json(new { found = false, error = "Product not found.", productId = cleanId }, statusCode: StatusCodes.Status404NotFound);
 
             var win32 = ShapeStorefrontProduct(sp);
-            cache.Set(cacheKey, win32, CacheOptions(TimeSpan.FromHours(2)));
+            cache.Set(cacheKey, win32, CacheOptions(ProductDetailsTtl()));
             return Results.Json(win32);
         }
 
@@ -1153,13 +1160,13 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string id, string? 
         }
 
         var response = ShapeCatalogProduct(handler.ProductListing);
-        cache.Set(cacheKey, response, CacheOptions(TimeSpan.FromHours(2)));
+        cache.Set(cacheKey, response, CacheOptions(ProductDetailsTtl()));
         return Results.Json(response);
     });
 });
 
 // /api/packages: downloadable packages.
-app.MapGet("/api/packages", async (HttpContext httpCtx, StorefrontClient storefront, string id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/packages", async (HttpContext httpCtx, StorefrontClient storefront, string? id, string? type, string? environment, string? market, string? lang) =>
 {
     // Inline FE3 handshake diagnostic: /api/packages?id=diag&diag=cookie.
     // Piggybacks on this always-routable path (a dedicated /api/diag/* path
@@ -1415,7 +1422,7 @@ async Task<IResult> Win32PackagesAsync(StorefrontClient storefront, string produ
 }
 
 // /api/addons: DLC list.
-app.MapGet("/api/addons", async (string id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/addons", async (string? id, string? type, string? environment, string? market, string? lang) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))
@@ -1497,7 +1504,7 @@ app.MapGet("/api/diag/fe3", async () =>
 });
 
 // /api/convert: id ↔ id conversions.
-app.MapGet("/api/convert", async (StorefrontClient storefront, string id, string? type) =>
+app.MapGet("/api/convert", async (StorefrontClient storefront, string? id, string? type) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))

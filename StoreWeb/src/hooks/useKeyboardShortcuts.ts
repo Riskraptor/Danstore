@@ -32,10 +32,7 @@ export const openCommandPalette = () => commandPaletteCallback?.();
 
 export const getShortcuts = () => [...shortcuts];
 
-export const useKeyboardShortcuts = (
-    onOpenCommandPalette?: () => void,
-    onNavigate?: (path: string) => void
-) => {
+export const useKeyboardShortcuts = (onOpenCommandPalette?: () => void) => {
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
         const target = event.target as HTMLElement;
         const isInputField = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
@@ -51,22 +48,9 @@ export const useKeyboardShortcuts = (
         // Don't trigger shortcuts when typing in inputs (except Ctrl+K)
         if (isInputField) return;
 
-        // Navigation shortcuts.
-        // NOTE: We intentionally do NOT bind Ctrl+C: it is reserved for Copy
-        // and stealing it confuses users even when no selection is active.
-        if (event.ctrlKey || event.metaKey) {
-            switch (event.key) {
-                case 'p':
-                    event.preventDefault();
-                    onNavigate?.('/packages');
-                    break;
-                case 'q':
-                    event.preventDefault();
-                    onNavigate?.('/query');
-                    break;
-                // Convert tab is reachable via Ctrl+K command palette.
-            }
-        }
+        // No Ctrl+letter shortcuts: the browser's own (Ctrl+P prints, Ctrl+Q
+        // quits some browsers, Ctrl+C copies) matter more than ours. The
+        // palette (Ctrl+K) reaches every page.
 
         // Quick shortcuts (no modifier)
         if (!event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -96,7 +80,7 @@ export const useKeyboardShortcuts = (
                 return;
             }
         }
-    }, [onOpenCommandPalette, onNavigate]);
+    }, [onOpenCommandPalette]);
 
     useEffect(() => {
         document.addEventListener('keydown', handleKeyDown);
@@ -107,8 +91,6 @@ export const useKeyboardShortcuts = (
 // Shortcut descriptions for help display
 export const SHORTCUT_DESCRIPTIONS = [
     { keys: ['Ctrl', 'K'], description: 'Open command palette' },
-    { keys: ['Ctrl', 'P'], description: 'Go to Packages' },
-    { keys: ['Ctrl', 'Q'], description: 'Go to App details' },
     { keys: ['/'], description: 'Focus search' },
     { keys: ['Esc'], description: 'Unfocus / Close' },
 ];

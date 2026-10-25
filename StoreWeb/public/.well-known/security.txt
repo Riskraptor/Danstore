@@ -1,0 +1,7 @@
+# Security contact for DanStore (https://danstore.kavangi.co.ke).
+# Please report vulnerabilities privately through the contact page and
+# give us a reasonable time to fix them before disclosing.
+Contact: https://danstore.kavangi.co.ke/contact
+Expires: 2027-10-25T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://danstore.kavangi.co.ke/.well-known/security.txt

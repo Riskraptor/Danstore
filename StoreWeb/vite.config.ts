@@ -1,8 +1,29 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from 'vite-plugin-pwa';
 import path from "path";
 
+
+/**
+ * Preloads the body font (IBM Plex Sans 400, Latin) on every page, so text
+ * doesn't wait for the stylesheet to be parsed before its font is requested.
+ * The file name carries a content hash, so it is looked up in the build.
+ */
+const preloadBodyFont = (): Plugin => ({
+  name: 'danstore-preload-body-font',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, ctx) {
+      const font = Object.keys(ctx.bundle ?? {}).find((file) => /ibm-plex-sans-latin-400-normal-[\w-]+\.woff2$/.test(file));
+      if (!font) return html;
+      return {
+        html,
+        tags: [{ tag: 'link', attrs: { rel: 'preload', href: `/${font}`, as: 'font', type: 'font/woff2', crossorigin: '' }, injectTo: 'head' }],
+      };
+    },
+  },
+});
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -32,19 +53,27 @@ export default defineConfig(({ mode }) => {
   },
   plugins: [
     react(),
+    preloadBodyFont(),
 
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered in src/main.tsx, which catches the failure some browsers
+      // report when service workers are blocked; the generated registerSW.js
+      // left it as an unhandled error on every page.
+      injectRegister: false,
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
       manifestFilename: 'manifest.webmanifest',
-      includeAssets: ['robots.txt', 'favicon.svg', 'favicon-32x32.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sitemap.xml'],
+      includeAssets: ['robots.txt', 'favicon.svg', 'favicon-32x32.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
       manifest: {
         name: 'DanStore',
         short_name: 'DanStore',
         description: 'Search the Microsoft Store and download the MSIX and APPX files Microsoft publishes for each app.',
-        theme_color: '#0E5DD3',
+        id: '/',
+        // The same white as the page's own theme-color, so an installed
+        // window's title bar matches the header.
+        theme_color: '#ffffff',
         background_color: '#ffffff',
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone'],
@@ -52,10 +81,15 @@ export default defineConfig(({ mode }) => {
         categories: ['utilities', 'productivity', 'developer tools'],
         start_url: '/',
         scope: '/',
-        lang: 'en-US',
+        lang: 'en-GB',
         dir: 'ltr',
         related_applications: [],
         prefer_related_applications: false,
+        // Shown in the richer install dialog of Chrome and Edge.
+        screenshots: [
+          { src: '/screenshots/wide.png', sizes: '1280x800', type: 'image/png', form_factor: 'wide', label: 'Searching the Microsoft Store' },
+          { src: '/screenshots/narrow.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'An app’s package files on a phone' },
+        ],
         icons: [
           {
             src: '/pwa-192x192.png',
@@ -150,6 +184,8 @@ export default defineConfig(({ mode }) => {
           // Font stylesheets go with each page's CSS: the download page uses
           // them too, and must not pull in the app's JavaScript with them.
           if (/[\\/]node_modules[\\/]@fontsource[\\/]/.test(id)) return undefined;
+          // The command palette loads on first use; its library goes with it.
+          if (/[\\/]node_modules[\\/]cmdk[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },

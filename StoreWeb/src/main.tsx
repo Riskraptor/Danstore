@@ -15,6 +15,15 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 // Initialize error tracking
 initErrorTracking();
 
+// Offline support and faster repeat visits. Browsers with service workers
+// blocked (privacy settings, some in-app browsers) reject the registration;
+// the site works without it, so that is not an error.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+}
+
 createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
         <HelmetProvider>

@@ -261,8 +261,11 @@ test.describe('Store region', () => {
     expect(requested.find((u) => u.startsWith('/api/charts'))).toContain('market=DE&lang=de');
 
     await page.getByRole('button', { name: /Store region: Germany, Deutsch/ }).click();
-    await page.getByLabel('Store region', { exact: true }).selectOption('KE');
-    await page.getByLabel('Language', { exact: true }).selectOption('en');
+    await page.getByLabel('Store region', { exact: true }).click();
+    await page.getByRole('option', { name: 'Kenya' }).click();
+    // Picking from the list leaves the panel open for the next choice.
+    await page.getByLabel('Language', { exact: true }).click();
+    await page.getByRole('option', { name: 'English', exact: true }).click();
     await expect.poll(() => requested.some((u) => u.includes('market=KE&lang=en'))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /Store region: Kenya, English/ })).toBeVisible();

@@ -5,4 +5,4 @@ export const toolGridClass = 'grid items-start gap-6 lg:grid-cols-[minmax(280px,
 export const toolFormClass = 'space-y-4 rounded-lg border border-border bg-card p-5 lg:sticky lg:top-20';
 
 /** Labels for the lookup forms. */
-export const fieldLabelClass = 'mb-1.5 block text-[13px] font-medium text-foreground';
+export const fieldLabelClass = 'mb-1.5 block text-[0.8125rem] font-medium text-foreground';

@@ -42,9 +42,9 @@ export const AdSlot = ({ placement, className = '' }: AdSlotProps) => {
       aria-label="Advertisement"
       className={`w-full ${MIN_HEIGHTS[placement]} my-6 flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 text-muted-foreground ${className}`}
     >
-      <span className="text-[10px] uppercase tracking-widest opacity-70">Advertisement</span>
+      <span className="text-[0.625rem] uppercase tracking-widest opacity-70">Advertisement</span>
       {!ADSENSE_CLIENT && (
-        <span className="mt-1 text-[10px] opacity-50">reserved ad slot ({placement})</span>
+        <span className="mt-1 text-[0.625rem] opacity-50">reserved ad slot ({placement})</span>
       )}
     </aside>
   );
