@@ -110,6 +110,18 @@ jobs:
           Write-Host $out
           if ($LASTEXITCODE -ne 0 -or $out -notmatch 'DanStore \d+\.\d+\.\d+') { throw "--version failed ($LASTEXITCODE)" }
 
+      - name: Check this PC finds nothing wrong on a healthy Windows
+        timeout-minutes: 5
+        run: |
+          $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "Running as administrator: $admin"
+          $out = & $env:DANSTORE check | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { throw "check reported problems on a healthy runner ($LASTEXITCODE)" }
+          foreach ($item in 'Windows Firewall service', 'App install services', 'App install policy', 'Free space') {
+            if ($out -notmatch [regex]::Escape($item)) { throw "check didn't look at: $item" }
+          }
+
       - name: Install a Store app (MSIX) through the shipped executable
         run: |
           & $env:DANSTORE install 9N4D0MSMP0PT | Out-Host
@@ -132,6 +144,123 @@ jobs:
           # DanStore reports the version Windows registered, not the Store listing's.
           if ($out -notmatch "installed $([regex]::Escape($version))") { throw "DanStore reported a different version than the installed $version" }
 
+      # Tweaked and debloated copies of Windows: each step breaks something
+      # the way those copies do, checks DanStore copes, then puts it back.
+      - name: A hosts file that blocks the Store is explained and fixed
+        timeout-minutes: 10
+        run: |
+          $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+          Copy-Item $hosts "$env:RUNNER_TEMP\hosts.original"
+          try {
+            Get-AppxPackage -Name Microsoft.HEIFImageExtension | Remove-AppxPackage -ErrorAction SilentlyContinue
+            Add-Content $hosts "`r`n0.0.0.0 displaycatalog.mp.microsoft.com`r`n0.0.0.0 storeedgefd.dsx.mp.microsoft.com"
+            ipconfig /flushdns | Out-Null
+
+            $out = & $env:DANSTORE check | Out-String
+            Write-Host $out
+            if ($LASTEXITCODE -ne 1 -or $out -notmatch 'hosts file blocks') { throw "check didn't report the hosts-file block ($LASTEXITCODE)" }
+
+            $out = & $env:DANSTORE install 9PMMSR1CGPWG | Out-String
+            Write-Host $out
+            if ($LASTEXITCODE -eq 0 -or $out -notmatch 'hosts file') { throw "install didn't explain the hosts-file block ($LASTEXITCODE)" }
+
+            & $env:DANSTORE repair | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "repair failed ($LASTEXITCODE)" }
+            if (Select-String -Path $hosts -Pattern '^\s*0\.0\.0\.0\s+(displaycatalog|storeedgefd)' -Quiet) { throw 'The blocking lines are still active' }
+            if (-not (Test-Path "$hosts.danstore-backup")) { throw 'repair kept no backup of the hosts file' }
+
+            & $env:DANSTORE install 9PMMSR1CGPWG | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Install failed after the repair ($LASTEXITCODE)" }
+            if (-not (Get-AppxPackage -Name Microsoft.HEIFImageExtension)) { throw 'HEIF Image Extensions is not installed' }
+          } finally {
+            Copy-Item "$env:RUNNER_TEMP\hosts.original" $hosts -Force
+            ipconfig /flushdns | Out-Null
+          }
+
+      - name: A stopped firewall service doesn't stop installs
+        timeout-minutes: 10
+        run: |
+          Get-AppxPackage -Name Microsoft.WebMediaExtensions | Remove-AppxPackage -ErrorAction SilentlyContinue
+          try { Stop-Service MpsSvc -Force -ErrorAction Stop } catch { Write-Host "Stop-Service: $($_.Exception.Message)" }
+          if ((Get-Service MpsSvc).Status -ne 'Stopped') {
+            Write-Host '::notice::This runner keeps the firewall service running, so a stopped firewall is only covered by the unit tests here.'
+            exit 0
+          }
+          try {
+            $out = & $env:DANSTORE check | Out-String
+            Write-Host $out
+            if ($LASTEXITCODE -ne 1 -or $out -notmatch 'Windows Firewall service: Not running') { throw "check didn't report the stopped firewall ($LASTEXITCODE)" }
+
+            $out = & $env:DANSTORE install 9N5TDP8VCMHS | Out-String
+            Write-Host $out
+            if ($LASTEXITCODE -ne 0) { throw "Install failed with the firewall service stopped ($LASTEXITCODE)" }
+            if (-not (Get-AppxPackage -Name Microsoft.WebMediaExtensions)) { throw 'Web Media Extensions is not installed' }
+            $log = Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Raw
+            if ($log -match 'Repair Firewall: done') { Write-Host 'DanStore turned the firewall service back on and installed.' }
+            else { Write-Host '::notice::Windows installed without needing the firewall service, so no repair was needed.' }
+          } finally {
+            Start-Service MpsSvc -ErrorAction SilentlyContinue
+          }
+
+      - name: A locked-down app install policy doesn't stop Store apps
+        timeout-minutes: 10
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx'
+          $existed = Test-Path $key
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name AllowAllTrustedApps -Value 0 -PropertyType DWord -Force | Out-Null
+          try {
+            Get-AppxPackage -Name Microsoft.WebpImageExtension | Remove-AppxPackage -ErrorAction SilentlyContinue
+            $out = & $env:DANSTORE check | Out-String
+            Write-Host $out
+            if ($out -notmatch 'App install policy: Installing app files from outside the Store is blocked') { throw "check didn't mention the policy" }
+            if ($LASTEXITCODE -ne 0) { throw "check called a warning a problem ($LASTEXITCODE)" }
+
+            & $env:DANSTORE install 9PG2DK419DRG | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Install failed under the policy ($LASTEXITCODE)" }
+            if (-not (Get-AppxPackage -Name Microsoft.WebpImageExtension)) { throw 'Webp Image Extensions is not installed' }
+          } finally {
+            if ($existed) { Remove-ItemProperty $key -Name AllowAllTrustedApps -ErrorAction SilentlyContinue } else { Remove-Item $key -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: A download cut off by killing DanStore resumes where it stopped
+        timeout-minutes: 15
+        run: |
+          $root = "$env:LOCALAPPDATA\DanStore"
+          $settingsFile = "$root\settings.json"
+          $original = if (Test-Path $settingsFile) { Get-Content $settingsFile -Raw } else { $null }
+          $folder = "$root\Downloads\9MZ1SNWT0N5D"
+          try {
+            # Slow it down so there's time to pull the plug mid-way.
+            $settings = if ($original) { $original | ConvertFrom-Json } else { [pscustomobject]@{} }
+            $settings | Add-Member -NotePropertyName speedLimitKBps -NotePropertyValue 2048 -Force
+            $settings | ConvertTo-Json | Set-Content $settingsFile
+
+            $p = Start-Process $env:DANSTORE -ArgumentList 'install', '9MZ1SNWT0N5D' -PassThru -WindowStyle Hidden
+            $deadline = (Get-Date).AddMinutes(4)
+            do {
+              Start-Sleep -Milliseconds 500
+              $state = Get-ChildItem $folder -Filter *.dstate -ErrorAction SilentlyContinue | Select-Object -First 1
+            } until ($state -or $p.HasExited -or (Get-Date) -gt $deadline)
+            if (-not $state) { throw "The download never got going (DanStore exited: $($p.HasExited))" }
+            Start-Sleep -Seconds 4
+            Stop-Process -Id $p.Id -Force
+            $p.WaitForExit()
+            $parts = @(Get-ChildItem $folder -Filter *.part)
+            if ($parts.Count -eq 0) { throw 'Killing DanStore left no partial download' }
+            Write-Host "Killed DanStore mid-download: $($parts.Name -join ', ')"
+
+            if ($original) { Set-Content $settingsFile $original } else { Remove-Item $settingsFile }
+            & $env:DANSTORE install 9MZ1SNWT0N5D | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "The second run failed ($LASTEXITCODE)" }
+            $resumed = Select-String -Path "$root\danstore.log" -Pattern 'resuming at' | Select-Object -Last 1
+            if (-not $resumed) { throw 'The second run started the download over instead of resuming' }
+            Write-Host $resumed.Line
+            if (-not (Get-AppxPackage -Name Microsoft.PowerShell)) { throw 'PowerShell is not installed' }
+          } finally {
+            if ($original) { Set-Content $settingsFile $original } elseif (Test-Path $settingsFile) { Remove-Item $settingsFile }
+          }
+
       - name: Check for updates through the shipped executable
         run: |
           $log = "$env:LOCALAPPDATA\DanStore\danstore.log"
@@ -143,6 +272,12 @@ jobs:
           $bytes = [IO.File]::ReadAllBytes($icons[0].FullName)
           if ($bytes[1] -ne 0x50 -or $bytes[2] -ne 0x4E -or $bytes[3] -ne 0x47) { throw "$($icons[0].Name) is not a PNG" }
           Write-Host "$($icons.Count) program icons saved"
+
+      - name: Install every update through the shipped executable
+        timeout-minutes: 20
+        run: |
+          & $env:DANSTORE update --all | Out-Host
+          if ($LASTEXITCODE -ne 0) { $log = "$env:LOCALAPPDATA\DanStore\danstore.log"; if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "update --all failed ($LASTEXITCODE)" }
 
       - name: Uninstall DanStore cleanly
         run: |

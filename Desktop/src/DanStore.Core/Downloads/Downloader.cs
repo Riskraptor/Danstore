@@ -119,6 +119,8 @@ public sealed class Downloader : IDisposable
         var stateFile = request.Path + ".dstate";
         var url = request.Url;
         var state = LoadState(stateFile, part, request);
+        if (state is not null)
+            Log.Info($"{System.IO.Path.GetFileName(request.Path)}: resuming at {state.Received:N0} of {state.Total:N0} bytes");
 
         if (state is null)
         {

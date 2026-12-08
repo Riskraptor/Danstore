@@ -112,7 +112,16 @@ internal static partial class Cli
                 Console.Error.WriteLine($"error: \"{value}\" isn't a Store product ID or link.");
                 return 2;
             }
-            var details = await store.GetDetailsAsync(id, CancellationToken.None).ConfigureAwait(false);
+            AppDetails? details = null;
+            try
+            {
+                details = await store.GetDetailsAsync(id, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The name is only for display; the install itself explains a network problem.
+                Log.Warn($"Couldn't look up {id}: {ex.Message}");
+            }
             var title = details?.Title ?? id;
             Console.WriteLine($"Installing {title} ({id})");
             jobs.Add(installs.Enqueue(new JobRequest { ProductId = id, Title = title, Publisher = details?.Publisher, Kind = JobKind.Install }));
