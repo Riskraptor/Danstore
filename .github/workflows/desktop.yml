@@ -202,13 +202,50 @@ jobs:
             Start-Service MpsSvc -ErrorAction SilentlyContinue
           }
 
+      - name: A turned-off service is turned back on by the elevated repair helper
+        timeout-minutes: 10
+        run: |
+          # Windows protects the firewall service even from administrators,
+          # but debloat tools also switch off Windows Installer, which can be.
+          $before = (Get-Service msiserver).StartType
+          try { Set-Service msiserver -StartupType Disabled -ErrorAction Stop } catch { Write-Host "Set-Service: $($_.Exception.Message)" }
+          if ((Get-Service msiserver).StartType -ne 'Disabled') {
+            Write-Host '::notice::This runner won''t let Windows Installer be switched off, so service repair is only covered by the unit tests here.'
+            exit 0
+          }
+          try {
+            $out = & $env:DANSTORE check | Out-String
+            Write-Host $out
+            if ($out -notmatch 'Windows Installer: Windows Installer is turned off') { throw "check didn't report Windows Installer turned off ($LASTEXITCODE)" }
+
+            # The same helper DanStore starts behind the administrator prompt.
+            $report = "$env:RUNNER_TEMP\repair-report.txt"
+            $p = Start-Process $env:DANSTORE -ArgumentList '--worker', 'repair', 'InstallerService', "`"$report`"" -Wait -PassThru
+            $text = if (Test-Path $report) { Get-Content $report -Raw } else { '' }
+            Write-Host "Helper exited with $($p.ExitCode): $text"
+            if ($p.ExitCode -notin 0, 3010) { throw "The repair helper failed ($($p.ExitCode))" }
+            if ($p.ExitCode -eq 0 -and (Get-Service msiserver).StartType -eq 'Disabled') { throw 'Windows Installer is still switched off' }
+
+            $out = & $env:DANSTORE check | Out-String
+            Write-Host $out
+            if ($p.ExitCode -eq 0 -and $out -notmatch 'Windows Installer: On') { throw "check still reports Windows Installer off" }
+          } finally {
+            Set-Service msiserver -StartupType $before -ErrorAction SilentlyContinue
+          }
+
       - name: A locked-down app install policy doesn't stop Store apps
         timeout-minutes: 10
         run: |
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx'
           $existed = Test-Path $key
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name AllowAllTrustedApps -Value 0 -PropertyType DWord -Force | Out-Null
+          $previous = if ($existed) { (Get-ItemProperty $key -ErrorAction SilentlyContinue).AllowAllTrustedApps } else { $null }
+          try {
+            if (-not $existed) { New-Item $key -ErrorAction Stop | Out-Null }
+            New-ItemProperty $key -Name AllowAllTrustedApps -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+          } catch {
+            Write-Host "::notice::This runner won't let the app install policy be set ($($_.Exception.Message)), so it's only covered by the unit tests here."
+            exit 0
+          }
           try {
             Get-AppxPackage -Name Microsoft.WebpImageExtension | Remove-AppxPackage -ErrorAction SilentlyContinue
             $out = & $env:DANSTORE check | Out-String
@@ -220,7 +257,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Install failed under the policy ($LASTEXITCODE)" }
             if (-not (Get-AppxPackage -Name Microsoft.WebpImageExtension)) { throw 'Webp Image Extensions is not installed' }
           } finally {
-            if ($existed) { Remove-ItemProperty $key -Name AllowAllTrustedApps -ErrorAction SilentlyContinue } else { Remove-Item $key -Force -ErrorAction SilentlyContinue }
+            if ($null -ne $previous) { Set-ItemProperty $key -Name AllowAllTrustedApps -Value $previous -ErrorAction SilentlyContinue }
+            elseif ($existed) { Remove-ItemProperty $key -Name AllowAllTrustedApps -ErrorAction SilentlyContinue }
+            else { Remove-Item $key -ErrorAction SilentlyContinue }
           }
 
       - name: A download cut off by killing DanStore resumes where it stopped
