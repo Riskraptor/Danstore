@@ -1,0 +1,20 @@
+using System.Text.Json.Serialization;
+using DanStore.Core.Downloads;
+using DanStore.Core.Library;
+using DanStore.Core.Settings;
+
+namespace DanStore.Core.Serialization;
+
+/// <summary>Compile-time JSON for everything DanStore saves (no reflection, so it works ahead-of-time compiled).</summary>
+[JsonSourceGenerationOptions(
+    WriteIndented = true,
+    PropertyNameCaseInsensitive = true,
+    UseStringEnumConverter = true,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(LibraryData))]
+[JsonSerializable(typeof(DownloadState))]
+[JsonSerializable(typeof(ReleaseManifest))]
+[JsonSerializable(typeof(AppListExport))]
+internal sealed partial class CoreJson : JsonSerializerContext;

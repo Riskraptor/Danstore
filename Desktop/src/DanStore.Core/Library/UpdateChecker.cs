@@ -1,0 +1,144 @@
+using DanStore.Core.Platform;
+using DanStore.Core.Store;
+
+namespace DanStore.Core.Library;
+
+/// <summary>An installed app with a newer version in the Store.</summary>
+public sealed record AppUpdate(
+    string ProductId,
+    string Title,
+    string? Publisher,
+    string? IconUrl,
+    string? InstalledVersion,
+    string NewVersion,
+    long DownloadSize,
+    bool IsWin32,
+    InstalledApp Installed);
+
+/// <summary>
+/// Finds updates for everything installed, not only what DanStore
+/// installed: each Store-signed package is matched to its listing by family
+/// name (cached, since that mapping never changes) and compared with the
+/// newest version for its architecture. Classic apps DanStore installed are
+/// compared with their Store manifest.
+/// </summary>
+public sealed class UpdateChecker(StoreService store, IPlatform platform, LibraryStore library)
+{
+    private static readonly TimeSpan MissingListingRecheck = TimeSpan.FromDays(7);
+
+    public async Task<IReadOnlyList<AppUpdate>> CheckAsync(IReadOnlyList<InstalledApp> installed, CancellationToken ct)
+    {
+        var packages = installed.Where(a => a.Kind == InstalledKind.Package && a.FromStore && a.PackageFamilyName is not null).ToList();
+        var updates = new List<AppUpdate>();
+
+        // 1. Package family → product ID, looking up only what isn't cached.
+        var unknown = packages.Where(p => !library.TryGetProductForFamily(p.PackageFamilyName!, out var id)
+                                          || (id.Length == 0 && DateTime.UtcNow - library.FamilyMapUpdatedUtc > MissingListingRecheck))
+            .Select(p => p.PackageFamilyName!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (unknown.Count > 0)
+        {
+            var found = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            await Parallel.ForEachAsync(unknown, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (family, token) =>
+            {
+                try
+                {
+                    var product = await store.Catalog.LookupByFamilyNameAsync(family, store.Market, token).ConfigureAwait(false);
+                    found[family] = product?.ProductId ?? "";
+                }
+                catch (StoreServiceException ex)
+                {
+                    Log.Warn($"Lookup of {family} failed: {ex.Message}");
+                }
+            }).ConfigureAwait(false);
+            library.SetProductsForFamilies(found);
+        }
+
+        // 2. Current catalog data for all of them, twenty per request.
+        var byProduct = new Dictionary<string, List<InstalledApp>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in packages)
+        {
+            if (!library.TryGetProductForFamily(package.PackageFamilyName!, out var id) || id.Length == 0) continue;
+            if (!byProduct.TryGetValue(id, out var list)) byProduct[id] = list = [];
+            list.Add(package);
+        }
+        var products = byProduct.Count == 0 ? [] : await store.Catalog.GetProductsAsync(byProduct.Keys, store.Market, ct).ConfigureAwait(false);
+        foreach (var product in products)
+        {
+            if (!byProduct.TryGetValue(product.ProductId, out var apps)) continue;
+            foreach (var app in apps)
+            {
+                if (Compare(product, app) is { } update) updates.Add(update);
+            }
+        }
+
+        // 3. Classic apps DanStore installed.
+        var programs = installed.Where(a => a.Kind == InstalledKind.Program).ToList();
+        foreach (var entry in library.Apps.Where(e => e.IsWin32))
+        {
+            var program = MatchProgram(entry, programs);
+            if (program is null) continue;
+            try
+            {
+                var manifest = await store.Storefront.GetManifestAsync(entry.ProductId, store.Market, ct).ConfigureAwait(false);
+                if (manifest?.Version is { } latest && IsNewer(latest, program.Version ?? entry.Version))
+                {
+                    updates.Add(new AppUpdate(entry.ProductId, entry.Title, entry.Publisher, entry.IconUrl, program.Version ?? entry.Version, latest, 0, true, program));
+                }
+            }
+            catch (StoreServiceException ex)
+            {
+                Log.Warn($"Update check of {entry.Title} failed: {ex.Message}");
+            }
+        }
+
+        return updates.OrderBy(u => u.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    internal AppUpdate? Compare(CatalogProduct product, InstalledApp app)
+    {
+        if (product.IsPaid && product.WuCategoryId is null) return null;
+        var arch = app.Architecture is null or "neutral" ? null : app.Architecture;
+        var runnable = arch is null ? PackageNames.RunnableArchitectures(platform.SystemArchitecture) : [arch];
+        var latest = product.LatestFor(runnable);
+        var latestVersion = latest?.VersionFor(runnable);
+        if (latest is null || latestVersion is null || !Version.TryParse(app.Version, out var current) || latestVersion <= current) return null;
+        var entry = library.Find(product.ProductId);
+        return new AppUpdate(product.ProductId, product.Title, product.Publisher ?? app.Publisher, entry?.IconUrl ?? product.IconUrl,
+            app.Version, latestVersion.ToString(), latest.DownloadSize, false, app);
+    }
+
+    public static InstalledApp? MatchProgram(LibraryEntry entry, IReadOnlyList<InstalledApp> programs) =>
+        programs.FirstOrDefault(p => p.ProductCode is { } code && entry.ProductCodes.Contains(code, StringComparer.OrdinalIgnoreCase))
+        ?? programs.FirstOrDefault(p => entry.DisplayNames.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+        ?? programs.FirstOrDefault(p => string.Equals(p.Name, entry.Title, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Compares dotted versions leniently ("1.2" vs "1.2.0.5", "v2.0-beta").</summary>
+    public static bool IsNewer(string latest, string? current)
+    {
+        if (string.IsNullOrWhiteSpace(current)) return false;
+        var a = Parts(latest);
+        var b = Parts(current);
+        if (a.Count == 0 || b.Count == 0) return false;
+        for (var i = 0; i < Math.Max(a.Count, b.Count); i++)
+        {
+            var x = i < a.Count ? a[i] : 0;
+            var y = i < b.Count ? b[i] : 0;
+            if (x != y) return x > y;
+        }
+        return false;
+    }
+
+    private static List<long> Parts(string version)
+    {
+        var list = new List<long>();
+        foreach (var piece in version.TrimStart('v', 'V').Split('.', '-', '+', ' ', '_'))
+        {
+            var digits = new string(piece.TakeWhile(char.IsDigit).ToArray());
+            if (digits.Length == 0) break;
+            list.Add(long.TryParse(digits, out var n) ? n : 0);
+        }
+        return list;
+    }
+}

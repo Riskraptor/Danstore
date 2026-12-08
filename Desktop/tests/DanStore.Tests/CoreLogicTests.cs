@@ -1,0 +1,93 @@
+using DanStore.Core;
+using DanStore.Core.Jobs;
+using DanStore.Core.Library;
+using DanStore.Core.Store;
+
+namespace DanStore.Tests;
+
+public class CoreLogicTests
+{
+    private static Win32Installer Installer(int[]? success = null, Dictionary<int, string>? codes = null) =>
+        new("https://example.com/setup.exe", "x64", "exe", "user", "en-US", null, "/S", null, null, success ?? [], codes ?? [], [], []);
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(3010, true)]
+    [InlineData(1641, true)]
+    [InlineData(1602, false)]
+    [InlineData(5, false)]
+    public void Exit_codes(int code, bool success) =>
+        Assert.Equal(success, InstallManager.InterpretExitCode(code, Installer()) is null);
+
+    [Fact]
+    public void Manifest_return_codes_explain_failures()
+    {
+        var installer = Installer([42], new() { [2] = "cancelledByUser", [7] = "packageInUse", [9] = "alreadyInstalled" });
+        Assert.Null(InstallManager.InterpretExitCode(42, installer));
+        Assert.Null(InstallManager.InterpretExitCode(9, installer));
+        Assert.Equal("The installer was cancelled.", InstallManager.InterpretExitCode(2, installer));
+        Assert.Contains("Close it", InstallManager.InterpretExitCode(7, installer));
+    }
+
+    [Theory]
+    [InlineData("1.113.0", "1.112.9", true)]
+    [InlineData("1.113.0", "1.113.0.0", false)]
+    [InlineData("2.0", "v1.9-beta", true)]
+    [InlineData("1.2.10", "1.2.9", true)]
+    [InlineData("1.2.9", "1.2.10", false)]
+    [InlineData("1.0", null, false)]
+    public void Lenient_version_compare(string latest, string? current, bool newer) =>
+        Assert.Equal(newer, UpdateChecker.IsNewer(latest, current));
+
+    [Fact]
+    public void Self_update_offers_only_newer_https_builds()
+    {
+        const string json = """
+            {"version":"9.1.0","notes":"Faster.","setup":{"x64":{"url":"https://danstore.kavangi.co.ke/downloads/windows/DanStore-Setup-x64.exe","sha256":"ab","size":10},
+            "arm64":{"url":"http://insecure.example/setup.exe","size":10}}}
+            """;
+        var release = SelfUpdate.Evaluate(json, new Version(1, 0, 0), "x64");
+        Assert.NotNull(release);
+        Assert.Equal(new Version(9, 1, 0), release.Version);
+        Assert.Null(SelfUpdate.Evaluate(json, new Version(9, 1, 0, 0), "x64"));
+        Assert.Null(SelfUpdate.Evaluate(json, new Version(1, 0), "arm64"));
+        Assert.Null(SelfUpdate.Evaluate("not json", new Version(1, 0), "x64"));
+    }
+
+    [Fact]
+    public void App_list_round_trips_and_drops_junk()
+    {
+        var list = new AppListExport
+        {
+            Exported = DateTime.UtcNow,
+            Apps =
+            [
+                new ExportedApp { ProductId = "9N0DX20HK701", Title = "Windows Terminal" },
+                new ExportedApp { ProductId = "9n0dx20hk701", Title = "dupe" },
+                new ExportedApp { ProductId = "XP9KHM4BK9FZ7Q", Title = "VS Code" },
+                new ExportedApp { ProductId = "not-an-id", Title = "junk" },
+            ],
+        };
+        var parsed = AppListExport.Parse(AppListExport.Serialize(list));
+        Assert.NotNull(parsed);
+        Assert.Equal(["9N0DX20HK701", "XP9KHM4BK9FZ7Q"], parsed.Apps.Select(a => a.ProductId));
+        Assert.Null(AppListExport.Parse("""{"format":"something-else","apps":[]}"""));
+        Assert.Null(AppListExport.Parse("{"));
+    }
+
+    [Fact]
+    public void Link_expiry_is_read_from_signed_urls()
+    {
+        var expiry = PackageNames.LinkExpiryUtc(new Uri("http://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/abc?P1=1765000000&P2=404&P3=2"));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1765000000).UtcDateTime, expiry);
+        Assert.Null(PackageNames.LinkExpiryUtc(new Uri("https://example.com/file")));
+    }
+
+    [Theory]
+    [InlineData(0, "—")]
+    [InlineData(512, "512 B")]
+    [InlineData(1536, "1.50 KB")]
+    [InlineData(38691663, "36.9 MB")]
+    public void Sizes_format(long bytes, string expected) =>
+        Assert.Equal(expected, PackageNames.FormatSize(bytes).Replace(',', '.'));
+}

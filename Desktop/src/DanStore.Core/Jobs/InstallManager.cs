@@ -1,0 +1,474 @@
+using System.Collections.ObjectModel;
+using DanStore.Core.Downloads;
+using DanStore.Core.Library;
+using DanStore.Core.Platform;
+using DanStore.Core.Settings;
+using DanStore.Core.Store;
+
+namespace DanStore.Core.Jobs;
+
+/// <summary>
+/// Runs the install queue: several downloads at once, one Windows install
+/// at a time (Windows serialises them anyway), pause and resume without
+/// losing what was downloaded, and clear messages when something fails.
+/// </summary>
+public sealed class InstallManager
+{
+    private readonly StoreService _store;
+    private readonly IPlatform _platform;
+    private readonly Downloader _downloader;
+    private readonly LibraryStore _library;
+    private readonly Func<AppSettings> _settings;
+    private readonly AppPaths _paths;
+    private readonly Action<Action> _post;
+    private readonly SemaphoreSlim _downloadSlots;
+    private readonly SemaphoreSlim _installSlot = new(1, 1);
+
+    public InstallManager(StoreService store, IPlatform platform, Downloader downloader, LibraryStore library, Func<AppSettings> settings, AppPaths paths, Action<Action> post)
+    {
+        _store = store;
+        _platform = platform;
+        _downloader = downloader;
+        _library = library;
+        _settings = settings;
+        _paths = paths;
+        _post = post;
+        _downloadSlots = new SemaphoreSlim(Math.Clamp(settings().ParallelDownloads, 1, 8));
+    }
+
+    /// <summary>Newest first. Changed on the UI thread only.</summary>
+    public ObservableCollection<InstallJob> Jobs { get; } = [];
+
+    /// <summary>Raised on the UI thread when a job completes, fails or is cancelled.</summary>
+    public event Action<InstallJob>? JobFinished;
+
+    public int ActiveCount => Jobs.Count(j => j.IsActive);
+
+    public InstallJob? FindActive(string productId) =>
+        Jobs.FirstOrDefault(j => (j.IsActive || j.State == JobState.Paused) && string.Equals(j.ProductId, productId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Queues a job (call on the UI thread). An app already in the queue isn't added twice.</summary>
+    public InstallJob Enqueue(JobRequest request)
+    {
+        if (request.ProductId is { } id && FindActive(id) is { } existing)
+        {
+            if (existing.State == JobState.Paused) Resume(existing);
+            return existing;
+        }
+        var job = new InstallJob(request);
+        Jobs.Insert(0, job);
+        Start(job);
+        return job;
+    }
+
+    public void Pause(InstallJob job)
+    {
+        if (!job.CanPause) return;
+        job.PauseRequested = true;
+        job.Cancellation?.Cancel();
+    }
+
+    public void Resume(InstallJob job)
+    {
+        if (!job.CanResume) return;
+        Start(job);
+    }
+
+    public void Cancel(InstallJob job)
+    {
+        job.PauseRequested = false;
+        if (job.State == JobState.Paused)
+        {
+            DiscardFiles(job);
+            Finish(job, JobState.Cancelled, "Cancelled");
+            return;
+        }
+        job.Cancellation?.Cancel();
+    }
+
+    public void Remove(InstallJob job)
+    {
+        if (job.IsActive) return;
+        Jobs.Remove(job);
+    }
+
+    public void ClearFinished()
+    {
+        foreach (var job in Jobs.Where(j => j.IsFinished).ToList()) Jobs.Remove(job);
+    }
+
+    private void Start(InstallJob job)
+    {
+        var cts = new CancellationTokenSource();
+        job.Cancellation = cts;
+        job.PauseRequested = false;
+        job.Error = null;
+        job.State = JobState.Queued;
+        job.StatusText = "Waiting…";
+        job.ProgressKnown = false;
+        _ = Task.Run(() => RunAsync(job, cts.Token));
+    }
+
+    private void Set(InstallJob job, Action<InstallJob> change) => _post(() => change(job));
+
+    private async Task RunAsync(InstallJob job, CancellationToken ct)
+    {
+        var settings = _settings();
+        var files = new List<string>();
+        try
+        {
+            if (job.Kind == JobKind.LocalPackage)
+            {
+                await InstallLocalAsync(job, settings, ct).ConfigureAwait(false);
+                return;
+            }
+
+            InstallSource source;
+            await _downloadSlots.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                Set(job, j =>
+                {
+                    j.State = JobState.Preparing;
+                    j.StatusText = "Finding the right files for this PC…";
+                    j.ProgressKnown = false;
+                });
+                source = await _store.ResolveAsync(job.ProductId!, settings.PreferUserScope, ct).ConfigureAwait(false);
+                job.Source = source;
+                Set(job, j => j.Version = source.Version);
+
+                var folder = job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
+                    ? target
+                    : Path.Combine(_paths.DownloadsFor(settings), Safe(job.ProductId!));
+                files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _downloadSlots.Release();
+            }
+
+            if (job.Kind == JobKind.Download)
+            {
+                var folder = Path.GetDirectoryName(files[^1])!;
+                Set(job, j => j.OutputFolder = folder);
+                Finish(job, JobState.Completed, $"Saved {files.Count} file{(files.Count == 1 ? "" : "s")}");
+                return;
+            }
+
+            await _installSlot.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                Set(job, j =>
+                {
+                    j.State = JobState.Installing;
+                    j.Progress = 0;
+                    j.ProgressKnown = source is MsixSource;
+                    j.StatusText = job.Kind == JobKind.Update ? "Updating…" : "Installing…";
+                });
+                await InstallAsync(job, source, files, settings, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _installSlot.Release();
+            }
+
+            if (!settings.KeepInstallers) DeleteFiles(files);
+            Finish(job, JobState.Completed, job.Kind == JobKind.Update ? "Updated" : "Installed");
+
+            if (settings.LaunchAfterInstall && job.Kind == JobKind.Install && job.InstalledFamilyName is { } family)
+                await LaunchSafelyAsync(family).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (job.PauseRequested)
+        {
+            Finish(job, JobState.Paused, "Paused", raise: false);
+        }
+        catch (OperationCanceledException)
+        {
+            DiscardFiles(job);
+            Finish(job, JobState.Cancelled, "Cancelled");
+        }
+        catch (Exception ex) when (ex is InstallBlockedException or StoreServiceException or DownloadFailedException or InstallFailedException)
+        {
+            Log.Warn($"{job.Title}: {ex.Message}");
+            Fail(job, ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"{job.Title} failed", ex);
+            Fail(job, ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection." : ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"{job.Title} failed", ex);
+            Fail(job, "Something went wrong: " + ex.Message);
+        }
+    }
+
+    private async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
+    {
+        _downloader.Connections = _settings().ConnectionsPerDownload;
+        _downloader.SpeedLimit = _settings().SpeedLimitKBps * 1024L;
+        var requests = new List<DownloadRequest>();
+        switch (source)
+        {
+            case MsixSource msix:
+                foreach (var file in msix.Plan.Files)
+                {
+                    var isMain = file == msix.Plan.Main;
+                    requests.Add(new DownloadRequest(msix.Urls[file.PackageFullName], Path.Combine(folder, file.FileName))
+                    {
+                        ExpectedSize = file.Size > 0 ? file.Size : null,
+                        Digest = file.Digest,
+                        DigestAlgorithm = file.DigestAlgorithm,
+                        Sha256 = isMain ? msix.Plan.ExpectedSha256 : null,
+                        RefreshUrl = c => _store.Fe3.GetDownloadUrlAsync(file, c),
+                    });
+                }
+                break;
+            case Win32Source win32:
+                requests.Add(new DownloadRequest(new Uri(win32.Choice.Installer.Url), Path.Combine(folder, win32.Choice.FileName))
+                {
+                    Sha256 = win32.Choice.Installer.Sha256,
+                });
+                break;
+        }
+
+        var received = new long[requests.Count];
+        var totals = requests.Select(r => r.ExpectedSize ?? 0).ToArray();
+        var speeds = new double[requests.Count];
+        var lastPost = 0L;
+        void Report(int index, DownloadProgress p)
+        {
+            received[index] = p.Received;
+            totals[index] = Math.Max(totals[index], p.Total);
+            speeds[index] = p.BytesPerSecond;
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref lastPost) < 200 && p.Received < p.Total) return;
+            Interlocked.Exchange(ref lastPost, now);
+            long got = received.Sum(), total = totals.Sum();
+            var speed = speeds.Sum();
+            Set(job, j =>
+            {
+                j.Received = got;
+                j.Total = total;
+                j.BytesPerSecond = speed;
+                j.ProgressKnown = total > 0;
+                j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
+                j.StatusText = total > 0
+                    ? $"{PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)}" + (speed > 0 ? $" · {PackageNames.FormatSize((long)speed)}/s" : "")
+                    : "Downloading…";
+            });
+        }
+
+        Set(job, j =>
+        {
+            j.State = JobState.Downloading;
+            j.StatusText = "Downloading…";
+            j.Total = totals.Sum();
+        });
+        await Task.WhenAll(requests.Select((r, i) =>
+            _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), ct))).ConfigureAwait(false);
+        Set(job, j =>
+        {
+            j.State = JobState.Verifying;
+            j.Progress = 1;
+            j.BytesPerSecond = 0;
+            j.StatusText = "Checked";
+        });
+        return requests.Select(r => r.Path).ToList();
+    }
+
+    private async Task InstallAsync(InstallJob job, InstallSource source, List<string> files, AppSettings settings, CancellationToken ct)
+    {
+        switch (source)
+        {
+            case MsixSource msix:
+            {
+                var options = new PackageInstallOptions { AllUsers = settings.InstallForAllUsers, ForceAppShutdown = true };
+                await _platform.InstallPackageAsync(files[^1], files.Take(files.Count - 1).ToList(), options,
+                    f => Set(job, j =>
+                    {
+                        j.Progress = f;
+                        j.StatusText = (job.Kind == JobKind.Update ? "Updating" : "Installing") + $"… {f:P0}";
+                    }), ct).ConfigureAwait(false);
+                var family = msix.Product.PackageFamilyName;
+                Set(job, j => j.InstalledFamilyName = family);
+                _library.Record(new LibraryEntry
+                {
+                    ProductId = msix.ProductId,
+                    Title = msix.Title,
+                    Publisher = msix.Product.Publisher ?? job.Publisher,
+                    IconUrl = job.IconUrl ?? msix.Product.IconUrl,
+                    PackageFamilyName = family,
+                    Version = msix.Version,
+                    InstalledUtc = DateTime.UtcNow,
+                });
+                break;
+            }
+            case Win32Source win32:
+            {
+                var choice = win32.Choice;
+                var interactive = choice.SilentArguments is null;
+                Set(job, j => j.StatusText = interactive ? "Finish setup in the installer window…" : job.Kind == JobKind.Update ? "Updating…" : "Installing…");
+                string file, args;
+                if (choice.IsMsi)
+                {
+                    file = "msiexec.exe";
+                    args = $"/i \"{files[0]}\" " + (choice.SilentArguments ?? "/passive /norestart");
+                }
+                else
+                {
+                    file = files[0];
+                    args = choice.SilentArguments ?? "";
+                }
+                var code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
+                if (InterpretExitCode(code, choice.Installer) is { } failure) throw new InstallFailedException(failure, code);
+                _library.Record(new LibraryEntry
+                {
+                    ProductId = win32.ProductId,
+                    Title = win32.Title,
+                    Publisher = win32.Manifest.Publisher ?? job.Publisher,
+                    IconUrl = job.IconUrl,
+                    IsWin32 = true,
+                    Version = win32.Manifest.Version,
+                    ProductCodes = choice.Installer.ProductCodes.ToList(),
+                    DisplayNames = choice.Installer.DisplayNames.ToList(),
+                    InstalledUtc = DateTime.UtcNow,
+                });
+                break;
+            }
+        }
+    }
+
+    private async Task InstallLocalAsync(InstallJob job, AppSettings settings, CancellationToken ct)
+    {
+        var path = job.Request.LocalPath!;
+        await _installSlot.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            Set(job, j =>
+            {
+                j.State = JobState.Installing;
+                j.ProgressKnown = true;
+                j.Progress = 0;
+                j.StatusText = "Installing…";
+            });
+            await _platform.InstallPackageAsync(path, [], new PackageInstallOptions { AllUsers = settings.InstallForAllUsers, Sideloaded = true },
+                f => Set(job, j =>
+                {
+                    j.Progress = f;
+                    j.StatusText = $"Installing… {f:P0}";
+                }), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _installSlot.Release();
+        }
+        Finish(job, JobState.Completed, "Installed");
+    }
+
+    /// <summary>Null when the exit code means success; otherwise what to tell the user.</summary>
+    public static string? InterpretExitCode(int code, Win32Installer installer)
+    {
+        if (code is 0 or 3010 or 1641 || installer.SuccessCodes.Contains(code)) return null;
+        if (installer.ReturnCodes.TryGetValue(code, out var meaning))
+        {
+            return meaning switch
+            {
+                "alreadyInstalled" or "rebootRequiredToFinish" or "rebootRequiredForInstall" or "rebootInitiated" => null,
+                "cancelledByUser" => "The installer was cancelled.",
+                "packageInUse" or "packageInUseByApplication" or "fileInUse" => "The app is running. Close it and try again.",
+                "installInProgress" => "Another installation is in progress. Try again when it finishes.",
+                "diskFull" => "There isn't enough disk space.",
+                "insufficientMemory" => "There isn't enough memory to install.",
+                "noNetwork" => "The installer needs an internet connection.",
+                "downgrade" => "A newer version is already installed.",
+                "blockedByPolicy" => "Your organisation's policy blocks this installer.",
+                "systemNotSupported" => "This installer doesn't support this version of Windows.",
+                "missingDependency" => "This installer needs something that isn't installed on this PC.",
+                "invalidParameter" => "The installer didn't accept its options. Try again with the installer window.",
+                _ => $"The installer stopped: {meaning} (code {code}).",
+            };
+        }
+        return code switch
+        {
+            1602 => "The installer was cancelled.",
+            1618 => "Another installation is in progress. Try again when it finishes.",
+            1625 or 1643 => "Your organisation's policy blocks this installer.",
+            1638 => "Another version of this app is already installed.",
+            _ => $"The installer finished with error code {code}.",
+        };
+    }
+
+    private async Task LaunchSafelyAsync(string family)
+    {
+        try
+        {
+            await _platform.LaunchAsync(new InstalledApp { Id = family, Name = family, Kind = InstalledKind.Package, CanLaunch = true }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Couldn't start {family}: {ex.Message}");
+        }
+    }
+
+    private void Fail(InstallJob job, string message)
+    {
+        Set(job, j => j.Error = message);
+        Finish(job, JobState.Failed, message);
+    }
+
+    private void Finish(InstallJob job, JobState state, string text, bool raise = true)
+    {
+        _post(() =>
+        {
+            job.State = state;
+            job.StatusText = text;
+            job.BytesPerSecond = 0;
+            job.FinishedAt = DateTime.Now;
+            if (state == JobState.Completed) job.Progress = 1;
+            if (raise) JobFinished?.Invoke(job);
+        });
+    }
+
+    private void DiscardFiles(InstallJob job)
+    {
+        if (job.ProductId is null || job.Kind == JobKind.Download) return;
+        var folder = Path.Combine(_paths.DownloadsFor(_settings()), Safe(job.ProductId));
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't clean up {folder}: {ex.Message}");
+        }
+    }
+
+    private static void DeleteFiles(List<string> files)
+    {
+        foreach (var file in files)
+        {
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        var folder = files.Count > 0 ? Path.GetDirectoryName(files[0]) : null;
+        try
+        {
+            if (folder is not null && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static string Safe(string name)
+    {
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name;
+    }
+
+    /// <summary>Progress&lt;T&gt; posts to a captured context; this reports right away on the worker thread.</summary>
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+}

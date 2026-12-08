@@ -1,0 +1,87 @@
+using System.Text.Json;
+using DanStore.Core.Serialization;
+
+namespace DanStore.Core.Settings;
+
+public enum ThemeChoice { System, Light, Dark }
+
+public sealed class AppSettings
+{
+    public ThemeChoice Theme { get; set; } = ThemeChoice.System;
+    /// <summary>Where installers are downloaded; empty means the default folder.</summary>
+    public string? DownloadFolder { get; set; }
+    /// <summary>Keep installer files after installing (for offline reinstalls).</summary>
+    public bool KeepInstallers { get; set; }
+    public int ConnectionsPerDownload { get; set; } = 6;
+    public int ParallelDownloads { get; set; } = 3;
+    /// <summary>Total download speed limit in KB/s; 0 for none.</summary>
+    public int SpeedLimitKBps { get; set; }
+    public bool CheckUpdatesAutomatically { get; set; } = true;
+    public bool InstallUpdatesAutomatically { get; set; }
+    /// <summary>Prefer per-user installers for classic apps (no admin prompt).</summary>
+    public bool PreferUserScope { get; set; } = true;
+    /// <summary>Install Store apps for every account on this PC (asks for admin).</summary>
+    public bool InstallForAllUsers { get; set; }
+    public bool LaunchAfterInstall { get; set; }
+    public bool ShowNotifications { get; set; } = true;
+    public bool ShowFrameworksInLibrary { get; set; }
+    /// <summary>Store market override ("US"); empty follows Windows.</summary>
+    public string? Market { get; set; }
+    public List<string> IgnoredUpdates { get; set; } = [];
+    public List<string> RecentSearches { get; set; } = [];
+}
+
+/// <summary>Where DanStore keeps its files: %LOCALAPPDATA%\DanStore on Windows.</summary>
+public sealed class AppPaths
+{
+    public AppPaths(string? root = null)
+    {
+        Root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
+        Directory.CreateDirectory(Root);
+    }
+
+    public string Root { get; }
+    public string SettingsFile => Path.Combine(Root, "settings.json");
+    public string LibraryFile => Path.Combine(Root, "library.json");
+    public string DefaultDownloads => Path.Combine(Root, "Downloads");
+    public string ImageCache => Path.Combine(Root, "Cache", "Images");
+    public string LogFile => Path.Combine(Root, "danstore.log");
+
+    public string DownloadsFor(AppSettings settings) =>
+        string.IsNullOrWhiteSpace(settings.DownloadFolder) ? DefaultDownloads : settings.DownloadFolder!;
+}
+
+/// <summary>Loads and saves JSON files atomically, never failing the app over them.</summary>
+public static class JsonFile
+{
+    public static T Load<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, Func<T> fallback)
+    {
+        try
+        {
+            if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), type) is { } value) return value;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't read {Path.GetFileName(path)}: {ex.Message}");
+        }
+        return fallback();
+    }
+
+    public static void Save<T>(string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(value, type));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't save {Path.GetFileName(path)}: {ex.Message}");
+        }
+    }
+
+    public static AppSettings LoadSettings(AppPaths paths) => Load(paths.SettingsFile, CoreJson.Default.AppSettings, () => new AppSettings());
+    public static void SaveSettings(AppPaths paths, AppSettings settings) => Save(paths.SettingsFile, settings, CoreJson.Default.AppSettings);
+}

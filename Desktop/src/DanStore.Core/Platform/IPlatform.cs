@@ -1,0 +1,86 @@
+namespace DanStore.Core.Platform;
+
+/// <summary>An app installed on this PC: an MSIX package or a classic program.</summary>
+public sealed record InstalledApp
+{
+    /// <summary>Package family name for MSIX apps; the uninstall registry key for programs.</summary>
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public string? Publisher { get; init; }
+    public string? Version { get; init; }
+    public InstalledKind Kind { get; init; }
+    public string? Architecture { get; init; }
+    /// <summary>Full name of the installed MSIX package.</summary>
+    public string? PackageFullName { get; init; }
+    public string? InstallLocation { get; init; }
+    /// <summary>A local file with the app's logo, when Windows has one.</summary>
+    public string? LogoPath { get; init; }
+    public DateTime? InstalledUtc { get; init; }
+    public long? Size { get; init; }
+    /// <summary>Signed by the Microsoft Store, so a Store listing exists.</summary>
+    public bool FromStore { get; init; }
+    public bool CanLaunch { get; init; }
+    public bool CanUninstall { get; init; } = true;
+    /// <summary>Uninstall needs an administrator (machine-wide program).</summary>
+    public bool UninstallNeedsAdmin { get; init; }
+    /// <summary>Product codes of a classic program (to match a Store listing's installer).</summary>
+    public string? ProductCode { get; init; }
+
+    public string? PackageFamilyName => Kind == InstalledKind.Package ? Id : null;
+}
+
+public enum InstalledKind { Package, Program }
+
+/// <summary>Progress of a Windows install, 0..1.</summary>
+public delegate void InstallProgress(double fraction);
+
+/// <summary>Everything DanStore needs from the operating system.</summary>
+public interface IPlatform
+{
+    /// <summary>"x64", "arm64" or "x86": the processor, not this process.</summary>
+    string SystemArchitecture { get; }
+    Version OsVersion { get; }
+    string OsDescription { get; }
+    bool IsElevated { get; }
+    /// <summary>The real thing, rather than the simulation used for previews and tests.</summary>
+    bool CanInstall { get; }
+
+    Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct);
+
+    /// <summary>Installed version of a framework package for one architecture, or null.</summary>
+    Version? GetFrameworkVersion(string identityName, string architecture);
+
+    /// <summary>Installed version of a package family (any architecture), or null.</summary>
+    Version? GetPackageVersion(string packageFamilyName);
+
+    /// <summary>Installs an MSIX/APPX (or bundle) with its framework packages.</summary>
+    Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct);
+
+    /// <summary>Runs a classic installer and waits for it. Returns the exit code.</summary>
+    Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct);
+
+    Task UninstallAsync(InstalledApp app, CancellationToken ct);
+
+    Task LaunchAsync(InstalledApp app);
+
+    void OpenFolder(string path);
+    void OpenUri(string uri);
+}
+
+public sealed record PackageInstallOptions
+{
+    /// <summary>Make the app available to every account on this PC (needs an administrator).</summary>
+    public bool AllUsers { get; init; }
+    /// <summary>Close the app if it is running, instead of failing.</summary>
+    public bool ForceAppShutdown { get; init; } = true;
+    /// <summary>Allow installing an older version over a newer one.</summary>
+    public bool AllowDowngrade { get; init; }
+    /// <summary>A package from outside the Store (a file the user dropped in).</summary>
+    public bool Sideloaded { get; init; }
+}
+
+/// <summary>A Windows install failed; the message is meant for people.</summary>
+public sealed class InstallFailedException(string message, int? code = null, Exception? inner = null) : Exception(message, inner)
+{
+    public int? Code { get; } = code;
+}

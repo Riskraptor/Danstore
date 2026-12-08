@@ -1,0 +1,163 @@
+namespace DanStore.Core.Store;
+
+/// <summary>What to download and install for one MSIX app, in install order: frameworks first.</summary>
+public sealed record InstallPlan(
+    Fe3File Main,
+    IReadOnlyList<Fe3File> Dependencies,
+    IReadOnlyList<string> AlreadyInstalledDependencies,
+    string Architecture,
+    string? ExpectedSha256)
+{
+    public long TotalSize => Main.Size + Dependencies.Sum(d => d.Size);
+    public IEnumerable<Fe3File> Files => Dependencies.Append(Main);
+}
+
+/// <summary>Why an app can't be installed through DanStore.</summary>
+public sealed class InstallBlockedException(string message) : Exception(message);
+
+/// <summary>
+/// Picks, out of everything Windows Update offers for a product, the exact
+/// files this machine needs: the newest version of the app it can run
+/// (a bundle when there is one, so Windows takes the native package), and
+/// for each framework the app declares, the newest build for the
+/// architecture that will actually run, unless that framework is already
+/// installed at a high enough version.
+/// </summary>
+public static class PackagePlanner
+{
+    /// <param name="installedVersion">Version of a framework installed for an architecture, or null.</param>
+    public static InstallPlan Plan(
+        IReadOnlyList<Fe3File> files,
+        CatalogProduct? product,
+        string systemArchitecture,
+        Version osVersion,
+        Func<string, string, Version?> installedVersion)
+    {
+        var runnable = PackageNames.RunnableArchitectures(systemArchitecture);
+        var identity = product?.PackageIdentityName;
+
+        var apps = files.Where(f => !f.IsFramework).ToList();
+        if (identity is not null)
+        {
+            var named = apps.Where(f => string.Equals(f.IdentityName, identity, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (named.Count > 0) apps = named;
+        }
+        if (apps.Count == 0)
+            throw new InstallBlockedException("Windows Update has no installable package for this app right now.");
+
+        var plain = apps.Where(f => !f.IsEncrypted).ToList();
+        if (plain.Count == 0)
+            throw new InstallBlockedException("This app is DRM-protected; only the Microsoft Store can install it.");
+
+        var compatible = plain.Where(f => RunsOn(f, runnable)).ToList();
+        if (compatible.Count == 0)
+            throw new InstallBlockedException($"This app has no version for {DescribeArchitecture(systemArchitecture)} PCs.");
+
+        var supported = compatible.Where(f => f.MinWindowsVersion is null || f.MinWindowsVersion <= osVersion).ToList();
+        if (supported.Count == 0)
+        {
+            var needed = compatible.Min(f => f.MinWindowsVersion)!;
+            throw new InstallBlockedException($"This app needs Windows build {needed.Build} or newer; this PC has {osVersion.Build}.");
+        }
+
+        var main = supported
+            .OrderByDescending(f => f.Version)
+            .ThenByDescending(f => f.IsBundle)
+            .ThenBy(f => ArchitectureRank(f, runnable))
+            .First();
+
+        var appArch = EffectiveArchitecture(main, runnable);
+
+        // The catalog names the exact frameworks of each package version;
+        // without it, everything Windows Update lists as a framework applies.
+        var catalogPackage = product?.Packages.FirstOrDefault(p =>
+                                 string.Equals(p.FullName, main.PackageFullName, StringComparison.OrdinalIgnoreCase)
+                                 || p.BundledFullNames.Contains(main.PackageFullName, StringComparer.OrdinalIgnoreCase))
+                             ?? product?.LatestFor(runnable);
+        var required = catalogPackage is { Dependencies.Count: > 0 }
+            ? catalogPackage.Dependencies
+            : files.Where(f => f.IsFramework && f.IdentityName is not null)
+                .Select(f => f.IdentityName!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(n => new FrameworkDependency(n, null))
+                .ToList();
+
+        var deps = new List<Fe3File>();
+        var satisfied = new List<string>();
+        foreach (var dependency in required)
+        {
+            var builds = files.Where(f => f.IsFramework && !f.IsEncrypted
+                                          && string.Equals(f.IdentityName, dependency.Name, StringComparison.OrdinalIgnoreCase)
+                                          && (f.MinWindowsVersion is null || f.MinWindowsVersion <= osVersion))
+                .ToList();
+            // Frameworks match the app's architecture; neutral ones fit all.
+            var pick = builds.Where(f => f.Architecture == appArch || f.Architecture == "neutral")
+                .OrderByDescending(f => f.Version)
+                .FirstOrDefault();
+            var arch = pick?.Architecture ?? appArch;
+
+            // Installed at the version the app asks for (or, when the catalog
+            // doesn't say, at the version on offer) is good enough.
+            var have = installedVersion(dependency.Name, arch);
+            var floor = dependency.MinVersion ?? pick?.Version;
+            if (have is not null && (floor is null || have >= floor))
+            {
+                satisfied.Add(dependency.Name);
+                continue;
+            }
+            if (pick is null)
+            {
+                // Windows Update didn't list it: it ships with Windows or comes
+                // through another channel; Windows says so if it's missing.
+                continue;
+            }
+            deps.Add(pick);
+        }
+
+        string? sha256 = null;
+        if (catalogPackage is not null
+            && string.Equals(catalogPackage.FullName, main.PackageFullName, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(catalogPackage.HashAlgorithm, "SHA256", StringComparison.OrdinalIgnoreCase))
+        {
+            sha256 = PackageNames.DigestToHex(catalogPackage.Hash);
+        }
+
+        return new InstallPlan(main, deps, satisfied, appArch, sha256);
+    }
+
+    private static bool RunsOn(Fe3File file, IReadOnlyList<string> runnable)
+    {
+        if (file.IsBundle) return file.BundledArchitectures.Count == 0 || file.BundledArchitectures.Any(runnable.Contains);
+        var arch = file.Architecture;
+        return arch == "neutral" || runnable.Contains(arch);
+    }
+
+    private static int ArchitectureRank(Fe3File file, IReadOnlyList<string> runnable)
+    {
+        var arch = EffectiveArchitecture(file, runnable);
+        var index = runnable.ToList().IndexOf(arch);
+        return index < 0 ? runnable.Count : index;
+    }
+
+    /// <summary>The architecture that ends up running: Windows takes the best one a bundle has.</summary>
+    public static string EffectiveArchitecture(Fe3File file, IReadOnlyList<string> runnable)
+    {
+        if (file.IsBundle)
+        {
+            foreach (var arch in runnable)
+            {
+                if (file.BundledArchitectures.Contains(arch)) return arch;
+            }
+            return runnable[0];
+        }
+        return file.Architecture == "neutral" ? runnable[0] : file.Architecture;
+    }
+
+    public static string DescribeArchitecture(string arch) => arch.ToLowerInvariant() switch
+    {
+        "arm64" => "Arm64",
+        "x86" => "32-bit",
+        "arm" => "Arm",
+        _ => "64-bit (x64)",
+    };
+}
