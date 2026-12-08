@@ -43,32 +43,16 @@ public sealed class NetworkCheck
         using var client = new HttpClient(_handler ?? StoreHttp.CreateHandler(), disposeHandler: _handler is null) { Timeout = Timeout };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("DanStore-Check/1.0");
 
-        // Plain HTTP first: it works even when the clock breaks HTTPS, and tells the time.
-        DateTimeOffset? serverTime = null;
-        var failures = new List<string>();
-        var tlsFailed = false;
-        foreach (var url in reachable.Select(ProbeUrl).OrderBy(u => u.StartsWith("https", StringComparison.Ordinal)))
-        {
-            try
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Head, url);
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                serverTime ??= response.Headers.Date;
-            }
-            catch (HttpRequestException ex) when (Find<AuthenticationException>(ex) is { } tls)
-            {
-                tlsFailed = true;
-                failures.Add($"{new Uri(url).Host}: the secure connection failed ({tls.Message})");
-            }
-            catch (HttpRequestException ex)
-            {
-                failures.Add($"{new Uri(url).Host}: {ex.Message}");
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                failures.Add($"{new Uri(url).Host}: no answer within {Timeout.TotalSeconds:0} seconds");
-            }
-        }
+        // All at once, so a PC whose firewall silently drops packets waits
+        // one timeout (or two), not one per server.
+        var probes = reachable.Select(ProbeUrl).ToList();
+        var results = await Task.WhenAll(probes.Select(url => ProbeAsync(client, url, ct))).ConfigureAwait(false);
+
+        // Plain HTTP's time first: it works even when the clock breaks HTTPS.
+        var serverTime = results.Where(r => r.Url.StartsWith("http:", StringComparison.Ordinal)).Select(r => r.Date)
+            .Concat(results.Select(r => r.Date)).FirstOrDefault(d => d is not null);
+        var failures = results.Where(r => r.Failure is not null).Select(r => r.Failure!).ToList();
+        var tlsFailed = results.Any(r => r.Tls);
 
         var clock = ClockItem(serverTime);
         if (failures.Count == 0)
@@ -82,7 +66,10 @@ public sealed class NetworkCheck
                 : tlsFailed
                     ? " A proxy, antivirus or VPN that inspects secure connections can cause this; so can missing root certificates."
                     : " A firewall, proxy or VPN may be in the way.";
-            items.Add(new("Connection to Microsoft", CheckStatus.Problem, string.Join("; ", failures) + "." + hint));
+            // Some servers answering and others not (twice) is more often a
+            // passing hiccup than something on this PC: worth knowing, not a blocker.
+            var status = tlsFailed || failures.Count == probes.Count ? CheckStatus.Problem : CheckStatus.Warning;
+            items.Add(new("Connection to Microsoft", status, string.Join("; ", failures) + "." + hint));
         }
         if (clock is not null) items.Add(clock);
         return items;
@@ -160,6 +147,39 @@ public sealed class NetworkCheck
         var amount = off.TotalDays >= 2 ? $"{off.TotalDays:0} days" : off.TotalHours >= 2 ? $"{off.TotalHours:0} hours" : $"{off.TotalMinutes:0} minutes";
         return new("Clock", CheckStatus.Problem,
             $"This PC's clock is {amount} {(skew > TimeSpan.Zero ? "ahead" : "behind")}, so secure connections fail. Turn on \"Set time automatically\" in Settings › Time & language (the Windows Time service must be on).");
+    }
+
+    private sealed record Probe(string Url, DateTimeOffset? Date, string? Failure, bool Tls);
+
+    private async Task<Probe> ProbeAsync(HttpClient client, string url, CancellationToken ct)
+    {
+        var host = new Uri(url).Host;
+        string? failure = null;
+        // A second try before blaming the network: one slow answer (a busy
+        // server, a Wi-Fi hiccup) isn't a problem with this PC.
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Head, url);
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                return new(url, response.Headers.Date, null, false);
+            }
+            catch (HttpRequestException ex) when (Find<AuthenticationException>(ex) is { } tls)
+            {
+                // Certificates don't fix themselves on a retry.
+                return new(url, null, $"{host}: the secure connection failed ({tls.Message})", true);
+            }
+            catch (HttpRequestException ex)
+            {
+                failure = $"{host}: {ex.Message}";
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                failure = $"{host}: no answer within {Timeout.TotalSeconds:0} seconds";
+            }
+        }
+        return new(url, null, failure, false);
     }
 
     private static string ProbeUrl(string host) =>

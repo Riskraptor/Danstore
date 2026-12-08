@@ -106,14 +106,14 @@ public sealed class ReliabilityTests : IDisposable
 
     // ---- Network check ----
 
-    private sealed class DateServer(DateTimeOffset date, Exception? fail = null) : HttpMessageHandler
+    private sealed class DateServer(DateTimeOffset date, Exception? fail = null, Func<HttpRequestMessage, int, bool>? failWhen = null) : HttpMessageHandler
     {
         public int Requests;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Interlocked.Increment(ref Requests);
-            if (fail is not null) throw fail;
+            var n = Interlocked.Increment(ref Requests);
+            if (fail is not null && (failWhen is null || failWhen(request, n))) throw fail;
             var response = new HttpResponseMessage(HttpStatusCode.NotFound);
             response.Headers.Date = date;
             return Task.FromResult(response);
@@ -188,6 +188,35 @@ public sealed class ReliabilityTests : IDisposable
         Assert.Equal(CheckStatus.Problem, connection.Status);
         Assert.Contains("secure connection failed", connection.Detail);
         Assert.Contains("root certificates", connection.Detail);
+    }
+
+    [Fact]
+    public async Task Network_check_tries_a_slow_server_twice()
+    {
+        // fe3cr times out once, then answers.
+        var timeouts = 0;
+        var server = new DateServer(DateTimeOffset.UtcNow, new TaskCanceledException("slow"),
+            (r, _) => r.RequestUri!.Host.StartsWith("fe3cr", StringComparison.Ordinal) && Interlocked.Increment(ref timeouts) == 1);
+        var check = new NetworkCheck(server, Resolve(_ => [IPAddress.Parse("23.45.67.89")]), () => null);
+        var connection = (await check.RunAsync(CancellationToken.None)).Single(i => i.Title == "Connection to Microsoft");
+        Assert.Equal(CheckStatus.Ok, connection.Status);
+        Assert.Equal(2, timeouts);
+    }
+
+    [Fact]
+    public async Task Network_check_calls_one_unreachable_server_a_warning_and_all_a_problem()
+    {
+        var one = new DateServer(DateTimeOffset.UtcNow, new HttpRequestException("Connection reset"),
+            (r, _) => r.RequestUri!.Host.StartsWith("fe3cr", StringComparison.Ordinal));
+        var check = new NetworkCheck(one, Resolve(_ => [IPAddress.Parse("23.45.67.89")]), () => null);
+        var connection = (await check.RunAsync(CancellationToken.None)).Single(i => i.Title == "Connection to Microsoft");
+        Assert.Equal(CheckStatus.Warning, connection.Status);
+        Assert.Contains("fe3cr", connection.Detail);
+
+        var all = new DateServer(DateTimeOffset.UtcNow, new HttpRequestException("Connection reset"));
+        check = new NetworkCheck(all, Resolve(_ => [IPAddress.Parse("23.45.67.89")]), () => null);
+        connection = (await check.RunAsync(CancellationToken.None)).Single(i => i.Title == "Connection to Microsoft");
+        Assert.Equal(CheckStatus.Problem, connection.Status);
     }
 
     // ---- Certificates on a PC whose root store went stale ----
