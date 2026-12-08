@@ -36,9 +36,10 @@ public sealed class StoreHttp : IDisposable
             MaxConnectionsPerServer = 16,
             EnableMultipleHttp2Connections = true,
         };
-        // Windows already trusts the Microsoft roots Windows Update chains to;
-        // elsewhere (previews and tests) add them.
-        if (!OperatingSystem.IsWindows()) handler.SslOptions.RemoteCertificateValidationCallback = MicrosoftRoots.Validate;
+        // The system's check first; when it can't anchor a chain (no Microsoft
+        // roots off Windows, a stale root store on tweaked Windows), the
+        // bundled roots get a say. See RootTrust.
+        handler.SslOptions.RemoteCertificateValidationCallback = RootTrust.Validate;
         return handler;
     }
 

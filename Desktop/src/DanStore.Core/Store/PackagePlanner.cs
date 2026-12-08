@@ -26,12 +26,15 @@ public sealed class InstallBlockedException(string message) : Exception(message)
 public static class PackagePlanner
 {
     /// <param name="installedVersion">Version of a framework installed for an architecture, or null.</param>
+    /// <param name="allFrameworks">Take every framework Windows Update lists, not just the ones the catalog names
+    /// (the retry after Windows reports a missing dependency).</param>
     public static InstallPlan Plan(
         IReadOnlyList<Fe3File> files,
         CatalogProduct? product,
         string systemArchitecture,
         Version osVersion,
-        Func<string, string, Version?> installedVersion)
+        Func<string, string, Version?> installedVersion,
+        bool allFrameworks = false)
     {
         var runnable = PackageNames.RunnableArchitectures(systemArchitecture);
         var identity = product?.PackageIdentityName;
@@ -68,18 +71,25 @@ public static class PackagePlanner
 
         var appArch = EffectiveArchitecture(main, runnable);
 
-        // The catalog names the exact frameworks of each package version;
-        // without it, everything Windows Update lists as a framework applies.
-        var catalogPackage = product?.Packages.FirstOrDefault(p =>
-                                 string.Equals(p.FullName, main.PackageFullName, StringComparison.OrdinalIgnoreCase)
-                                 || p.BundledFullNames.Contains(main.PackageFullName, StringComparer.OrdinalIgnoreCase))
-                             ?? product?.LatestFor(runnable);
-        var required = catalogPackage is { Dependencies.Count: > 0 }
-            ? catalogPackage.Dependencies
-            : files.Where(f => f.IsFramework && f.IdentityName is not null)
-                .Select(f => f.IdentityName!)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(n => new FrameworkDependency(n, null))
+        // The catalog names the exact frameworks of each package version.
+        // When it describes another version than the one Windows Update
+        // offers (the two update separately), its list may be out of date,
+        // so everything Windows Update lists as a framework applies as well:
+        // an extra framework costs a little disk space, a missing one fails
+        // the install.
+        var exact = product?.Packages.FirstOrDefault(p =>
+            string.Equals(p.FullName, main.PackageFullName, StringComparison.OrdinalIgnoreCase)
+            || p.BundledFullNames.Contains(main.PackageFullName, StringComparer.OrdinalIgnoreCase));
+        var catalogPackage = exact ?? product?.LatestFor(runnable);
+        var offered = files.Where(f => f.IsFramework && f.IdentityName is not null)
+            .Select(f => f.IdentityName!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(n => new FrameworkDependency(n, null));
+        var required = !allFrameworks && exact is { Dependencies.Count: > 0 }
+            ? exact.Dependencies
+            : (catalogPackage?.Dependencies ?? [])
+                .Concat(offered)
+                .DistinctBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
         var deps = new List<Fe3File>();

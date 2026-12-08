@@ -21,6 +21,8 @@
     <EmbeddedResource Include="..\..\..\StoreLib\Xml\*.xml" LogicalName="DanStore.Core.Xml.%(Filename)%(Extension)" />
     <!-- Microsoft's root certificates, which Windows trusts but Linux and macOS don't ship. -->
     <EmbeddedResource Include="Store\Roots\*.crt" LogicalName="DanStore.Core.Roots.%(Filename)%(Extension)" />
+    <!-- Mozilla's root store (Debian/Ubuntu ca-certificates 20260816), for RootTrust. -->
+    <EmbeddedResource Include="Store\Roots\public-roots.pem.gz" LogicalName="DanStore.Core.PublicRoots.pem.gz" />
   </ItemGroup>
 
 </Project>

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
@@ -13,6 +14,16 @@ namespace DanStore.App.ViewModels;
 public sealed record MarketChoice(string Code, string Name)
 {
     public override string ToString() => Name;
+}
+
+/// <summary>One line of "Check this PC".</summary>
+public sealed record CheckRow(SystemCheckItem Item)
+{
+    public string Title => Item.Title;
+    public string Detail => Item.Detail;
+    public bool IsOk => Item.Status == CheckStatus.Ok;
+    public bool IsWarning => Item.Status == CheckStatus.Warning;
+    public bool IsProblem => Item.Status == CheckStatus.Problem;
 }
 
 public sealed partial class SettingsViewModel : PageViewModel
@@ -59,6 +70,72 @@ public sealed partial class SettingsViewModel : PageViewModel
     public bool InstallForAllUsers { get => S.InstallForAllUsers; set => Save(() => S.InstallForAllUsers = value); }
     public bool LaunchAfterInstall { get => S.LaunchAfterInstall; set => Save(() => S.LaunchAfterInstall = value); }
     public bool KeepInstallers { get => S.KeepInstallers; set => Save(() => S.KeepInstallers = value); }
+    public bool RepairWindowsAutomatically { get => S.RepairWindowsAutomatically; set => Save(() => S.RepairWindowsAutomatically = value); }
+
+    // Check this PC
+    public System.Collections.ObjectModel.ObservableCollection<CheckRow> CheckItems { get; } = [];
+    public bool HasCheckItems => CheckItems.Count > 0;
+    public bool CanRepair => !IsRepairing && CheckItems.Any(i => i.Item.CanFix);
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRepair))] private bool _isChecking;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRepair))] private bool _isRepairing;
+    [ObservableProperty] private string _checkSummary = "Looks for anything that stops installs: Windows services and policies, blocked servers, the clock and free space";
+
+    [RelayCommand]
+    private async Task RunCheck()
+    {
+        if (IsChecking) return;
+        IsChecking = true;
+        CheckSummary = "Checking…";
+        try
+        {
+            var items = await PcCheck.RunAsync(Services.Platform, new NetworkCheck(), CancellationToken.None);
+            CheckItems.Clear();
+            foreach (var item in items) CheckItems.Add(new CheckRow(item));
+            var problems = items.Count(i => i.Status == CheckStatus.Problem);
+            var warnings = items.Count(i => i.Status == CheckStatus.Warning);
+            CheckSummary = problems > 0
+                ? $"{Fmt.Plural(problems, "problem")} can stop installs" + (items.Any(i => i.CanFix) ? "; DanStore can fix what's marked" : "")
+                : warnings > 0 ? "Nothing stops installs; a few things are worth knowing" : "Nothing on this PC stops installs";
+            foreach (var item in items.Where(i => i.Status != CheckStatus.Ok)) Log.Info($"Check: {item.Status} {item.Title}: {item.Detail}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Check this PC failed", ex);
+            CheckSummary = $"Couldn't finish the check: {ex.Message}";
+        }
+        finally
+        {
+            IsChecking = false;
+            OnPropertyChanged(nameof(HasCheckItems));
+            OnPropertyChanged(nameof(CanRepair));
+        }
+    }
+
+    [RelayCommand]
+    private async Task Repair()
+    {
+        var fixes = CheckItems.Where(i => i.Item.CanFix).Select(i => i.Item.Fix!.Value).Distinct().ToList();
+        if (fixes.Count == 0 || IsRepairing) return;
+        IsRepairing = true;
+        try
+        {
+            var result = await Services.Platform.RepairAsync(fixes, CancellationToken.None);
+            if (!result.Succeeded) Main.Toast(ToastKind.Error, "Couldn't fix everything", result.Message);
+            else if (result.NeedsRestart) Main.Toast(ToastKind.Info, "Restart your PC to finish", result.Message);
+            else Main.Toast(ToastKind.Success, "Fixed", result.Message);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Repair failed", ex);
+            Main.Toast(ToastKind.Error, "Couldn't fix it", ex.Message);
+        }
+        finally
+        {
+            IsRepairing = false;
+        }
+        await RunCheck();
+    }
     public string DownloadFolder => Services.Paths.DownloadsFor(S);
     public bool HasCustomFolder => !string.IsNullOrWhiteSpace(S.DownloadFolder);
 

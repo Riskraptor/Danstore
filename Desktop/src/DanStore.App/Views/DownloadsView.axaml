@@ -69,6 +69,8 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <Button Content="Open" IsVisible="{Binding CanOpen}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" />
                   <Button Content="Show files" IsVisible="{Binding CanShowFiles}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="accent" Content="Fix and retry" IsVisible="{Binding CanFix}" ToolTip.Tip="Turn back on what Windows needs to install apps (asks for administrator permission), then try again"
+                          Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).FixAndRetryCommand}" CommandParameter="{Binding}" />
                   <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).PauseCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.Pause}" />
                   </Button>

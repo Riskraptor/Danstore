@@ -280,7 +280,10 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else if (job.State == JobState.Failed)
         {
-            Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads));
+            if (job.CanFix)
+                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job));
+            else
+                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads));
         }
     }
 

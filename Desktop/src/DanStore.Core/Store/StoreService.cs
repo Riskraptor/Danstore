@@ -96,7 +96,11 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
     }
 
     /// <summary>Works out exactly what to download for this PC, with fresh links.</summary>
-    public async Task<InstallSource> ResolveAsync(string productId, bool preferUserScope, CancellationToken ct)
+    public Task<InstallSource> ResolveAsync(string productId, bool preferUserScope, CancellationToken ct) =>
+        ResolveAsync(productId, preferUserScope, allFrameworks: false, ct);
+
+    /// <param name="allFrameworks">Include every framework Windows Update lists for the app.</param>
+    public async Task<InstallSource> ResolveAsync(string productId, bool preferUserScope, bool allFrameworks, CancellationToken ct)
     {
         productId = productId.Trim().ToUpperInvariant();
         if (StoreIds.IsWin32ProductId(productId)) return await ResolveWin32Async(productId, preferUserScope, ct).ConfigureAwait(false);
@@ -114,7 +118,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
 
         var files = await Fe3.GetFilesAsync(product.WuCategoryId, ct).ConfigureAwait(false);
-        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion);
+        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks);
 
         var urls = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);
         var tasks = plan.Files.Select(async f => (f.PackageFullName, Url: await Fe3.GetDownloadUrlAsync(f, ct).ConfigureAwait(false)));

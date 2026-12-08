@@ -96,6 +96,56 @@
         </Grid>
       </Border>
 
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Wrench}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Fix Windows settings that block installs" />
+            <TextBlock Text="When a tweak turned off something Windows needs to install apps (the firewall service, app services, an install policy), turn it back on and try again. Asks for administrator permission." Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding RepairWindowsAutomatically}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <StackPanel>
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="18" Height="18" Margin="0,0,16,0" VerticalAlignment="Center"
+                      Foreground="{DynamicResource TextSecondaryBrush}" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+              <TextBlock Text="Check this PC" />
+              <TextBlock Text="{Binding CheckSummary}" Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" Margin="0,0,6,0">
+                <ctl:ProgressRing.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                    <Binding Path="IsChecking" />
+                    <Binding Path="IsRepairing" />
+                  </MultiBinding>
+                </ctl:ProgressRing.IsVisible>
+              </ctl:ProgressRing>
+              <Button Content="Check" Command="{Binding RunCheckCommand}" IsEnabled="{Binding !IsChecking}" />
+              <Button Classes="accent" Content="Fix problems" Command="{Binding RepairCommand}" IsVisible="{Binding CanRepair}" />
+            </StackPanel>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding CheckItems}" Margin="34,12,0,2" IsVisible="{Binding HasCheckItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:CheckRow">
+                <Grid ColumnDefinitions="Auto,190,*" Margin="0,5">
+                  <Panel Width="14" Height="14" VerticalAlignment="Top" Margin="0,2,0,0">
+                    <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsOk}" />
+                    <PathIcon Data="{StaticResource Icon.Warning}" Width="14" Height="14" Foreground="{DynamicResource WarningBrush}" IsVisible="{Binding IsWarning}" />
+                    <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="14" Height="14" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsProblem}" />
+                  </Panel>
+                  <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="10,0,12,0" TextWrapping="Wrap" />
+                  <SelectableTextBlock Grid.Column="2" Text="{Binding Detail}" Classes="caption" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
       <!-- Downloads -->
       <TextBlock Text="Downloads" Classes="group" />
       <Border Classes="setting">

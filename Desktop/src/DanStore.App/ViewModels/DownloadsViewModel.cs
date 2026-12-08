@@ -48,6 +48,25 @@ public sealed partial class DownloadsViewModel : PageViewModel
     [RelayCommand] private void Remove(InstallJob job) => Services.Installs.Remove(job);
     [RelayCommand] private void ClearFinished() => Services.Installs.ClearFinished();
 
+    /// <summary>Puts back the Windows settings a failed install needs, then runs it again.</summary>
+    [RelayCommand]
+    private Task FixAndRetry(InstallJob job) => FixAndRetryAsync(job);
+
+    public async Task FixAndRetryAsync(InstallJob job)
+    {
+        try
+        {
+            var result = await Services.Installs.RepairAndRetryAsync(job);
+            if (!result.Succeeded) Main.Toast(ToastKind.Error, "Couldn't fix it", result.Message);
+            else if (result.NeedsRestart) Main.Toast(ToastKind.Info, "Restart to finish", result.Message);
+        }
+        catch (Exception ex)
+        {
+            Core.Log.Error($"Fix and retry for {job.Title} failed", ex);
+            Main.Toast(ToastKind.Error, "Couldn't fix it", ex.Message);
+        }
+    }
+
     [RelayCommand]
     private async Task Open(InstallJob job)
     {

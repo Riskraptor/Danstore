@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 using DanStore.Core;
 using DanStore.Core.Platform;
+using DanStore.Core.Settings;
 using Windows.ApplicationModel;
 using Windows.Foundation;
 using Windows.Management.Deployment;
@@ -20,8 +21,10 @@ namespace DanStore.App.Platform;
 [SupportedOSPlatform("windows10.0.17763.0")]
 public sealed class WindowsPlatform : IPlatform
 {
-    private readonly PackageManager _packages = new();
+    private readonly Lazy<PackageManager> _packageManager = new(() => new PackageManager());
     private readonly string _iconCache;
+
+    private PackageManager _packages => _packageManager.Value;
 
     public WindowsPlatform(string iconCache)
     {
@@ -48,10 +51,19 @@ public sealed class WindowsPlatform : IPlatform
     public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.Run<IReadOnlyList<InstalledApp>>(() =>
     {
         var list = new List<InstalledApp>();
-        foreach (var package in _packages.FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Main | PackageTypes.Framework))
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            if (Describe(package) is { } app) list.Add(app);
+            foreach (var package in _packages.FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Main | PackageTypes.Framework))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (Describe(package) is { } app) list.Add(app);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or TypeInitializationException)
+        {
+            // The app database is unreachable (State Repository turned off on
+            // some tweaked builds): still list the classic programs.
+            Log.Warn($"Couldn't list Store apps: {ex.Message}");
         }
         list.AddRange(WindowsPrograms.Read(_iconCache, ct));
         return list;
@@ -128,14 +140,22 @@ public sealed class WindowsPlatform : IPlatform
     public Version? GetFrameworkVersion(string identityName, string architecture)
     {
         Version? best = null;
-        foreach (var package in _packages.FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Framework))
+        try
         {
-            var id = package.Id;
-            if (!string.Equals(id.Name, identityName, StringComparison.OrdinalIgnoreCase)) continue;
-            var arch = ArchName(id.Architecture);
-            if (arch != architecture && arch != "neutral") continue;
-            var v = new Version(id.Version.Major, id.Version.Minor, id.Version.Build, id.Version.Revision);
-            if (best is null || v > best) best = v;
+            foreach (var package in _packages.FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Framework))
+            {
+                var id = package.Id;
+                if (!string.Equals(id.Name, identityName, StringComparison.OrdinalIgnoreCase)) continue;
+                var arch = ArchName(id.Architecture);
+                if (arch != architecture && arch != "neutral") continue;
+                var v = new Version(id.Version.Major, id.Version.Minor, id.Version.Build, id.Version.Revision);
+                if (best is null || v > best) best = v;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or TypeInitializationException)
+        {
+            // Unknown counts as missing: the framework is downloaded, and Windows skips it if it's there.
+            Log.Warn($"Couldn't read installed frameworks: {ex.Message}");
         }
         return best;
     }
@@ -143,11 +163,18 @@ public sealed class WindowsPlatform : IPlatform
     public Version? GetPackageVersion(string packageFamilyName)
     {
         Version? best = null;
-        foreach (var package in _packages.FindPackagesForUser(string.Empty, packageFamilyName))
+        try
         {
-            var pv = package.Id.Version;
-            var v = new Version(pv.Major, pv.Minor, pv.Build, pv.Revision);
-            if (best is null || v > best) best = v;
+            foreach (var package in _packages.FindPackagesForUser(string.Empty, packageFamilyName))
+            {
+                var pv = package.Id.Version;
+                var v = new Version(pv.Major, pv.Minor, pv.Build, pv.Revision);
+                if (best is null || v > best) best = v;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or TypeInitializationException)
+        {
+            Log.Warn($"Couldn't read the installed version of {packageFamilyName}: {ex.Message}");
         }
         return best;
     }
@@ -157,23 +184,33 @@ public sealed class WindowsPlatform : IPlatform
         var package = new Uri(Path.GetFullPath(packagePath));
         var dependencies = dependencyPaths.Select(d => new Uri(Path.GetFullPath(d))).ToList();
         IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress> operation;
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+        try
         {
-            var addOptions = new AddPackageOptions
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
             {
-                ForceAppShutdown = options.ForceAppShutdown,
-                ForceTargetAppShutdown = options.ForceAppShutdown,
-            };
-            foreach (var dependency in dependencies) addOptions.DependencyPackageUris.Add(dependency);
-            operation = _packages.AddPackageByUriAsync(package, addOptions);
+                var addOptions = new AddPackageOptions
+                {
+                    ForceAppShutdown = options.ForceAppShutdown,
+                    ForceTargetAppShutdown = options.ForceAppShutdown,
+                    ForceUpdateFromAnyVersion = options.AllowDowngrade,
+                };
+                foreach (var dependency in dependencies) addOptions.DependencyPackageUris.Add(dependency);
+                operation = _packages.AddPackageByUriAsync(package, addOptions);
+            }
+            else
+            {
+                // Windows 10 1809–1909: the older call does the same job.
+                var deployment = options.ForceAppShutdown
+                    ? DeploymentOptions.ForceApplicationShutdown | DeploymentOptions.ForceTargetApplicationShutdown
+                    : DeploymentOptions.None;
+                if (options.AllowDowngrade) deployment |= DeploymentOptions.ForceUpdateFromAnyVersion;
+                operation = _packages.AddPackageAsync(package, dependencies, deployment);
+            }
         }
-        else
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or TypeInitializationException)
         {
-            // Windows 10 1809–1909: the older call does the same job.
-            var deployment = options.ForceAppShutdown
-                ? DeploymentOptions.ForceApplicationShutdown | DeploymentOptions.ForceTargetApplicationShutdown
-                : DeploymentOptions.None;
-            operation = _packages.AddPackageAsync(package, dependencies, deployment);
+            // Windows refused before starting (a service turned off, a policy).
+            throw InstallFailedException.FromDeployment(ex.HResult, ex.Message, ex);
         }
         var result = await RunDeploymentAsync(operation, progress, ct).ConfigureAwait(false);
         if (result.Error is { } error) throw error;
@@ -204,7 +241,7 @@ public sealed class WindowsPlatform : IPlatform
         var exe = Environment.ProcessPath ?? throw new InstallFailedException("Couldn't find DanStore to ask for administrator rights.");
         var code = await RunInstallerAsync(exe, $"--worker provision \"{family}\"", elevate: true, ct).ConfigureAwait(false);
         if (code != 0)
-            throw new InstallFailedException($"Installed for you, but making it available to every account failed (0x{code:X8}).", code);
+            throw new InstallFailedException($"Installed for you, but making it available to every account failed: {DeploymentErrors.Describe(code).Message}", code);
     }
 
     internal readonly record struct DeploymentOutcome(InstallFailedException? Error);
@@ -242,34 +279,10 @@ public sealed class WindowsPlatform : IPlatform
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
 
         // Reinstalling the exact installed version isn't a failure.
-        if (code == unchecked((int)0x80073CFB)) return new DeploymentOutcome(null);
-        return new DeploymentOutcome(new InstallFailedException(DescribeDeploymentError(code, text), code));
-    }
-
-    internal static string DescribeDeploymentError(int hresult, string? text) => unchecked((uint)hresult) switch
-    {
-        0x80073D02 => "The app is in use. Close it and try again.",
-        0x80073CF3 => "A component this app needs couldn't be installed.",
-        0x80073D06 => "A newer version of this app is already installed.",
-        0x80073CFF => "Windows blocked installing this package. Turn on \"Install apps from any source\" (Settings › System › For developers) or check your organisation's policy.",
-        0x80073D0A or 0x80073D0B => "Windows can't install this app: an administrator restricted app installs on this PC.",
-        0x800B0100 or 0x800B0109 or 0x800B010A => "The package's signature isn't trusted on this PC.",
-        0x80070070 or 0x80073CF8 => "There isn't enough free disk space.",
-        0x80073CF0 => "Windows couldn't open the package; the file may be damaged.",
-        0x80073D05 => "Windows couldn't remove the old version's data. Restart your PC and try again.",
-        0x80073D19 or 0x80073D1A => "Windows is busy with another install. Try again in a moment.",
-        0x80073CFD => "This app doesn't support this version of Windows.",
-        0x80073D10 => "This app doesn't support this PC's processor.",
-        _ => string.IsNullOrWhiteSpace(text)
-            ? $"Windows couldn't install the app (error 0x{hresult:X8})."
-            : $"{FirstSentence(text)} (0x{hresult:X8})",
-    };
-
-    private static string FirstSentence(string text)
-    {
-        text = text.Replace("\r", " ").Replace("\n", " ").Trim();
-        var cut = text.IndexOf(". ", StringComparison.Ordinal);
-        return cut > 20 ? text[..(cut + 1)] : text;
+        if (code == DeploymentErrors.AlreadyInstalled) return new DeploymentOutcome(null);
+        if (code == 0) code = unchecked((int)0x80073CF9);
+        Log.Warn($"Deployment failed: 0x{code:X8} {text}");
+        return new DeploymentOutcome(InstallFailedException.FromDeployment(code, text));
     }
 
     public async Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct)
@@ -307,7 +320,15 @@ public sealed class WindowsPlatform : IPlatform
     {
         if (app.Kind == InstalledKind.Package)
         {
-            var operation = _packages.RemovePackageAsync(app.PackageFullName ?? throw new InstallFailedException("This app can't be removed."));
+            IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress> operation;
+            try
+            {
+                operation = _packages.RemovePackageAsync(app.PackageFullName ?? throw new InstallFailedException("This app can't be removed."));
+            }
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+            {
+                throw InstallFailedException.FromDeployment(ex.HResult, ex.Message, ex);
+            }
             var result = await RunDeploymentAsync(operation, _ => { }, ct).ConfigureAwait(false);
             if (result.Error is { } error) throw new InstallFailedException(error.Message.Replace("install", "uninstall", StringComparison.Ordinal), error.Code);
             return;
@@ -338,24 +359,79 @@ public sealed class WindowsPlatform : IPlatform
 
     public void OpenUri(string uri) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
 
+    public Task<IReadOnlyList<SystemCheckItem>> CheckAsync(CancellationToken ct) =>
+        Task.Run(() => WindowsRepair.Check(IsElevated), ct);
+
+    public async Task<RepairResult> RepairAsync(IReadOnlyCollection<WindowsFix> fixes, CancellationToken ct)
+    {
+        if (fixes.Count == 0) return RepairResult.Nothing;
+        if (IsElevated) return await Task.Run(() => WindowsRepair.Apply(fixes), ct).ConfigureAwait(false);
+
+        // One admin prompt for the whole repair, in a helper copy of DanStore
+        // that writes what it did to a file for this one to read.
+        var exe = Environment.ProcessPath ?? throw new InstallFailedException("Couldn't find DanStore to ask for administrator rights.");
+        var report = Path.Combine(Path.GetTempPath(), $"DanStore-repair-{Guid.NewGuid():N}.txt");
+        try
+        {
+            var list = string.Join(',', fixes.Distinct().Select(f => f.ToString()));
+            int code;
+            try
+            {
+                code = await RunInstallerAsync(exe, $"--worker repair {list} \"{report}\"", elevate: true, ct).ConfigureAwait(false);
+            }
+            catch (InstallFailedException ex) when (ex.Code == 1223)
+            {
+                return new RepairResult(false, false, "The administrator prompt was declined, so nothing was changed.");
+            }
+            var message = File.Exists(report) ? (await File.ReadAllTextAsync(report, ct).ConfigureAwait(false)).Trim() : "";
+            return code switch
+            {
+                0 => new RepairResult(true, false, message.Length > 0 ? message : "Fixed."),
+                3010 => new RepairResult(true, true, message.Length > 0 ? message : "Fixed. Restart your PC to finish."),
+                _ => new RepairResult(false, false, message.Length > 0 ? message : $"The repair didn't finish (code {code})."),
+            };
+        }
+        finally
+        {
+            try { File.Delete(report); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     /// <summary>
-    /// The elevated helper: "DanStore.exe --worker provision &lt;family&gt;".
-    /// Returns a process exit code.
+    /// The elevated helper, "DanStore.exe --worker provision &lt;family&gt;" or
+    /// "--worker repair &lt;fix,fix&gt; &lt;report file&gt;". Returns a process exit code.
     /// </summary>
     public static int RunWorker(string[] args)
     {
         try
         {
+            Log.Initialize(new AppPaths().LogFile);
             if (args.Length >= 3 && args[1] == "provision")
             {
                 var op = new PackageManager().ProvisionPackageForAllUsersAsync(args[2]);
                 var outcome = RunDeploymentAsync(op, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
                 return outcome.Error?.Code ?? 0;
             }
+            if (args.Length >= 3 && args[1] == "repair")
+            {
+                var fixes = args[2].Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(f => Enum.TryParse<WindowsFix>(f, ignoreCase: true, out var fix) ? fix : (WindowsFix?)null)
+                    .OfType<WindowsFix>()
+                    .ToList();
+                var result = WindowsRepair.Apply(fixes);
+                if (args.Length >= 4)
+                {
+                    try { File.WriteAllText(args[3], result.Message); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn($"Couldn't write the repair report: {ex.Message}"); }
+                }
+                return !result.Succeeded ? 1 : result.NeedsRestart ? 3010 : 0;
+            }
             return 87; // ERROR_INVALID_PARAMETER
         }
         catch (Exception ex)
         {
+            Log.Error("Worker failed", ex);
             return ex.HResult != 0 ? ex.HResult : 1;
         }
     }

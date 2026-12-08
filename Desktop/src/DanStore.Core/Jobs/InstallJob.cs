@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using DanStore.Core.Platform;
 using DanStore.Core.Store;
 
 namespace DanStore.Core.Jobs;
@@ -47,7 +48,7 @@ public sealed partial class InstallJob : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
-        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText))]
+        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix))]
     private JobState _state;
 
     /// <summary>0..1 over the whole job.</summary>
@@ -58,6 +59,8 @@ public sealed partial class InstallJob : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private double _bytesPerSecond;
     [ObservableProperty] private string? _version;
     [ObservableProperty] private string? _error;
+    /// <summary>Windows settings that, put back, would let a failed job succeed.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanFix))] private IReadOnlyList<WindowsFix>? _fixes;
     [ObservableProperty] private DateTime? _finishedAt;
     /// <summary>Where a Download job saved its files.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanShowFiles))] private string? _outputFolder;
@@ -79,6 +82,7 @@ public sealed partial class InstallJob : ObservableObject
     public bool ShowProgress => IsActive || State == JobState.Paused;
     public bool CanOpen => IsCompleted && ProductId is not null && Kind is JobKind.Install or JobKind.Update;
     public bool CanShowFiles => OutputFolder is not null;
+    public bool CanFix => IsFailed && Fixes is { Count: > 0 };
 
     /// <summary>"12.4 MB of 80 MB · 5.1 MB/s · 13 s left" while downloading.</summary>
     public string TransferText

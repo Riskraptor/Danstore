@@ -43,6 +43,32 @@ public sealed class WindowTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Check_this_pc_finds_and_fixes_a_turned_off_firewall()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "danstore-ui-" + Guid.NewGuid().ToString("N")[..8]);
+        var platform = new SimulatedPlatform();
+        platform.TurnedOff.Add(DanStore.Core.Platform.WindowsFix.Firewall);
+        var services = new AppServices(new AppPaths(root), platform);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        vm.Navigate(NavItem.Settings);
+        var settings = vm.Settings;
+
+        await settings.RunCheckCommand.ExecuteAsync(null);
+        await Until(() => !settings.IsChecking);
+        Assert.Contains(settings.CheckItems, r => r.IsProblem && r.Title == "Windows Firewall service");
+        Assert.True(settings.CanRepair);
+        await Shot(window, "settings-check", 800);
+
+        await settings.RepairCommand.ExecuteAsync(null);
+        await Until(() => !settings.IsRepairing && !settings.IsChecking);
+        Assert.DoesNotContain(settings.CheckItems, r => r.Title == "Windows Firewall service" && !r.IsOk);
+        Assert.Empty(platform.TurnedOff);
+        window.Close();
+    }
+
     /// <summary>Lets images arrive and animations settle, then saves a frame.</summary>
     private static async Task Shot(Window window, string name, int settleMs = 2500)
     {

@@ -23,6 +23,8 @@ public sealed class AppSettings
     /// <summary>Install Store apps for every account on this PC (asks for admin).</summary>
     public bool InstallForAllUsers { get; set; }
     public bool LaunchAfterInstall { get; set; }
+    /// <summary>When Windows refuses an install because a service or policy is turned off, put it back (one admin prompt) and retry.</summary>
+    public bool RepairWindowsAutomatically { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;
     public bool ShowFrameworksInLibrary { get; set; }
     /// <summary>Store market override ("US"); empty follows Windows.</summary>

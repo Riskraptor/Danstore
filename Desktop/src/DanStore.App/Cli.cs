@@ -14,12 +14,13 @@ namespace DanStore.App;
 /// DanStore without the window, for scripts and setting up machines:
 ///   DanStore.exe install 9NKSQGP7F2NH XP89DCGQ3K6VLD [--all-users]
 ///   DanStore.exe update [--all]
+///   DanStore.exe check | repair
 /// It uses the same engine, settings and records as the app.
 /// </summary>
 internal static partial class Cli
 {
     public static bool Handles(string[] args) =>
-        args.Length > 0 && args[0].ToLowerInvariant() is "install" or "update" or "--version" or "version" or "--help" or "help" or "/?";
+        args.Length > 0 && args[0].ToLowerInvariant() is "install" or "update" or "check" or "repair" or "--version" or "version" or "--help" or "help" or "/?";
 
     public static int Run(string[] args, IPlatform? platform = null, AppPaths? paths = null)
     {
@@ -62,6 +63,7 @@ internal static partial class Cli
         Log.Info($"DanStore {AppInfo.VersionText} command line: {string.Join(' ', args)}");
         var settings = JsonFile.LoadSettings(paths);
         if (options.Contains("--all-users")) settings.InstallForAllUsers = true;
+        if (options.Contains("--no-repair")) settings.RepairWindowsAutomatically = false;
         if (platform is null)
         {
             platform = CreatePlatform(paths);
@@ -71,6 +73,8 @@ internal static partial class Cli
                 return 1;
             }
         }
+
+        if (command is "check" or "repair") return await CheckAsync(platform, repair: command == "repair").ConfigureAwait(false);
 
         using var http = new StoreHttp();
         var store = new StoreService(http, platform, () => string.IsNullOrWhiteSpace(settings.Market)
@@ -143,6 +147,48 @@ internal static partial class Cli
         return await WaitAsync(jobs).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// "check": lists what stops installs on this PC; exit code 1 if anything does.
+    /// "repair": fixes what can be fixed (as administrator), then checks again.
+    /// </summary>
+    private static async Task<int> CheckAsync(IPlatform platform, bool repair)
+    {
+        var network = new NetworkCheck();
+        var items = await PcCheck.RunAsync(platform, network, CancellationToken.None).ConfigureAwait(false);
+        Print(items);
+        var fixes = items.Where(i => i.CanFix).Select(i => i.Fix!.Value).Distinct().ToList();
+        if (repair && fixes.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Fixing: " + string.Join(", ", fixes.Select(DeploymentErrors.Describe)) + "…");
+            var result = await platform.RepairAsync(fixes, CancellationToken.None).ConfigureAwait(false);
+            Console.WriteLine(result.Message);
+            if (!result.Succeeded) return 1;
+            if (result.NeedsRestart) return 3010;
+            Console.WriteLine();
+            items = await PcCheck.RunAsync(platform, network, CancellationToken.None).ConfigureAwait(false);
+            Print(items);
+        }
+        else if (fixes.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Run \"DanStore repair\" to fix what can be fixed.");
+        }
+        var problems = items.Count(i => i.Status == CheckStatus.Problem);
+        Console.WriteLine(problems == 0 ? "Nothing on this PC stops installs." : $"{problems} problem(s) can stop installs.");
+        return problems == 0 ? 0 : 1;
+
+        static void Print(IReadOnlyList<SystemCheckItem> list)
+        {
+            foreach (var item in list)
+            {
+                var mark = item.Status switch { CheckStatus.Ok => "ok  ", CheckStatus.Warning => "warn", _ => "FAIL" };
+                Console.WriteLine($"  [{mark}] {item.Title}: {item.Detail}");
+                Log.Info($"Check: {item.Status} {item.Title}: {item.Detail}");
+            }
+        }
+    }
+
     /// <summary>Prints each job's progress as it changes and returns 0 only if all of them succeeded.</summary>
     private static async Task<int> WaitAsync(List<InstallJob> jobs)
     {
@@ -186,7 +232,16 @@ internal static partial class Cli
                   Lists updates for everything installed.
               DanStore update --all
                   Installs all of them.
+              DanStore check
+                  Looks for what stops installs on this PC: Windows services and
+                  policies turned off, blocked servers, the clock, free space.
+              DanStore repair
+                  Fixes what "check" finds (asks for administrator rights).
               DanStore --version
+
+            Options:
+              --all-users   install for every account on this PC (administrator)
+              --no-repair   don't fix Windows settings that block an install
 
             Run DanStore without arguments to open the app.
             """);

@@ -74,6 +74,12 @@ public interface IPlatform
 
     void OpenFolder(string path);
     void OpenUri(string uri);
+
+    /// <summary>Looks (without changing anything) for Windows settings that stop installs.</summary>
+    Task<IReadOnlyList<SystemCheckItem>> CheckAsync(CancellationToken ct);
+
+    /// <summary>Puts those settings back. Asks for administrator rights once when needed.</summary>
+    Task<RepairResult> RepairAsync(IReadOnlyCollection<WindowsFix> fixes, CancellationToken ct);
 }
 
 public sealed record PackageInstallOptions
@@ -92,4 +98,15 @@ public sealed record PackageInstallOptions
 public sealed class InstallFailedException(string message, int? code = null, Exception? inner = null) : Exception(message, inner)
 {
     public int? Code { get; } = code;
+    /// <summary>What DanStore can do about it.</summary>
+    public Remedy Remedy { get; init; }
+    /// <summary>The Windows setting to put back, for <see cref="Platform.Remedy.Repair"/>.</summary>
+    public WindowsFix? Fix { get; init; }
+
+    /// <summary>The exception for a failed Windows app deployment.</summary>
+    public static InstallFailedException FromDeployment(int hresult, string? errorText, Exception? inner = null)
+    {
+        var diagnosis = DeploymentErrors.Describe(hresult, errorText);
+        return new InstallFailedException(diagnosis.Message, hresult, inner) { Remedy = diagnosis.Remedy, Fix = diagnosis.Fix };
+    }
 }
