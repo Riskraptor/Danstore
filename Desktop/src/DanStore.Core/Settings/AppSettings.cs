@@ -45,6 +45,7 @@ public sealed class AppPaths
     public string Root { get; }
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string LibraryFile => Path.Combine(Root, "library.json");
+    public string QueueFile => Path.Combine(Root, "jobs.json");
     public string DefaultDownloads => Path.Combine(Root, "Downloads");
     public string ImageCache => Path.Combine(Root, "Cache", "Images");
     public string LogFile => Path.Combine(Root, "danstore.log");

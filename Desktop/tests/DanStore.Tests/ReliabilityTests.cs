@@ -240,12 +240,17 @@ public sealed class ReliabilityTests : IDisposable
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
         public Version? GetPackageVersion(string packageFamilyName) => null;
 
-        public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
+        /// <summary>When set, installs wait here (as if Windows were busy) until it completes.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
         {
             Interlocked.Increment(ref Installs);
+            Started.TrySetResult();
+            if (Gate is { } gate) await gate.Task.ConfigureAwait(false);
             if (InstallFailures.TryDequeue(out var failure)) throw failure;
             progress(1);
-            return Task.CompletedTask;
         }
 
         public Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct) => Task.FromResult(0);
@@ -283,7 +288,12 @@ public sealed class ReliabilityTests : IDisposable
         return await done.Task.WaitAsync(TimeSpan.FromSeconds(20));
     }
 
-    private JobRequest LocalPackage() => new() { Title = "Sample", Kind = JobKind.LocalPackage, LocalPath = Path.Combine(_dir, "sample.msix") };
+    private JobRequest LocalPackage(string name = "sample")
+    {
+        var path = Path.Combine(_dir, name + ".msix");
+        File.WriteAllText(path, "package");
+        return new() { Title = name, Kind = JobKind.LocalPackage, LocalPath = path };
+    }
 
     [Fact]
     public async Task A_turned_off_firewall_is_fixed_and_the_install_retried()
@@ -389,6 +399,113 @@ public sealed class ReliabilityTests : IDisposable
     }
 
     // ---- Frameworks when the catalog describes another version ----
+
+    // ---- Surviving a restart ----
+
+    private string QueueFile => Path.Combine(_dir, "jobs.json");
+
+    private void SaveQueue(params SavedJob[] jobs) =>
+        JsonFile.Save(QueueFile, new SavedQueue { Jobs = [.. jobs] }, DanStore.Core.Serialization.CoreJson.Default.SavedQueue);
+
+
+    [Fact]
+    public void Paused_and_finished_jobs_come_back_as_they_were()
+    {
+        SaveQueue(
+            new SavedJob { Request = new() { Title = "Old", ProductId = "9OLD" }, State = JobState.Completed, StatusText = "Installed", FinishedAt = DateTime.Now.AddDays(-1), QueuedAt = DateTime.Now.AddDays(-1) },
+            new SavedJob { Request = new() { Title = "Half", ProductId = "9HALF" }, State = JobState.Paused, Received = 250, Total = 1000, QueuedAt = DateTime.Now.AddHours(-2) },
+            new SavedJob { Request = new() { Title = "Broken", ProductId = "9BROKEN" }, State = JobState.Failed, Error = "The server said no.", QueuedAt = DateTime.Now.AddHours(-1) });
+        var platform = new FakePlatform();
+        var manager = Manager(platform).Manager;
+        manager.EnablePersistence(QueueFile);
+
+        Assert.Equal(["Broken", "Half", "Old"], manager.Jobs.Select(j => j.Title));
+        var half = manager.Jobs[1];
+        Assert.Equal(JobState.Paused, half.State);
+        Assert.Equal(0.25, half.Progress, 3);
+        Assert.True(half.CanResume);
+        Assert.Equal(JobState.Completed, manager.Jobs[2].State);
+        Assert.Equal("Installed", manager.Jobs[2].StatusText);
+        Assert.Equal("The server said no.", manager.Jobs[0].Error);
+        Assert.Equal(0, platform.Installs);
+    }
+
+    [Fact]
+    public async Task A_job_cut_off_mid_way_carries_on_by_itself()
+    {
+        var request = LocalPackage();
+        SaveQueue(new SavedJob { Request = request, State = JobState.Installing, QueuedAt = DateTime.Now });
+        var platform = new FakePlatform();
+        var manager = Manager(platform).Manager;
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.JobFinished += j => done.TrySetResult(j);
+        manager.EnablePersistence(QueueFile);
+
+        var job = await done.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Equal(1, platform.Installs);
+        var saved = JsonFile.Load(QueueFile, DanStore.Core.Serialization.CoreJson.Default.SavedQueue, () => new SavedQueue());
+        Assert.Equal(JobState.Completed, Assert.Single(saved.Jobs).State);
+    }
+
+    [Fact]
+    public void A_classic_installer_that_was_running_is_not_started_twice()
+    {
+        SaveQueue(new SavedJob { Request = new() { Title = "Classic", ProductId = "XP89DCGQ3K6VLD" }, State = JobState.Installing, Win32 = true, QueuedAt = DateTime.Now });
+        var platform = new FakePlatform();
+        var manager = Manager(platform).Manager;
+        manager.EnablePersistence(QueueFile);
+
+        var job = Assert.Single(manager.Jobs);
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Contains("select Retry", job.Error);
+        Assert.True(job.CanResume);
+    }
+
+    [Fact]
+    public void A_damaged_queue_file_starts_an_empty_queue()
+    {
+        File.WriteAllText(QueueFile, "{ not json");
+        var manager = Manager(new FakePlatform()).Manager;
+        manager.EnablePersistence(QueueFile);
+        Assert.Empty(manager.Jobs);
+
+        manager.Enqueue(new JobRequest { Title = "Next", Kind = JobKind.LocalPackage, LocalPath = Path.Combine(_dir, "missing.msix") });
+        var saved = JsonFile.Load(QueueFile, DanStore.Core.Serialization.CoreJson.Default.SavedQueue, () => new SavedQueue());
+        Assert.Equal("Next", Assert.Single(saved.Jobs).Request.Title);
+    }
+
+    [Fact]
+    public async Task Closing_keeps_waiting_jobs_for_next_time_and_lets_an_install_finish()
+    {
+        var platform = new FakePlatform { Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var manager = Manager(platform).Manager;
+        manager.EnablePersistence(QueueFile);
+        var first = manager.Enqueue(LocalPackage("first"));
+        await platform.Started.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        var second = manager.Enqueue(LocalPackage("second"));
+        // The second waits its turn behind the first install.
+        await Task.Delay(100);
+        Assert.Equal(JobState.Installing, first.State);
+        Assert.Equal(JobState.Queued, second.State);
+
+        manager.Shutdown(TimeSpan.FromSeconds(5));
+        Assert.Equal(JobState.Paused, second.State);
+        Assert.Equal(JobState.Installing, first.State);
+        platform.Gate.SetResult();
+
+        // Next start: the install that was under way re-runs (Windows treats a
+        // repeat as done) and the waiting one carries on; neither shows as paused.
+        var saved = JsonFile.Load(QueueFile, DanStore.Core.Serialization.CoreJson.Default.SavedQueue, () => new SavedQueue());
+        Assert.Equal([JobState.Queued, JobState.Installing], saved.Jobs.Select(j => j.State));
+        var next = Manager(new FakePlatform()).Manager;
+        var finished = 0;
+        var allDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        next.JobFinished += _ => { if (Interlocked.Increment(ref finished) == 2) allDone.TrySetResult(); };
+        next.EnablePersistence(QueueFile);
+        await allDone.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.All(next.Jobs, j => Assert.Equal(JobState.Completed, j.State));
+    }
 
     [Fact]
     public void Frameworks_come_from_windows_update_when_the_catalog_is_out_of_date()

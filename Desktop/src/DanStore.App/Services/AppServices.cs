@@ -76,6 +76,14 @@ public sealed class AppServices : IDisposable
 
     public void Dispose()
     {
+        try
+        {
+            Installs.Shutdown(TimeSpan.FromSeconds(3));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't stop the downloads cleanly", ex);
+        }
         Downloader.Dispose();
         Http.Dispose();
     }

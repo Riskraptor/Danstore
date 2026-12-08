@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using DanStore.Core.Downloads;
+using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Settings;
 
@@ -15,6 +16,7 @@ namespace DanStore.Core.Serialization;
 [JsonSerializable(typeof(AppSettings))]
 [JsonSerializable(typeof(LibraryData))]
 [JsonSerializable(typeof(DownloadState))]
+[JsonSerializable(typeof(SavedQueue))]
 [JsonSerializable(typeof(ReleaseManifest))]
 [JsonSerializable(typeof(AppListExport))]
 internal sealed partial class CoreJson : JsonSerializerContext;

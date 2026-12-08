@@ -24,8 +24,38 @@ internal static class Program
         }
         App.StartupArgs = args;
         App.Instance = instance;
-        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        try
+        {
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            // Last resort: say what happened instead of vanishing.
+            Core.Log.Error("DanStore stopped", ex);
+            ShowFatal($"DanStore had to close: {ex.Message}\n\nYour downloads are kept and carry on next time. Details are in {new Core.Settings.AppPaths().LogFile}");
+            return 1;
+        }
     }
+
+    private static void ShowFatal(string message)
+    {
+#if WINDOWS
+        try
+        {
+            MessageBoxW(0, message, "DanStore", 0x10 /* MB_ICONERROR */);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+        }
+#else
+        Console.Error.WriteLine(message);
+#endif
+    }
+
+#if WINDOWS
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
+#endif
 
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()

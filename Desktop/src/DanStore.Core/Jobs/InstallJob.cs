@@ -40,9 +40,10 @@ public sealed partial class InstallJob : ObservableObject
     public string? IconUrl => Request.IconUrl;
     public string? ProductId => Request.ProductId;
     public JobKind Kind => Request.Kind;
-    public DateTime QueuedAt { get; } = DateTime.Now;
+    public DateTime QueuedAt { get; internal set; } = DateTime.Now;
 
     internal CancellationTokenSource? Cancellation { get; set; }
+    internal Task? RunTask { get; set; }
     internal bool PauseRequested { get; set; }
     internal InstallSource? Source { get; set; }
 

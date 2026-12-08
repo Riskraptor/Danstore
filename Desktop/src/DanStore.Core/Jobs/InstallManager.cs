@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using DanStore.Core.Downloads;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
+using DanStore.Core.Serialization;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
@@ -95,12 +96,14 @@ public sealed class InstallManager
     public void Remove(InstallJob job)
     {
         if (job.IsActive) return;
+        // A failed job kept its partial download for Retry; gone from the list, nothing can retry it.
+        if (job.State == JobState.Failed) DiscardFiles(job);
         Jobs.Remove(job);
     }
 
     public void ClearFinished()
     {
-        foreach (var job in Jobs.Where(j => j.IsFinished).ToList()) Jobs.Remove(job);
+        foreach (var job in Jobs.Where(j => j.IsFinished).ToList()) Remove(job);
     }
 
     private void Start(InstallJob job)
@@ -113,7 +116,160 @@ public sealed class InstallManager
         job.State = JobState.Queued;
         job.StatusText = "Waiting…";
         job.ProgressKnown = false;
-        _ = Task.Run(() => RunAsync(job, cts.Token));
+        job.RunTask = Task.Run(() => RunAsync(job, cts.Token));
+    }
+
+    // ---- Surviving a restart ----
+
+    private string? _queueFile;
+    private bool _persistenceStopped;
+
+    /// <summary>
+    /// Keeps the queue in a file so it survives closing DanStore (or a crash
+    /// or power cut), and brings back what was there: downloads that were
+    /// running carry on from the bytes already saved, paused ones stay
+    /// paused, and finished ones are history. Call once, on the UI thread.
+    /// </summary>
+    public void EnablePersistence(string path)
+    {
+        _queueFile = path;
+        var saved = JsonFile.Load(path, CoreJson.Default.SavedQueue, () => new SavedQueue());
+        var resume = new List<InstallJob>();
+        foreach (var entry in saved.Jobs.OrderBy(j => j.QueuedAt))
+        {
+            try
+            {
+                Jobs.Insert(0, Restore(entry, resume));
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                Log.Warn($"Skipped a saved job ({entry.Request?.Title}): {ex.Message}");
+            }
+        }
+        foreach (var job in Jobs) Watch(job);
+        Jobs.CollectionChanged += (_, e) =>
+        {
+            if (e.NewItems is not null)
+                foreach (InstallJob job in e.NewItems) Watch(job);
+            SaveQueue();
+        };
+        if (resume.Count > 0) Log.Info($"Resuming {resume.Count} job(s) from last time: {string.Join(", ", resume.Select(j => j.Title))}");
+        foreach (var job in resume) Start(job);
+        SaveQueue();
+    }
+
+    private static InstallJob Restore(SavedJob saved, List<InstallJob> resume)
+    {
+        if (saved.Request is null || string.IsNullOrWhiteSpace(saved.Request.Title)) throw new ArgumentException("no request");
+        var job = new InstallJob(saved.Request)
+        {
+            QueuedAt = saved.QueuedAt == default ? DateTime.Now : saved.QueuedAt,
+            Version = saved.Version,
+            Received = saved.Received,
+            Total = saved.Total,
+            OutputFolder = saved.OutputFolder,
+            InstalledFamilyName = saved.InstalledFamilyName,
+            FinishedAt = saved.FinishedAt,
+            Error = saved.Error,
+        };
+        switch (saved.State)
+        {
+            case JobState.Completed or JobState.Failed or JobState.Cancelled:
+                job.State = saved.State;
+                job.StatusText = saved.StatusText ?? saved.State.ToString();
+                job.Progress = saved.State == JobState.Completed ? 1 : 0;
+                break;
+            case JobState.Paused:
+                job.State = JobState.Paused;
+                job.StatusText = "Paused";
+                job.ProgressKnown = saved.Total > 0;
+                job.Progress = saved.Total > 0 ? Math.Clamp((double)saved.Received / saved.Total, 0, 1) : 0;
+                break;
+            case JobState.Installing when saved.Win32:
+                // Its installer runs on its own and may have finished; running
+                // it again unasked could start a second copy.
+                job.State = JobState.Failed;
+                job.Error = "DanStore closed while this app's installer was running. If the app isn't installed, select Retry.";
+                job.StatusText = job.Error;
+                job.FinishedAt = DateTime.Now;
+                break;
+            default:
+                job.State = JobState.Queued;
+                job.StatusText = "Waiting…";
+                resume.Add(job);
+                break;
+        }
+        return job;
+    }
+
+    private void Watch(InstallJob job) => job.PropertyChanged += (_, e) =>
+    {
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Version) or nameof(InstallJob.Error) or nameof(InstallJob.OutputFolder))
+            SaveQueue();
+    };
+
+    /// <summary>Writes the queue (on the UI thread): everything unfinished, plus the latest 100 finished.</summary>
+    private void SaveQueue()
+    {
+        lock (_saveLock)
+        {
+            if (_queueFile is null || _persistenceStopped) return;
+            WriteQueue(_queueFile);
+        }
+    }
+
+    private readonly object _saveLock = new();
+
+    private void WriteQueue(string file)
+    {
+        var all = Jobs.ToList();
+        var keep = all.Where(j => !j.IsFinished).Concat(all.Where(j => j.IsFinished).Take(100)).ToList();
+        var queue = new SavedQueue
+        {
+            Jobs = keep.Select(j => new SavedJob
+            {
+                Request = j.Request,
+                State = j.State,
+                QueuedAt = j.QueuedAt,
+                Version = j.Version,
+                StatusText = j.IsFinished ? j.StatusText : null,
+                Error = j.Error,
+                FinishedAt = j.FinishedAt,
+                Received = j.Received,
+                Total = j.Total,
+                OutputFolder = j.OutputFolder,
+                InstalledFamilyName = j.InstalledFamilyName,
+                Win32 = j.Source is Win32Source || (j.Source is null && j.ProductId is { } id && StoreIds.IsWin32ProductId(id)),
+            }).ToList(),
+        };
+        JsonFile.Save(file, queue, CoreJson.Default.SavedQueue);
+    }
+
+    /// <summary>
+    /// DanStore is closing: save the queue as it is (so running downloads
+    /// resume next time), then stop the downloads cleanly so every byte
+    /// received is kept. A Windows install already under way is left to finish.
+    /// </summary>
+    public void Shutdown(TimeSpan wait)
+    {
+        lock (_saveLock)
+        {
+            if (_queueFile is not null && !_persistenceStopped) WriteQueue(_queueFile);
+            _persistenceStopped = true;
+        }
+        var stopping = new List<Task>();
+        foreach (var job in Jobs.Where(j => j.State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying).ToList())
+        {
+            job.PauseRequested = true;
+            try { job.Cancellation?.Cancel(); }
+            catch (ObjectDisposedException) { }
+            if (job.RunTask is { } task) stopping.Add(task);
+        }
+        try
+        {
+            Task.WaitAll(stopping.ToArray(), wait);
+        }
+        catch (AggregateException) { }
     }
 
     private void Set(InstallJob job, Action<InstallJob> change) => _post(() => change(job));
@@ -553,6 +709,7 @@ public sealed class InstallManager
     private async Task InstallLocalAsync(InstallJob job, AppSettings settings, CancellationToken ct)
     {
         var path = job.Request.LocalPath!;
+        if (!File.Exists(path)) throw new InstallFailedException($"The package file isn't there anymore: {path}");
         await _installSlot.WaitAsync(ct).ConfigureAwait(false);
         try
         {
