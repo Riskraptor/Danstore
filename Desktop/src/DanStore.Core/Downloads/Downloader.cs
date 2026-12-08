@@ -23,6 +23,9 @@ public sealed record DownloadRequest(Uri Url, string Path)
 public readonly record struct DownloadProgress(long Received, long Total, double BytesPerSecond)
 {
     public double Fraction => Total > 0 ? Math.Clamp((double)Received / Total, 0, 1) : 0;
+
+    /// <summary>Nothing is arriving because the network (or the server) is away; the download waits for it.</summary>
+    public bool WaitingForNetwork { get; init; }
 }
 
 public sealed class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner);
@@ -33,15 +36,31 @@ public sealed class DownloadFailedException(string message, Exception? inner = n
 /// one expires, a shared speed limit, and a checksum check before anything
 /// is handed to Windows. A file that is already complete and verified is
 /// reused, so reinstalling is instant.
+/// <para>
+/// When the network goes away the download waits for it, retrying with
+/// growing pauses, for as long as <see cref="Patience"/> allows without a
+/// single byte arriving. A file that arrives damaged is fetched once more
+/// from scratch before the download is reported as failed.
+/// </para>
 /// </summary>
 public sealed class Downloader : IDisposable
 {
     private const long MinSegment = 4L * 1024 * 1024;
     private const int BufferSize = 128 * 1024;
+    private const int MaxRefreshesInARow = 4;
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(30);
 
     private readonly HttpClient _client;
     private readonly BandwidthLimiter _limiter = new();
+
+    /// <summary>How long a download keeps retrying without receiving anything before it gives up. Any progress restarts the clock.</summary>
+    public TimeSpan Patience { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>The longest pause between two retries.</summary>
+    public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Free bytes on the drive that holds a path, or null when unknown. Replaceable for tests.</summary>
+    internal Func<string, long?> FreeSpace { get; set; } = DiskSpace.FreeBytes;
 
     public Downloader(HttpMessageHandler? handler = null)
     {
@@ -73,6 +92,29 @@ public sealed class Downloader : IDisposable
             File.Delete(request.Path);
         }
 
+        for (var attempt = 1; ; attempt++)
+        {
+            var outcome = await DownloadOnceAsync(request, progress, ct).ConfigureAwait(false);
+            if (outcome == Outcome.Done) return;
+            // Damaged on the way, or the server's copy changed under a resumed
+            // download: start over from nothing, once.
+            DiscardPartial(request.Path);
+            if (attempt >= 2)
+            {
+                throw new DownloadFailedException(outcome == Outcome.Damaged
+                    ? "The download was damaged on the way twice (its checksum doesn't match). Check your connection and try again."
+                    : "The download server keeps sending a different file. Try again later.");
+            }
+            Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: {(outcome == Outcome.Damaged ? "checksum mismatch" : "server copy changed")}, downloading it again");
+        }
+    }
+
+    private enum Outcome { Done, Damaged, Restart }
+
+    private sealed class RestartException : Exception;
+
+    private async Task<Outcome> DownloadOnceAsync(DownloadRequest request, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    {
         var part = request.Path + ".part";
         var stateFile = request.Path + ".dstate";
         var url = request.Url;
@@ -80,7 +122,7 @@ public sealed class Downloader : IDisposable
 
         if (state is null)
         {
-            (var total, var ranges, url) = await ProbeAsync(url, request, ct).ConfigureAwait(false);
+            (var total, var ranges, url) = await ProbeAsync(url, request, progress, ct).ConfigureAwait(false);
             if (total <= 0 && request.ExpectedSize is > 0) total = request.ExpectedSize.Value;
             state = new DownloadState
             {
@@ -90,10 +132,12 @@ public sealed class Downloader : IDisposable
                 Segments = ranges && total > 0 ? Split(total, Math.Clamp(Connections, 1, 16)) : [new SegmentState { Start = 0, End = total > 0 ? total - 1 : -1 }],
             };
             if (File.Exists(part)) File.Delete(part);
+            EnsureSpace(request.Path, total);
         }
 
         var watch = Stopwatch.StartNew();
         var speed = new SpeedMeter();
+        var waiting = new StrongBox<int>(0);
         using var reportCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reporter = Task.Run(async () =>
         {
@@ -103,7 +147,8 @@ public sealed class Downloader : IDisposable
                 try { await Task.Delay(250, reportCts.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
                 var received = state.Received;
-                progress?.Report(new DownloadProgress(received, state.Total, speed.Sample(received)));
+                var rate = speed.Sample(received);
+                progress?.Report(new DownloadProgress(received, state.Total, rate) { WaitingForNetwork = Volatile.Read(ref waiting.Value) > 0 && rate <= 0 });
                 if (watch.ElapsedMilliseconds - lastSave > 1500)
                 {
                     lastSave = watch.ElapsedMilliseconds;
@@ -119,19 +164,21 @@ public sealed class Downloader : IDisposable
                 if (state.Total > 0 && RandomAccess.GetLength(handle) != state.Total) RandomAccess.SetLength(handle, state.Total);
                 var urlLock = new SemaphoreSlim(1, 1);
                 var urlBox = new StrongBox<Uri>(url);
-                await Task.WhenAll(state.Segments.Where(s => !s.IsComplete).Select(s => RunSegmentAsync(s, state, handle, urlBox, urlLock, request, ct))).ConfigureAwait(false);
+                await Task.WhenAll(state.Segments.Where(s => !s.IsComplete).Select(s => RunSegmentAsync(s, handle, urlBox, urlLock, request, waiting, ct))).ConfigureAwait(false);
                 if (state.Total <= 0) state.Total = state.Segments.Sum(s => s.Done);
             }
         }
-        catch (OperationCanceledException)
+        catch (RestartException)
         {
-            SaveState(stateFile, state);
-            throw;
+            return Outcome.Restart;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        catch (Exception ex)
         {
+            // Whatever stopped it, what arrived so far is kept for next time.
             SaveState(stateFile, state);
-            throw new DownloadFailedException(Describe(ex), ex);
+            if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
+            if (ex is HttpRequestException or IOException or OperationCanceledException) throw new DownloadFailedException(Describe(ex), ex);
+            throw;
         }
         finally
         {
@@ -140,20 +187,28 @@ public sealed class Downloader : IDisposable
         }
 
         progress?.Report(new DownloadProgress(state.Total, state.Total, speed.Sample(state.Total)));
-        if (!await VerifyAsync(request, part, ct).ConfigureAwait(false))
-        {
-            TryDelete(part);
-            TryDelete(stateFile);
-            throw new DownloadFailedException("The download was damaged on the way (its checksum doesn't match). Try again.");
-        }
+        if (!await VerifyAsync(request, part, ct).ConfigureAwait(false)) return Outcome.Damaged;
         File.Move(part, request.Path, overwrite: true);
         TryDelete(stateFile);
+        return Outcome.Done;
     }
 
-    private async Task RunSegmentAsync(SegmentState segment, DownloadState state, SafeFileHandle handle, StrongBox<Uri> url, SemaphoreSlim urlLock, DownloadRequest request, CancellationToken ct)
+    private void EnsureSpace(string path, long bytes)
+    {
+        if (bytes <= 0 || FreeSpace(path) is not { } free) return;
+        // A little headroom so the disk isn't filled to the last byte.
+        var needed = bytes + 64L * 1024 * 1024;
+        if (free >= needed) return;
+        var drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path))?.TrimEnd('\\', '/');
+        throw new DownloadFailedException(
+            $"There isn't enough free space on {(string.IsNullOrEmpty(drive) ? "the drive" : drive)}: this download needs {Store.PackageNames.FormatSize(needed)} and {Store.PackageNames.FormatSize(free)} is free. Free up some space or choose another download folder in Settings.");
+    }
+
+    private async Task RunSegmentAsync(SegmentState segment, SafeFileHandle handle, StrongBox<Uri> url, SemaphoreSlim urlLock, DownloadRequest request, StrongBox<int> waiting, CancellationToken ct)
     {
         var failures = 0;
-        var refreshed = false;
+        var refreshes = 0;
+        var lastProgress = Stopwatch.GetTimestamp();
         var buffer = new byte[BufferSize];
         while (!segment.IsComplete)
         {
@@ -167,10 +222,9 @@ public sealed class Downloader : IDisposable
                 else if (from > 0) message.Headers.Range = new RangeHeaderValue(from, null);
                 using var response = await _client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
-                if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Gone or HttpStatusCode.NotFound or HttpStatusCode.Unauthorized
-                    && request.RefreshUrl is not null && !refreshed)
+                if (IsExpiredLink(response.StatusCode) && request.RefreshUrl is not null && refreshes < MaxRefreshesInARow)
                 {
-                    // Signed links expire; get one new link for everyone.
+                    // Signed links expire, on long downloads more than once; get one new link for everyone.
                     await urlLock.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
@@ -180,9 +234,10 @@ public sealed class Downloader : IDisposable
                     {
                         urlLock.Release();
                     }
-                    refreshed = true;
+                    refreshes++;
                     continue;
                 }
+                if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) throw new RestartException();
                 if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException($"The download server answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
                 if (from > 0 && response.StatusCode != HttpStatusCode.PartialContent)
@@ -216,22 +271,36 @@ public sealed class Downloader : IDisposable
                     await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), segment.Start + segment.Done, ct).ConfigureAwait(false);
                     segment.Done += read;
                     failures = 0;
+                    refreshes = 0;
+                    lastProgress = Stopwatch.GetTimestamp();
                 }
                 if (!segment.IsComplete) throw new IOException("The connection closed early.");
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException && !ct.IsCancellationRequested)
+            catch (Exception ex) when (IsRetryable(ex, ct))
             {
-                if (ex is HttpRequestException { StatusCode: { } code } && (int)code is >= 400 and < 500 && code != HttpStatusCode.RequestTimeout && code != HttpStatusCode.TooManyRequests)
+                if (Stopwatch.GetElapsedTime(lastProgress) > Patience)
+                {
+                    if (ex is OperationCanceledException) throw new IOException("The connection timed out.", ex);
                     throw;
-                if (++failures > 6) throw;
-                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(8000, 500 * Math.Pow(2, failures - 1))), ct).ConfigureAwait(false);
+                }
+                Interlocked.Increment(ref waiting.Value);
+                try
+                {
+                    await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref waiting.Value);
+                }
             }
         }
     }
 
-    private async Task<(long Total, bool Ranges, Uri Url)> ProbeAsync(Uri url, DownloadRequest request, CancellationToken ct)
+    private async Task<(long Total, bool Ranges, Uri Url)> ProbeAsync(Uri url, DownloadRequest request, IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
-        for (var attempt = 1; ; attempt++)
+        var started = Stopwatch.GetTimestamp();
+        var refreshes = 0;
+        for (var failures = 0; ;)
         {
             try
             {
@@ -241,24 +310,43 @@ public sealed class Downloader : IDisposable
                 if (response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.Length is { } length)
                     return (length, true, url);
                 if (response.IsSuccessStatusCode) return (response.Content.Headers.ContentLength ?? 0, false, url);
-                if (request.RefreshUrl is not null && attempt == 1 && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Gone or HttpStatusCode.NotFound)
+                if (IsExpiredLink(response.StatusCode) && request.RefreshUrl is not null && refreshes < 2)
                 {
                     url = await request.RefreshUrl(ct).ConfigureAwait(false);
+                    refreshes++;
                     continue;
                 }
-                throw new DownloadFailedException($"The download server answered HTTP {(int)response.StatusCode}.");
+                var error = new HttpRequestException($"The download server answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
+                if (!IsRetryable(error, ct)) throw new DownloadFailedException(error.Message, error);
+                throw error;
             }
-            catch (HttpRequestException ex) when (attempt < 3 && !ct.IsCancellationRequested)
+            catch (Exception ex) when (IsRetryable(ex, ct) && Stopwatch.GetElapsedTime(started) < Patience)
             {
-                _ = ex;
-                await Task.Delay(700 * attempt, ct).ConfigureAwait(false);
+                progress?.Report(new DownloadProgress(0, request.ExpectedSize ?? 0, 0) { WaitingForNetwork = true });
+                await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex) when (ex is HttpRequestException or IOException || ex is OperationCanceledException && !ct.IsCancellationRequested)
             {
                 throw new DownloadFailedException(Describe(ex), ex);
             }
         }
     }
+
+    private static bool IsExpiredLink(HttpStatusCode code) =>
+        code is HttpStatusCode.Forbidden or HttpStatusCode.Gone or HttpStatusCode.NotFound or HttpStatusCode.Unauthorized;
+
+    /// <summary>Errors worth waiting out: no network, dropped or stalled connections, timeouts, busy servers.</summary>
+    private static bool IsRetryable(Exception ex, CancellationToken ct) => !ct.IsCancellationRequested && ex switch
+    {
+        HttpRequestException { StatusCode: { } code } => (int)code >= 500 || code is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests,
+        HttpRequestException or IOException => true,
+        // A timeout inside the HTTP stack, not the caller cancelling.
+        OperationCanceledException => true,
+        _ => false,
+    };
+
+    private TimeSpan RetryDelay(int failures) =>
+        TimeSpan.FromMilliseconds(Math.Min(MaxRetryDelay.TotalMilliseconds, 500 * Math.Pow(2, Math.Min(failures, 16) - 1)));
 
     private static List<SegmentState> Split(long total, int connections)
     {
@@ -360,10 +448,12 @@ public sealed class Downloader : IDisposable
     private static string Describe(Exception ex) => ex switch
     {
         HttpRequestException { StatusCode: { } code } => $"The download server answered HTTP {(int)code}.",
-        HttpRequestException => "Couldn't reach the download server. Check your internet connection.",
-        IOException io when io.HResult == unchecked((int)0x80070070) || io.Message.Contains("space", StringComparison.OrdinalIgnoreCase)
+        HttpRequestException => "Couldn't reach the download server. Check your internet connection, then resume the download.",
+        IOException io when io.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) || io.Message.Contains("space", StringComparison.OrdinalIgnoreCase)
             => "There isn't enough free disk space for this download.",
-        IOException => "The connection kept dropping. Try again.",
+        IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Resume the download to carry on where it stopped.",
+        IOException => "The connection kept dropping. Resume the download to carry on where it stopped.",
+        OperationCanceledException => "The download server stopped answering. Resume the download to carry on where it stopped.",
         _ => ex.Message,
     };
 

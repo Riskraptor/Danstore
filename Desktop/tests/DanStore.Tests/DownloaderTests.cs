@@ -64,6 +64,104 @@ public sealed class DownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task Damaged_once_is_downloaded_again()
+    {
+        var data = Payload(300_000);
+        // The first pass (size check and the one range) arrives damaged.
+        var server = new FakeServer(data) { CorruptRequests = 2 };
+        using var downloader = new Downloader(server) { Connections = 1 };
+        var path = Path.Combine(_dir, "retry.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/d"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+        Assert.True(server.Requests >= 4, $"{server.Requests} requests");
+    }
+
+    [Fact]
+    public async Task A_long_network_outage_is_waited_out()
+    {
+        var data = Payload(600_000);
+        // Twelve failed attempts: twice what used to be the limit.
+        var server = new FakeServer(data) { FailCount = 12 };
+        using var downloader = new Downloader(server) { MaxRetryDelay = TimeSpan.FromMilliseconds(20) };
+        var path = Path.Combine(_dir, "outage.msix");
+        var sawWaiting = false;
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/o"), path) { Sha256 = Sha256(data) },
+            new Progress(p => sawWaiting |= p.WaitingForNetwork), CancellationToken.None);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+        Assert.True(sawWaiting, "never reported waiting for the network");
+    }
+
+    [Fact]
+    public async Task An_outage_mid_download_resumes_instead_of_restarting()
+    {
+        var data = Payload(2 * 1024 * 1024);
+        // Request 1 sizes the file, request 2 drops after 512 KB, then ten requests find no network.
+        var server = new FakeServer(data) { DropAfterBytes = 512 * 1024, DropsLeft = 1, FailFrom = 3, FailCount = 10 };
+        using var downloader = new Downloader(server) { Connections = 1, MaxRetryDelay = TimeSpan.FromMilliseconds(20) };
+        var path = Path.Combine(_dir, "midway.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/m"), path) { Sha256 = Sha256(data), ExpectedSize = data.Length }, null, CancellationToken.None);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+        Assert.True(server.BytesServed < data.Length + 256 * 1024, $"served {server.BytesServed} for {data.Length}");
+    }
+
+    [Fact]
+    public async Task Gives_up_when_the_network_stays_away()
+    {
+        var data = Payload(100_000);
+        var server = new FakeServer(data) { FailCount = int.MaxValue };
+        using var downloader = new Downloader(server) { Patience = TimeSpan.FromMilliseconds(300), MaxRetryDelay = TimeSpan.FromMilliseconds(50) };
+        var path = Path.Combine(_dir, "offline.msix");
+        var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
+            downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/n"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None));
+        Assert.Contains("Couldn't reach", ex.Message);
+    }
+
+    [Fact]
+    public async Task Timeouts_are_retried_not_taken_for_a_cancel()
+    {
+        var data = Payload(200_000);
+        using var downloader = new Downloader(new FakeServer(data) { TimeoutRequests = 2 }) { MaxRetryDelay = TimeSpan.FromMilliseconds(20) };
+        var path = Path.Combine(_dir, "timeout.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/t"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task A_busy_server_is_retried()
+    {
+        var data = Payload(200_000);
+        using var downloader = new Downloader(new FakeServer(data) { BusyRequests = 3 }) { MaxRetryDelay = TimeSpan.FromMilliseconds(20) };
+        var path = Path.Combine(_dir, "busy.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/b"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task A_changed_server_copy_starts_over()
+    {
+        var data = Payload(300_000);
+        // The range request of the first pass is refused as out of bounds.
+        using var downloader = new Downloader(new FakeServer(data) { RangeNotSatisfiableOn = 2 }) { Connections = 1 };
+        var path = Path.Combine(_dir, "changed.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/c"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task Not_enough_disk_space_is_explained_up_front()
+    {
+        var data = Payload(500_000);
+        var server = new FakeServer(data);
+        using var downloader = new Downloader(server) { FreeSpace = _ => 1000 };
+        var path = Path.Combine(_dir, "full.msix");
+        var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
+            downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/f"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None));
+        Assert.Contains("isn't enough free space", ex.Message);
+        Assert.False(File.Exists(path + ".part"));
+        Assert.Equal(1, server.Requests);
+    }
+
+    [Fact]
     public async Task Dropped_connections_are_retried()
     {
         var data = Payload(9 * 1024 * 1024);
@@ -93,6 +191,23 @@ public sealed class DownloaderTests : IDisposable
             },
         }, null, CancellationToken.None);
         Assert.Equal(1, refreshed);
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task A_link_that_expires_again_is_refreshed_again()
+    {
+        var data = Payload(300_000);
+        var server = new FakeServer(data) { ExpiredHosts = ["old.test", "new1.test"] };
+        using var downloader = new Downloader(server);
+        var path = Path.Combine(_dir, "expired-twice.msix");
+        var refreshed = 0;
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://old.test/a"), path)
+        {
+            Sha256 = Sha256(data),
+            RefreshUrl = _ => Task.FromResult(new Uri($"https://new{++refreshed}.test/a")),
+        }, null, CancellationToken.None);
+        Assert.Equal(2, refreshed);
         Assert.Equal(data, await File.ReadAllBytesAsync(path));
     }
 
@@ -169,15 +284,28 @@ public sealed class DownloaderTests : IDisposable
         public int DropAfterBytes { get; init; }
         public int DropsLeft { get => _drops < 0 ? 0 : _drops; init => _drops = value; }
         public string? ExpiredHost { get; init; }
+        public string[] ExpiredHosts { get; init; } = [];
         public TimeSpan DelayPerChunk { get; set; }
+        /// <summary>Requests numbered from FailFrom (1-based) for FailCount requests find no network.</summary>
+        public int FailFrom { get; init; } = 1;
+        public int FailCount { get; init; }
+        public int TimeoutRequests { get; init; }
+        public int BusyRequests { get; init; }
+        public int CorruptRequests { get; init; }
+        public int RangeNotSatisfiableOn { get; init; }
         public int Requests => _requests;
         public int RangeRequests => _rangeRequests;
         public long BytesServed => Interlocked.Read(ref _served);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Interlocked.Increment(ref _requests);
-            if (request.RequestUri!.Host == ExpiredHost) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            var n = Interlocked.Increment(ref _requests);
+            if (n >= FailFrom && n < FailFrom + (long)FailCount) throw new HttpRequestException("No such host is known. (cdn.test:443)");
+            if (n <= TimeoutRequests) throw new TaskCanceledException("The request was canceled due to the configured timeout.");
+            if (n <= BusyRequests) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            if (n == RangeNotSatisfiableOn) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
+            if (request.RequestUri!.Host == ExpiredHost || ExpiredHosts.Contains(request.RequestUri.Host)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            var corrupt = n <= CorruptRequests;
             long from = 0, to = data.Length - 1;
             var partial = false;
             if (SupportsRanges && request.Headers.Range?.Ranges.FirstOrDefault() is { } range)
@@ -189,14 +317,14 @@ public sealed class DownloaderTests : IDisposable
             }
             var drop = false;
             if (DropAfterBytes > 0 && to - from + 1 > DropAfterBytes && Interlocked.Decrement(ref _drops) >= 0) drop = true;
-            var stream = new SlowStream(this, data, from, to, drop ? DropAfterBytes : -1);
+            var stream = new SlowStream(this, data, from, to, drop ? DropAfterBytes : -1, corrupt);
             var response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK) { Content = new StreamContent(stream) };
             response.Content.Headers.ContentLength = to - from + 1;
             if (partial) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, data.Length);
             return Task.FromResult(response);
         }
 
-        private sealed class SlowStream(FakeServer server, byte[] data, long from, long to, int dropAfter) : Stream
+        private sealed class SlowStream(FakeServer server, byte[] data, long from, long to, int dropAfter, bool corrupt) : Stream
         {
             private long _position = from;
             private long _sent;
@@ -207,6 +335,7 @@ public sealed class DownloaderTests : IDisposable
                 var count = (int)Math.Min(Math.Min(buffer.Length, 64 * 1024), to - _position + 1);
                 if (count <= 0) return 0;
                 data.AsMemory((int)_position, count).CopyTo(buffer);
+                if (corrupt) buffer.Span[0] ^= 0xFF;
                 _position += count;
                 _sent += count;
                 Interlocked.Add(ref server._served, count);

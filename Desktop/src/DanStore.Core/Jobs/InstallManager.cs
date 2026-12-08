@@ -183,10 +183,16 @@ public sealed class InstallManager
         {
             Finish(job, JobState.Paused, "Paused", raise: false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             DiscardFiles(job);
             Finish(job, JobState.Cancelled, "Cancelled");
+        }
+        catch (OperationCanceledException ex)
+        {
+            // A time-out, not the user: keep what was downloaded so Retry carries on from there.
+            Log.Warn($"{job.Title}: timed out ({ex.Message})");
+            Fail(job, "Microsoft's servers took too long to answer. Check your internet connection, then select Retry to carry on where it stopped.");
         }
         catch (Exception ex) when (ex is InstallBlockedException or StoreServiceException or DownloadFailedException or InstallFailedException)
         {
@@ -196,7 +202,7 @@ public sealed class InstallManager
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException)
         {
             Log.Error($"{job.Title} failed", ex);
-            Fail(job, ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection." : ex.Message);
+            Fail(job, ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection, then select Retry." : ex.Message);
         }
         catch (Exception ex)
         {
@@ -237,17 +243,21 @@ public sealed class InstallManager
         var received = new long[requests.Count];
         var totals = requests.Select(r => r.ExpectedSize ?? 0).ToArray();
         var speeds = new double[requests.Count];
+        var waiting = new bool[requests.Count];
         var lastPost = 0L;
         void Report(int index, DownloadProgress p)
         {
             received[index] = p.Received;
             totals[index] = Math.Max(totals[index], p.Total);
             speeds[index] = p.BytesPerSecond;
+            var changedWaiting = waiting[index] != p.WaitingForNetwork;
+            waiting[index] = p.WaitingForNetwork;
             var now = Environment.TickCount64;
-            if (now - Interlocked.Read(ref lastPost) < 200 && p.Received < p.Total) return;
+            if (!changedWaiting && now - Interlocked.Read(ref lastPost) < 200 && p.Received < p.Total) return;
             Interlocked.Exchange(ref lastPost, now);
             long got = received.Sum(), total = totals.Sum();
             var speed = speeds.Sum();
+            var stalled = speed <= 0 && waiting.Any(w => w);
             Set(job, j =>
             {
                 j.Received = got;
@@ -255,9 +265,11 @@ public sealed class InstallManager
                 j.BytesPerSecond = speed;
                 j.ProgressKnown = total > 0;
                 j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
-                j.StatusText = total > 0
-                    ? $"{PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)}" + (speed > 0 ? $" · {PackageNames.FormatSize((long)speed)}/s" : "")
-                    : "Downloading…";
+                j.StatusText = stalled
+                    ? (total > 0 ? $"Waiting for the network… ({PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} kept)" : "Waiting for the network…")
+                    : total > 0
+                        ? $"{PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)}" + (speed > 0 ? $" · {PackageNames.FormatSize((long)speed)}/s" : "")
+                        : "Downloading…";
             });
         }
 
@@ -267,8 +279,22 @@ public sealed class InstallManager
             j.StatusText = "Downloading…";
             j.Total = totals.Sum();
         });
-        await Task.WhenAll(requests.Select((r, i) =>
-            _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), ct))).ConfigureAwait(false);
+        // When one file fails for good, stop the others too (their progress is kept for a resume)
+        // instead of letting them run on for a job that has already failed.
+        using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await Task.WhenAll(requests.Select(async (r, i) =>
+        {
+            try
+            {
+                await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await siblings.CancelAsync().ConfigureAwait(false);
+                throw;
+            }
+        })).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         Set(job, j =>
         {
             j.State = JobState.Verifying;
