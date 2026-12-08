@@ -154,13 +154,15 @@ public sealed class WindowTests
         Assert.False(details.IsInstalled);
 
         details.PrimaryCommand.Execute(null);
-        Assert.NotNull(details.Job);
+        // Held here: the page lets go of the job once it finishes, which on a
+        // fast connection can be before the screenshots below are taken.
+        var job = details.Job;
+        Assert.NotNull(job);
         await Shot(window, "11-installing-dark", 2500);
 
         vm.Navigate(NavItem.Downloads);
         await Shot(window, "12-downloads-dark", 1500);
 
-        var job = details.Job!;
         await Until(() => job.IsFinished, 240);
         Assert.True(job.IsCompleted, job.Error);
         Assert.NotNull(services.Library.Find("9N4D0MSMP0PT"));
