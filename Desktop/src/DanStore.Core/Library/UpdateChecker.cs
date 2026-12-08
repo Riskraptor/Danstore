@@ -105,6 +105,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
         var latest = product.LatestFor(runnable);
         var latestVersion = latest?.VersionFor(runnable);
         if (latest is null || latestVersion is null || !Version.TryParse(app.Version, out var current) || latestVersion <= current) return null;
+        if (library.HeldUpdate(product.ProductId) is { } held && latestVersion <= held) return null;
         var entry = library.Find(product.ProductId);
         return new AppUpdate(product.ProductId, product.Title, product.Publisher ?? app.Publisher, entry?.IconUrl ?? product.IconUrl,
             app.Version, latestVersion.ToString(), latest.DownloadSize, false, app);

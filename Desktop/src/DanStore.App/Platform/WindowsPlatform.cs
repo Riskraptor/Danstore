@@ -188,14 +188,7 @@ public sealed class WindowsPlatform : IPlatform
         {
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
             {
-                var addOptions = new AddPackageOptions
-                {
-                    ForceAppShutdown = options.ForceAppShutdown,
-                    ForceTargetAppShutdown = options.ForceAppShutdown,
-                    ForceUpdateFromAnyVersion = options.AllowDowngrade,
-                };
-                foreach (var dependency in dependencies) addOptions.DependencyPackageUris.Add(dependency);
-                operation = _packages.AddPackageByUriAsync(package, addOptions);
+                operation = _packages.AddPackageByUriAsync(package, AddOptions(options, dependencies, deferIfInUse: false));
             }
             else
             {
@@ -213,12 +206,45 @@ public sealed class WindowsPlatform : IPlatform
             throw InstallFailedException.FromDeployment(ex.HResult, ex.Message, ex);
         }
         var result = await RunDeploymentAsync(operation, progress, ct).ConfigureAwait(false);
+        if (result.Error is { Code: InUse } && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+        {
+            // The app is open and wouldn't close (it may be the very window
+            // DanStore was started from): put the new version in place to take
+            // over when the app closes, as the Microsoft Store does.
+            Log.Info($"{Path.GetFileName(packagePath)} is in use; installing it to finish when it closes.");
+            try
+            {
+                operation = _packages.AddPackageByUriAsync(package, AddOptions(options, dependencies, deferIfInUse: true));
+            }
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
+            {
+                throw InstallFailedException.FromDeployment(ex.HResult, ex.Message, ex);
+            }
+            result = await RunDeploymentAsync(operation, progress, ct).ConfigureAwait(false);
+            if (result.Error is null && !result.Registered) options.FinishesOnClose?.Invoke();
+        }
         if (result.Error is { } error) throw error;
 
         if (options.AllUsers && PackageFamilyOf(packagePath) is { } family)
         {
             await ProvisionAsync(family, ct).ConfigureAwait(false);
         }
+    }
+
+    private const int InUse = unchecked((int)0x80073D02);
+
+    [SupportedOSPlatform("windows10.0.19041.0")]
+    private static AddPackageOptions AddOptions(PackageInstallOptions options, List<Uri> dependencies, bool deferIfInUse)
+    {
+        var add = new AddPackageOptions
+        {
+            ForceAppShutdown = options.ForceAppShutdown && !deferIfInUse,
+            ForceTargetAppShutdown = options.ForceAppShutdown && !deferIfInUse,
+            ForceUpdateFromAnyVersion = options.AllowDowngrade,
+            DeferRegistrationWhenPackagesAreInUse = deferIfInUse,
+        };
+        foreach (var dependency in dependencies) add.DependencyPackageUris.Add(dependency);
+        return add;
     }
 
     /// <summary>The family name of the package just installed, read back from Windows.</summary>
@@ -244,7 +270,8 @@ public sealed class WindowsPlatform : IPlatform
             throw new InstallFailedException($"Installed for you, but making it available to every account failed: {DeploymentErrors.Describe(code).Message}", code);
     }
 
-    internal readonly record struct DeploymentOutcome(InstallFailedException? Error);
+    /// <summary>Registered is false when Windows waits for the app to close before switching to the new version.</summary>
+    internal readonly record struct DeploymentOutcome(InstallFailedException? Error, bool Registered = true);
 
     internal static async Task<DeploymentOutcome> RunDeploymentAsync(IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress> operation, InstallProgress progress, CancellationToken ct)
     {
@@ -263,7 +290,13 @@ public sealed class WindowsPlatform : IPlatform
         switch (operation.Status)
         {
             case AsyncStatus.Completed:
-                return new DeploymentOutcome(null);
+                var registered = true;
+                try
+                {
+                    registered = operation.GetResults()?.IsRegistered ?? true;
+                }
+                catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+                return new DeploymentOutcome(null, registered);
             case AsyncStatus.Canceled:
                 throw new OperationCanceledException(ct);
         }

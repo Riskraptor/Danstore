@@ -43,6 +43,9 @@ public sealed partial class InstallJob : ObservableObject
     public DateTime QueuedAt { get; internal set; } = DateTime.Now;
 
     internal CancellationTokenSource? Cancellation { get; set; }
+    /// <summary>The app was open, so its new version takes over when it closes.</summary>
+    internal bool FinishesOnClose { get; set; }
+
     internal Task? RunTask { get; set; }
     internal bool PauseRequested { get; set; }
     internal InstallSource? Source { get; set; }

@@ -400,6 +400,23 @@ public sealed class ReliabilityTests : IDisposable
 
     // ---- Frameworks when the catalog describes another version ----
 
+    [Fact]
+    public void A_held_update_only_moves_up_and_is_kept()
+    {
+        var paths = new AppPaths(_dir);
+        var library = new LibraryStore(paths);
+        library.HoldUpdate("9N0DX20HK701", new Version(1, 25, 3131, 0));
+        library.HoldUpdate("9N0DX20HK701", new Version(1, 20));
+        Assert.Equal(new Version(1, 25, 3131, 0), new LibraryStore(paths).HeldUpdate("9N0DX20HK701"));
+        Assert.Null(library.HeldUpdate("9NBLGGH4R32N"));
+
+        // After a week it's offered again, in case Windows Update now has it.
+        var data = JsonFile.Load(paths.LibraryFile, DanStore.Core.Serialization.CoreJson.Default.LibraryData, () => new LibraryData());
+        data.HeldUpdates["9N0DX20HK701"].HeldUtc = DateTime.UtcNow - LibraryStore.HoldFor - TimeSpan.FromHours(1);
+        JsonFile.Save(paths.LibraryFile, data, DanStore.Core.Serialization.CoreJson.Default.LibraryData);
+        Assert.Null(new LibraryStore(paths).HeldUpdate("9N0DX20HK701"));
+    }
+
     // ---- Surviving a restart ----
 
     private string QueueFile => Path.Combine(_dir, "jobs.json");

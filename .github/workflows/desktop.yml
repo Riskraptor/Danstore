@@ -315,8 +315,15 @@ jobs:
       - name: Install every update through the shipped executable
         timeout-minutes: 20
         run: |
+          $log = "$env:LOCALAPPDATA\DanStore\danstore.log"
           & $env:DANSTORE update --all | Out-Host
-          if ($LASTEXITCODE -ne 0) { $log = "$env:LOCALAPPDATA\DanStore\danstore.log"; if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "update --all failed ($LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "update --all failed ($LASTEXITCODE)" }
+          # Nothing is offered again: not an app that was open (its new version
+          # takes over when it closes), nor a version Windows Update says isn't
+          # for this PC.
+          $out = & $env:DANSTORE update | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch 'Everything is up to date') { throw 'Updates were offered again right after update --all' }
 
       - name: Uninstall DanStore cleanly
         run: |

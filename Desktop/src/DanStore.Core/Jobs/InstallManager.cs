@@ -113,6 +113,7 @@ public sealed class InstallManager
         job.PauseRequested = false;
         job.Error = null;
         job.Fixes = null;
+        job.FinishesOnClose = false;
         job.State = JobState.Queued;
         job.StatusText = "Waiting…";
         job.ProgressKnown = false;
@@ -358,7 +359,8 @@ public sealed class InstallManager
             }
 
             if (!settings.KeepInstallers) DeleteFiles(files);
-            Finish(job, JobState.Completed, job.Kind == JobKind.Update ? "Updated" : "Installed");
+            var done = job.Kind == JobKind.Update ? "Updated" : "Installed";
+            Finish(job, JobState.Completed, job.FinishesOnClose ? $"{done}. Close {job.Title} to finish: it was open, so Windows switches to the new version when it closes." : done);
             Log.Info($"{job.Title} ({job.Request.ProductId}) {(job.Kind == JobKind.Update ? "updated to" : "installed")} {job.Version}");
 
             if (settings.LaunchAfterInstall && job.Kind == JobKind.Install && job.InstalledFamilyName is { } family)
@@ -604,13 +606,38 @@ public sealed class InstallManager
         return requests.Select(r => r.Path).ToList();
     }
 
+    /// <summary>
+    /// Stops the update check offering this app again for nothing: when
+    /// Windows Update gave this PC an older version than the newest listed
+    /// (the newest isn't for this PC), or the new version is waiting for the
+    /// app to close.
+    /// </summary>
+    private void HoldSettledUpdate(InstallJob job, MsixSource msix, string? installedText)
+    {
+        var arch = msix.Plan.Architecture is "neutral" ? null : msix.Plan.Architecture;
+        var runnable = arch is null ? PackageNames.RunnableArchitectures(_platform.SystemArchitecture) : [arch];
+        var listed = msix.Product.LatestFor(runnable)?.VersionFor(runnable);
+        Version.TryParse(installedText, out var installed);
+        if (listed is not null && installed is not null && installed < listed)
+        {
+            Log.Info($"{job.Title}: Windows Update offers {installed} for this PC (the Store lists {listed}); {listed} won't be offered as an update here.");
+            _library.HoldUpdate(msix.ProductId, listed);
+        }
+        if (job.FinishesOnClose && installed is not null) _library.HoldUpdate(msix.ProductId, installed);
+    }
+
     private async Task InstallAsync(InstallJob job, InstallSource source, List<string> files, AppSettings settings, CancellationToken ct)
     {
         switch (source)
         {
             case MsixSource msix:
             {
-                var options = new PackageInstallOptions { AllUsers = settings.InstallForAllUsers, ForceAppShutdown = true };
+                var options = new PackageInstallOptions
+                {
+                    AllUsers = settings.InstallForAllUsers,
+                    ForceAppShutdown = true,
+                    FinishesOnClose = () => job.FinishesOnClose = true,
+                };
                 var family = msix.Product.PackageFamilyName;
                 var version = msix.Version;
                 try
@@ -634,6 +661,7 @@ public sealed class InstallManager
                     }
                 }
                 Set(job, j => j.InstalledFamilyName = family);
+                HoldSettledUpdate(job, msix, version);
                 _library.Record(new LibraryEntry
                 {
                     ProductId = msix.ProductId,

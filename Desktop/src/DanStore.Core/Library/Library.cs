@@ -27,6 +27,19 @@ public sealed class LibraryData
     public DateTime FamilyMapUpdatedUtc { get; set; }
     /// <summary>Product ID → Store icon URL, for installed apps without a local logo.</summary>
     public Dictionary<string, string> ProductIcons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Product ID → a Store version not to offer as an update for a while:
+    /// Windows Update gave this PC an older one (the newest isn't for it, or
+    /// isn't out to it yet), or it's installed and finishes when the app
+    /// closes. A newer version is offered straight away.
+    /// </summary>
+    public Dictionary<string, HeldUpdate> HeldUpdates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class HeldUpdate
+{
+    public string Version { get; set; } = "";
+    public DateTime HeldUtc { get; set; }
 }
 
 /// <summary>Thread-safe access to library.json.</summary>
@@ -102,6 +115,29 @@ public sealed class LibraryStore(AppPaths paths)
             Save();
         }
     }
+
+    /// <summary>How long a held update stays quiet before it's offered (and, if still not for this PC, held) again.</summary>
+    public static readonly TimeSpan HoldFor = TimeSpan.FromDays(7);
+
+    public Version? HeldUpdate(string productId)
+    {
+        lock (_gate) return Held(productId);
+    }
+
+    public void HoldUpdate(string productId, Version version)
+    {
+        lock (_gate)
+        {
+            if (Held(productId) is { } held && held >= version) return;
+            Data.HeldUpdates[productId] = new HeldUpdate { Version = version.ToString(), HeldUtc = DateTime.UtcNow };
+            Save();
+        }
+    }
+
+    private Version? Held(string productId) =>
+        Data.HeldUpdates.TryGetValue(productId, out var hold)
+        && DateTime.UtcNow - hold.HeldUtc < HoldFor
+        && System.Version.TryParse(hold.Version, out var version) ? version : null;
 
     private void Save() => JsonFile.Save(paths.LibraryFile, Data, CoreJson.Default.LibraryData);
 }

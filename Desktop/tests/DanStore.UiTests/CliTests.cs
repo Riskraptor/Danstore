@@ -39,6 +39,39 @@ public sealed class CliTests
         Assert.Contains("update --all", output.ToString());
     }
 
+    [Fact]
+    public void An_update_that_isnt_for_this_pc_is_offered_once()
+    {
+        var paths = TempPaths();
+        string Run()
+        {
+            var output = new StringWriter();
+            var previous = Console.Out;
+            Console.SetOut(output);
+            try
+            {
+                Assert.Equal(0, Cli.Run(["update"], new SimulatedPlatform(), paths));
+            }
+            finally
+            {
+                Console.SetOut(previous);
+            }
+            return output.ToString();
+        }
+
+        Assert.Contains("Windows Terminal", Run());
+        // An update gave this PC an older version than listed (or the new
+        // version waits for the app to close): the listed one is held back...
+        new LibraryStore(paths).HoldUpdate("9N0DX20HK701", new Version(9999, 0));
+        Assert.DoesNotContain("Windows Terminal", Run());
+
+        // ...until the Store lists something newer than what was held.
+        var fresh = TempPaths();
+        new LibraryStore(fresh).HoldUpdate("9N0DX20HK701", new Version(1, 0));
+        paths = fresh;
+        Assert.Contains("Windows Terminal", Run());
+    }
+
     [Theory]
     [InlineData("install")]
     [InlineData("install", "not-an-id")]

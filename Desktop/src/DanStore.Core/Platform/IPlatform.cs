@@ -92,6 +92,11 @@ public sealed record PackageInstallOptions
     public bool AllowDowngrade { get; init; }
     /// <summary>A package from outside the Store (a file the user dropped in).</summary>
     public bool Sideloaded { get; init; }
+    /// <summary>
+    /// Called when the app was open and couldn't be closed, so Windows put
+    /// the new version in place to take over when the app next closes.
+    /// </summary>
+    public Action? FinishesOnClose { get; init; }
 }
 
 /// <summary>A Windows install failed; the message is meant for people.</summary>
