@@ -15,6 +15,7 @@ const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
       { label: 'Package files', to: '/packages' },
       { label: 'App details', to: '/query' },
       { label: 'ID converter', to: '/convert' },
+      { label: 'Windows app', to: '/windows' },
     ],
   },
   {

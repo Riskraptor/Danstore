@@ -11,6 +11,27 @@ public class CoreLogicTests
         new("https://example.com/setup.exe", "x64", "exe", "user", "en-US", null, "/S", null, null, success ?? [], codes ?? [], [], []);
 
     [Fact]
+    public void Microsoft_roots_are_bundled() => Assert.Equal(3, MicrosoftRoots.Count);
+
+    [Fact]
+    public void Microsoft_roots_add_trust_without_accepting_anything_else()
+    {
+        using var key = System.Security.Cryptography.RSA.Create(2048);
+        var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+            "CN=fe3cr.delivery.mp.microsoft.com", key, System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        using var forged = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+
+        Assert.True(MicrosoftRoots.Validate(this, forged, null, System.Net.Security.SslPolicyErrors.None));
+        // A certificate that doesn't chain to a Microsoft root is still refused...
+        Assert.False(MicrosoftRoots.Validate(this, forged, null, System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors));
+        // ...and a wrong host name or a missing certificate is never reconsidered.
+        Assert.False(MicrosoftRoots.Validate(this, forged, null,
+            System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors | System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch));
+        Assert.False(MicrosoftRoots.Validate(this, null, null, System.Net.Security.SslPolicyErrors.RemoteCertificateNotAvailable));
+    }
+
+    [Fact]
     public void Invariant_culture_falls_back_to_a_real_market()
     {
         var (culture, ui) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);

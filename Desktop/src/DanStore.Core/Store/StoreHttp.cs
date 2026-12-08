@@ -25,15 +25,22 @@ public sealed class StoreHttp : IDisposable
         _client.DefaultRequestHeaders.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
     }
 
-    public static SocketsHttpHandler CreateHandler() => new()
+    public static SocketsHttpHandler CreateHandler()
     {
-        AutomaticDecompression = DecompressionMethods.All,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(3),
-        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
-        ConnectTimeout = TimeSpan.FromSeconds(15),
-        MaxConnectionsPerServer = 16,
-        EnableMultipleHttp2Connections = true,
-    };
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(3),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            MaxConnectionsPerServer = 16,
+            EnableMultipleHttp2Connections = true,
+        };
+        // Windows already trusts the Microsoft roots Windows Update chains to;
+        // elsewhere (previews and tests) add them.
+        if (!OperatingSystem.IsWindows()) handler.SslOptions.RemoteCertificateValidationCallback = MicrosoftRoots.Validate;
+        return handler;
+    }
 
     public HttpClient Client => _client;
 

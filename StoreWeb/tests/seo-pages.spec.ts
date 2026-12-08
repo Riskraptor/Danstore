@@ -11,6 +11,7 @@ const pages: { path: string; h1: RegExp }[] = [
   { path: '/dmca', h1: /copyright.*dmca/i },
   { path: '/affiliate-disclosure', h1: /advertising.*affiliate disclosure/i },
   { path: '/guides', h1: /^guides$/i },
+  { path: '/windows', h1: /^danstore for windows$/i },
   { path: '/guides/what-is-msix', h1: /what is an msix file/i },
   { path: '/guides/appx-vs-msix', h1: /appx vs msix/i },
   { path: '/guides/find-microsoft-store-product-id', h1: /find a microsoft store product id/i },

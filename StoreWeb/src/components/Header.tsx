@@ -7,12 +7,15 @@ import { openCommandPalette } from '@/hooks/useKeyboardShortcuts';
 import { RegionPicker } from './RegionPicker';
 import { Logo } from './Logo';
 
-const NAV = [
+// `wide`: only in the full-width bar, from 1280px. Narrower bars have no room
+// for it; the footer and the home page link to it there.
+const NAV: { label: string; short: string; path: string; wide?: boolean }[] = [
   { label: 'Search', short: 'Search', path: '/' },
   { label: 'Packages', short: 'Packages', path: '/packages' },
   { label: 'App details', short: 'Details', path: '/query' },
   { label: 'ID converter', short: 'Convert', path: '/convert' },
   { label: 'Guides', short: 'Guides', path: '/guides' },
+  { label: 'Windows app', short: 'Windows', path: '/windows', wide: true },
 ];
 
 const isCurrent = (path: string, current: string) => {
@@ -111,7 +114,7 @@ const Header = () => {
             {NAV.map((item) => {
               const current = isCurrent(item.path, pathname);
               return (
-                <li key={item.path} className="flex">
+                <li key={item.path} className={item.wide ? 'hidden xl:flex' : 'flex'}>
                   <Link
                     to={item.path}
                     aria-current={current ? 'page' : undefined}
@@ -158,7 +161,7 @@ const Header = () => {
       {/* Phones and small tablets: the same links as a scrollable row. */}
       <nav aria-label="Main" className="border-t border-border md:hidden">
         <ul className="container scrollbar-none flex justify-between overflow-x-auto sm:justify-start sm:gap-1">
-          {NAV.map((item) => {
+          {NAV.filter((item) => !item.wide).map((item) => {
             const current = isCurrent(item.path, pathname);
             return (
               <li key={item.path} className="shrink-0">
