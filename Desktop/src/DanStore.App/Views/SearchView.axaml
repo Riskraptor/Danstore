@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.SearchView"
+             x:DataType="vm:SearchViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100" HorizontalAlignment="Stretch">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Title}" Classes="title" TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding CountText}" Classes="secondary" />
+      </StackPanel>
+
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <RadioButton Classes="segment" GroupName="kind" Content="All" IsChecked="{Binding IsAll}" />
+          <RadioButton Classes="segment" GroupName="kind" Content="Apps" IsChecked="{Binding IsApps}" />
+          <RadioButton Classes="segment" GroupName="kind" Content="Games" IsChecked="{Binding IsGames}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" />
+          <TextBlock Text="Free only" VerticalAlignment="Center" />
+        </StackPanel>
+      </Grid>
+
+      <StackPanel Spacing="8" IsVisible="{Binding IsLoading}">
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+      </StackPanel>
+
+      <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
+      </Border>
+
+      <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" Margin="0,60,0,0" Spacing="10">
+        <PathIcon Data="{StaticResource Icon.Search}" Width="40" Height="40" Foreground="{DynamicResource TextTertiaryBrush}" />
+        <TextBlock Text="Nothing matched" Classes="subtitle" HorizontalAlignment="Center" />
+        <TextBlock Text="Try a different spelling, fewer words, or paste the app's Store link." Classes="secondary" HorizontalAlignment="Center" />
+      </StackPanel>
+
+      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}" />
+
+      <Button HorizontalAlignment="Center" IsVisible="{Binding CanLoadMore}" Command="{Binding LoadMoreCommand}" MinWidth="160" HorizontalContentAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" IsVisible="{Binding IsLoadingMore}" />
+          <TextBlock Text="Show more results" />
+        </StackPanel>
+      </Button>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

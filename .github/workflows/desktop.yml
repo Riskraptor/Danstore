@@ -1,0 +1,155 @@
+name: DanStore for Windows
+
+on:
+  pull_request:
+    paths:
+      - 'Desktop/**'
+      - '.github/workflows/desktop.yml'
+  push:
+    branches: [ master ]
+    paths:
+      - 'Desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+  # The site deploy calls this to build the downloads it publishes.
+  workflow_call:
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  # Everything that runs anywhere: the Store client, install engine and the
+  # whole interface (headless), against the live Store.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        working-directory: Desktop
+        run: dotnet build DanStore.sln -c Release
+
+      - name: Core tests
+        working-directory: Desktop
+        run: dotnet test tests/DanStore.Tests -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Interface and command-line tests
+        working-directory: Desktop
+        env:
+          DANSTORE_SHOTS: ${{ github.workspace }}/Desktop/artifacts/screenshots
+        run: dotnet test tests/DanStore.UiTests -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: Desktop/artifacts/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The real thing on Windows: the native build, its setup program, and real
+  # installs through the shipped executable.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Core tests on Windows
+        working-directory: Desktop
+        run: dotnet test tests/DanStore.Tests -c Release --logger "console;verbosity=normal"
+
+      - name: Install Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build the app, setup programs and portable zips
+        working-directory: Desktop
+        run: ./scripts/package.ps1 -Architectures x64, arm64
+
+      - name: Install DanStore with its setup program
+        working-directory: Desktop/artifacts/release
+        run: |
+          $setup = Get-ChildItem *-x64-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "Setup exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\DanStore"
+          foreach ($f in 'DanStore.exe', 'unins000.exe') {
+            if (-not (Test-Path "$app\$f")) { throw "$f is missing from $app" }
+          }
+          $cmd = (Get-ItemProperty 'HKCU:\Software\Classes\danstore\shell\open\command').'(default)'
+          if ($cmd -notlike "*DanStore.exe*") { throw "danstore:// isn't registered: $cmd" }
+          if (-not (Test-Path 'HKCU:\Software\Classes\.msixbundle\OpenWithProgids')) { throw '"Open with" for .msixbundle is missing' }
+          "DANSTORE=$app\DanStore.exe" | Out-File $env:GITHUB_ENV -Append
+          Write-Host "Installed to $app"
+
+      - name: The native app starts and knows its version
+        run: |
+          $out = & $env:DANSTORE --version | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch 'DanStore \d+\.\d+\.\d+') { throw "--version failed ($LASTEXITCODE)" }
+
+      - name: Install a Store app (MSIX) through the shipped executable
+        run: |
+          & $env:DANSTORE install 9N4D0MSMP0PT | Out-Host
+          if ($LASTEXITCODE -ne 0) { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 60; throw "Install failed ($LASTEXITCODE)" }
+          $pkg = Get-AppxPackage -Name Microsoft.VP9VideoExtensions
+          if (-not $pkg) { throw 'VP9 Video Extensions is not installed' }
+          Write-Host "Installed $($pkg.PackageFullName)"
+
+      - name: Install a Store-listed desktop app (Win32) through the shipped executable
+        run: |
+          & $env:DANSTORE install XP9KHM4BK9FZ7Q | Out-Host
+          if ($LASTEXITCODE -ne 0) { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 60; throw "Install failed ($LASTEXITCODE)" }
+          $found = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Microsoft Visual Studio Code*' }
+          if (-not $found) { throw 'Visual Studio Code is not in the installed programs' }
+          Write-Host "Installed $($found[0].DisplayName) $($found[0].DisplayVersion)"
+
+      - name: Check for updates through the shipped executable
+        run: |
+          & $env:DANSTORE update | Out-Host
+          if ($LASTEXITCODE -ne 0) { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 60; throw "Update check failed ($LASTEXITCODE)" }
+
+      - name: Uninstall DanStore cleanly
+        run: |
+          $app = Split-Path $env:DANSTORE
+          $p = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall exited with $($p.ExitCode)" }
+          # The uninstaller finishes removing itself a moment after it exits.
+          for ($i = 0; $i -lt 20 -and (Test-Path "$app\DanStore.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path "$app\DanStore.exe") { throw 'DanStore.exe is still there' }
+          if (Test-Path 'HKCU:\Software\Classes\danstore') { throw 'danstore:// is still registered' }
+
+      - name: Log
+        if: always()
+        run: if (Test-Path "$env:LOCALAPPDATA\DanStore\danstore.log") { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 80 }
+
+      - name: Upload the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: Desktop/artifacts/release/*
+          if-no-files-found: error
+          retention-days: 30

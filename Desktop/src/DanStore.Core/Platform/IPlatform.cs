@@ -19,12 +19,21 @@ public sealed record InstalledApp
     public long? Size { get; init; }
     /// <summary>Signed by the Microsoft Store, so a Store listing exists.</summary>
     public bool FromStore { get; init; }
+    /// <summary>A runtime other apps use (VCLibs, .NET, WinUI...).</summary>
+    public bool IsFramework { get; init; }
+    /// <summary>Part of Windows itself.</summary>
+    public bool IsSystem { get; init; }
     public bool CanLaunch { get; init; }
     public bool CanUninstall { get; init; } = true;
     /// <summary>Uninstall needs an administrator (machine-wide program).</summary>
     public bool UninstallNeedsAdmin { get; init; }
-    /// <summary>Product codes of a classic program (to match a Store listing's installer).</summary>
+    /// <summary>Uninstall key name of a classic program (its product code for MSI installs).</summary>
     public string? ProductCode { get; init; }
+    public bool IsMsi { get; init; }
+    /// <summary>The program's uninstall command line.</summary>
+    public string? UninstallCommand { get; init; }
+    /// <summary>The program's icon reference ("app.exe,0").</summary>
+    public string? DisplayIcon { get; init; }
 
     public string? PackageFamilyName => Kind == InstalledKind.Package ? Id : null;
 }

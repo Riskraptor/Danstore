@@ -1,0 +1,80 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:DanStore.App.ViewModels"
+                    xmlns:ctl="using:DanStore.App.Controls">
+
+  <!-- The action on a card: Get / Open / Update, or a progress ring while installing. -->
+  <DataTemplate x:Key="CardAction" x:DataType="vm:AppCardViewModel">
+    <Panel>
+      <Button Classes="pill" Classes.accent="{Binding IsActionAccent}"
+              Content="{Binding ActionText}" Command="{Binding ActCommand}"
+              IsVisible="{Binding ShowAction}" ToolTip.Tip="{Binding Title}" />
+      <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding IsBusy}"
+              Command="{Binding CancelCommand}" ToolTip.Tip="Cancel">
+        <Panel>
+          <ctl:ProgressRing Width="24" Height="24" Value="{Binding Job.Progress, FallbackValue=0}"
+                            IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+          <PathIcon Data="{StaticResource Icon.Stop}" Width="8" Height="8" Foreground="{DynamicResource AccentBrush}" />
+        </Panel>
+      </Button>
+    </Panel>
+  </DataTemplate>
+
+  <!-- A tile in rows and grids. -->
+  <DataTemplate x:Key="AppTile" x:DataType="vm:AppCardViewModel">
+    <Button Classes="card tile" Height="226" Command="{Binding OpenCommand}"
+            ToolTip.Tip="{Binding Description}" ToolTip.ShowDelay="900">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,16,14,14">
+        <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="60"
+                     Source="{Binding IconUrl}" Title="{Binding Title}" HorizontalAlignment="Left" />
+        <TextBlock Grid.Row="1" Margin="0,14,0,0" Text="{Binding Title}" Classes="strong"
+                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" LineHeight="19" />
+        <TextBlock Grid.Row="2" Margin="0,3,0,0" Text="{Binding Category}" Classes="caption" TextTrimming="CharacterEllipsis" />
+        <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <PathIcon Classes="star" IsVisible="{Binding HasRating}" />
+            <TextBlock Text="{Binding RatingText}" Classes="caption" IsVisible="{Binding HasRating}" />
+            <TextBlock Text="{Binding PriceText}" Classes="caption" IsVisible="{Binding !HasRating}" />
+          </StackPanel>
+          <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource CardAction}" />
+        </Grid>
+      </Grid>
+    </Button>
+  </DataTemplate>
+
+  <!-- A wide row in search results and packs. -->
+  <DataTemplate x:Key="AppListItem" x:DataType="vm:AppCardViewModel">
+    <Button Classes="card" Margin="0,0,0,8" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14">
+        <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56"
+                     Source="{Binding IconUrl}" Title="{Binding Title}" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="{Binding Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Description}" Classes="tertiary" FontSize="12" Margin="0,4,0,0"
+                     TextTrimming="CharacterEllipsis" MaxLines="1" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding HasRating}">
+            <PathIcon Classes="star" />
+            <TextBlock Text="{Binding RatingText}" Classes="caption" />
+            <TextBlock Text="{Binding RatingCount}" Classes="caption tertiary" />
+          </StackPanel>
+          <TextBlock Text="{Binding PriceText}" Classes="caption" VerticalAlignment="Center" MinWidth="40" TextAlignment="Right" />
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource CardAction}" MinWidth="72" HorizontalContentAlignment="Right" />
+        </StackPanel>
+      </Grid>
+    </Button>
+  </DataTemplate>
+
+  <!-- Loading placeholders shaped like tiles. -->
+  <DataTemplate x:Key="TileSkeleton">
+    <Border Classes="card tile" Height="226" Padding="16">
+      <StackPanel Spacing="10">
+        <Border Classes="skeleton" Width="60" Height="60" CornerRadius="12" HorizontalAlignment="Left" />
+        <Border Classes="skeleton" Height="14" Margin="0,6,30,0" />
+        <Border Classes="skeleton" Height="10" Margin="0,0,70,0" />
+      </StackPanel>
+    </Border>
+  </DataTemplate>
+</ResourceDictionary>

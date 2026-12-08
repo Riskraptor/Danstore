@@ -1,0 +1,152 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using DanStore.App.ViewModels;
+
+namespace DanStore.App.Views;
+
+public partial class MainWindow : Window
+{
+    private bool _confirmedClose;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        TitleBar.PointerPressed += OnTitleBarPressed;
+        AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Tunnel);
+        AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropOverlay.IsVisible = false);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+        SearchBox.GotFocus += (_, _) => SearchHint.IsVisible = false;
+        SearchBox.LostFocus += (_, _) => SearchHint.IsVisible = string.IsNullOrEmpty(SearchBox.Text);
+        SearchBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty && !SearchBox.IsFocused) SearchHint.IsVisible = string.IsNullOrEmpty(SearchBox.Text);
+        };
+        Opened += (_, _) => UseBackdropFallbackIfNeeded();
+    }
+
+    private MainViewModel? Vm => DataContext as MainViewModel;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (Vm is { } vm)
+        {
+            vm.FocusSearchRequested += () =>
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+            };
+            vm.ActivateRequested += BringToFront;
+        }
+    }
+
+    /// <summary>Mica needs Windows 11; elsewhere paint the window's own background.</summary>
+    private void UseBackdropFallbackIfNeeded()
+    {
+        var level = ActualTransparencyLevel;
+        var translucent = level == WindowTransparencyLevel.Mica || level == WindowTransparencyLevel.AcrylicBlur;
+        Backdrop.IsVisible = !translucent;
+    }
+
+    private void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+
+    private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        // Only the empty parts of the bar move the window.
+        if (e.Source is Control source && source != TitleBar && source.FindAncestorOfType<Button>() is not null) return;
+        if (e.Source is TextBox || (e.Source as Control)?.FindAncestorOfType<TextBox>() is not null) return;
+        if (e.ClickCount == 2)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            return;
+        }
+        BeginMoveDrag(e);
+    }
+
+    private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsXButton1Pressed)
+        {
+            Vm?.GoBackCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    // ── Drop package files to install them ─────────────────────────────
+
+    private static IEnumerable<string> DroppedPaths(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>() ?? [];
+
+    private static bool IsAcceptable(string path) =>
+        MainViewModel.IsPackageFile(path) || path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
+    private void OnDragEnter(object? sender, DragEventArgs e)
+    {
+        var ok = DroppedPaths(e).Any(IsAcceptable);
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        DropOverlay.IsVisible = ok;
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e) =>
+        e.DragEffects = DroppedPaths(e).Any(IsAcceptable) ? DragDropEffects.Copy : DragDropEffects.None;
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        DropOverlay.IsVisible = false;
+        if (Vm is not { } vm) return;
+        var paths = DroppedPaths(e).ToList();
+        var packages = paths.Where(MainViewModel.IsPackageFile).ToList();
+        if (packages.Count > 0) vm.Downloads.InstallFiles(packages);
+        foreach (var list in paths.Where(p => p.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                await vm.Library.ImportListAsync(await File.ReadAllTextAsync(list));
+            }
+            catch (IOException ex)
+            {
+                vm.Toast(ToastKind.Error, "Couldn't read that file", ex.Message);
+            }
+        }
+    }
+
+    // ── Closing with work in progress ──────────────────────────────────
+
+    protected override async void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_confirmedClose || Vm is not { } vm || vm.ActiveDownloads == 0) return;
+        e.Cancel = true;
+        var quit = await vm.ConfirmAsync("Quit DanStore?",
+            $"{vm.ActiveDownloads} download{(vm.ActiveDownloads == 1 ? " is" : "s are")} still running. Downloads pick up where they left off next time; an install that's already running will finish on its own.",
+            "Quit", "Keep going");
+        if (!quit) return;
+        _confirmedClose = true;
+        Close();
+    }
+}
+
+internal static class ControlExtensions
+{
+    public static T? FindAncestorOfType<T>(this Control control) where T : class
+    {
+        for (var c = control.Parent; c is not null; c = c.Parent)
+        {
+            if (c is T match) return match;
+        }
+        return null;
+    }
+}

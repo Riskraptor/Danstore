@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             x:Class="DanStore.App.Views.PackView"
+             x:DataType="vm:PackViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="20" MaxWidth="1100">
+      <Border Classes="card" Padding="28,24">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="6">
+            <TextBlock Text="STARTER PACK" Classes="caption accent" FontWeight="SemiBold" LetterSpacing="1.2" />
+            <TextBlock Text="{Binding Title}" Classes="title" />
+            <TextBlock Text="{Binding Pack.Description}" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="accent" Height="40" MinWidth="170" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+                  Content="{Binding InstallAllText}" Command="{Binding InstallAllCommand}" IsEnabled="{Binding CanInstallAll}" Margin="24,0,0,0" />
+        </Grid>
+      </Border>
+
+      <StackPanel Spacing="8" IsVisible="{Binding IsLoading}">
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+      </StackPanel>
+
+      <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppListItem}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

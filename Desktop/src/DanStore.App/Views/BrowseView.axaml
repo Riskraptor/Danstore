@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.BrowseView"
+             x:DataType="vm:BrowseViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="20">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding Title}" Classes="title" />
+          <TextBlock Text="{Binding Subtitle}" Classes="secondary" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Bottom">
+          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" />
+          <TextBlock Text="Free only" VerticalAlignment="Center" Margin="-8,0,0,0" />
+          <Button Classes="subtle icon" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh">
+            <PathIcon Data="{StaticResource Icon.ArrowClockwise}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding Charts}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ChartChoice">
+            <RadioButton Classes="segment" GroupName="charts" Margin="0,0,6,6" Content="{Binding Title}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                         Command="{Binding $parent[UserControl].((vm:BrowseViewModel)DataContext).ChooseCommand}" CommandParameter="{Binding}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="accent" Content="Try again" Command="{Binding RefreshCommand}" Margin="16,0,0,0" />
+        </Grid>
+      </Border>
+
+      <ctl:TileGrid IsVisible="{Binding IsLoading}">
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+      </ctl:TileGrid>
+
+      <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource AppTile}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

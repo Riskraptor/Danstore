@@ -25,6 +25,8 @@ public sealed class LibraryData
     /// <summary>Package family name → Store product ID ("" when it has no listing).</summary>
     public Dictionary<string, string> FamilyToProduct { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public DateTime FamilyMapUpdatedUtc { get; set; }
+    /// <summary>Product ID → Store icon URL, for installed apps without a local logo.</summary>
+    public Dictionary<string, string> ProductIcons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Thread-safe access to library.json.</summary>
@@ -80,6 +82,23 @@ public sealed class LibraryStore(AppPaths paths)
         {
             foreach (var (family, product) in map) Data.FamilyToProduct[family] = product;
             Data.FamilyMapUpdatedUtc = DateTime.UtcNow;
+            Save();
+        }
+    }
+
+    public string? IconForFamily(string familyName)
+    {
+        lock (_gate)
+        {
+            return Data.FamilyToProduct.TryGetValue(familyName, out var id) && id.Length > 0 && Data.ProductIcons.TryGetValue(id, out var icon) ? icon : null;
+        }
+    }
+
+    public void SetIcons(IEnumerable<KeyValuePair<string, string>> icons)
+    {
+        lock (_gate)
+        {
+            foreach (var (product, icon) in icons) Data.ProductIcons[product] = icon;
             Save();
         }
     }

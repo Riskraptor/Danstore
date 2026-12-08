@@ -1,0 +1,240 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.group">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="2,18,0,4" />
+    </Style>
+    <Style Selector="Border.setting > Grid > PathIcon">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Margin" Value="0,0,16,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="4" MaxWidth="980">
+      <TextBlock Text="Settings" Classes="title" Margin="0,0,0,8" />
+
+      <!-- Appearance -->
+      <TextBlock Text="Appearance" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.WeatherMoon}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Theme" />
+            <TextBlock Text="Follow Windows, or always light or dark" Classes="caption" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+            <RadioButton Classes="segment" GroupName="theme" Content="System" IsChecked="{Binding ThemeSystem}" />
+            <RadioButton Classes="segment" GroupName="theme" Content="Light" IsChecked="{Binding ThemeLight}" />
+            <RadioButton Classes="segment" GroupName="theme" Content="Dark" IsChecked="{Binding ThemeDark}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Installing -->
+      <TextBlock Text="Installing" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.People}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Install desktop apps just for me when possible" />
+            <TextBlock Text="Picks per-user installers, so most apps install without an admin prompt" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding PreferUserScope}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Desktop}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Make Store apps available to everyone on this PC" />
+            <TextBlock Text="Also provisions each app for other and new user accounts (asks for admin once per install)" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallForAllUsers}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Open}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Open apps after installing" />
+            <TextBlock Text="Starts a new app as soon as it's ready" Classes="caption" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding LaunchAfterInstall}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Box}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Keep installer files" />
+            <TextBlock Text="Leaves the downloaded packages in the download folder after installing" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepInstallers}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.FolderOpen}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock Text="Download folder" />
+            <TextBlock Text="{Binding DownloadFolder}" Classes="caption" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+            <Button Content="Open" Command="{Binding OpenDownloadFolderCommand}" />
+            <Button Content="Change…" Click="ChangeFolder" />
+            <Button Content="Reset" Command="{Binding ResetDownloadFolderCommand}" IsVisible="{Binding HasCustomFolder}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Downloads -->
+      <TextBlock Text="Downloads" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Flash}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Connections per download" />
+            <TextBlock Text="Large files download in parallel pieces, much faster on most connections" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
+            <Slider Minimum="1" Maximum="16" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding Connections}" />
+            <TextBlock Text="{Binding ConnectionsText}" VerticalAlignment="Center" MinWidth="100" />
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.AppsList}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Downloads at once" />
+            <TextBlock Text="How many apps download together (applies after a restart)" Classes="caption" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
+            <Slider Minimum="1" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding ParallelDownloads}" />
+            <TextBlock Text="{Binding ParallelText}" VerticalAlignment="Center" MinWidth="100" />
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.DataUsage}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Speed limit" />
+            <TextBlock Text="Leave bandwidth for everything else on a slow or metered connection" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ComboBox Grid.Column="2" ItemsSource="{Binding SpeedChoices}" SelectedIndex="{Binding SpeedIndex}" MinWidth="150" />
+        </Grid>
+      </Border>
+
+      <!-- Updates -->
+      <TextBlock Text="Updates and notifications" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.ArrowSync}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Check for app updates automatically" />
+            <TextBlock Text="When DanStore starts, and every few hours while it's open" Classes="caption" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding CheckUpdatesAutomatically}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Sparkle}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Install updates automatically" />
+            <TextBlock Text="Updates start on their own; skipped versions are left alone" Classes="caption" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallUpdatesAutomatically}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Info}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Show notifications" />
+            <TextBlock Text="A short note when an install finishes (errors always show)" Classes="caption" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding ShowNotifications}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Stop}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Skipped versions" />
+            <TextBlock Text="Updates you chose to skip come back after this" Classes="caption" />
+          </StackPanel>
+          <Button Grid.Column="2" Content="Clear" Command="{Binding ClearIgnoredCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- Region -->
+      <TextBlock Text="Store" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Globe}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Region" />
+            <TextBlock Text="Which country's Store catalogue, charts and prices to show" Classes="caption" />
+          </StackPanel>
+          <ComboBox Grid.Column="2" ItemsSource="{Binding Markets}" SelectedItem="{Binding Market}" MinWidth="220" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Delete}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Image cache" />
+            <TextBlock Text="Icons and screenshots kept on disk so pages open instantly" Classes="caption" />
+          </StackPanel>
+          <Button Grid.Column="2" Content="Clear" Command="{Binding ClearImageCacheCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- About -->
+      <TextBlock Text="About" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Image Source="/Assets/logo-256.png" Width="36" Height="36" Margin="0,0,14,0" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+            <TextBlock Text="DanStore for Windows" Classes="strong" />
+            <TextBlock Text="{Binding VersionText}" Classes="caption" />
+            <TextBlock Text="{Binding AppUpdateText}" Classes="caption accent" IsVisible="{Binding AppUpdateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding AppUpdateProgress}" IsVisible="{Binding IsInstallingApp}" Width="200" HorizontalAlignment="Left" Margin="0,6,0,0" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" IsVisible="{Binding IsCheckingApp}" Margin="0,0,6,0" />
+            <Button Content="Check for updates" Command="{Binding CheckAppUpdateCommand}" IsVisible="{Binding !AppUpdateAvailable}" />
+            <Button Classes="accent" Content="Update now" Command="{Binding InstallAppUpdateCommand}" IsVisible="{Binding AppUpdateAvailable}" IsEnabled="{Binding !IsInstallingApp}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Wrench}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="This PC" />
+            <TextBlock Text="{Binding SystemText}" Classes="caption" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+            <Button Content="Open log" Command="{Binding OpenLogCommand}" />
+            <Button Content="Data folder" Command="{Binding OpenDataFolderCommand}" />
+            <Button Content="Website" Command="{Binding OpenWebsiteCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+      <TextBlock Margin="2,14,0,0" Classes="caption tertiary" TextWrapping="Wrap"
+                 Text="DanStore downloads apps straight from Microsoft's servers and checks every file against the Store's own checksums before installing. Not affiliated with Microsoft." />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -46,20 +46,21 @@ public sealed partial class InstallJob : ObservableObject
     internal InstallSource? Source { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate))]
+    [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
+        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText))]
     private JobState _state;
 
     /// <summary>0..1 over the whole job.</summary>
     [ObservableProperty] private double _progress;
     [ObservableProperty] private string _statusText = "Waiting…";
-    [ObservableProperty] private long _received;
-    [ObservableProperty] private long _total;
-    [ObservableProperty] private double _bytesPerSecond;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _received;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _total;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private double _bytesPerSecond;
     [ObservableProperty] private string? _version;
     [ObservableProperty] private string? _error;
     [ObservableProperty] private DateTime? _finishedAt;
     /// <summary>Where a Download job saved its files.</summary>
-    [ObservableProperty] private string? _outputFolder;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanShowFiles))] private string? _outputFolder;
     /// <summary>Package family name once installed (to launch it).</summary>
     [ObservableProperty] private string? _installedFamilyName;
     [ObservableProperty]
@@ -72,4 +73,27 @@ public sealed partial class InstallJob : ObservableObject
     public bool CanResume => State is JobState.Paused or JobState.Failed or JobState.Cancelled;
     public bool CanCancel => IsActive || State == JobState.Paused;
     public bool IsIndeterminate => IsActive && !ProgressKnown;
+    public bool IsCompleted => State == JobState.Completed;
+    public bool IsFailed => State == JobState.Failed;
+    public bool CanRemove => IsFinished;
+    public bool ShowProgress => IsActive || State == JobState.Paused;
+    public bool CanOpen => IsCompleted && ProductId is not null && Kind is JobKind.Install or JobKind.Update;
+    public bool CanShowFiles => OutputFolder is not null;
+
+    /// <summary>"12.4 MB of 80 MB · 5.1 MB/s · 13 s left" while downloading.</summary>
+    public string TransferText
+    {
+        get
+        {
+            if (Total <= 0 || State is not (JobState.Downloading or JobState.Paused)) return "";
+            var text = $"{Store.PackageNames.FormatSize(Received)} of {Store.PackageNames.FormatSize(Total)}";
+            if (State == JobState.Downloading && BytesPerSecond > 1)
+            {
+                text += $"  ·  {Store.PackageNames.FormatSize((long)BytesPerSecond)}/s";
+                var seconds = (Total - Received) / BytesPerSecond;
+                if (seconds >= 1) text += seconds < 60 ? $"  ·  {(int)seconds} s left" : seconds < 3600 ? $"  ·  {(int)(seconds / 60)} min left" : $"  ·  {seconds / 3600:0.#} h left";
+            }
+            return text;
+        }
+    }
 }

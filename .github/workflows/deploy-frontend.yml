@@ -5,7 +5,9 @@ on:
     branches: [ master ]
     paths:
       - 'StoreWeb/**'
+      - 'Desktop/**'
       - '.github/workflows/deploy-frontend.yml'
+      - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
 env:
@@ -46,12 +48,88 @@ jobs:
         working-directory: StoreWeb
         run: npm run build
 
+  # DanStore for Windows ships from the site itself (/downloads/windows/).
+  # A release is cut by raising <Version> in Desktop/Directory.Build.props:
+  # while the live site already serves that version, its exact files are
+  # carried over (so checksums people have seen stay valid); otherwise the
+  # Windows workflow builds, tests and packages the new one.
+  desktop-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reuse the live release when the version hasn't changed
+        id: plan
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP '(?<=<Version>)[^<]+' Desktop/Directory.Build.props | head -1)
+          echo "Desktop version: $VERSION"
+          mkdir -p release
+          if ! curl -fsS -m 30 "$SITE_URL/downloads/windows/latest.json" -o release/latest.json; then
+            echo "No live release yet: building $VERSION."
+            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          LIVE=$(jq -r '.version' release/latest.json)
+          if [ "$LIVE" != "$VERSION" ]; then
+            echo "Live release is $LIVE: building $VERSION."
+            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Every file the manifest lists must come back intact, or rebuild.
+          if ! jq -r '[.setup, .portable] | map(to_entries[]?.value) | .[] | "\(.url) \(.sha256) \(.size)"' release/latest.json | while read -r URL SHA SIZE; do
+            FILE="release/$(basename "$URL")"
+            curl -fsS -m 600 "$URL" -o "$FILE" || exit 1
+            [ "$(stat -c %s "$FILE")" = "$SIZE" ] || { echo "$FILE: size differs"; exit 1; }
+            echo "$SHA  $FILE" | sha256sum -c - || exit 1
+          done; then
+            echo "The live files didn't verify: building $VERSION."
+            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "Carrying over the live $VERSION release."
+          ls -la release
+          echo "reuse=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the live release
+        if: steps.plan.outputs.reuse == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  desktop-build:
+    needs: desktop-plan
+    if: needs.desktop-plan.outputs.reuse != 'true'
+    uses: ./.github/workflows/desktop.yml
+
   deploy:
-    needs: verify
+    needs: [verify, desktop-plan, desktop-build]
+    # desktop-build is skipped when the live release is carried over.
+    if: >-
+      always() &&
+      needs.verify.result == 'success' &&
+      needs.desktop-plan.result == 'success' &&
+      (needs.desktop-build.result == 'success' || needs.desktop-build.result == 'skipped')
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
+
+      - name: Add DanStore for Windows downloads
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: StoreWeb/public/downloads/windows
+
+      - name: Check the downloads
+        run: |
+          set -euo pipefail
+          cd StoreWeb/public/downloads/windows
+          ls -la
+          jq -e '.version and .setup.x64.url' latest.json > /dev/null
+          jq -r '[.setup, .portable] | map(to_entries[]?.value) | .[] | "\(.sha256)  \(.url | split("/") | last)"' latest.json | sha256sum -c -
 
       - name: Remove Git Metadata (Bypass Vercel Author Check)
         run: rm -rf .git
@@ -100,7 +178,7 @@ jobs:
           # This is the regression guard for the "Vercel 404 on refresh"
           # bug: a broken rewrite pattern silently 404s all deep links.
           FAILED_ROUTES=""
-          for ROUTE in /packages /query /convert /donate /donation /product/9WZDNCRFJ3TJ; do
+          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /product/9WZDNCRFJ3TJ; do
             ROUTE_STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")
             echo "$SITE_URL$ROUTE -> HTTP $ROUTE_STATUS"
             [ "$ROUTE_STATUS" != "200" ] && FAILED_ROUTES="$FAILED_ROUTES $ROUTE"

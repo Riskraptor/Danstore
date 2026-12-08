@@ -64,6 +64,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             list.Add(package);
         }
         var products = byProduct.Count == 0 ? [] : await store.Catalog.GetProductsAsync(byProduct.Keys, store.Market, ct).ConfigureAwait(false);
+        library.SetIcons(products.Where(p => p.IconUrl is not null).Select(p => new KeyValuePair<string, string>(p.ProductId, p.IconUrl!)));
         foreach (var product in products)
         {
             if (!byProduct.TryGetValue(product.ProductId, out var apps)) continue;

@@ -1,0 +1,277 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:svc="using:DanStore.App.Services"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.AppDetailsView"
+             x:DataType="vm:AppDetailsViewModel">
+  <UserControl.Styles>
+    <!-- Narrow windows: details stack under the description -->
+    <Style Selector="Grid#Columns.narrow > StackPanel#Side">
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Margin" Value="0,16,0,0" />
+    </Style>
+    <Style Selector="Grid#Columns.narrow > StackPanel#Main">
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer>
+    <Panel>
+      <!-- Soft, blurred artwork behind the header -->
+      <Panel Height="460" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
+        <Image svc:Img.Url="{Binding HeroUrl}" svc:Img.DecodeWidth="480" Stretch="UniformToFill" Opacity="0.5">
+          <Image.Effect>
+            <BlurEffect Radius="80" />
+          </Image.Effect>
+          <Image.OpacityMask>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+              <GradientStop Color="#FF000000" Offset="0" />
+              <GradientStop Color="#00000000" Offset="1" />
+            </LinearGradientBrush>
+          </Image.OpacityMask>
+        </Image>
+        <!-- A veil in the page colour keeps the header readable over dark or busy art. -->
+        <Border Background="{DynamicResource HeaderVeilBrush}" />
+        <Border Background="{DynamicResource HeaderFadeBrush}" />
+      </Panel>
+
+      <StackPanel Margin="40,32,40,48" Spacing="26" MaxWidth="1240">
+        <!-- Header -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border Width="120" Height="120" CornerRadius="22" BoxShadow="{DynamicResource CardHoverShadow}" Background="{DynamicResource FlyoutBrush}" Padding="10" VerticalAlignment="Top">
+            <ctl:AppIcon Source="{Binding IconUrl}" Title="{Binding DisplayTitle}" DecodeWidth="100" CornerRadius="14" />
+          </Border>
+
+          <StackPanel Grid.Column="1" Margin="26,4,24,0" Spacing="6">
+            <TextBlock Text="{Binding DisplayTitle}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            <Button Classes="link" Command="{Binding SearchPublisherCommand}" HorizontalAlignment="Left" ToolTip.Tip="More from this publisher">
+              <TextBlock Text="{Binding Publisher}" />
+            </Button>
+            <WrapPanel Margin="0,6,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,14,6" IsVisible="{Binding HasRating}" VerticalAlignment="Center">
+                <PathIcon Classes="star" Width="14" Height="14" />
+                <TextBlock Text="{Binding RatingText}" Classes="strong" />
+                <TextBlock Text="{Binding RatingCountText}" Classes="caption" VerticalAlignment="Center" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Categories}" Margin="0,0,0,6">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Border Classes="chip"><TextBlock Text="{Binding}" /></Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border Classes="chip" Margin="6,0,0,6" IsVisible="{Binding HasAgeRating}"><TextBlock Text="{Binding AgeRating}" /></Border>
+            </WrapPanel>
+            <TextBlock Text="{Binding InfoLine}" Classes="caption" />
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsInstalled}" Margin="0,4,0,0">
+              <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" />
+              <TextBlock Text="{Binding InstalledVersionText}" Foreground="{DynamicResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasUpdate}">
+              <PathIcon Data="{StaticResource Icon.ArrowSync}" Width="13" Height="13" Foreground="{DynamicResource AccentTextBrush}" />
+              <TextBlock Text="{Binding UpdateText}" Classes="accent" FontSize="12" FontWeight="SemiBold" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Actions -->
+          <StackPanel Grid.Column="2" Width="280" Spacing="10" VerticalAlignment="Top" Margin="0,8,0,0">
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowPrimary}">
+              <Button Classes="accent" Height="42" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="15"
+                      Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsEnabled="{Binding CanInstall}" />
+              <Button Grid.Column="1" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="More">
+                <PathIcon Data="{StaticResource Icon.MoreHorizontal}" />
+                <Button.Flyout>
+                  <MenuFlyout Placement="BottomEdgeAlignedRight">
+                    <MenuItem Header="Open" Command="{Binding OpenCommand}" IsVisible="{Binding ShowOpenSecondary}">
+                      <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Open}" Width="14" Height="14" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="Download installer files…" Click="DownloadFiles" IsVisible="{Binding IsFree}">
+                      <MenuItem.Icon><PathIcon Data="{StaticResource Icon.DocumentArrowDown}" Width="14" Height="14" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="Copy link" Click="CopyLink">
+                      <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Link}" Width="14" Height="14" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="Copy product ID" Click="CopyId">
+                      <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Copy}" Width="14" Height="14" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="Open in Microsoft Store" Command="{Binding OpenInMicrosoftStoreCommand}">
+                      <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator IsVisible="{Binding CanUninstall}" />
+                    <MenuItem Header="Uninstall" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}">
+                      <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Delete}" Width="14" Height="14" /></MenuItem.Icon>
+                    </MenuItem>
+                  </MenuFlyout>
+                </Button.Flyout>
+              </Button>
+            </Grid>
+            <Button Height="36" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Open" Command="{Binding OpenCommand}" IsVisible="{Binding ShowOpenSecondary}" />
+
+            <!-- Installing -->
+            <Border Classes="card" Padding="14,12" IsVisible="{Binding IsBusy}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="strong" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding PauseCommand}" IsVisible="{Binding Job.CanPause, FallbackValue=False}" ToolTip.Tip="Pause">
+                      <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
+                    </Button>
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}" ToolTip.Tip="Resume">
+                      <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" />
+                    </Button>
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel">
+                      <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
+                    </Button>
+                  </StackPanel>
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                <TextBlock Text="{Binding Job.TransferText, FallbackValue=''}" Classes="caption" />
+              </StackPanel>
+            </Border>
+
+            <Grid ColumnDefinitions="Auto,*" Margin="2,2,0,0">
+              <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,1,6,0" Foreground="{DynamicResource TextTertiaryBrush}" />
+              <TextBlock Grid.Column="1" Text="From Microsoft's servers · checked before install · no sign-in" Classes="caption tertiary" FontSize="11" TextWrapping="Wrap" />
+            </Grid>
+          </StackPanel>
+        </Grid>
+
+        <!-- Couldn't load -->
+        <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <PathIcon Data="{StaticResource Icon.Warning}" Width="20" Height="20" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Content="Try again" Command="{Binding RetryCommand}" />
+          </Grid>
+        </Border>
+
+        <!-- Loading -->
+        <StackPanel Spacing="14" IsVisible="{Binding IsLoading}">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Border Classes="skeleton" Width="360" Height="210" CornerRadius="10" />
+            <Border Classes="skeleton" Width="360" Height="210" CornerRadius="10" />
+            <Border Classes="skeleton" Width="360" Height="210" CornerRadius="10" />
+          </StackPanel>
+          <Border Classes="skeleton" Height="14" Width="520" HorizontalAlignment="Left" />
+          <Border Classes="skeleton" Height="14" Width="440" HorizontalAlignment="Left" />
+          <Border Classes="skeleton" Height="14" Width="480" HorizontalAlignment="Left" />
+        </StackPanel>
+
+        <!-- Screenshots -->
+        <StackPanel Spacing="12" IsVisible="{Binding HasScreenshots}">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Text="Screenshots" Classes="section" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left">
+              <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
+            </Button>
+            <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right">
+              <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
+            </Button>
+          </Grid>
+          <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Screenshots}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Button Classes="card" Height="220" MinWidth="120" Padding="0" Cursor="Hand"
+                          Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).ShowScreenshotCommand}" CommandParameter="{Binding}">
+                    <Border CornerRadius="9" ClipToBounds="True">
+                      <Image svc:Img.Url="{Binding}" svc:Img.DecodeWidth="400" Stretch="Uniform" Height="218" />
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+
+        <!-- About + details -->
+        <Grid x:Name="Columns" ColumnDefinitions="*,24,340" RowDefinitions="Auto,Auto" IsVisible="{Binding HasDetails}">
+          <StackPanel x:Name="Main" Spacing="16">
+            <Border Classes="card" Padding="24,20">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Description" Classes="section" />
+                <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" LineHeight="22" MaxLines="10" x:Name="DescriptionText" />
+                <Button Classes="link" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left">
+                  <Panel>
+                    <TextBlock Text="Show more" IsVisible="{Binding !DescriptionExpanded}" FontWeight="SemiBold" />
+                    <TextBlock Text="Show less" IsVisible="{Binding DescriptionExpanded}" FontWeight="SemiBold" />
+                  </Panel>
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card" Padding="24,20" IsVisible="{Binding HasWhatsNew}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="What's new" Classes="section" />
+                <SelectableTextBlock Text="{Binding WhatsNew}" TextWrapping="Wrap" LineHeight="22" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card" Padding="24,20" IsVisible="{Binding HasFeatures}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Features" Classes="section" />
+                <ItemsControl ItemsSource="{Binding Features}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Grid ColumnDefinitions="Auto,*" Margin="0,3">
+                        <PathIcon Data="{StaticResource Icon.Checkmark}" Width="12" Height="12" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,4,10,0" />
+                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel x:Name="Side" Grid.Column="2" Spacing="16">
+            <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Details" Classes="section" />
+                <ItemsControl ItemsSource="{Binding Rows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DetailRow">
+                      <StackPanel Spacing="1" Margin="0,0,0,10">
+                        <TextBlock Text="{Binding Label}" Classes="caption" />
+                        <SelectableTextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Spacing="6">
+                  <Button Classes="link" Content="Publisher website" Command="{Binding OpenWebsiteCommand}" IsVisible="{Binding HasWebsite}" />
+                  <Button Classes="link" Content="Support" Command="{Binding OpenSupportCommand}" IsVisible="{Binding HasSupport}" />
+                  <Button Classes="link" Content="Privacy policy" Command="{Binding OpenPrivacyCommand}" IsVisible="{Binding HasPrivacy}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card" Padding="22,18" IsVisible="{Binding HasPermissions}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="This app can" Classes="section" />
+                <ItemsControl ItemsSource="{Binding Permissions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Grid ColumnDefinitions="Auto,*" Margin="0,3">
+                        <Ellipse Width="5" Height="5" Fill="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Top" Margin="2,8,10,0" />
+                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" Classes="secondary" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Panel>
+  </ScrollViewer>
+</UserControl>

@@ -18,10 +18,13 @@ public sealed record StoreMarket(string Market, string Language)
     {
         try
         {
-            var region = RegionInfo.CurrentRegion.TwoLetterISORegionName;
-            var language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            if (region.Length != 2 || !region.All(char.IsAsciiLetter)) region = "US";
-            if (language.Length != 2 || !language.All(char.IsAsciiLetter)) language = "en";
+            // The invariant culture (common on servers and with globalization-invariant
+            // mode) reports region "IV" and language "iv", which the Store rejects.
+            var ui = CultureInfo.CurrentUICulture;
+            var region = ui.Equals(CultureInfo.InvariantCulture) ? "" : RegionInfo.CurrentRegion.TwoLetterISORegionName;
+            var language = ui.TwoLetterISOLanguageName;
+            if (!IsCode(region) || region.Equals("IV", StringComparison.OrdinalIgnoreCase)) region = UnitedStates.Market;
+            if (!IsCode(language) || language.Equals("iv", StringComparison.OrdinalIgnoreCase)) language = UnitedStates.Language;
             return new StoreMarket(region.ToUpperInvariant(), language.ToLowerInvariant());
         }
         catch (Exception)
@@ -35,7 +38,9 @@ public sealed record StoreMarket(string Market, string Language)
         var m = market?.Trim();
         var l = language?.Trim();
         return new StoreMarket(
-            m is { Length: 2 } && m.All(char.IsAsciiLetter) ? m.ToUpperInvariant() : UnitedStates.Market,
-            l is { Length: 2 } && l.All(char.IsAsciiLetter) ? l.ToLowerInvariant() : UnitedStates.Language);
+            IsCode(m) && !m!.Equals("IV", StringComparison.OrdinalIgnoreCase) ? m.ToUpperInvariant() : UnitedStates.Market,
+            IsCode(l) && !l!.Equals("iv", StringComparison.OrdinalIgnoreCase) ? l.ToLowerInvariant() : UnitedStates.Language);
     }
+
+    private static bool IsCode(string? s) => s is { Length: 2 } && s.All(char.IsAsciiLetter);
 }

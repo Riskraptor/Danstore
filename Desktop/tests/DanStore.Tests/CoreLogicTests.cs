@@ -10,6 +10,31 @@ public class CoreLogicTests
     private static Win32Installer Installer(int[]? success = null, Dictionary<int, string>? codes = null) =>
         new("https://example.com/setup.exe", "x64", "exe", "user", "en-US", null, "/S", null, null, success ?? [], codes ?? [], [], []);
 
+    [Fact]
+    public void Invariant_culture_falls_back_to_a_real_market()
+    {
+        var (culture, ui) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+            Assert.Equal(StoreMarket.UnitedStates, StoreMarket.FromSystem());
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            System.Globalization.CultureInfo.CurrentUICulture = ui;
+        }
+    }
+
+    [Theory]
+    [InlineData("ke", "sw", "KE", "sw")]
+    [InlineData("IV", "iv", "US", "en")]
+    [InlineData("USA", "eng", "US", "en")]
+    [InlineData(null, null, "US", "en")]
+    public void Market_codes_are_validated(string? market, string? language, string expectedMarket, string expectedLanguage) =>
+        Assert.Equal(new StoreMarket(expectedMarket, expectedLanguage), StoreMarket.Parse(market, language));
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(3010, true)]

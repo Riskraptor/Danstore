@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:jobs="using:DanStore.Core.Jobs"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.DownloadsView"
+             x:DataType="vm:DownloadsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Downloads" Classes="title" />
+          <TextBlock Text="Installs, updates and saved installer files. Paused downloads resume where they stopped." Classes="secondary" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+          <Button Click="InstallFile">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource Icon.Box}" Width="14" Height="14" />
+              <TextBlock Text="Install a package file" />
+            </StackPanel>
+          </Button>
+          <Button Content="Clear finished" Command="{Binding ClearFinishedCommand}" IsVisible="{Binding HasFinished}" />
+        </StackPanel>
+      </Grid>
+
+      <!-- Install by link -->
+      <Border Classes="card" Padding="18,14">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Link}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or product ID — e.g. apps.microsoft.com/detail/9NKSQGP7F2NH">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding InstallFromLinkCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <Button Grid.Column="2" Classes="accent" Content="Install" Command="{Binding InstallFromLinkCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- Nothing yet -->
+      <Panel IsVisible="{Binding IsEmpty}">
+        <Rectangle RadiusX="12" RadiusY="12" Stroke="{DynamicResource ControlStrokeBrush}" StrokeThickness="1.5" StrokeDashArray="4,3" />
+        <StackPanel Spacing="10" HorizontalAlignment="Center" Margin="32">
+          <PathIcon Data="{StaticResource Icon.ArrowDownload}" Width="36" Height="36" Foreground="{DynamicResource TextTertiaryBrush}" />
+          <TextBlock Text="Nothing downloading" Classes="subtitle" HorizontalAlignment="Center" />
+          <TextBlock Text="Apps you install show up here. You can also drop .msix or .appx files anywhere in this window." Classes="secondary" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="460" />
+        </StackPanel>
+      </Panel>
+
+      <ItemsControl ItemsSource="{Binding Jobs}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="jobs:InstallJob">
+            <Border Classes="row" Padding="16,14">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <ctl:AppIcon Width="44" Height="44" CornerRadius="10" DecodeWidth="44" Source="{Binding IconUrl}" Title="{Binding Title}" VerticalAlignment="Top" />
+                <StackPanel Grid.Column="1" Margin="14,0,16,0" Spacing="5" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Title}" Classes="strong" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Version}" Classes="caption tertiary" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}" />
+                    <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsFailed}" />
+                    <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0" />
+                  <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" />
+                  <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsFailed}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Content="Open" IsVisible="{Binding CanOpen}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Show files" IsVisible="{Binding CanShowFiles}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).PauseCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Pause}" />
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="Resume / try again" IsVisible="{Binding CanResume}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ResumeCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.ArrowClockwise}" />
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding CanCancel}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).CancelCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Dismiss}" />
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="Remove from list" IsVisible="{Binding CanRemove}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.DismissSmall}" Width="11" Height="11" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
