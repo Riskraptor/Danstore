@@ -30,6 +30,7 @@ internal static partial class Cli
         }
         catch (Exception ex)
         {
+            Log.Error($"Command \"{string.Join(' ', args)}\" failed", ex);
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
@@ -58,6 +59,7 @@ internal static partial class Cli
 
         paths ??= new AppPaths();
         Log.Initialize(paths.LogFile);
+        Log.Info($"DanStore {AppInfo.VersionText} command line: {string.Join(' ', args)}");
         var settings = JsonFile.LoadSettings(paths);
         if (options.Contains("--all-users")) settings.InstallForAllUsers = true;
         if (platform is null)

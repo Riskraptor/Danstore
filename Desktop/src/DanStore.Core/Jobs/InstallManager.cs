@@ -174,6 +174,7 @@ public sealed class InstallManager
 
             if (!settings.KeepInstallers) DeleteFiles(files);
             Finish(job, JobState.Completed, job.Kind == JobKind.Update ? "Updated" : "Installed");
+            Log.Info($"{job.Title} ({job.Request.ProductId}) {(job.Kind == JobKind.Update ? "updated to" : "installed")} {job.Version}");
 
             if (settings.LaunchAfterInstall && job.Kind == JobKind.Install && job.InstalledFamilyName is { } family)
                 await LaunchSafelyAsync(family).ConfigureAwait(false);
@@ -323,7 +324,7 @@ public sealed class InstallManager
                 }
                 var code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
                 if (InterpretExitCode(code, choice.Installer) is { } failure) throw new InstallFailedException(failure, code);
-                _library.Record(new LibraryEntry
+                var entry = new LibraryEntry
                 {
                     ProductId = win32.ProductId,
                     Title = win32.Title,
@@ -334,9 +335,32 @@ public sealed class InstallManager
                     ProductCodes = choice.Installer.ProductCodes.ToList(),
                     DisplayNames = choice.Installer.DisplayNames.ToList(),
                     InstalledUtc = DateTime.UtcNow,
-                });
+                };
+                // The Store's listing often lags the installer it hands out, so
+                // report the version Windows registered when the program shows up.
+                if (await InstalledProgramVersionAsync(entry, ct).ConfigureAwait(false) is { } actual)
+                {
+                    entry.Version = actual;
+                    Set(job, j => j.Version = actual);
+                }
+                _library.Record(entry);
                 break;
             }
+        }
+    }
+
+    private async Task<string?> InstalledProgramVersionAsync(LibraryEntry entry, CancellationToken ct)
+    {
+        try
+        {
+            var programs = (await _platform.GetInstalledAppsAsync(ct).ConfigureAwait(false)).Where(a => a.Kind == InstalledKind.Program).ToList();
+            return UpdateChecker.MatchProgram(entry, programs)?.Version is { Length: > 0 } version ? version : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The install itself worked; the listing's version will do.
+            Log.Warn($"Couldn't read the installed version of {entry.Title}: {ex.Message}");
+            return null;
         }
     }
 

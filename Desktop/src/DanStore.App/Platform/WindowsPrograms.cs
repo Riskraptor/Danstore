@@ -162,8 +162,10 @@ internal static partial class WindowsPrograms
             if (File.Exists(png)) return png;
             return IconExtractor.TryExtract(path, index, 64, png) ? png : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
+            // An icon is decoration: whatever goes wrong, the program is still listed.
+            Log.Warn($"Icon of {path}: {ex.Message}");
             return null;
         }
     }
@@ -182,7 +184,7 @@ internal static partial class IconExtractor
         {
             var pixels = IconPixels(icons[0], size);
             if (pixels is null) return false;
-            WritePng(pixels, size, pngPath);
+            Png.SaveBgra(pixels, size, size, pngPath);
             return true;
         }
         finally
@@ -230,16 +232,6 @@ internal static partial class IconExtractor
             if (info.hbmColor != IntPtr.Zero) DeleteObject(info.hbmColor);
             if (info.hbmMask != IntPtr.Zero) DeleteObject(info.hbmMask);
         }
-    }
-
-    private static void WritePng(byte[] bgra, int size, string path)
-    {
-        using var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new Avalonia.PixelSize(size, size), new Avalonia.Vector(96, 96),
-            Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Unpremul);
-        using (var buffer = bitmap.Lock()) Marshal.Copy(bgra, 0, buffer.Address, bgra.Length);
-        var tmp = path + ".tmp";
-        bitmap.Save(tmp);
-        File.Move(tmp, path, overwrite: true);
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -113,24 +113,36 @@ jobs:
       - name: Install a Store app (MSIX) through the shipped executable
         run: |
           & $env:DANSTORE install 9N4D0MSMP0PT | Out-Host
-          if ($LASTEXITCODE -ne 0) { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 60; throw "Install failed ($LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) { $log = "$env:LOCALAPPDATA\DanStore\danstore.log"; if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "Install failed ($LASTEXITCODE)" }
           $pkg = Get-AppxPackage -Name Microsoft.VP9VideoExtensions
           if (-not $pkg) { throw 'VP9 Video Extensions is not installed' }
           Write-Host "Installed $($pkg.PackageFullName)"
 
       - name: Install a Store-listed desktop app (Win32) through the shipped executable
         run: |
-          & $env:DANSTORE install XP9KHM4BK9FZ7Q | Out-Host
-          if ($LASTEXITCODE -ne 0) { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 60; throw "Install failed ($LASTEXITCODE)" }
+          $log = "$env:LOCALAPPDATA\DanStore\danstore.log"
+          $out = & $env:DANSTORE install XP9KHM4BK9FZ7Q | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "Install failed ($LASTEXITCODE)" }
           $found = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
             Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Microsoft Visual Studio Code*' }
           if (-not $found) { throw 'Visual Studio Code is not in the installed programs' }
-          Write-Host "Installed $($found[0].DisplayName) $($found[0].DisplayVersion)"
+          $version = $found[0].DisplayVersion
+          Write-Host "Installed $($found[0].DisplayName) $version"
+          # DanStore reports the version Windows registered, not the Store listing's.
+          if ($out -notmatch "installed $([regex]::Escape($version))") { throw "DanStore reported a different version than the installed $version" }
 
       - name: Check for updates through the shipped executable
         run: |
+          $log = "$env:LOCALAPPDATA\DanStore\danstore.log"
           & $env:DANSTORE update | Out-Host
-          if ($LASTEXITCODE -ne 0) { Get-Content "$env:LOCALAPPDATA\DanStore\danstore.log" -Tail 60; throw "Update check failed ($LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "Update check failed ($LASTEXITCODE)" }
+          # Listing programs saved their icons, without the window's graphics stack.
+          $icons = @(Get-ChildItem "$env:LOCALAPPDATA\DanStore\Cache\Icons\*.png" -ErrorAction SilentlyContinue)
+          if ($icons.Count -eq 0) { throw 'No program icons were saved' }
+          $bytes = [IO.File]::ReadAllBytes($icons[0].FullName)
+          if ($bytes[1] -ne 0x50 -or $bytes[2] -ne 0x4E -or $bytes[3] -ne 0x47) { throw "$($icons[0].Name) is not a PNG" }
+          Write-Host "$($icons.Count) program icons saved"
 
       - name: Uninstall DanStore cleanly
         run: |
