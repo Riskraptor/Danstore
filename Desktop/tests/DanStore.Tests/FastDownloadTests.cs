@@ -281,6 +281,8 @@ public sealed class FastDownloadTests : IDisposable
         public Func<int, long, TimeSpan>? FirstByteDelay { get; init; }
         /// <summary>Delay before every chunk of a body.</summary>
         public Func<int, long, TimeSpan>? ChunkDelay { get; init; }
+        /// <summary>An error status to answer request n with instead of the file.</summary>
+        public Func<int, HttpStatusCode?>? Status { get; init; }
         /// <summary>Connections drop after this many bytes (0: never).</summary>
         public int DropAfterBytes { get; set; }
         public ConcurrentQueue<(int N, long From, long To)> Log { get; } = new();
@@ -299,6 +301,7 @@ public sealed class FastDownloadTests : IDisposable
                 partial = SupportsRanges;
             }
             Log.Enqueue((n, from, to));
+            if (Status?.Invoke(n) is { } status) return new HttpResponseMessage(status);
             if (!partial) (from, to) = (0, data.Length - 1);
             if (BeforeHeaders is not null)
             {
