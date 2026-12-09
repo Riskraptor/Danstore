@@ -219,7 +219,9 @@ internal static partial class Cli
             foreach (var job in jobs)
             {
                 var line = job.IsFinished
-                    ? job.IsCompleted ? $"{job.Title}: installed {job.Version}".TrimEnd() : $"{job.Title}: {job.Error ?? job.StatusText}"
+                    ? job.IsCompleted
+                        ? job.WasUpToDate ? $"{job.Title}: already up to date ({job.Version} is the newest for this PC)" : $"{job.Title}: installed {job.Version}".TrimEnd()
+                        : $"{job.Title}: {job.Error ?? job.StatusText}"
                     : $"{job.Title}: {job.StatusText}";
                 if (!last.TryGetValue(job, out var previous) || previous != line)
                 {

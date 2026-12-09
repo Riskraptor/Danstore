@@ -81,10 +81,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
         foreach (var product in products)
         {
             if (!byProduct.TryGetValue(product.ProductId, out var apps)) continue;
-            foreach (var app in apps)
-            {
-                if (Compare(product, app, pc, blocked) is { } update) updates.Add(update);
-            }
+            if (NewestInstalled(apps, platform.SystemArchitecture) is { } app && Compare(product, app, pc, blocked) is { } update) updates.Add(update);
         }
 
         // 3. Classic apps DanStore installed.
@@ -142,6 +139,20 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
         var entry = library.Find(product.ProductId);
         return new AppUpdate(product.ProductId, product.Title, product.Publisher ?? app.Publisher, entry?.IconUrl ?? product.IconUrl,
             app.Version, latestVersion.ToString(), latest.DownloadSize, false, app);
+    }
+
+    /// <summary>
+    /// The installed copy of an app an update is measured against: the newest
+    /// for this PC's own architecture (or neutral), else the newest of any.
+    /// Windows keeps older versions of a framework next to the newest while
+    /// apps still use them, and those older copies aren't out of date.
+    /// </summary>
+    internal static InstalledApp? NewestInstalled(IReadOnlyList<InstalledApp> copies, string systemArchitecture)
+    {
+        var native = copies.Where(a => a.Architecture is null
+            || string.Equals(a.Architecture, "neutral", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a.Architecture, systemArchitecture, StringComparison.OrdinalIgnoreCase)).ToList();
+        return (native.Count > 0 ? native : copies).MaxBy(a => Version.TryParse(a.Version, out var v) ? v : new Version(0, 0));
     }
 
     public static InstalledApp? MatchProgram(LibraryEntry entry, IReadOnlyList<InstalledApp> programs) =>

@@ -206,6 +206,20 @@ public sealed class WindowsPlatform : IPlatform
         return best;
     }
 
+    public bool IsInstalledAsBundle(string packageFamilyName)
+    {
+        try
+        {
+            return _packages.FindPackagesForUserWithPackageTypes(string.Empty, packageFamilyName, PackageTypes.Bundle).Any();
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or TypeInitializationException)
+        {
+            // Unknown: the whole bundle installs either way.
+            Log.Warn($"Couldn't tell how {packageFamilyName} was installed: {ex.Message}");
+            return true;
+        }
+    }
+
     public async Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
     {
         var package = new Uri(Path.GetFullPath(packagePath));

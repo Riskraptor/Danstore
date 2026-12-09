@@ -41,7 +41,21 @@ public sealed class SlicingTests : IDisposable
         public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
         public Version? GetPackageVersion(string packageFamilyName) => null;
-        public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct) => Task.CompletedTask;
+
+        /// <summary>Families Windows installed from a whole bundle.</summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, bool> Bundles { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool IsInstalledAsBundle(string packageFamilyName) => Bundles.ContainsKey(packageFamilyName);
+
+        /// <summary>The package file of each install Windows was asked for, in order.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<string> Installed { get; } = new();
+        /// <summary>Windows' answer to an install of this package file: null installs it.</summary>
+        public Func<string, Exception?> Answer { get; set; } = _ => null;
+
+        public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
+        {
+            Installed.Enqueue(Path.GetFileName(packagePath));
+            return Answer(packagePath) is { } refused ? Task.FromException(refused) : Task.CompletedTask;
+        }
         public Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct) => Task.FromResult(0);
         public Task UninstallAsync(InstalledApp app, CancellationToken ct) => Task.CompletedTask;
         public Task LaunchAsync(InstalledApp app) => Task.CompletedTask;
@@ -64,7 +78,7 @@ public sealed class SlicingTests : IDisposable
         }
     }
 
-    private sealed record Setup(InstallManager Manager, AppSettings Settings, FileServer Server, string Folder, NoStore Store)
+    private sealed record Setup(InstallManager Manager, AppSettings Settings, FileServer Server, string Folder, NoStore Store, QuietPlatform Platform)
     {
         public string PlanKey => ResolvedPlanCache.Key("9TEST", StoreMarket.UnitedStates, "x64", Settings.PreferUserScope);
     }
@@ -82,7 +96,7 @@ public sealed class SlicingTests : IDisposable
             Slicer = new BundleSlicer(server, verifier ?? Signer.Verifier()),
             Device = () => new DeviceProfile("x64", [125], ["en-US"]),
         };
-        return new Setup(manager, settings, server, Path.Combine(_dir, "Downloads", "9TEST"), storeServers);
+        return new Setup(manager, settings, server, Path.Combine(_dir, "Downloads", "9TEST"), storeServers, platform);
     }
 
     private static readonly Uri BundleUrl = new("https://cdn.test/notes.msixbundle");
@@ -282,6 +296,27 @@ public sealed class SlicingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_table_of_contents_request_that_gets_no_answer_is_raced_by_a_second_one()
+    {
+        var (bundle, _) = Sample.Value;
+        var server = new FileServer(bundle);
+        // The first request never answers (a slow server, a lost connection); the rest do.
+        var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = 0;
+        server.Hold = (_, _) => Interlocked.Increment(ref asked) == 1 ? stuck.Task : Task.CompletedTask;
+        using var slicer = new BundleSlicer(server, Signer.Verifier()) { HedgeDelay = TimeSpan.FromMilliseconds(200) };
+        try
+        {
+            var read = await slicer.ReadAsync(BundleUrl, bundle.Length, null, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Equal("Contoso.Notes", read.Manifest.Identity.Name);
+        }
+        finally
+        {
+            stuck.SetResult();
+        }
+    }
+
+    [Fact]
     public async Task Giving_up_on_a_shared_read_leaves_it_going_for_the_other_reader()
     {
         var (bundle, _) = Sample.Value;
@@ -377,5 +412,79 @@ public sealed class SlicingTests : IDisposable
         Assert.Equal(PartsFor125.Sum(p => (long)packages[p].Length), sizes.ThisPc);
         Assert.Equal(bundle.Length, sizes.Full);
         Assert.Equal(0, setup.Store.Calls);
+    }
+
+    // ---- Apps Windows installed from a whole bundle ----
+    // Windows refuses an update made of a bundle's parts for an app it installed
+    // from the whole bundle (0x80073CF3, seen on a real PC and on CI). An app
+    // installed from parts takes updates either way, whole bundles included.
+
+    private const string Family = "Contoso.Notes_8wekyb3d8bbwe";
+
+    [Fact]
+    public async Task An_app_windows_installed_from_a_whole_bundle_is_updated_with_the_whole_bundle()
+    {
+        var (bundle, _) = Sample.Value;
+        var setup = Create(bundle);
+        setup.Platform.Bundles[Family] = true;
+        var job = Job(JobKind.Update);
+
+        var files = await setup.Manager.DownloadAsync(job, Source(bundle), setup.Folder, CancellationToken.None);
+
+        AssertWholeBundle(setup, job, files, bundle);
+        // Chosen before downloading, not after parts failed.
+        Assert.False(job.WholeBundle);
+    }
+
+    [Fact]
+    public async Task An_app_installed_from_parts_is_updated_with_parts()
+    {
+        var (bundle, _) = Sample.Value;
+        var setup = Create(bundle);
+        setup.Platform.Bundles["Contoso.Other_8wekyb3d8bbwe"] = true;
+
+        var files = await setup.Manager.DownloadAsync(Job(JobKind.Update), Source(bundle), setup.Folder, CancellationToken.None);
+
+        Assert.Equal(PartsFor125, files.Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task An_app_windows_installed_from_a_whole_bundle_is_not_read_ahead_and_measures_as_the_whole_bundle()
+    {
+        var (bundle, _) = Sample.Value;
+        var setup = Create(bundle);
+        setup.Platform.Bundles[Family] = true;
+
+        await setup.Manager.ReadBundleAheadAsync(Source(bundle));
+        Assert.Equal(0, setup.Server.Requests);
+
+        await setup.Manager.Plans.GetAsync(setup.PlanKey, _ => Task.FromResult<InstallSource>(Source(bundle)), CancellationToken.None);
+        var sizes = await setup.Manager.MeasureAsync("9TEST", CancellationToken.None);
+        Assert.NotNull(sizes);
+        Assert.Equal(bundle.Length, sizes.ThisPc);
+        Assert.Equal(bundle.Length, sizes.Full);
+        Assert.Equal(0, setup.Server.Requests);
+    }
+
+    [Fact]
+    public async Task Parts_windows_refuses_are_installed_as_the_whole_bundle_before_every_framework_is_tried()
+    {
+        var (bundle, _) = Sample.Value;
+        var setup = Create(bundle);
+        await setup.Manager.Plans.GetAsync(setup.PlanKey, _ => Task.FromResult<InstallSource>(Source(bundle)), CancellationToken.None);
+        // Windows takes the whole bundle and refuses the parts with the error that
+        // also means "a framework is missing". Every framework would mean asking the
+        // Store for a new plan, and these Store servers answer nothing.
+        setup.Platform.Answer = path => path.EndsWith(".msixbundle", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : InstallFailedException.FromDeployment(unchecked((int)0x80073CF3), "Package failed updates, dependency or conflict validation.");
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        setup.Manager.JobFinished += j => done.TrySetResult(j);
+
+        setup.Manager.Enqueue(new JobRequest { ProductId = "9TEST", Title = "Notes", Kind = JobKind.Update });
+        var job = await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.True(job.State == JobState.Completed, $"{job.State}: {job.StatusText} (Windows was asked for: {string.Join(", ", setup.Platform.Installed)})");
+        Assert.Equal(["Notes_x64.msix", "Contoso.Notes_1.2.3.0_neutral_~_8wekyb3d8bbwe.msixbundle"], setup.Platform.Installed);
     }
 }
