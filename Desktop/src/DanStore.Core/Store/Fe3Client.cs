@@ -50,6 +50,9 @@ public sealed class Fe3Client(StoreHttp http)
                ?? throw new StoreServiceException($"Windows Update didn't return a download link for {file.PackageFullName}.");
     }
 
+    /// <summary>Opens the session (or keeps the current one) ahead of the file list, so the two needn't run one after the other.</summary>
+    public async Task WarmUpAsync(CancellationToken ct) => await GetCookieAsync(ct).ConfigureAwait(false);
+
     internal static IReadOnlyList<(Uri Url, string? Digest)> ParseFileLocations(string xml)
     {
         var doc = Fe3UpdateParser.LoadXml(xml);
