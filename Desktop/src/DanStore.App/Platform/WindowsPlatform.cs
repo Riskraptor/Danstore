@@ -212,6 +212,8 @@ public sealed class WindowsPlatform : IPlatform
             // DanStore was started from): put the new version in place to take
             // over when the app closes, as the Microsoft Store does.
             Log.Info($"{Path.GetFileName(packagePath)} is in use; installing it to finish when it closes.");
+            var openFamily = PackageFamilyOf(packagePath);
+            var before = openFamily is null ? null : GetPackageVersion(openFamily);
             try
             {
                 operation = _packages.AddPackageByUriAsync(package, AddOptions(options, dependencies, deferIfInUse: true));
@@ -221,7 +223,14 @@ public sealed class WindowsPlatform : IPlatform
                 throw InstallFailedException.FromDeployment(ex.HResult, ex.Message, ex);
             }
             result = await RunDeploymentAsync(operation, progress, ct).ConfigureAwait(false);
-            if (result.Error is null && !result.Registered) options.FinishesOnClose?.Invoke();
+            // Windows doesn't always say the switch is waiting (IsRegistered
+            // can read true), so look: the version in use still the old one
+            // means the new one takes over when the app closes.
+            if (result.Error is null && (!result.Registered || openFamily is null || GetPackageVersion(openFamily) == before))
+            {
+                Log.Info($"{openFamily ?? Path.GetFileName(packagePath)}: the new version takes over when the app closes.");
+                options.FinishesOnClose?.Invoke();
+            }
         }
         if (result.Error is { } error) throw error;
 
