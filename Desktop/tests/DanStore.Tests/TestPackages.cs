@@ -445,8 +445,10 @@ internal sealed class FileServer(byte[] data) : HttpMessageHandler
     public long BytesServed => Interlocked.Read(ref _served);
     public int Requests => _requests;
     public System.Collections.Concurrent.ConcurrentQueue<(long From, long To)> Ranges { get; } = new();
+    /// <summary>Awaited before answering a request for these bytes (to hold an answer back).</summary>
+    public Func<long, long, Task>? Hold { get; set; }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         Interlocked.Increment(ref _requests);
         long from = 0, to = data.Length - 1;
@@ -458,11 +460,12 @@ internal sealed class FileServer(byte[] data) : HttpMessageHandler
             partial = true;
         }
         Ranges.Enqueue((from, to));
+        if (Hold is { } hold) await hold(from, to).WaitAsync(ct).ConfigureAwait(false);
         var body = data.AsSpan((int)from, (int)(to - from + 1)).ToArray();
         if (CorruptAt is { } at && at >= from && at <= to && Interlocked.Decrement(ref _corruptions) >= 0) body[at - from] ^= 0xFF;
         Interlocked.Add(ref _served, body.Length);
         var response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
         if (partial) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, data.Length);
-        return Task.FromResult(response);
+        return response;
     }
 }

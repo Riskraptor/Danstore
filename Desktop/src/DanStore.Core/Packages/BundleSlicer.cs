@@ -54,6 +54,7 @@ public sealed class BundleSlicer : IDisposable
 
     private readonly HttpClient _client;
     private readonly ConcurrentDictionary<string, VerifiedBundle> _cache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<VerifiedBundle>>> _reading = new(StringComparer.Ordinal);
 
     public BundleSlicer(HttpMessageHandler? handler = null, PackageSignatureVerifier? verifier = null)
     {
@@ -67,12 +68,33 @@ public sealed class BundleSlicer : IDisposable
     /// <summary>
     /// Reads and checks a remote bundle's table of contents. The result is
     /// kept under <paramref name="cacheKey"/> (the bundle's own digest), so
-    /// the app page and the install that follows read it once.
+    /// the app page and the install that follows read it once; a read still
+    /// on its way is shared too, and goes on when one caller gives up on it.
     /// </summary>
     /// <param name="identity">Name and version Windows Update gave for this bundle; the signed manifest must say the same.</param>
     public async Task<VerifiedBundle> ReadAsync(Uri url, long size, string? cacheKey, (string Name, Version Version)? identity, CancellationToken ct)
     {
-        if (cacheKey is not null && _cache.TryGetValue(cacheKey, out var cached)) return cached;
+        if (cacheKey is null) return await ReadCheckedAsync(url, size, identity, ct).ConfigureAwait(false);
+        if (_cache.TryGetValue(cacheKey, out var cached)) return cached;
+        var reading = _reading.GetOrAdd(cacheKey, key => new Lazy<Task<VerifiedBundle>>(() => ReadAndKeepAsync(key, url, size, identity)));
+        var task = reading.Value;
+        _ = task.ContinueWith(_ => _reading.TryRemove(new KeyValuePair<string, Lazy<Task<VerifiedBundle>>>(cacheKey, reading)),
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return await task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<VerifiedBundle> ReadAndKeepAsync(string cacheKey, Uri url, long size, (string Name, Version Version)? identity)
+    {
+        // Someone may still be waiting for it, so one caller giving up doesn't call it off.
+        var bundle = await ReadCheckedAsync(url, size, identity, CancellationToken.None).ConfigureAwait(false);
+        if (_cache.Count > 32) _cache.Clear();
+        _cache[cacheKey] = bundle;
+        return bundle;
+    }
+
+    private async Task<VerifiedBundle> ReadCheckedAsync(Uri url, long size, (string Name, Version Version)? identity, CancellationToken ct)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var remote = new RemoteFile(_client, url, size);
         var bundle = await ReadAsync(remote, ct).ConfigureAwait(false);
         if (identity is { } expected
@@ -81,11 +103,7 @@ public sealed class BundleSlicer : IDisposable
             throw new PackageVerificationException(
                 $"The bundle is {bundle.Manifest.Identity.Name} {bundle.Manifest.Identity.Version}, not the {expected.Name} {expected.Version} Windows Update offered.");
         }
-        if (cacheKey is not null)
-        {
-            if (_cache.Count > 32) _cache.Clear();
-            _cache[cacheKey] = bundle;
-        }
+        Log.Info($"Checked the table of contents of {bundle.Manifest.Identity.Name} {bundle.Manifest.Identity.Version} in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms ({bundle.Requests} request{(bundle.Requests == 1 ? "" : "s")}, {bundle.BytesRead / 1024:N0} KB)");
         return bundle;
     }
 

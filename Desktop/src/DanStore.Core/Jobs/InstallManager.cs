@@ -246,8 +246,13 @@ public sealed partial class InstallManager
         try
         {
             var source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
-            // The download servers are known now: connect to them before Install is clicked.
-            if (source is MsixSource msix) _ = _downloader.PrewarmAsync(msix.Urls.Values, CancellationToken.None);
+            if (source is MsixSource msix)
+            {
+                // The download servers are known now: connect to them, and read the
+                // bundle's table of contents, before Install is clicked.
+                _ = _downloader.PrewarmAsync(msix.Urls.Values, CancellationToken.None);
+                _ = ReadBundleAheadAsync(msix);
+            }
             return source;
         }
         finally

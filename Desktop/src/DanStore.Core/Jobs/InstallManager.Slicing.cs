@@ -81,14 +81,10 @@ public sealed partial class InstallManager
     private async Task<BundleSlice?> SliceAsync(MsixSource msix, JobKind kind, string title, CancellationToken ct)
     {
         var main = msix.Plan.Main;
-        if (!CanSlice(kind) || !main.IsBundle || main.Size <= 0
-            || !PackageNames.TryParseFullName(main.PackageFullName, out var name, out var version, out _, out _))
-        {
-            return null;
-        }
+        if (!CanSlice(kind) || !CanReadBundle(msix)) return null;
         try
         {
-            var bundle = await Slicer.ReadAsync(msix.Urls[main.PackageFullName], main.Size, main.Digest ?? $"{main.PackageFullName}/{main.Size}", (name, version), ct).ConfigureAwait(false);
+            var bundle = await ReadBundleAsync(msix, ct).ConfigureAwait(false);
             var slice = BundleSlicer.Plan(bundle, Device());
             if (slice is null)
             {
@@ -102,6 +98,38 @@ public sealed partial class InstallManager
         {
             Log.Warn($"{title}: downloading the whole bundle ({ex.GetType().Name}: {ex.Message})");
             return null;
+        }
+    }
+
+    /// <summary>Whether the plan's main file is a bundle whose table of contents can be read.</summary>
+    private static bool CanReadBundle(MsixSource msix) =>
+        msix.Plan.Main is { IsBundle: true, Size: > 0 } main && msix.Urls.ContainsKey(main.PackageFullName)
+        && PackageNames.TryParseFullName(main.PackageFullName, out _, out _, out _, out _);
+
+    /// <summary>The plan's bundle's checked table of contents, read once for the app page, the read ahead and the install.</summary>
+    private Task<VerifiedBundle> ReadBundleAsync(MsixSource msix, CancellationToken ct)
+    {
+        var main = msix.Plan.Main;
+        PackageNames.TryParseFullName(main.PackageFullName, out var name, out var version, out _, out _);
+        return Slicer!.ReadAsync(msix.Urls[main.PackageFullName], main.Size, main.Digest ?? $"{main.PackageFullName}/{main.Size}", (name, version), ct);
+    }
+
+    /// <summary>
+    /// Reads a bundle's table of contents as soon as its plan is known (on
+    /// the app page, or when the update check finds an update), so Install or
+    /// Update starts downloading its parts at once instead of reading it then.
+    /// Never fails: the install reads it again if this didn't work out.
+    /// </summary>
+    internal async Task ReadBundleAheadAsync(InstallSource source)
+    {
+        if (source is not MsixSource msix || !CanSlice(JobKind.Install) || !CanReadBundle(msix)) return;
+        try
+        {
+            await ReadBundleAsync(msix, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"{msix.Title}: couldn't read the bundle's table of contents ahead of time ({ex.GetType().Name}: {ex.Message}); installing reads it again");
         }
     }
 
@@ -169,7 +197,10 @@ public sealed partial class InstallManager
         // Nothing to work out when every download is the whole package anyway.
         if (!CanSlice(JobKind.Install) || StoreIds.IsWin32ProductId(productId)) return null;
         if (_measured.TryGetValue(productId, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromMinutes(30)) return known.Sizes;
-        if (await _store.ResolveAsync(productId, _settings().PreferUserScope, ct).ConfigureAwait(false) is not MsixSource { DownloadSize: > 0 } msix) return null;
+        // The same plan Install uses: found ahead of time for the app page, or being found now, not a second search.
+        var settings = _settings();
+        var plan = await Plans.GetAsync(PlanKey(productId, settings), c => ResolveLimitedAsync(productId, settings.PreferUserScope, c), ct).ConfigureAwait(false);
+        if (plan.Source is not MsixSource { DownloadSize: > 0 } msix) return null;
         var slice = await SliceAsync(msix, JobKind.Install, msix.Title, ct).ConfigureAwait(false);
         var others = msix.Plan.Dependencies.Sum(d => d.Size);
         var sizes = new DownloadSizes(slice is null ? msix.DownloadSize : slice.Size + others, msix.DownloadSize);

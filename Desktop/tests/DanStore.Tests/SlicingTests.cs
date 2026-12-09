@@ -51,7 +51,23 @@ public sealed class SlicingTests : IDisposable
         public Task<RepairResult> RepairAsync(IReadOnlyCollection<WindowsFix> fixes, CancellationToken ct) => Task.FromResult(new RepairResult(true, false, ""));
     }
 
-    private sealed record Setup(InstallManager Manager, AppSettings Settings, FileServer Server, string Folder);
+    /// <summary>Stands in for the Store's servers: every request to them is counted and refused.</summary>
+    private sealed class NoStore : HttpMessageHandler
+    {
+        private int _calls;
+        public int Calls => _calls;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _calls);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+        }
+    }
+
+    private sealed record Setup(InstallManager Manager, AppSettings Settings, FileServer Server, string Folder, NoStore Store)
+    {
+        public string PlanKey => ResolvedPlanCache.Key("9TEST", StoreMarket.UnitedStates, "x64", Settings.PreferUserScope);
+    }
 
     private Setup Create(byte[] bundle, PackageSignatureVerifier? verifier = null, bool ranges = true, Version? os = null)
     {
@@ -59,14 +75,21 @@ public sealed class SlicingTests : IDisposable
         var paths = new AppPaths(_dir);
         var settings = new AppSettings();
         var platform = new QuietPlatform(os ?? new Version(10, 0, 22631, 0));
-        var store = new StoreService(new StoreHttp(), platform, () => StoreMarket.UnitedStates);
+        var storeServers = new NoStore();
+        var store = new StoreService(new StoreHttp(storeServers), platform, () => StoreMarket.UnitedStates);
         var manager = new InstallManager(store, platform, new Downloader(server), new LibraryStore(paths), () => settings, paths, a => a())
         {
             Slicer = new BundleSlicer(server, verifier ?? Signer.Verifier()),
             Device = () => new DeviceProfile("x64", [125], ["en-US"]),
         };
-        return new Setup(manager, settings, server, Path.Combine(_dir, "Downloads", "9TEST"));
+        return new Setup(manager, settings, server, Path.Combine(_dir, "Downloads", "9TEST"), storeServers);
     }
+
+    private static readonly Uri BundleUrl = new("https://cdn.test/notes.msixbundle");
+
+    /// <summary>The byte span each part for this PC occupies inside the bundle.</summary>
+    private static List<(long From, long To)> PartSpans(byte[] bundle, Dictionary<string, byte[]> packages) =>
+        PartsFor125.Select(p => (DataOffset(bundle, p), DataOffset(bundle, p) + packages[p].Length - 1)).ToList();
 
     private static MsixSource Source(byte[] bundle, string version = "1.2.3.0")
     {
@@ -235,5 +258,124 @@ public sealed class SlicingTests : IDisposable
         var listingRequests = setup.Server.Ranges.Count(r => r.To == bundle.Length - 1);
         await setup.Manager.DownloadAsync(Job(), Source(bundle), Path.Combine(_dir, "again"), CancellationToken.None);
         Assert.Equal(listingRequests, setup.Server.Ranges.Count(r => r.To == bundle.Length - 1));
+    }
+
+    [Fact]
+    public async Task Two_reads_of_one_bundle_at_once_share_one_set_of_requests()
+    {
+        var (bundle, _) = Sample.Value;
+        var server = new FileServer(bundle);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.Hold = (_, _) => release.Task;
+        using var slicer = new BundleSlicer(server, Signer.Verifier());
+
+        var first = slicer.ReadAsync(BundleUrl, bundle.Length, "notes", null, CancellationToken.None);
+        var second = slicer.ReadAsync(BundleUrl, bundle.Length, "notes", null, CancellationToken.None);
+        Assert.Equal(1, server.Requests);
+        release.SetResult();
+
+        Assert.Same(await first, await second);
+        var alone = new FileServer(bundle);
+        using var once = new BundleSlicer(alone, Signer.Verifier());
+        await once.ReadAsync(BundleUrl, bundle.Length, null, null, CancellationToken.None);
+        Assert.Equal(alone.Requests, server.Requests);
+    }
+
+    [Fact]
+    public async Task Giving_up_on_a_shared_read_leaves_it_going_for_the_other_reader()
+    {
+        var (bundle, _) = Sample.Value;
+        var server = new FileServer(bundle);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.Hold = (_, _) => release.Task;
+        using var slicer = new BundleSlicer(server, Signer.Verifier());
+        using var cts = new CancellationTokenSource();
+
+        var givesUp = slicer.ReadAsync(BundleUrl, bundle.Length, "notes", null, cts.Token);
+        var waits = slicer.ReadAsync(BundleUrl, bundle.Length, "notes", null, CancellationToken.None);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp);
+        release.SetResult();
+
+        Assert.Equal("Contoso.Notes", (await waits).Manifest.Identity.Name);
+    }
+
+    [Fact]
+    public async Task A_table_of_contents_read_ahead_lets_the_install_ask_only_for_the_parts()
+    {
+        var (bundle, packages) = Sample.Value;
+        var setup = Create(bundle);
+        await setup.Manager.ReadBundleAheadAsync(Source(bundle));
+        var readAhead = setup.Server.Ranges.Count;
+        Assert.True(readAhead > 0, "nothing was read ahead");
+
+        var files = await setup.Manager.DownloadAsync(Job(), Source(bundle), setup.Folder, CancellationToken.None);
+
+        Assert.Equal(PartsFor125, files.Select(Path.GetFileName));
+        var spans = PartSpans(bundle, packages);
+        foreach (var (from, to) in setup.Server.Ranges.Skip(readAhead))
+            Assert.True(spans.Any(s => from >= s.From && to <= s.To), $"bytes {from}-{to} aren't part of a part for this PC");
+    }
+
+    [Fact]
+    public async Task Installing_while_the_read_ahead_is_on_its_way_waits_for_it_instead_of_reading_again()
+    {
+        var (bundle, packages) = Sample.Value;
+        var setup = Create(bundle);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tail = Math.Max(0, bundle.Length - 65536);
+        setup.Server.Hold = (from, _) => from == tail ? release.Task : Task.CompletedTask;
+
+        var ahead = setup.Manager.ReadBundleAheadAsync(Source(bundle));
+        var job = Job();
+        var download = setup.Manager.DownloadAsync(job, Source(bundle), setup.Folder, CancellationToken.None);
+        release.SetResult();
+        await ahead;
+        var files = await download;
+
+        Assert.Equal(PartsFor125, files.Select(Path.GetFileName));
+        Assert.Equal(1, setup.Server.Ranges.Count(r => r.From == tail));
+        foreach (var file in files) Assert.Equal(packages[Path.GetFileName(file)], File.ReadAllBytes(file));
+    }
+
+    [Fact]
+    public async Task A_failed_read_ahead_is_quiet_and_the_install_reads_it_again()
+    {
+        var (bundle, _) = Sample.Value;
+        var setup = Create(bundle);
+        // Only the first read of the manifest is damaged: the one read ahead.
+        setup.Server.CorruptAt = DataOffset(bundle, "AppxMetadata/AppxBundleManifest.xml") + 10;
+        await setup.Manager.ReadBundleAheadAsync(Source(bundle));
+
+        var job = Job();
+        var files = await setup.Manager.DownloadAsync(job, Source(bundle), setup.Folder, CancellationToken.None);
+
+        Assert.Equal(PartsFor125, files.Select(Path.GetFileName));
+        Assert.NotNull(job.Slice);
+    }
+
+    [Fact]
+    public async Task Nothing_is_read_ahead_when_the_whole_bundle_is_downloaded_anyway()
+    {
+        var (bundle, _) = Sample.Value;
+        var setup = Create(bundle);
+        setup.Settings.KeepInstallers = true;
+        await setup.Manager.ReadBundleAheadAsync(Source(bundle));
+        Assert.Equal(0, setup.Server.Requests);
+    }
+
+    [Fact]
+    public async Task The_size_for_this_pc_comes_from_the_plan_install_uses_without_asking_the_store_again()
+    {
+        var (bundle, packages) = Sample.Value;
+        var setup = Create(bundle);
+        await setup.Manager.Plans.GetAsync(setup.PlanKey, _ => Task.FromResult<InstallSource>(Source(bundle)), CancellationToken.None);
+
+        var sizes = await setup.Manager.MeasureAsync("9TEST", CancellationToken.None);
+
+        Assert.NotNull(sizes);
+        Assert.Equal(PartsFor125.Sum(p => (long)packages[p].Length), sizes.ThisPc);
+        Assert.Equal(bundle.Length, sizes.Full);
+        Assert.Equal(0, setup.Store.Calls);
     }
 }
