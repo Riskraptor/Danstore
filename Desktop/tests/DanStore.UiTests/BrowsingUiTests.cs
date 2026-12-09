@@ -160,6 +160,34 @@ public sealed class BrowsingUiTests
     }
 
     [AvaloniaFact]
+    public async Task A_slow_Home_row_holds_up_none_of_the_others()
+    {
+        var slow = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new FakeStore
+        {
+            // Routes are tried in order: the slow row first.
+            Routes =
+            {
+                ["/collections/BestRated?"] = ct => slow.Task.WaitAsync(ct),
+                ["/recommendations/collections/"] = _ => Task.FromResult(TopFree),
+            },
+        };
+        using var services = Services(TempRoot(), store);
+        var home = new MainViewModel(services).Home;
+        home.OnActivated();
+
+        var others = HomeFeed.Rows.Count(r => r.Id != "BestRated");
+        await Until(() => home.Rows.Count == others, 10);
+        Assert.True(home.IsLoading);
+        Assert.DoesNotContain(home.Rows, r => r.CollectionId == "BestRated");
+
+        // When it does come, it takes its own place, not the end.
+        slow.SetResult(TopFree);
+        await Until(() => home.Rows.Count == HomeFeed.Rows.Length, 10);
+        Assert.Equal(HomeFeed.Rows.Select(r => r.Title), home.Rows.Select(r => r.Title));
+    }
+
+    [AvaloniaFact]
     public async Task Leaving_a_search_cancels_its_request()
     {
         var store = new FakeStore { Routes = { ["/search?"] = async ct => { await Task.Delay(Timeout.Infinite, ct); return ""; } } };
