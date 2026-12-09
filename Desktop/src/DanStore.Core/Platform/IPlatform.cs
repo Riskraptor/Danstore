@@ -81,6 +81,9 @@ public interface IPlatform
     /// </summary>
     bool IsInstalledAsBundle(string packageFamilyName) => false;
 
+    /// <summary>The full paths of the programs running now (those this user can see), so a quiet update can leave open apps alone; null when they can't be listed.</summary>
+    IReadOnlyList<string>? GetRunningPrograms() => [];
+
     /// <summary>Installs an MSIX/APPX (or bundle) with its framework packages.</summary>
     Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct);
 

@@ -147,6 +147,14 @@ public sealed class SimulatedPlatform : IPlatform
 
     public Task LaunchAsync(InstalledApp app) => Task.CompletedTask;
 
+    /// <summary>The pretend PC's running programs, by full path (none unless a test opens some).</summary>
+    public List<string> Running { get; } = [];
+
+    public IReadOnlyList<string>? GetRunningPrograms()
+    {
+        lock (_gate) return Running.ToList();
+    }
+
     /// <summary>Settings the pretend PC has turned off, for previews and tests of "Check this PC".</summary>
     public HashSet<WindowsFix> TurnedOff { get; } = [];
 

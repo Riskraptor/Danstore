@@ -12,6 +12,13 @@ internal static class Program
 #if WINDOWS
         // Elevated helper runs (all-users provisioning) never show a window.
         if (args.Length > 0 && args[0] == "--worker") return Platform.WindowsPlatform.RunWorker(args);
+        // The uninstaller removes the update schedule this way, before DanStore's files go
+        // (nothing else is started, and no data folder is made).
+        if (args.Length > 0 && args[0] == Core.Platform.UpdateSchedule.RemoveArgument)
+        {
+            Core.Platform.UpdateSchedule.Update(new Platform.WindowsUpdateTask(), wanted: false, exePath: "");
+            return 0;
+        }
 #endif
         // "DanStore install …" and friends run without a window.
         if (Cli.Handles(args)) return Cli.Run(args);

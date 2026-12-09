@@ -471,19 +471,23 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── Links and files from outside ────────────────────────────────────
 
+    private static bool IsBackgroundArgument(string arg) =>
+        arg.Trim().Trim('"') is var a
+        && (a.Equals(SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase) || a.Equals(UpdateSchedule.Argument, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// Handles what Windows passes in: package files ("Open with DanStore"),
     /// danstore:// links, Microsoft Store links and product IDs.
     /// </summary>
     public void HandleActivation(IReadOnlyList<string> args)
     {
-        // The sign-in start runs hidden; it brings nothing to the front.
-        if (args.Count > 0 && args.All(a => a.Trim().Trim('"').Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase))) return;
+        // The sign-in start and the update schedule run hidden; they bring nothing to the front.
+        if (args.Count > 0 && args.All(IsBackgroundArgument)) return;
         ActivateRequested?.Invoke();
         foreach (var raw in args)
         {
             var arg = raw.Trim().Trim('"');
-            if (arg.Length == 0 || arg == "--show" || arg.Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase)) continue;
+            if (arg.Length == 0 || arg == "--show" || IsBackgroundArgument(arg)) continue;
             if (IsPackageFile(arg) && File.Exists(arg))
             {
                 InstallPackageFile(arg);

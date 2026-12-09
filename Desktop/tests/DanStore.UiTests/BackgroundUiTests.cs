@@ -11,6 +11,7 @@ using DanStore.App.Views;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
+using DanStore.Core.Store;
 
 namespace DanStore.UiTests;
 
@@ -411,6 +412,177 @@ public sealed class BackgroundUiTests
         Assert.Equal(CloseKind.WindowsShutdown, MainWindow.KindOf(WindowCloseReason.OSShutdown));
         Assert.Equal(CloseKind.AppShutdown, MainWindow.KindOf(WindowCloseReason.ApplicationShutdown));
         Assert.Equal(CloseKind.User, MainWindow.KindOf(WindowCloseReason.WindowClosing));
+    }
+
+    // ---- Updating while DanStore is closed ----
+
+    [AvaloniaFact]
+    public async Task The_keep_apps_up_to_date_setting_adds_and_removes_the_schedule()
+    {
+        var s = Open();
+        try
+        {
+            var settings = s.Vm.Settings;
+            // On by default; the schedule follows the setting straight away.
+            Assert.True(settings.InstallUpdatesAutomatically);
+            s.Services.SyncUpdateSchedule();
+            Assert.EndsWith("\" --background --update-apps", s.Desktop.UpdateTask.Command);
+
+            settings.InstallUpdatesAutomatically = false;
+            await Until(() => s.Desktop.UpdateTask.Command is null, 10);
+            Assert.False(JsonFile.LoadSettings(s.Services.Paths).InstallUpdatesAutomatically);
+
+            settings.InstallUpdatesAutomatically = true;
+            await Until(() => s.Desktop.UpdateTask.Command is not null, 10);
+
+            // No checking for updates means no installing them either.
+            settings.CheckUpdatesAutomatically = false;
+            await Until(() => s.Desktop.UpdateTask.Command is null, 10);
+            Assert.False(s.Services.UpdatesWhileClosed);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_hidden_update_run_keeps_danstore_open_until_it_is_done_then_closes()
+    {
+        BackgroundMode.QuitDelay = TimeSpan.FromMilliseconds(200);
+        var s = Open();
+        try
+        {
+            var check = new TaskCompletionSource();
+            _ = s.Background.HoldOpenWhile(check.Task);
+            s.Background.StartHidden("to keep apps up to date");
+            // Nothing in the queue yet, but the check is still going.
+            await Settle(600);
+            Assert.Equal(0, s.Quits);
+
+            check.SetResult();
+            await Until(() => s.Quits > 0, 10);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Updates_of_a_hidden_run_give_way_to_its_summary_but_failures_of_others_still_show()
+    {
+        var s = Open();
+        try
+        {
+            s.Window.Hide();
+            var quiet = s.Services.Installs.Enqueue(LocalPackage(s, "Quiet app"));
+            s.Background.Summarized = j => j == quiet;
+            await Until(() => quiet.IsFinished);
+            await Settle(100);
+            Assert.Empty(s.Desktop.Notifications);
+
+            var other = s.Services.Installs.Enqueue(new JobRequest { Title = "Gone", Kind = JobKind.LocalPackage, LocalPath = Path.Combine(s.Root, "missing.msix") });
+            await Until(() => other.IsFinished);
+            Assert.Equal("Couldn't install Gone", Assert.Single(s.Desktop.Notifications).Title);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_hidden_update_run_does_nothing_on_battery_saver_or_with_the_setting_off()
+    {
+        var s = Open();
+        try
+        {
+            var quits = 0;
+            s.Desktop.BatterySaverOn = true;
+            await new QuietUpdateRun(s.Services, () => quits++).RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(s.Services.State.LastChecked);
+
+            s.Desktop.BatterySaverOn = false;
+            s.Services.Settings.InstallUpdatesAutomatically = false;
+            await new QuietUpdateRun(s.Services, () => quits++).RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(s.Services.State.LastChecked);
+            Assert.Empty(s.Services.Installs.Jobs);
+            Assert.Empty(s.Desktop.Notifications);
+            Assert.Equal(0, quits);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_hidden_update_run_that_cant_reach_the_store_ends_quietly()
+    {
+        var store = new BrowsingUiTests.FakeStore { Online = false };
+        var root = BrowsingUiTests.TempRoot();
+        var desktop = new SimulatedDesktop();
+        using var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), desktop, new StoreHttp(store));
+        QuietUpdateRun.InternetWait = TimeSpan.FromMilliseconds(200);
+        desktop.IsOnline = false;
+        services.Internet.IsOnline = false;
+
+        var run = new QuietUpdateRun(services, () => { }).RunAsync();
+        while (!run.IsCompleted)
+        {
+            await Task.Delay(50);
+            Dispatcher.UIThread.RunJobs();
+        }
+        await run;
+        // It waited for the internet a moment, then looked anyway (and found nothing it could install).
+        Assert.NotEmpty(store.Requests);
+        Assert.Empty(services.Installs.Jobs);
+        // Nothing went wrong with an app, so there's nothing to say.
+        Assert.Empty(desktop.Notifications);
+    }
+
+    [AvaloniaFact]
+    public async Task The_internet_coming_and_going_reaches_the_queue()
+    {
+        var s = Open();
+        try
+        {
+            Assert.True(s.Services.Internet.IsOnline);
+            s.Desktop.IsOnline = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(s.Services.Internet.IsOnline);
+            s.Desktop.IsOnline = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(s.Services.Internet.IsOnline);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [Fact]
+    public void The_update_schedule_start_is_quiet_and_opens_the_window_engine()
+    {
+        Assert.False(Cli.Handles([SignInStart.BackgroundArgument, UpdateSchedule.Argument]));
+    }
+
+    [AvaloniaFact]
+    public async Task The_update_schedule_start_brings_nothing_to_the_front()
+    {
+        var s = Open();
+        try
+        {
+            var activations = 0;
+            s.Vm.ActivateRequested += () => activations++;
+            s.Vm.HandleActivation([SignInStart.BackgroundArgument, UpdateSchedule.Argument]);
+            Assert.Equal(0, activations);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
     }
 
     [AvaloniaFact]
