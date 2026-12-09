@@ -266,7 +266,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
               {recent.slice(0, 6).map((s) => (
                 <li
                   key={`${s.atUtc}-${s.name}-${s.amount}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-control px-2 py-1 text-xs"
                   title={s.message ? `“${s.message}”` : undefined}
                 >
                   <span className="font-medium text-foreground">{s.name}</span>

@@ -38,3 +38,32 @@ test.describe('Static content routes', () => {
     await expect(page.getByText(/404|not found/i).first()).toBeVisible();
   });
 });
+
+test.describe('Home page HTML and the app shell', () => {
+  test('the home page is rendered to HTML at build time', async ({ request }) => {
+    const html = await (await request.get('/')).text();
+    expect(html).toMatch(/<div id="root"[^>]*><[a-z]/);
+    expect(html).toContain('Download Microsoft Store apps as package files</h1>');
+    expect(html).toContain('rel="canonical" href="https://danstore.kavangi.co.ke/"');
+  });
+
+  test('the empty app shell stays for the service worker and the app pages', async ({ request }) => {
+    const shell = await (await request.get('/app-shell.html')).text();
+    expect(shell).toContain('<div id="root"></div>');
+    expect(shell).toMatch(/src="\/assets\/main-[^"]+\.js"/);
+    // The service worker answers page visits with it, so it must be precached.
+    const sw = await (await request.get('/sw.js')).text();
+    expect(sw).toContain('app-shell.html');
+  });
+
+  test('pages carry their stylesheet inline and their scripts as files', async ({ request }) => {
+    for (const path of ['/', '/windows', '/guides/what-is-msix', '/app-shell.html']) {
+      const html = await (await request.get(path)).text();
+      expect(html, path).toMatch(/<style>[^<]*\.fluent-card/);
+      expect(html, path).not.toContain('rel="stylesheet"');
+      // The CSP allows no inline scripts: every <script> has a src (JSON-LD data aside).
+      const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="application\/ld\+json")[^>]*>/g)];
+      expect(inline, path).toEqual([]);
+    }
+  });
+});

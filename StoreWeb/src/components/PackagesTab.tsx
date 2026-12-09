@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Loader2, Link as LinkIcon, Server } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
 import { AdvancedFields } from './AdvancedFields';
-import { PackageResults } from './packages/PackageResults';
 import { ToolExamples } from './ToolExamples';
 import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { SkeletonPackageTable } from './ui/SkeletonSearchResults';
@@ -25,6 +24,11 @@ const EXAMPLES = [
   { label: 'Python 3.12', value: '9NCVDN91XZQP' },
   { label: 'App Installer (winget)', value: '9NBLGGH4NNS1' },
 ].map((e) => ({ ...e, to: `/packages?id=${e.value}&type=ProductId` }));
+
+// The results table (with its checkboxes and switch) loads with the first
+// lookup instead of with the page; the lookup itself takes far longer.
+const loadPackageResults = () => import('./packages/PackageResults');
+const PackageResults = lazy(loadPackageResults);
 
 interface PackagesTabProps {
   initialProductId?: string;
@@ -71,6 +75,11 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
     urlId ? { id: urlId, type: requestType, environment: requestEnv } : null
   );
   const loading = !!urlId && isPending;
+
+  // Fetch the results table while Windows Update is still answering.
+  useEffect(() => {
+    if (urlId) void loadPackageResults().catch(() => {});
+  }, [urlId]);
 
   const onInputChange = (value: string) => {
     setInputId(value);
@@ -216,7 +225,9 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
               description={`Download the package files Microsoft publishes for ${safeText(data.name, 80) ?? data.productId}: the app and each dependency, with SHA-256 checksums, straight from Microsoft’s servers.`}
               path={`/packages/${encodeURIComponent(data.productId)}`}
             />
-            <PackageResults data={data} refreshing={isFetching} onRefresh={() => refetch()} />
+            <Suspense fallback={<SkeletonPackageTable rows={5} />}>
+              <PackageResults data={data} refreshing={isFetching} onRefresh={() => refetch()} />
+            </Suspense>
           </>
         )}
       </div>

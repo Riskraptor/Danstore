@@ -46,6 +46,9 @@ test.describe('Search Functionality', () => {
 test.describe('Command Palette', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
+        // The prerendered page shows before React has started; shortcuts
+        // work once it has (ThemeProvider, outermost, sets the class last).
+        await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
     });
 
     test('Ctrl+K opens command palette', async ({ page }) => {
@@ -81,6 +84,9 @@ test.describe('Keyboard Shortcuts', () => {
 
     test('/ focuses search input', async ({ page }) => {
         await page.goto('/');
+        // The prerendered page shows before React has started; shortcuts
+        // work once it has (ThemeProvider, outermost, sets the class last).
+        await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
         await page.keyboard.press('/');
         await expect(page.getByPlaceholder(/search/i)).toBeFocused();
     });

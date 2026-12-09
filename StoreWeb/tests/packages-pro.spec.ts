@@ -111,6 +111,27 @@ test.describe('Packages for this PC', () => {
     await page.getByRole('button', { name: 'Clear selection' }).click();
     await expect(page.getByText('3 selected')).toHaveCount(0);
   });
+
+  test('loads the toaster with the first notice, then shows it', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const toaster: string[] = [];
+    const stylesheets: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (/\/Toasts[-.][^/]*$/.test(pathname)) toaster.push(request.url());
+      if (pathname.endsWith('.css')) stylesheets.push(request.url());
+    });
+    await stubPackages(page, terminal(inMinutes(12)));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+    await page.getByRole('button', { name: 'Select these' }).click({ timeout: 15000 });
+    expect(toaster).toEqual([]);
+
+    await page.getByRole('button', { name: 'Copy links' }).click();
+    await expect(page.getByText('3 links copied')).toBeVisible();
+    expect(toaster).toHaveLength(1);
+    // The page carries its stylesheet inline; lazy chunks must not fetch it again.
+    expect(stylesheets).toEqual([]);
+  });
 });
 
 test.describe('Packages from a phone', () => {
@@ -367,6 +388,9 @@ test.describe('Shortcuts into an app', () => {
 
   test('the command palette opens an app from a pasted ID', async ({ page }) => {
     await page.goto('/');
+    // The prerendered page shows before React has started; shortcuts work
+    // once it has (ThemeProvider, outermost, sets the class last).
+    await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
     await page.keyboard.press('Control+k');
     await page.getByPlaceholder(/type a command/i).fill('XP9KHM4BK9FZ7Q');
     await page.getByRole('option', { name: /get packages for XP9KHM4BK9FZ7Q/i }).click();

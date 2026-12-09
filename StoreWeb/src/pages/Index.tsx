@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -7,6 +8,7 @@ import PackagesTab from '@/components/PackagesTab';
 import QueryTab from '@/components/QueryTab';
 import ConvertTab from '@/components/ConvertTab';
 import { PRODUCT_ID_RE, appPath } from '@/lib/appSeo';
+import { useSession } from '@/contexts/SessionContext';
 
 // Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
 // unique SEO title/description/canonical (instead of every route sharing one).
@@ -52,7 +54,7 @@ const STEPS = [
 
 /** How the site works, beside the home page's heading on wide screens. */
 const HowItWorks = () => (
-  <ol className="hidden rounded-lg border border-border bg-card p-5 lg:block" aria-label="How DanStore works">
+  <ol className="fluent-card hidden p-5 lg:block" aria-label="How DanStore works">
     {STEPS.map((step, i) => (
       <li key={step.title} className="flex gap-3 [&+li]:mt-4">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-medium text-primary">
@@ -70,6 +72,7 @@ const HowItWorks = () => (
 const Index = () => {
   const location = useLocation();
   const { id } = useParams();
+  const { restoreKey } = useSession();
 
   // Determine active tab based on path
   const path = location.pathname;
@@ -107,7 +110,7 @@ const Index = () => {
         ) : (
           <>
             <SEO title={meta.title} description={meta.description} path={meta.path} />
-            <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] lg:items-start lg:gap-12' : 'mb-8 max-w-2xl'}>
+            <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] xl:gap-12' : 'mb-8 max-w-2xl'}>
               <div>
                 <h1
                   className={
@@ -126,7 +129,8 @@ const Index = () => {
             </div>
           </>
         )}
-        {renderContent()}
+        {/* The tools read the saved session when they mount. */}
+        <Fragment key={restoreKey}>{renderContent()}</Fragment>
       </main>
 
       <Footer />

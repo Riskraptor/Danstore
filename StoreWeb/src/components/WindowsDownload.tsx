@@ -211,14 +211,41 @@ const LoadError = ({ onRetry }: { onRetry: () => void }) => (
   </div>
 );
 
+/** One placeholder bar, centred in a box as tall as the line of text it stands for. */
+const Line = ({ box, bar }: { box: string; bar: string }) => (
+  <div className={`flex flex-col justify-center ${box}`}>
+    <Skeleton className={bar} />
+  </div>
+);
+
+/**
+ * Laid out line for line like <Ready> (the usual outcome), so the page
+ * below doesn't move when the release arrives.
+ */
 const Loading = () => (
   <div>
     <span className="sr-only">Looking up the latest version…</span>
     <Skeleton className="h-12 w-full sm:w-60" />
-    <Skeleton className="mt-3.5 h-3.5 w-64 max-w-full" />
-    <Skeleton className="mt-6 h-3.5 w-28" />
-    <Skeleton className="mt-3 h-3.5 w-52 max-w-full" />
-    <Skeleton className="mt-2.5 h-3.5 w-44 max-w-full" />
+    {/* The facts line wraps to two lines on phones. */}
+    <div className="mt-3 flex h-[2.625rem] flex-col justify-center gap-2.5 sm:h-[1.3125rem]">
+      <Skeleton className="h-3 w-64 max-w-full" />
+      <Skeleton className="h-3 w-40 sm:hidden" />
+    </div>
+    <div className="mt-5">
+      <Line box="h-5" bar="h-3 w-28" />
+      <div className="mt-2 space-y-1.5">
+        <Line box="h-5" bar="h-3.5 w-52 max-w-full" />
+        <Line box="h-5" bar="h-3.5 w-44 max-w-full" />
+      </div>
+      <Line box="mt-2 h-5" bar="h-3 w-48 max-w-full" />
+    </div>
+    <div className="mt-5">
+      <Line box="h-5" bar="h-3 w-32" />
+      <Line box="mt-1 h-[1.3125rem]" bar="h-3 w-72 max-w-full" />
+    </div>
+    <div className="mt-5 border-t border-border pt-4">
+      <Line box="h-5" bar="h-3.5 w-32" />
+    </div>
   </div>
 );
 
@@ -235,7 +262,7 @@ export const WindowsDownload = () => {
   const loading = state.status === 'loading' || (state.status === 'ready' && !archReady);
 
   return (
-    <section aria-labelledby="download-heading" aria-busy={loading} className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-6">
+    <section aria-labelledby="download-heading" aria-busy={loading} className="fluent-card p-5 sm:p-6">
       <h2 id="download-heading" className="sr-only">
         Download
       </h2>
