@@ -1,25 +1,38 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DanStore.App.ViewModels"
-             xmlns:svc="using:DanStore.App.Services"
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
   <ScrollViewer>
     <StackPanel Margin="36,28,36,48" Spacing="34">
 
-      <!-- Featured -->
-      <Border Classes="skeleton" Height="340" CornerRadius="14" IsVisible="{Binding ShowHeroSkeleton}" />
-      <Panel Height="340" IsVisible="{Binding HasHero}">
+      <!-- Featured. While it loads: a placeholder shaped like the banner. -->
+      <Panel Height="340" IsVisible="{Binding ShowHeroSkeleton}" IsHitTestVisible="False">
+        <ctl:Skeleton CornerRadius="14" />
+        <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="40,0,40,36" Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="14">
+            <ctl:Skeleton Width="56" Height="56" CornerRadius="12" />
+            <StackPanel VerticalAlignment="Center" Spacing="8">
+              <ctl:Skeleton Width="240" Height="26" />
+              <ctl:Skeleton Width="120" Height="12" HorizontalAlignment="Left" />
+            </StackPanel>
+          </StackPanel>
+          <ctl:Skeleton Width="400" Height="14" HorizontalAlignment="Left" />
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+            <ctl:Skeleton Width="120" Height="36" />
+            <ctl:Skeleton Width="104" Height="36" />
+          </StackPanel>
+        </StackPanel>
+      </Panel>
+      <!-- Holds still while the pointer is over it or focus is inside it (see HomeView.axaml.cs). -->
+      <Panel x:Name="HeroArea" Height="340" IsVisible="{Binding HasHero}">
         <Border CornerRadius="14" ClipToBounds="True" BoxShadow="{DynamicResource CardHoverShadow}" Background="#101318">
-          <TransitioningContentControl Content="{Binding Hero}">
-            <TransitioningContentControl.PageTransition>
-              <CrossFade Duration="0:0:0.45" />
-            </TransitioningContentControl.PageTransition>
+          <TransitioningContentControl Classes="hero" Content="{Binding Hero}">
             <TransitioningContentControl.ContentTemplate>
               <DataTemplate x:DataType="vm:HeroItem">
                 <Panel>
-                  <Image svc:Img.Url="{Binding HeroUrl}" svc:Img.DecodeWidth="1200" Stretch="UniformToFill" />
+                  <ctl:Picture Source="{Binding HeroUrl}" DecodeWidth="1200" Stretch="UniformToFill" />
                   <Border>
                     <Border.Background>
                       <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
@@ -31,7 +44,8 @@
                   </Border>
                   <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="40,0,40,36" MaxWidth="540" Spacing="14">
                     <StackPanel Orientation="Horizontal" Spacing="14">
-                      <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56" Source="{Binding App.IconUrl}" Title="{Binding App.Title}" />
+                      <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56"
+                                   Source="{Binding App.IconUrl}" ProductId="{Binding App.ProductId}" Title="{Binding App.Title}" />
                       <StackPanel VerticalAlignment="Center" Spacing="2">
                         <TextBlock Text="{Binding App.Title}" FontSize="30" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
                         <TextBlock Text="{Binding App.Publisher}" Foreground="#CCFFFFFF" />
@@ -79,6 +93,9 @@
         </StackPanel>
       </Panel>
 
+      <!-- Showing what DanStore saw last time -->
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StaleNote}" />
+
       <!-- Couldn't load -->
       <Border Classes="card" Padding="24" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
         <Grid ColumnDefinitions="Auto,*,Auto">
@@ -111,9 +128,9 @@
                       <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
+                      <DataTemplate x:DataType="vm:PackIcon">
                         <Border Width="36" Height="36" Margin="0,0,6,0" CornerRadius="10" Padding="4" Background="{DynamicResource FlyoutBrush}" BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1">
-                          <ctl:AppIcon Source="{Binding}" Title="?" DecodeWidth="32" CornerRadius="7" />
+                          <ctl:AppIcon Source="{Binding Url}" ProductId="{Binding ProductId}" DecodeWidth="26" CornerRadius="7" />
                         </Border>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -136,8 +153,8 @@
 
       <!-- Charts -->
       <StackPanel Spacing="10" IsVisible="{Binding ShowRowsSkeleton}">
-        <Border Classes="skeleton" Width="200" Height="18" HorizontalAlignment="Left" />
-        <StackPanel Orientation="Horizontal">
+        <ctl:Skeleton Width="200" Height="18" HorizontalAlignment="Left" />
+        <StackPanel Orientation="Horizontal" ClipToBounds="True">
           <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
           <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
           <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
@@ -148,6 +165,10 @@
       </StackPanel>
 
       <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemsPanel>
+          <!-- Rows below the fold are made as they scroll in, so they don't slow the first frame. -->
+          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:AppRow">
             <StackPanel Spacing="12" Margin="0,0,0,22">
@@ -170,7 +191,8 @@
               <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="-4,-4,0,0" Padding="4,4,0,0">
                 <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppTile}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    <!-- Only the tiles in view are made: a row has 24. -->
+                    <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </ScrollViewer>

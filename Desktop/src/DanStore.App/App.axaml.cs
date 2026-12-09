@@ -16,7 +16,15 @@ public partial class App : Application
     internal static string[] StartupArgs { get; set; } = [];
     internal static SingleInstance? Instance { get; set; }
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    /// <summary>Services made in Main before Avalonia starts (see Program).</summary>
+    internal static Task<AppServices>? EarlyServices { get; set; }
+
+    public override void Initialize()
+    {
+        StartupTimer.Mark("platform ready");
+        AvaloniaXamlLoader.Load(this);
+        StartupTimer.Mark("styles loaded");
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -24,18 +32,29 @@ public partial class App : Application
         {
             // Started at sign-in to finish unfinished downloads: no window, just the tray.
             var hidden = StartupArgs.Contains(SignInStart.BackgroundArgument, StringComparer.OrdinalIgnoreCase);
-            var services = new AppServices(new AppPaths());
+            // Ready long before now; a failure there surfaces here, as before.
+            var services = EarlyServices?.GetAwaiter().GetResult() ?? new AppServices(new AppPaths());
+            StartupTimer.Mark("services ready");
             ApplyTheme(services.Settings.Theme);
             var main = new MainViewModel(services);
+            StartupTimer.Mark("view models ready");
             CatchUnexpectedErrors(main);
             var window = new MainWindow { DataContext = main };
+            StartupTimer.Mark("window made");
             var background = new BackgroundMode(main, window, () => desktop.Shutdown());
             window.BackgroundMode = background;
+            StartupTimer.Mark("tray ready");
             // Before the queue comes back, so a metered connection holds its downloads from the start.
             services.Desktop.Start();
             background.ApplyNetwork();
+            StartupTimer.Mark("windows events followed");
             // After the view models subscribe, so restored jobs count in badges and toasts.
             services.Installs.EnablePersistence(services.Paths.QueueFile);
+            StartupTimer.Mark("queue restored");
+            services.Images.Follow(window);
+            Prefetch.Handler = id => services.Details.Prefetch(id);
+            Motion.Attach(window);
+            StartupTimer.Watch(window);
             desktop.Exit += (_, _) =>
             {
                 background.Dispose();
@@ -52,6 +71,8 @@ public partial class App : Application
             {
                 if (started) return;
                 started = true;
+                // Only needed once a page has failed: after the first frame, not before it.
+                Dispatcher.UIThread.Post(services.Connectivity.Start, DispatcherPriority.ApplicationIdle);
                 await main.StartAsync(StartupArgs);
             };
             if (hidden)

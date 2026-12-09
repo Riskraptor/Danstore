@@ -47,6 +47,10 @@
       </Panel>
 
       <ItemsControl ItemsSource="{Binding Jobs}">
+        <ItemsControl.ItemsPanel>
+          <!-- Only the rows in view are made: a long history stays smooth to scroll. -->
+          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="jobs:InstallJob">
             <Border Classes="row" Padding="16,14">

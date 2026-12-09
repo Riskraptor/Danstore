@@ -46,7 +46,11 @@ public sealed class AppPaths
 {
     public AppPaths(string? root = null)
     {
-        Root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
+        // DANSTORE_DATA points a copy at its own folder (timing runs, testing
+        // side by side) without touching the everyday one.
+        Root = root
+               ?? (Environment.GetEnvironmentVariable("DANSTORE_DATA") is { Length: > 0 } custom ? custom : null)
+               ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
         Directory.CreateDirectory(Root);
     }
 

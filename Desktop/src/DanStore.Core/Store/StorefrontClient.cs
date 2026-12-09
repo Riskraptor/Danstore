@@ -16,7 +16,14 @@ public sealed class StorefrontClient(StoreHttp http)
     {
         var url = $"{BaseUrl}/search?market={market.Market}&locale={market.Locale}&deviceFamily=Windows.Desktop&query={Uri.EscapeDataString(query)}";
         if (!string.IsNullOrEmpty(cursor)) url += $"&cursor={Uri.EscapeDataString(cursor)}";
-        return ParseSearch(await GetAsync(url, ct));
+        return ParseSearch(await GetAsync(url, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>What the Store suggests for the letters typed so far (the Store app's own search box uses this).</summary>
+    public async Task<Suggestions> SuggestAsync(string prefix, StoreMarket market, CancellationToken ct)
+    {
+        var url = $"{BaseUrl}/autosuggest?market={market.Market}&locale={market.Locale}&deviceFamily=Windows.Desktop&prefix={Uri.EscapeDataString(prefix)}";
+        return ParseSuggestions(await GetAsync(url, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -28,19 +35,19 @@ public sealed class StorefrontClient(StoreHttp http)
         var media = kind == ProductKind.Game ? "Games" : "Apps";
         var url = $"{BaseUrl}/recommendations/collections/{Uri.EscapeDataString(collectionId)}?market={market.Market}&locale={market.Locale}" +
                   $"&mediaType={media}&deviceFamily=Windows.Desktop&pageSize={Math.Clamp(pageSize, 1, 100)}&cardsEnabled=true";
-        return ParseCollection(collectionId, await GetAsync(url, ct));
+        return ParseCollection(collectionId, await GetAsync(url, ct).ConfigureAwait(false));
     }
 
     public async Task<AppDetails?> GetProductAsync(string productId, StoreMarket market, CancellationToken ct)
     {
         var url = $"{BaseUrl}/products/{Uri.EscapeDataString(productId)}?market={market.Market}&locale={market.Locale}&deviceFamily=Windows.Desktop";
-        return ParseProduct(await GetAsync(url, ct));
+        return ParseProduct(await GetAsync(url, ct).ConfigureAwait(false));
     }
 
     public async Task<Win32Manifest?> GetManifestAsync(string productId, StoreMarket market, CancellationToken ct)
     {
         var url = $"{BaseUrl}/packageManifests/{Uri.EscapeDataString(productId)}?market={market.Market}&locale={market.Locale}";
-        return ParseManifest(await GetAsync(url, ct));
+        return ParseManifest(await GetAsync(url, ct).ConfigureAwait(false));
     }
 
     private async Task<string?> GetAsync(string url, CancellationToken ct) => await http.GetStringAsync(url, ct).ConfigureAwait(false);
@@ -119,12 +126,15 @@ public sealed class StorefrontClient(StoreHttp http)
         var title = p.Str("Title");
         if (id is null || title is null) return null;
 
-        var screenshots = p.Items("Images")
+        // With their sizes, so the page can lay out each screenshot's box before the image arrives.
+        var screenshotImages = p.Items("Images")
             .Where(i => string.Equals(i.Str("ImageType"), "screenshot", StringComparison.OrdinalIgnoreCase))
-            .Select(i => Json.AbsoluteUrl(i.Str("Url")))
-            .OfType<string>()
-            .Distinct()
+            .Select(i => (Url: Json.AbsoluteUrl(i.Str("Url")), Width: (int)(i.Long("Width") ?? 0), Height: (int)(i.Long("Height") ?? 0)))
+            .Where(i => i.Url is not null)
+            .DistinctBy(i => i.Url)
+            .Select(i => new StoreImage("screenshot", i.Url!, i.Width, i.Height))
             .ToList();
+        var screenshots = screenshotImages.Select(i => i.Url).ToList();
         var rating = p.Num("AverageRating");
         var notes = p.Strings("Notes");
         var isGame = string.Equals(p.Str("ProductFamilyName"), "Games", StringComparison.OrdinalIgnoreCase)
@@ -148,6 +158,7 @@ public sealed class StorefrontClient(StoreHttp http)
             IconUrl = PickImage(p, 0, "logo", "tile", "boxart"),
             HeroUrl = PickImage(p, 1000, "hero", "superheroart", "titledheroart"),
             Screenshots = screenshots,
+            ScreenshotImages = screenshotImages,
             LastUpdatedUtc = p.Date("LastUpdateDateUtc"),
             ReleasedUtc = p.Date("ReleaseDateUtc"),
             Website = Json.AbsoluteUrl(p.Str("AppWebsiteUrl")),
@@ -166,6 +177,29 @@ public sealed class StorefrontClient(StoreHttp http)
             IsWin32 = StoreIds.IsWin32ProductId(id),
             BackgroundColor = p.Str("PdpBackgroundColor"),
         };
+    }
+
+    public static Suggestions ParseSuggestions(string? json)
+    {
+        using var doc = Parse(json);
+        if (Payload(doc) is not { } p) return Suggestions.None;
+        var apps = new List<SuggestedApp>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in p.Items("AssetSuggestions"))
+        {
+            var id = item.Str("ProductId");
+            var title = item.Str("Title");
+            if (id is null || title is null || !seen.Add(id)) continue;
+            var family = item.Str("ProductFamilyName") ?? item.Str("MediaType");
+            apps.Add(new SuggestedApp(
+                id.ToUpperInvariant(),
+                title,
+                PickImage(item, 0, "logo", "tile", "boxart", "poster"),
+                item.Str("AutosuggestSubtitle"),
+                string.Equals(family, "games", StringComparison.OrdinalIgnoreCase) ? ProductKind.Game : ProductKind.App));
+        }
+        var terms = p.Strings("SearchSuggestions").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return new Suggestions(apps, terms);
     }
 
     public static Win32Manifest? ParseManifest(string? json)

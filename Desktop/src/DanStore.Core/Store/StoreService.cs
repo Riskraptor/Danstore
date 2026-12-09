@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using DanStore.Core.Platform;
+using DanStore.Core.Serialization;
 
 namespace DanStore.Core.Store;
 
@@ -45,8 +48,14 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
     public Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct) =>
         Storefront.SearchAsync(query, Market, cursor, ct);
 
-    public Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct) =>
-        Storefront.GetCollectionAsync(id, kind, Market, size, ct);
+    /// <summary>A chart, fresh from the Store; saved in <see cref="Cache"/> for the next start.</summary>
+    public async Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct)
+    {
+        var market = Market;
+        var collection = await Storefront.GetCollectionAsync(id, kind, market, size, ct).ConfigureAwait(false);
+        if (collection.Apps.Count > 0) Cache?.Write(CollectionKey(id, kind, size, market), collection, CacheJson.Default.AppCollection);
+        return collection;
+    }
 
     /// <summary>An app page: the storefront's rich listing, with the catalog filling any gaps.</summary>
     public async Task<AppDetails?> GetDetailsAsync(string productId, CancellationToken ct)
@@ -224,4 +233,119 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
         return new Win32Source(productId, manifest.Name ?? title, manifest, choice);
     }
+
+    // ── Browsing: answers saved between runs, quick lookups, suggestions ──
+
+    /// <summary>Where charts and Home's banners are kept between runs; null keeps nothing.</summary>
+    public ResponseCache? Cache { get; set; }
+
+    /// <summary>The chart as DanStore saw it last time (read on a worker thread), or null.</summary>
+    public Task<Cached<AppCollection>?> CachedCollectionAsync(string id, ProductKind kind, int size) =>
+        Cache is { } cache
+            ? cache.ReadAsync(CollectionKey(id, kind, size, Market), CacheJson.Default.AppCollection)
+            : Task.FromResult<Cached<AppCollection>?>(null);
+
+    /// <summary>The summaries as DanStore saw them last time (read on a worker thread), or null.</summary>
+    public Task<Cached<List<ProductSummary>>?> CachedSummariesAsync(IEnumerable<string> productIds) =>
+        Cache is { } cache
+            ? cache.ReadAsync(SummariesKey(Normalize(productIds), Market), CacheJson.Default.ListProductSummary)
+            : Task.FromResult<Cached<List<ProductSummary>>?>(null);
+
+    /// <summary>
+    /// Title, icon and banner art for a set of products, all at once: one
+    /// catalog request for Store apps, and the storefront (several at a time)
+    /// for desktop apps, which the catalog doesn't list. Products that can't
+    /// be found are left out; it fails only when nothing could be found.
+    /// </summary>
+    public async Task<IReadOnlyList<ProductSummary>> GetSummariesAsync(IEnumerable<string> productIds, CancellationToken ct)
+    {
+        var market = Market;
+        var ids = Normalize(productIds);
+        var found = new ConcurrentDictionary<string, ProductSummary>(StringComparer.OrdinalIgnoreCase);
+        var catalogIds = ids.Where(id => !StoreIds.IsWin32ProductId(id)).ToList();
+        var catalog = catalogIds.Count == 0 ? Task.CompletedTask : LookUpCatalogAsync();
+        var desktop = Parallel.ForEachAsync(ids.Where(StoreIds.IsWin32ProductId), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (id, token) =>
+        {
+            try
+            {
+                if (await Storefront.GetProductAsync(id, market, token).ConfigureAwait(false) is { } d) found[d.ProductId] = Summarize(d);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.Warn($"Looking up {id}: {ex.Message}");
+            }
+        });
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            await catalog.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warn($"Catalog lookup of {catalogIds.Count} products: {ex.Message}");
+            failure = ExceptionDispatchInfo.Capture(ex);
+        }
+        await desktop.ConfigureAwait(false);
+        if (found.IsEmpty && ids.Count > 0)
+        {
+            failure?.Throw();
+            throw new StoreServiceException("The Store didn't know any of these apps.");
+        }
+
+        var key = SummariesKey(ids, market);
+        if (found.Count < ids.Count && Cache?.Read(key, CacheJson.Default.ListProductSummary) is { } previous)
+        {
+            // Keep what was known last time for the ones that didn't answer now.
+            foreach (var old in previous.Value) found.TryAdd(old.ProductId, old);
+        }
+        var list = ids.Select(id => found.GetValueOrDefault(id)).OfType<ProductSummary>().ToList();
+        Cache?.Write(key, list, CacheJson.Default.ListProductSummary);
+        return list;
+
+        async Task LookUpCatalogAsync()
+        {
+            foreach (var p in await Catalog.GetProductsAsync(catalogIds, market, ct).ConfigureAwait(false)) found[p.ProductId] = Summarize(p);
+        }
+    }
+
+    /// <summary>
+    /// Suggestions for the search box: the Store's own, or when it has none,
+    /// the first few search results.
+    /// </summary>
+    public async Task<Suggestions> SuggestAsync(string text, CancellationToken ct)
+    {
+        var prefix = text.Trim();
+        if (prefix.Length == 0) return Suggestions.None;
+        IReadOnlyList<string> terms = [];
+        try
+        {
+            var suggestions = await Storefront.SuggestAsync(prefix, Market, ct).ConfigureAwait(false);
+            if (suggestions.Apps.Count > 0) return suggestions;
+            terms = suggestions.Terms;
+        }
+        catch (StoreServiceException ex)
+        {
+            Log.Warn($"Suggestions for \"{prefix}\": {ex.Message}");
+        }
+        var page = await Storefront.SearchAsync(prefix, Market, null, ct).ConfigureAwait(false);
+        var apps = page.Results.Take(5)
+            .Select(c => new SuggestedApp(c.ProductId, c.Title, c.IconUrl, c.Kind == ProductKind.Game ? "Game" : "App", c.Kind))
+            .ToList();
+        return new Suggestions(apps, terms);
+    }
+
+    internal static string CollectionKey(string id, ProductKind kind, int size, StoreMarket market) =>
+        $"collection|{market.Locale}|{kind}|{id.ToLowerInvariant()}|{size}";
+
+    internal static string SummariesKey(IReadOnlyList<string> ids, StoreMarket market) =>
+        $"summaries|{market.Locale}|{string.Join(',', ids)}";
+
+    private static List<string> Normalize(IEnumerable<string> ids) =>
+        ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim().ToUpperInvariant()).Distinct().ToList();
+
+    private static ProductSummary Summarize(CatalogProduct p) =>
+        new(p.ProductId, p.Title, p.Publisher, p.IconUrl, p.HeroUrl, p.IsGame ? ProductKind.Game : ProductKind.App, p.Category, p.IsPaid);
+
+    private static ProductSummary Summarize(AppDetails d) =>
+        new(d.ProductId, d.Title, d.Publisher, d.IconUrl, d.HeroUrl, d.Kind, d.Categories.FirstOrDefault(), !d.IsFree);
 }

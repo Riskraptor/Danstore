@@ -8,6 +8,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        StartupTimer.Start();
 #if WINDOWS
         // Elevated helper runs (all-users provisioning) never show a window.
         if (args.Length > 0 && args[0] == "--worker") return Platform.WindowsPlatform.RunWorker(args);
@@ -30,8 +31,19 @@ internal static class Program
 #endif
         App.StartupArgs = args;
         App.Instance = instance;
+        StartupTimer.Mark("single instance");
         try
         {
+            // Home's saved copy and fresh data are asked for now, while Avalonia
+            // sets up windowing and the GPU (about half a second), not after.
+            // The services are made on another thread, so that setup isn't held up.
+            App.EarlyServices = Task.Run(() =>
+            {
+                var services = new AppServices(new Core.Settings.AppPaths());
+                services.StartHomeFeed();
+                StartupTimer.Mark("services ready");
+                return services;
+            });
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
@@ -64,10 +76,20 @@ internal static class Program
 #endif
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+        Timed(AppBuilder.Configure<App>()
             .UsePlatformDetect()
 #if !WINDOWS
             .WithInterFont()
 #endif
-            .LogToTrace();
+            .LogToTrace());
+
+    /// <summary>Notes in the start-up timings how long Avalonia's windowing and drawing set-up take.</summary>
+    private static AppBuilder Timed(AppBuilder builder)
+    {
+        if (builder.RenderingSubsystemInitializer is { } rendering && builder.RenderingSubsystemName is { } renderingName)
+            builder.UseRenderingSubsystem(() => { rendering(); StartupTimer.Mark("rendering ready"); }, renderingName);
+        if (builder.WindowingSubsystemInitializer is { } windowing && builder.WindowingSubsystemName is { } windowingName)
+            builder.UseWindowingSubsystem(() => { windowing(); StartupTimer.Mark("windowing ready"); }, windowingName);
+        return builder;
+    }
 }

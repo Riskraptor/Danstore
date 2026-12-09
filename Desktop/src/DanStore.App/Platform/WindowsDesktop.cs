@@ -35,6 +35,7 @@ public sealed partial class WindowsDesktop : IDesktop
     private ITaskbarList3? _taskbar;
     private bool _taskbarFailed;
     private bool _metered;
+    private bool _started;
 
     public IStartAtSignIn SignIn { get; } = new RunKeyEntry();
 
@@ -60,9 +61,19 @@ public sealed partial class WindowsDesktop : IDesktop
         }
     }
 
+    /// <summary>
+    /// Starts following network and app changes; a second call does nothing.
+    /// (Started next to Avalonia's windowing set-up on another thread, both
+    /// slowed down: start-up calls it on the UI thread, after that set-up.)
+    /// </summary>
     public void Start()
     {
-        lock (_gate) _metered = ReadMetered();
+        lock (_gate)
+        {
+            if (_started) return;
+            _started = true;
+            _metered = ReadMetered();
+        }
         try
         {
             NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
