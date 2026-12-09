@@ -110,7 +110,7 @@ const Index = () => {
         ) : (
           <>
             <SEO title={meta.title} description={meta.description} path={meta.path} />
-            <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] lg:items-start lg:gap-12' : 'mb-8 max-w-2xl'}>
+            <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] xl:gap-12' : 'mb-8 max-w-2xl'}>
               <div>
                 <h1
                   className={

@@ -122,14 +122,17 @@ const Header = () => {
                 <li key={item.path} className={item.wide ? 'hidden xl:block' : undefined}>
                   <Link
                     to={item.path}
+                    aria-label={item.label}
                     aria-current={current ? 'page' : undefined}
-                    className={`relative flex h-9 items-center rounded-sm px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`relative flex h-9 items-center whitespace-nowrap rounded-sm px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       current
                         ? 'bg-foreground/[0.06] font-medium text-foreground'
                         : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
                     }`}
                   >
-                    {item.label}
+                    {/* Tablets get the short names, so no link wraps onto two lines. */}
+                    <span className="lg:hidden">{item.short}</span>
+                    <span className="hidden lg:inline">{item.label}</span>
                     {current && <CurrentMark />}
                   </Link>
                 </li>
