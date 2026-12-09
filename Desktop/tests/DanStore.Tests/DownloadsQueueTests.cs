@@ -122,6 +122,14 @@ public sealed class DownloadsQueueTests : IDisposable
         return new JobRequest { Title = name, Kind = JobKind.LocalPackage, LocalPath = path };
     }
 
+    /// <summary>The log as written so far. Other tests may be writing to it at the same moment, so it's read without locking them out.</summary>
+    private static string ReadLog(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private static async Task Until(Func<bool> condition, int seconds = 20,
         [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string what = "")
     {
@@ -233,11 +241,16 @@ public sealed class DownloadsQueueTests : IDisposable
         var platform = new FakePlatform { Proceed = new SemaphoreSlim(0) };
         var manager = Manager(platform);
         manager.EnablePersistence(QueueFile);
+        // A takes the free install slot first. Jobs queued at the same moment
+        // race each other to a free slot; only those already waiting are
+        // handed it in line order, which is what this test is about.
         var a = manager.Enqueue(LocalPackage("A"));
+        await Until(() => platform.Entered.Count == 1 && a.State == JobState.Installing);
         var b = manager.Enqueue(LocalPackage("B"));
         var c = manager.Enqueue(LocalPackage("C"));
         var d = manager.Enqueue(LocalPackage("D"));
-        await Until(() => platform.Entered.Count == 1 && a.State == JobState.Installing);
+        // Each says why it waits.
+        await Until(() => new[] { b, c, d }.All(j => j.StatusText == ProgressText.WaitingForInstall));
 
         // First come, first served; the running one keeps its place at the top.
         Assert.Equal("B C D", Titles(manager.Waiting()));
@@ -355,7 +368,8 @@ public sealed class DownloadsQueueTests : IDisposable
 
         var job = await StartVsCode(manager, settings);
         job.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(InstallJob.StatusText)) said.Enqueue(job.StatusText); };
-        await Until(() => job.State == JobState.Installing && job.StatusText == ProgressText.OwnInstaller(TimeSpan.Zero));
+        // The line says so just before the installer starts.
+        await Until(() => job.State == JobState.Installing && job.StatusText == ProgressText.OwnInstaller(TimeSpan.Zero) && !platform.Installers.IsEmpty);
         Assert.True(job.IsIndeterminate);
         var (file, arguments) = Assert.Single(platform.Installers);
         Assert.EndsWith("vscode-winsta11er-x64.exe", file);
@@ -371,7 +385,7 @@ public sealed class DownloadsQueueTests : IDisposable
         Assert.Equal("Installed", job.StatusText);
         Assert.DoesNotContain(said, s => s.Contains("installer window", StringComparison.Ordinal));
         // Which installer, when, how long and what it said, for the next failure to explain.
-        Assert.Matches(@"Visual Studio Code: vscode-winsta11er-x64\.exe ran \d\d:\d\d:\d\d–\d\d:\d\d:\d\d \(190 s\) and exited with code 0", File.ReadAllText(log));
+        Assert.Matches(@"Visual Studio Code: vscode-winsta11er-x64\.exe ran \d\d:\d\d:\d\d–\d\d:\d\d:\d\d \(190 s\) and exited with code 0", ReadLog(log));
     }
 
     [Fact]
@@ -390,7 +404,7 @@ public sealed class DownloadsQueueTests : IDisposable
         Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", job.Error);
         Assert.Equal(job.Error, job.StatusText);
         Assert.False(job.ShowStatus);
-        Assert.Contains("exited with code 2 (cancelledByUser)", File.ReadAllText(log));
+        Assert.Contains("exited with code 2 (cancelledByUser)", ReadLog(log));
 
         // Cancelled in DanStore: that is what it says (and its line replaces the failed one).
         platform.InstallerGate = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -13,6 +13,8 @@ public static class ProgressText
     public const string GettingReady = "Getting ready…";
     public const string WaitingForDownloads = "Waiting for other downloads to finish…";
     public const string WaitingToInstall = "Downloaded · waiting to install";
+    /// <summary>An app file from this PC, waiting while another app installs (Windows installs one at a time).</summary>
+    public const string WaitingForInstall = "Waiting for another install to finish…";
 
     /// <summary>"Downloading 48 MB of 120 MB · 12 MB/s · 6 s left"; the speed and time left only once they are known.</summary>
     public static string Downloading(long received, long total, double bytesPerSecond, TimeSpan? left)

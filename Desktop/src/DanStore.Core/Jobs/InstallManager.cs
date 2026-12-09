@@ -1403,7 +1403,11 @@ public sealed partial class InstallManager
     {
         var path = job.Request.LocalPath!;
         if (!File.Exists(path)) throw new InstallFailedException($"The app file isn't there anymore: {path}");
-        await _installSlot.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+        if (!_installSlot.TryTake())
+        {
+            Set(job, j => j.StatusText = ProgressText.WaitingForInstall);
+            await _installSlot.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+        }
         try
         {
             Set(job, j =>
