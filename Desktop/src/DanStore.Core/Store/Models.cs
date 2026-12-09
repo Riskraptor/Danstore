@@ -24,8 +24,11 @@ public sealed record AppCard(
     public bool IsFree => Price is null or 0 || string.Equals(DisplayPrice, "Free", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>A page of a chart or collection.</summary>
-public sealed record AppCollection(string Id, string Title, IReadOnlyList<AppCard> Apps);
+/// <summary>
+/// A page of a chart or collection. <paramref name="Total"/> is how long the
+/// whole chart is, as the Store says; null when it sent no page at all.
+/// </summary>
+public sealed record AppCollection(string Id, string Title, IReadOnlyList<AppCard> Apps, int? Total = null);
 
 public sealed record SearchPage(IReadOnlyList<AppCard> Results, string? NextCursor);
 

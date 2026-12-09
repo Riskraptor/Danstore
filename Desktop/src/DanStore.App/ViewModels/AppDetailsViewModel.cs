@@ -42,11 +42,20 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         _appTitle = seed?.Title ?? "";
         _publisher = seed?.Publisher;
         _iconUrl = seed?.IconUrl;
+        Reviews = new ReviewsViewModel(Services.Store, productId);
         // Opened a moment ago, or fetched ahead from a list: show it straight away.
         if (Services.Details.TryGet(productId, out var known)) Apply(known);
     }
 
     public string ProductId { get; }
+
+    /// <summary>The ratings breakdown and reviews, asked for once the rest of the page is showing.</summary>
+    public ReviewsViewModel Reviews { get; }
+
+    /// <summary>A category chip: that category's charts, among apps or games as this one is.</summary>
+    [RelayCommand]
+    private void OpenCategory(string name) => Main.OpenCategory(Details?.Kind ?? _seed?.Kind ?? ProductKind.App, name);
+
     public override string Title => DisplayTitle;
 
     [ObservableProperty]
@@ -204,6 +213,11 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             _interrupted = false;
             _ = SafeLoadAsync();
         }
+        // Back on the page: reviews that leaving called off come now.
+        else if (Reviews.IsStarted)
+        {
+            Reviews.Start();
+        }
     }
 
     public override void OnDeactivated()
@@ -214,6 +228,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         _cts.Cancel();
         _cts.Dispose();
         _cts = new CancellationTokenSource();
+        Reviews.Stop();
         // Leaving the page calls off a background search that hasn't started yet.
         _prefetch?.Cancel();
         _prefetch = null;
@@ -291,6 +306,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             }
             Apply(details ?? throw new Core.Store.StoreServiceException("This app isn't available in your region, or it was removed from the Store."));
         }
+        // The page is showing: now the reviews, which nothing above waits for.
+        if (_active) Reviews.Start();
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;

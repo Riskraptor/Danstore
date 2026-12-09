@@ -3,6 +3,7 @@
              xmlns:vm="using:DanStore.App.ViewModels"
              xmlns:svc="using:DanStore.App.Services"
              xmlns:ctl="using:DanStore.App.Controls"
+             xmlns:v="using:DanStore.App.Views"
              x:Class="DanStore.App.Views.AppDetailsView"
              x:DataType="vm:AppDetailsViewModel">
   <UserControl.Styles>
@@ -97,8 +98,11 @@
                   <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
+                  <!-- Each opens its category's charts. -->
                   <DataTemplate x:DataType="x:String">
-                    <Border Classes="chip"><TextBlock Text="{Binding}" /></Border>
+                    <Button Classes="chip" Content="{Binding}" ToolTip.Tip="See more in this category"
+                            AutomationProperties.Name="{Binding StringFormat='{}{0}, see more in this category'}"
+                            Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).OpenCategoryCommand}" CommandParameter="{Binding}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -352,6 +356,9 @@
             </Border>
           </StackPanel>
         </Grid>
+
+        <!-- Ratings and reviews: asked for once the rest of the page is showing -->
+        <v:RatingsView DataContext="{Binding Reviews}" />
       </StackPanel>
     </Panel>
   </ScrollViewer>

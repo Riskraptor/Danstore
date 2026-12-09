@@ -199,6 +199,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
+    /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
+    public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
+
+    /// <summary>A category's charts from its name on an app's page, which the page looks up in the Store's list.</summary>
+    public void OpenCategory(ProductKind kind, string name) =>
+        NavigateTo(new BrowseViewModel(this, kind, new StoreCategory(name.Trim(), name.Trim()), found: false));
+
     public void ShowScreenshots(IReadOnlyList<string> images, int index)
     {
         Lightbox = new LightboxViewModel(this, images, index);
