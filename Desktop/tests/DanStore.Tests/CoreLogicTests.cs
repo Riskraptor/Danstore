@@ -94,6 +94,16 @@ public class CoreLogicTests
     public void Lenient_version_compare(string latest, string? current, bool newer) =>
         Assert.Equal(newer, UpdateChecker.IsNewer(latest, current));
 
+    [Theory]
+    [InlineData(null, null, true)]            // an unsigned copy takes what the release key vouches for
+    [InlineData(null, "DanStore Ltd", true)]
+    [InlineData("DanStore Ltd", "DanStore Ltd", true)]
+    [InlineData("DanStore Ltd", "danstore ltd", true)]
+    [InlineData("DanStore Ltd", null, false)]   // a signed copy never runs an unsigned setup
+    [InlineData("DanStore Ltd", "Someone Else", false)]
+    public void A_signed_DanStore_only_runs_a_setup_from_the_same_publisher(string? running, string? setup, bool runs) =>
+        Assert.Equal(runs, SelfUpdate.AcceptsPublisher(running, setup));
+
     [Fact]
     public void Self_update_offers_only_newer_https_builds()
     {

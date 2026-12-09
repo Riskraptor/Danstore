@@ -21,16 +21,38 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
           <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" AutomationProperties.Name="Free only" />
           <TextBlock Text="Free only" VerticalAlignment="Center" />
+          <!-- Tiles or a list: the one showing is lit, like the filters. -->
+          <StackPanel x:Name="LayoutSwitch" Orientation="Horizontal" Spacing="2" Margin="14,0,0,0" VerticalAlignment="Center">
+            <RadioButton Classes="segment icon" IsChecked="{Binding ShowTiles}" ToolTip.Tip="Show as tiles" AutomationProperties.Name="Show as tiles">
+              <PathIcon Data="{StaticResource Icon.Grid}" />
+            </RadioButton>
+            <RadioButton Classes="segment icon" IsChecked="{Binding ShowList}" ToolTip.Tip="Show as a list" AutomationProperties.Name="Show as a list">
+              <PathIcon Data="{StaticResource Icon.AppsList}" />
+            </RadioButton>
+          </StackPanel>
         </StackPanel>
       </Grid>
 
-      <StackPanel IsVisible="{Binding IsLoading}">
-        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
-        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
-        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
-        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
-        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
-      </StackPanel>
+      <!-- Placeholders shaped like the view the results will show in. -->
+      <Panel IsVisible="{Binding IsLoading}">
+        <ctl:TileGrid IsVisible="{Binding ShowTiles}">
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        </ctl:TileGrid>
+        <StackPanel IsVisible="{Binding ShowList}">
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        </StackPanel>
+      </Panel>
 
       <!-- Couldn't search: like Home, Apps and the app page, with a way to ask again. -->
       <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -44,7 +66,16 @@
       <ctl:EmptyState IsVisible="{Binding IsEmpty}" Margin="0,60,0,0" Icon="{StaticResource Icon.Search}"
                       Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}" ActionText="{Binding EmptyActionText}" Command="{Binding EmptyActionCommand}" />
 
-      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results">
+      <!-- As many columns as fit, like the Apps page. -->
+      <ItemsControl x:Name="ResultTiles" Classes="tiles" ItemsSource="{Binding TileResults}" IsVisible="{Binding ShowTiles}" ItemTemplate="{StaticResource AppTile}"
+                    ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+
+      <ItemsControl x:Name="ResultList" ItemsSource="{Binding ListResults}" IsVisible="{Binding ShowList}" ItemTemplate="{StaticResource AppListItem}"
+                    ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results">
         <ItemsControl.ItemsPanel>
           <!-- Only the rows in view are made, however many pages have come in. -->
           <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>

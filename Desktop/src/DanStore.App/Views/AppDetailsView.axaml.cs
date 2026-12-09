@@ -2,8 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Media;
-using Avalonia.Media.TextFormatting;
+using DanStore.App.Controls;
 using DanStore.App.Services;
 using DanStore.App.ViewModels;
 
@@ -65,9 +64,10 @@ public partial class AppDetailsView : UserControl
         var expanded = _vm?.DescriptionExpanded == true;
         DescriptionText.MaxLines = expanded ? 0 : CollapsedLines;
         var full = _vm?.Description?.TrimEnd() ?? "";
-        var more = FullLineCount(DescriptionText, full) > CollapsedLines;
+        var more = TextFold.LineCount(DescriptionText, full) > CollapsedLines;
         ShowMore.IsVisible = more;
-        var shown = more && !expanded ? Fold(DescriptionText, full, CollapsedLines) : full;
+        // Folded by hand: a fold that ends a paragraph would otherwise look like the whole description.
+        var shown = more && !expanded ? TextFold.Fold(DescriptionText, full, CollapsedLines) : full;
         if (DescriptionText.Text != shown) DescriptionText.Text = shown;
     }
 
@@ -75,48 +75,7 @@ public partial class AppDetailsView : UserControl
     /// How many lines <paramref name="text"/> takes in full at its current
     /// width, however many it is allowed to show; 0 before it has a width.
     /// </summary>
-    internal static int FullLineCount(TextBlock text) => FullLineCount(text, text.Text);
-
-    private static int FullLineCount(TextBlock text, string? words)
-    {
-        // A line break at the very end isn't more to show.
-        using var layout = Layout(text, words?.TrimEnd());
-        return layout?.TextLines.Count ?? 0;
-    }
-
-    /// <summary>
-    /// The words of <paramref name="words"/> that fit in <paramref name="lines"/>
-    /// lines of <paramref name="text"/> with "…" after them. The text box's own
-    /// trimming only adds "…" to a line cut mid-text: a fold that ends a
-    /// paragraph would look like the whole description.
-    /// </summary>
-    internal static string Fold(TextBlock text, string words, int lines)
-    {
-        using var layout = Layout(text, words);
-        if (layout is null || layout.TextLines.Count <= lines) return words;
-        var last = layout.TextLines[lines - 1];
-        var cut = words[..Math.Min(words.Length, last.FirstTextSourceIndex + last.Length)];
-        while (true)
-        {
-            cut = cut.TrimEnd().TrimEnd('.', ',', ';', ':', '-', '–', '—').TrimEnd();
-            var folded = cut + "…";
-            using var check = Layout(text, folded);
-            if (check is null || check.TextLines.Count <= lines) return folded;
-            // The "…" doesn't fit after the last word: one word fewer.
-            var space = cut.LastIndexOfAny([' ', '\n', '\t']);
-            if (space <= 0) return folded; // one endless word: the text box trims it
-            cut = cut[..space];
-        }
-    }
-
-    private static TextLayout? Layout(TextBlock text, string? words)
-    {
-        var width = text.Bounds.Width - text.Padding.Left - text.Padding.Right;
-        if (string.IsNullOrEmpty(words) || width <= 0) return null;
-        return new TextLayout(words, new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
-            text.FontSize, null, text.TextAlignment, text.TextWrapping, TextTrimming.None, null, text.FlowDirection,
-            width, double.PositiveInfinity, text.LineHeight, text.LetterSpacing, maxLines: 0);
-    }
+    internal static int FullLineCount(TextBlock text) => TextFold.LineCount(text, text.Text);
 
     private async void DownloadFiles(object? sender, RoutedEventArgs e)
     {

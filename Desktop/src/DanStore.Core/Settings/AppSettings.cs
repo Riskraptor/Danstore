@@ -5,6 +5,9 @@ namespace DanStore.Core.Settings;
 
 public enum ThemeChoice { System, Light, Dark }
 
+/// <summary>How search results are laid out: tiles like the Apps page, or one app per line.</summary>
+public enum ResultsLayout { Tiles, List }
+
 public sealed class AppSettings
 {
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
@@ -46,6 +49,8 @@ public sealed class AppSettings
     public string? Market { get; set; }
     public List<string> IgnoredUpdates { get; set; } = [];
     public List<string> RecentSearches { get; set; } = [];
+    /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
+    public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;
 }
 
 /// <summary>Where DanStore keeps its files: %LOCALAPPDATA%\DanStore on Windows.</summary>

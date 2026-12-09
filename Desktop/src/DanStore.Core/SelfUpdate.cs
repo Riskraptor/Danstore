@@ -67,6 +67,14 @@ public static class SelfUpdate
         return false;
     }
 
+    /// <summary>
+    /// Whether a downloaded setup may run: a copy of DanStore that isn't
+    /// code-signed takes any (the release key and SHA-256 already vouch for
+    /// it); a signed copy only takes a setup signed by the same publisher.
+    /// </summary>
+    public static bool AcceptsPublisher(string? runningPublisher, string? setupPublisher) =>
+        runningPublisher is null || string.Equals(runningPublisher, setupPublisher, StringComparison.OrdinalIgnoreCase);
+
     public static AvailableRelease? Evaluate(string? json, Version current, string architecture)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
