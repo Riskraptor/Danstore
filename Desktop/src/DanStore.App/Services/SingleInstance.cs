@@ -11,8 +11,10 @@ namespace DanStore.App.Services;
 public sealed class SingleInstance : IDisposable
 {
     // string.GetHashCode differs per process, so hash the user name ourselves.
+    // A copy with its own data folder (DANSTORE_DATA) shares no files, so it gets its own lock.
     private static readonly string Name = "DanStore-" + Convert.ToHexString(
-        System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserDomainName + "\\" + Environment.UserName)))[..16];
+        System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserDomainName + "\\" + Environment.UserName
+            + (Environment.GetEnvironmentVariable("DANSTORE_DATA") is { Length: > 0 } data ? "|" + Path.GetFullPath(data) : ""))))[..16];
     private readonly Mutex _mutex;
     private readonly CancellationTokenSource _stop = new();
 
