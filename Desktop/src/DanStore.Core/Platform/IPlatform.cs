@@ -56,6 +56,9 @@ public interface IPlatform
     /// <summary>"Windows.Desktop" on PCs: the device family packages target.</summary>
     string DeviceFamily { get; }
 
+    /// <summary>The memory fitted in this PC, in bytes, or null when it can't be read (then a game's memory needs go unchecked).</summary>
+    long? InstalledMemory => null;
+
     /// <summary>
     /// The drivers installed for this PC's devices, named as app packages
     /// depend on them, or null when they can't be read (then Windows alone
@@ -77,6 +80,9 @@ public interface IPlatform
     /// PC alone are refused (0x80073CF3).
     /// </summary>
     bool IsInstalledAsBundle(string packageFamilyName) => false;
+
+    /// <summary>The full paths of the programs running now (those this user can see), so a quiet update can leave open apps alone; null when they can't be listed.</summary>
+    IReadOnlyList<string>? GetRunningPrograms() => [];
 
     /// <summary>Installs an MSIX/APPX (or bundle) with its framework packages.</summary>
     Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct);

@@ -43,7 +43,7 @@
     </StackPanel>
   </DataTemplate>
 
-  <!-- A tile in rows and grids. -->
+  <!-- A tile in rows and grids (search results too). -->
   <DataTemplate x:Key="AppTile" x:DataType="vm:AppCardViewModel">
     <Button Classes="card tile" Height="226" Command="{Binding OpenCommand}"
             svc:Prefetch.ProductId="{Binding ProductId}" AutomationProperties.Name="{Binding AccessibleName}"
@@ -52,9 +52,10 @@
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AppHoverCard}" />
       </ToolTip.Tip>
       <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,16,14,14">
-        <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="60" HorizontalAlignment="Left"
+        <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="{x:Static vm:SearchViewModel.TileIconWidth}" HorizontalAlignment="Left"
                      Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding Title}" />
-        <TextBlock Grid.Row="1" Margin="0,14,0,0" Text="{Binding Title}" Classes="strong"
+        <!-- Two lines at most, ending in "…" when the name is longer. -->
+        <TextBlock Grid.Row="1" Margin="0,14,0,0" ctl:TextFold.Text="{Binding Title}" Classes="strong"
                    TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" LineHeight="19" />
         <TextBlock Grid.Row="2" Margin="0,3,0,0" Text="{Binding Category}" Classes="caption" TextTrimming="CharacterEllipsis" />
         <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
@@ -78,7 +79,7 @@
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AppHoverCard}" />
       </ToolTip.Tip>
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14">
-        <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="{x:Static vm:SearchViewModel.IconWidth}" VerticalAlignment="Center"
+        <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="{x:Static vm:SearchViewModel.ListIconWidth}" VerticalAlignment="Center"
                      Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding Title}" />
         <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="{Binding Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />

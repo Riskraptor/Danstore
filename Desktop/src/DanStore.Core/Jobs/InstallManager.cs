@@ -31,6 +31,13 @@ public sealed partial class InstallManager
     /// <summary>Plans found at the same time for installs (not background ones, which the plan cache limits).</summary>
     private readonly SemaphoreSlim _resolveSlots = new(4, 4);
 
+    /// <summary>
+    /// What the last search for each product's files found: null when it found
+    /// them, else why not. Kept in memory for the session, so a card or a page
+    /// can say "only the Microsoft Store can install it" without asking again.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, InstallBlockedException?> _outcomes = new(StringComparer.OrdinalIgnoreCase);
+
     public InstallManager(StoreService store, IPlatform platform, Downloader downloader, LibraryStore library, Func<AppSettings> settings, AppPaths paths, Action<Action> post)
     {
         _store = store;
@@ -115,6 +122,60 @@ public sealed partial class InstallManager
             await changed.WaitAsync(ct).ConfigureAwait(false);
         }
         if (waiting) Set(job, j => j.WaitingForUnmetered = false);
+    }
+
+    // ---- No internet ----
+
+    /// <summary>Whether the PC is online: the downloader's, so both agree.</summary>
+    public InternetState Internet => _downloader.Internet;
+
+    /// <summary>How long a job waiting for the internet waits before trying anyway (Windows can be wrong about it).</summary>
+    internal TimeSpan InternetRecheck { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// A step failed for want of a connection while Windows says there's no
+    /// internet (or it has only just come back): wait, don't fail.
+    /// </summary>
+    private bool WaitsForInternet(Exception ex, CancellationToken ct) =>
+        !ct.IsCancellationRequested && Internet.OfflineWithin(JustBack) && IsNetworkFailure(ex);
+
+    /// <summary>How soon after the internet comes back a failure to connect is still put down to it.</summary>
+    private static readonly TimeSpan JustBack = TimeSpan.FromSeconds(30);
+
+    /// <summary>No connection could be made, or it dropped or timed out (not a server saying no, nor a full disk).</summary>
+    internal static bool IsNetworkFailure(Exception ex) => ex switch
+    {
+        HttpRequestException h => h.StatusCode is null,
+        StoreServiceException { StatusCode: null, InnerException: { } inner } => IsNetworkCause(inner),
+        DownloadFailedException { InnerException: { } inner } => IsNetworkCause(inner),
+        // A time-out inside the HTTP stack (the user cancelling is handled before this is asked).
+        OperationCanceledException => true,
+        _ => false,
+    };
+
+    private static bool IsNetworkCause(Exception ex) => ex switch
+    {
+        Fe3CallException f => f.Problem is Fe3Problem.Unreachable or Fe3Problem.TimedOut,
+        HttpRequestException h => h.StatusCode is null,
+        IOException io => io.HResult is not (unchecked((int)0x80070070) or unchecked((int)0x80070027)),
+        OperationCanceledException => true,
+        _ => false,
+    };
+
+    /// <summary>Shows the job waiting for the internet until it's back (or a while has passed), then lets it try again.</summary>
+    private async Task WaitForInternetAsync(InstallJob job, Exception ex, CancellationToken ct)
+    {
+        Log.Info($"{job.Title}: no internet ({ex.Message}); carrying on when it's back.");
+        Set(job, j =>
+        {
+            j.WaitingForInternet = true;
+            j.State = JobState.Queued;
+            j.BytesPerSecond = 0;
+            j.TimeLeft = null;
+            j.StatusText = ProgressText.Waiting(offline: true, j.Received, j.Total);
+        });
+        await Internet.WaitAsync(InternetRecheck, ct).ConfigureAwait(false);
+        Set(job, j => j.WaitingForInternet = false);
     }
 
     /// <summary>Install plans found ahead of time (see <see cref="Prefetch"/>).</summary>
@@ -299,6 +360,7 @@ public sealed partial class InstallManager
         job.PauseRequested = false;
         job.PausedByQuit = false;
         job.WaitingForUnmetered = false;
+        job.WaitingForInternet = false;
         job.Error = null;
         job.Fixes = null;
         job.FinishesOnClose = false;
@@ -361,6 +423,33 @@ public sealed partial class InstallManager
         }
     }
 
+    /// <summary>
+    /// What the last search for <paramref name="productId"/>'s files found this
+    /// session: false when none has finished; else true, with why it couldn't
+    /// be installed (null when the files were found). Never starts a search.
+    /// </summary>
+    public bool TryGetPlanOutcome(string productId, out InstallBlockedException? blocked) =>
+        _outcomes.TryGetValue(productId, out blocked);
+
+    /// <summary>
+    /// Waits for the search found ahead of time (see <see cref="Prefetch"/>) to
+    /// finish, like <see cref="PlannedVersionAsync"/>; afterwards
+    /// <see cref="TryGetPlanOutcome"/> has its result. Returns at once when no
+    /// search is on its way.
+    /// </summary>
+    public async Task WhenPlanSettledAsync(string productId, CancellationToken ct = default)
+    {
+        if (Plans.WhenFound(PlanKey(productId, _settings())) is not { } found) return;
+        try
+        {
+            await found.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Called off or blocked: the outcome (if any) is already noted.
+        }
+    }
+
     private string PlanKey(string productId, AppSettings settings) =>
         ResolvedPlanCache.Key(productId, _store.Market, _platform.SystemArchitecture, settings.PreferUserScope);
 
@@ -369,7 +458,17 @@ public sealed partial class InstallManager
         await _resolveSlots.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
+            InstallSource source;
+            try
+            {
+                source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
+                _outcomes[productId] = null;
+            }
+            catch (InstallBlockedException ex)
+            {
+                _outcomes[productId] = ex;
+                throw;
+            }
             if (source is MsixSource msix)
             {
                 // The download servers are known now: connect to them, and read the
@@ -793,51 +892,62 @@ public sealed partial class InstallManager
             var redownloaded = false;
             while (true)
             {
-                // On a metered connection nothing is fetched until it's allowed.
-                await WaitForUnmeteredAsync(job, ct).ConfigureAwait(false);
-                // Found before taking a download slot, so the next download is ready the moment one frees up.
-                var planned = await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false);
-                var source = planned.Source;
-                if (job.Kind == JobKind.Update && source is MsixSource offered && NewestAlreadyInstalled(job, offered) is { } current)
-                {
-                    Set(job, j =>
-                    {
-                        j.Version = current;
-                        j.WasUpToDate = true;
-                    });
-                    Finish(job, JobState.Completed, "Already up to date");
-                    return;
-                }
-                if (!_downloadSlots.TryTake())
-                {
-                    Set(job, j =>
-                    {
-                        j.State = JobState.Queued;
-                        j.StatusText = ProgressText.WaitingForDownloads;
-                    });
-                    await _downloadSlots.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
-                }
+                InstallSource source;
                 try
                 {
-                    var folder = job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
-                        ? target
-                        : Path.Combine(_paths.DownloadsFor(settings), Safe(job.ProductId!));
+                    // On a metered connection nothing is fetched until it's allowed.
+                    await WaitForUnmeteredAsync(job, ct).ConfigureAwait(false);
+                    // Found before taking a download slot, so the next download is ready the moment one frees up.
+                    var planned = await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false);
+                    source = planned.Source;
+                    if (job.Kind == JobKind.Update && source is MsixSource offered && NewestAlreadyInstalled(job, offered) is { } current)
+                    {
+                        Set(job, j =>
+                        {
+                            j.Version = current;
+                            j.WasUpToDate = true;
+                        });
+                        Finish(job, JobState.Completed, "Already up to date");
+                        return;
+                    }
+                    if (!_downloadSlots.TryTake())
+                    {
+                        Set(job, j =>
+                        {
+                            j.State = JobState.Queued;
+                            j.StatusText = ProgressText.WaitingForDownloads;
+                        });
+                        await _downloadSlots.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+                    }
                     try
                     {
-                        files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        var folder = job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
+                            ? target
+                            : Path.Combine(_paths.DownloadsFor(settings), Safe(job.ProductId!));
+                        try
+                        {
+                            files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (planned.FromEarlier && !ct.IsCancellationRequested && IsStalePlan(ex) && !WaitsForInternet(ex, ct))
+                        {
+                            // Found a while ago and no longer good: find it again, once. Bytes of files that didn't change are kept.
+                            Log.Warn($"{job.Title}: the plan found earlier stopped working ({ex.Message}); finding the files again");
+                            ForgetPlan(job, settings);
+                            source = (await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false)).Source;
+                            files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        }
                     }
-                    catch (Exception ex) when (planned.FromEarlier && !ct.IsCancellationRequested && IsStalePlan(ex))
+                    finally
                     {
-                        // Found a while ago and no longer good: find it again, once. Bytes of files that didn't change are kept.
-                        Log.Warn($"{job.Title}: the plan found earlier stopped working ({ex.Message}); finding the files again");
-                        ForgetPlan(job, settings);
-                        source = (await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false)).Source;
-                        files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        _downloadSlots.Release();
                     }
                 }
-                finally
+                catch (Exception ex) when (WaitsForInternet(ex, ct))
                 {
-                    _downloadSlots.Release();
+                    // Started offline, or the internet went while finding the files: start again
+                    // once it's back. The plan and the bytes downloaded so far are kept.
+                    await WaitForInternetAsync(job, ex, ct).ConfigureAwait(false);
+                    continue;
                 }
                 source = await WithCatalogAsync(source, ct).ConfigureAwait(false);
                 job.Source = source;
@@ -1071,6 +1181,7 @@ public sealed partial class InstallManager
         var received = requests.Select(Downloader.ReceivedSoFar).ToArray();
         var totals = requests.Select(r => r.ExpectedSize ?? 0).ToArray();
         var waiting = new bool[requests.Count];
+        var offline = new bool[requests.Count];
         var lastPost = 0L;
         var clock = Stopwatch.StartNew();
         var estimator = new TransferEstimator();
@@ -1080,8 +1191,9 @@ public sealed partial class InstallManager
         {
             received[index] = p.Received;
             totals[index] = Math.Max(totals[index], p.Total);
-            var changedWaiting = waiting[index] != p.WaitingForNetwork;
+            var changedWaiting = waiting[index] != p.WaitingForNetwork || offline[index] != p.Offline;
             waiting[index] = p.WaitingForNetwork;
+            offline[index] = p.Offline;
             long got = received.Sum(), total = totals.Sum();
             if (got > startedWith && Interlocked.Exchange(ref firstBytes, 1) == 0)
                 Log.Info($"{job.Title}: first bytes {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalMilliseconds:0} ms after the click");
@@ -1097,6 +1209,7 @@ public sealed partial class InstallManager
                 lastPost = now;
             }
             var stalled = p.BytesPerSecond <= 0 && waiting.Any(w => w);
+            var noInternet = stalled && offline.Any(o => o);
             Set(job, j =>
             {
                 j.Received = got;
@@ -1105,9 +1218,8 @@ public sealed partial class InstallManager
                 j.TimeLeft = stalled ? null : left;
                 j.ProgressKnown = total > 0;
                 j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
-                j.StatusText = stalled
-                    ? (got > 0 && total > 0 ? $"Waiting for the network… {PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} downloaded so far" : "Waiting for the network…")
-                    : ProgressText.Downloading(got, total, speed, left);
+                j.WaitingForInternet = noInternet;
+                j.StatusText = stalled ? ProgressText.Waiting(noInternet, got, total) : ProgressText.Downloading(got, total, speed, left);
             });
         }
 
@@ -1152,6 +1264,7 @@ public sealed partial class InstallManager
         Set(job, j =>
         {
             j.State = JobState.Verifying;
+            j.WaitingForInternet = false;
             j.Progress = 1;
             j.BytesPerSecond = 0;
             j.TimeLeft = null;
@@ -1256,7 +1369,7 @@ public sealed partial class InstallManager
                 var options = new PackageInstallOptions
                 {
                     AllUsers = settings.InstallForAllUsers,
-                    ForceAppShutdown = ShouldForceShutdown(job),
+                    ForceAppShutdown = ShouldForceShutdown(job) && !job.Request.KeepAppsOpen,
                     FinishesOnClose = () => job.FinishesOnClose = true,
                 };
                 var family = msix.Product.PackageFamilyName;
@@ -1405,6 +1518,7 @@ public sealed partial class InstallManager
             // page sorted) when the state changes, and must have the final word.
             job.StatusText = text;
             job.WaitingForUnmetered = false;
+            job.WaitingForInternet = false;
             job.FinishedAt = DateTime.Now;
             job.State = state;
             job.BytesPerSecond = 0;

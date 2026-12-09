@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using DanStore.Core.Downloads;
+using DanStore.Core.Platform;
 
 namespace DanStore.Tests;
 
@@ -115,6 +116,108 @@ public sealed class DownloaderTests : IDisposable
         var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
             downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/n"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None));
         Assert.Contains("Couldn't reach", ex.Message);
+    }
+
+    [Fact]
+    public async Task With_no_internet_a_download_waits_past_its_patience_until_it_is_back()
+    {
+        var data = Payload(100_000);
+        var internet = new InternetState { IsOnline = false };
+        var server = new FakeServer(data) { Offline = () => !internet.IsOnline };
+        using var downloader = new Downloader(server) { Internet = internet, Patience = TimeSpan.FromMilliseconds(200), MaxRetryDelay = TimeSpan.FromMilliseconds(50) };
+        var path = Path.Combine(_dir, "later.msix");
+        var sawOffline = false;
+        var download = downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/l"), path) { Sha256 = Sha256(data) },
+            new Progress(p => sawOffline |= p.Offline && p.WaitingForNetwork), CancellationToken.None);
+
+        // Well past its patience, it's still waiting rather than failed.
+        await Task.Delay(800);
+        Assert.False(download.IsCompleted, download.Exception?.Message);
+        Assert.True(sawOffline, "never said it was waiting for the internet");
+
+        internet.IsOnline = true;
+        await download.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task Losing_the_internet_mid_download_resumes_where_it_stopped_once_it_is_back()
+    {
+        var data = Payload(2 * 1024 * 1024);
+        var internet = new InternetState();
+        var cutOnce = 0;
+        FakeServer? server = null;
+        server = new FakeServer(data)
+        {
+            DropAfterBytes = 512 * 1024,
+            DropsLeft = 1,
+            Offline = () => !internet.IsOnline,
+            // When the dropped download asks to carry on, the internet is gone (for a second).
+            BeforeRangeReply = (from, to) =>
+            {
+                if (from > 0 && Interlocked.Exchange(ref cutOnce, 1) == 0)
+                {
+                    internet.IsOnline = false;
+                    Task.Delay(1000).ContinueWith(t => internet.IsOnline = true, TaskScheduler.Default);
+                }
+                return Task.CompletedTask;
+            },
+        };
+        using var downloader = new Downloader(server) { Internet = internet, Connections = 1, Patience = TimeSpan.FromMilliseconds(200), MaxRetryDelay = TimeSpan.FromMilliseconds(50) };
+        var path = Path.Combine(_dir, "resumed.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/r"), path) { Sha256 = Sha256(data), ExpectedSize = data.Length }, null, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(data, await File.ReadAllBytesAsync(path));
+        Assert.Equal(1, cutOnce);
+        // Carried on from where it stopped: nothing (much) downloaded twice.
+        Assert.True(server.BytesServed < data.Length + 256 * 1024, $"served {server.BytesServed} for {data.Length}");
+    }
+
+    [Fact]
+    public async Task A_stall_while_online_still_fails_with_a_clear_message()
+    {
+        var data = Payload(100_000);
+        // Windows says it's online, yet nothing gets through: that's a real failure.
+        var server = new FakeServer(data) { FailCount = int.MaxValue };
+        using var downloader = new Downloader(server) { Internet = new InternetState { IsOnline = true }, Patience = TimeSpan.FromMilliseconds(300), MaxRetryDelay = TimeSpan.FromMilliseconds(50) };
+        var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
+            downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/s"), Path.Combine(_dir, "stall.msix")) { Sha256 = Sha256(data) }, null, CancellationToken.None));
+        Assert.Contains("Couldn't reach", ex.Message);
+    }
+
+    [Fact]
+    public async Task Waiting_for_the_internet_ends_when_it_is_back_or_after_the_recheck()
+    {
+        var internet = new InternetState();
+        await internet.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+
+        internet.IsOnline = false;
+        var watch = Stopwatch.StartNew();
+        await internet.WaitAsync(TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(80), $"took {watch.Elapsed}");
+
+        var back = internet.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        Assert.False(back.IsCompleted);
+        internet.IsOnline = true;
+        await back.WaitAsync(TimeSpan.FromSeconds(1));
+
+        internet.IsOnline = false;
+        using var cancel = new CancellationTokenSource(50);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => internet.WaitAsync(TimeSpan.FromSeconds(30), cancel.Token));
+    }
+
+    [Fact]
+    public async Task A_failure_just_as_the_internet_comes_back_still_counts_as_no_internet()
+    {
+        var internet = new InternetState();
+        // Never offline: a failure is a failure.
+        Assert.False(internet.OfflineWithin(TimeSpan.FromSeconds(30)));
+        internet.IsOnline = false;
+        Assert.True(internet.OfflineWithin(TimeSpan.Zero));
+        internet.IsOnline = true;
+        Assert.True(internet.OfflineWithin(TimeSpan.FromSeconds(30)));
+        await Task.Delay(150);
+        Assert.False(internet.OfflineWithin(TimeSpan.FromMilliseconds(100)));
     }
 
     [Fact]
@@ -415,6 +518,8 @@ public sealed class DownloaderTests : IDisposable
         public System.Collections.Concurrent.ConcurrentQueue<(long From, long To)> RangesAsked { get; } = new();
         /// <summary>Awaited, with the range asked for, before a range request is answered.</summary>
         public Func<long, long, Task>? BeforeRangeReply { get; init; }
+        /// <summary>While true, every request finds no network.</summary>
+        public Func<bool>? Offline { get; init; }
         public int Requests => _requests;
         public int RangeRequests => _rangeRequests;
         public long BytesServed => Interlocked.Read(ref _served);
@@ -429,6 +534,7 @@ public sealed class DownloaderTests : IDisposable
         private HttpResponseMessage Answer(HttpRequestMessage request)
         {
             var n = Interlocked.Increment(ref _requests);
+            if (Offline?.Invoke() == true) throw new HttpRequestException("No such host is known. (cdn.test:443)");
             if (n >= FailFrom && n < FailFrom + (long)FailCount) throw new HttpRequestException("No such host is known. (cdn.test:443)");
             if (n <= TimeoutRequests) throw new TaskCanceledException("The request was canceled due to the configured timeout.");
             if (n <= BusyRequests) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);

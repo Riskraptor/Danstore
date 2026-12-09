@@ -15,9 +15,11 @@ public sealed class AppUpdater(AppServices services)
 
     /// <summary>
     /// Downloads and verifies the new setup, then runs it quietly; it closes
-    /// DanStore, replaces it, and starts the new version.
+    /// DanStore, replaces it, and starts the new version. With
+    /// <paramref name="background"/> (nobody at the window: the update
+    /// schedule's run) nothing shows at all and DanStore isn't started again.
     /// </summary>
-    public async Task<bool> InstallAsync(AvailableRelease release, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    public async Task<bool> InstallAsync(AvailableRelease release, IProgress<DownloadProgress>? progress, CancellationToken ct, bool background = false)
     {
         if (!IsInstalledCopy)
         {
@@ -32,8 +34,21 @@ public sealed class AppUpdater(AppServices services)
             ExpectedSize = release.File.Size > 0 ? release.File.Size : null,
             Sha256 = release.File.Sha256,
         }, progress, ct);
+#if WINDOWS
+        // Once DanStore is code-signed, it only runs a setup signed by the same
+        // publisher: a check on top of the release key and SHA-256 above.
+        var publisher = Platform.Authenticode.SignerOf(Environment.ProcessPath);
+        if (!SelfUpdate.AcceptsPublisher(publisher, Platform.Authenticode.SignerOf(path)))
+        {
+            File.Delete(path);
+            throw new DanStore.Core.Store.StoreServiceException($"The new version isn't signed by {publisher}, who signed this copy of DanStore, so DanStore won't install it.");
+        }
+#endif
         Log.Info($"Starting DanStore {release.Version} setup");
-        Process.Start(new ProcessStartInfo(path, "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1")
+        var arguments = background
+            ? "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1 /BACKGROUND=1"
+            : "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1";
+        Process.Start(new ProcessStartInfo(path, arguments)
         {
             UseShellExecute = true,
         });

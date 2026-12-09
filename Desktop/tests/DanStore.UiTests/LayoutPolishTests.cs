@@ -268,7 +268,7 @@ public sealed partial class LayoutPolishTests
             Assert.True(box.Right <= title.Bounds.Width + 0.5, $"{part.Name} runs to {box.Right:0}, past the title's edge at {title.Bounds.Width:0}");
         }
         // The category chips go on to another line.
-        var chips = view.FindControl<ItemsControl>("CategoryChips")!.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("chip")).ToList();
+        var chips = view.FindControl<ItemsControl>("CategoryChips")!.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("chip")).ToList();
         Assert.Equal(6, chips.Count);
         Assert.True(chips.Max(c => BoundsIn(c, title).Top) > chips.Min(c => BoundsIn(c, title).Top), "the chips should wrap");
 
@@ -390,11 +390,14 @@ public sealed partial class LayoutPolishTests
         Assert.False(empty.IsVisible);
     }
 
-    [AvaloniaFact]
-    public async Task A_search_that_failed_can_be_tried_again_and_one_result_is_one_result()
+    [AvaloniaTheory]
+    [InlineData(ResultsLayout.Tiles)]
+    [InlineData(ResultsLayout.List)]
+    public async Task A_search_that_failed_can_be_tried_again_and_one_result_is_one_result(ResultsLayout layout)
     {
         var store = new BrowsingUiTests.FakeStore { Online = false, Routes = { ["/search?"] = _ => Task.FromResult(OneResult()) } };
         using var s = OpenWith(store);
+        s.Services.Settings.SearchLayout = layout;
         s.Vm.SearchText = "whatsapp";
         s.Vm.SearchCommand.Execute(null);
         var search = Assert.IsType<SearchViewModel>(s.Vm.CurrentPage);
@@ -410,16 +413,27 @@ public sealed partial class LayoutPolishTests
         Assert.Equal("1 result", search.CountText);
         await Settle(100);
         Assert.False(again.IsEffectivelyVisible);
+        // Shown in the chosen view, and only there.
+        var shown = ViewOf(s).FindControl<ItemsControl>(layout == ResultsLayout.Tiles ? "ResultTiles" : "ResultList")!;
+        var hidden = ViewOf(s).FindControl<ItemsControl>(layout == ResultsLayout.Tiles ? "ResultList" : "ResultTiles")!;
+        Assert.True(shown.IsEffectivelyVisible);
+        Assert.Equal(1, shown.ItemCount);
+        Assert.False(hidden.IsVisible);
+        Assert.Equal(0, hidden.ItemCount);
 
         // Results the filters hide all of: the same kind of note, with the way back.
         search.Filter = SearchFilter.Games;
         Assert.True(search.IsEmpty);
         Assert.Equal("No games matched", search.EmptyTitle);
         Assert.Equal("Show all results", search.EmptyActionText);
+        await Settle(100);
+        Assert.True(ViewOf(s).GetVisualDescendants().OfType<EmptyState>().Single().IsEffectivelyVisible);
+        Assert.Equal(0, shown.ItemCount);
         search.EmptyActionCommand.Execute(null);
         Assert.Equal(SearchFilter.All, search.Filter);
         Assert.Single(search.Results);
         Assert.False(search.IsEmpty);
+        Assert.Equal(1, shown.ItemCount);
     }
 
     // ── 7. Rows that aren't clickable don't light up ───────────────────

@@ -263,34 +263,38 @@ public sealed class BrowsingUiTests
         }
     }
 
-    [Fact]
-    public void The_first_results_icons_are_fetched_ahead_at_the_size_the_list_shows()
+    [Theory]
+    [InlineData(ResultsLayout.Tiles)]
+    [InlineData(ResultsLayout.List)]
+    public void The_first_results_icons_are_fetched_ahead_for_the_view_they_will_show_in(ResultsLayout layout)
     {
         AppCard Card(int i, string? icon) => new($"9N{i:D10}", $"App {i}", null, icon, null, null, "Free", 0, ProductKind.App, null, null, false);
         var page = new SearchPage(
             [Card(0, "https://x/0.png"), Card(1, null), Card(2, ""), .. Enumerable.Range(3, 20).Select(i => Card(i, $"https://x/{i}.png"))],
             null);
 
-        var icons = SearchViewModel.IconsToFetchAhead(page).ToList();
+        var icons = SearchViewModel.IconsToFetchAhead(page, layout).ToList();
 
-        Assert.Equal(SearchViewModel.IconsAhead, icons.Count);
+        Assert.Equal(SearchViewModel.IconsAhead(layout), icons.Count);
         Assert.Equal("https://x/0.png", icons[0]);
         Assert.Equal("https://x/3.png", icons[1]);
     }
 
-    [AvaloniaFact]
-    public void Result_rows_ask_for_icons_at_the_size_fetched_ahead()
+    [AvaloniaTheory]
+    [InlineData("AppTile", ResultsLayout.Tiles)]
+    [InlineData("AppListItem", ResultsLayout.List)]
+    public void Result_tiles_and_rows_ask_for_icons_at_the_size_fetched_ahead(string template, ResultsLayout layout)
     {
         var card = new AppCardViewModel(new AppCard("9NBLGGH5L9XT", "Instagram", null, "https://x/i.png", null, null, "Free", 0, ProductKind.App, null, null, false));
-        Assert.True(Avalonia.Application.Current!.TryFindResource("AppListItem", out var found));
+        Assert.True(Avalonia.Application.Current!.TryFindResource(template, out var found));
         var row = ((Avalonia.Controls.Templates.IDataTemplate)found!).Build(card)!;
         row.DataContext = card;
-        var window = new Window { Content = row, Width = 800, Height = 200 };
+        var window = new Window { Content = row, Width = 800, Height = 300 };
         window.Show();
         try
         {
             var icon = row.GetVisualDescendants().OfType<AppIcon>().Single();
-            Assert.Equal(SearchViewModel.IconWidth, icon.DecodeWidth);
+            Assert.Equal(SearchViewModel.IconWidth(layout), icon.DecodeWidth);
         }
         finally
         {

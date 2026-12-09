@@ -1,4 +1,5 @@
 #if WINDOWS
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
@@ -35,13 +36,36 @@ public sealed partial class WindowsDesktop : IDesktop
     private ITaskbarList3? _taskbar;
     private bool _taskbarFailed;
     private bool _metered;
+    private bool _online = true;
     private bool _started;
 
     public IStartAtSignIn SignIn { get; } = new RunKeyEntry();
 
+    public IUpdateSchedule Schedule { get; } = new WindowsUpdateTask();
+
     public bool IsMetered
     {
         get { lock (_gate) return _metered; }
+    }
+
+    public bool IsOnline
+    {
+        get { lock (_gate) return _online; }
+    }
+
+    public bool BatterySaverOn
+    {
+        get
+        {
+            try
+            {
+                return Windows.System.Power.PowerManager.EnergySaverStatus == Windows.System.Power.EnergySaverStatus.On;
+            }
+            catch (Exception ex) when (Recoverable(ex))
+            {
+                return false;
+            }
+        }
     }
 
     public event Action? NetworkChanged;
@@ -73,6 +97,7 @@ public sealed partial class WindowsDesktop : IDesktop
             if (_started) return;
             _started = true;
             _metered = ReadMetered();
+            _online = ReadOnline();
         }
         try
         {
@@ -97,20 +122,42 @@ public sealed partial class WindowsDesktop : IDesktop
             Log.Warn($"Couldn't follow app installs and removals: {ex.Message}");
             _catalog = null;
         }
-        Log.Info($"Connection: {(_metered ? "metered" : "not metered")}.");
+        Log.Info($"Connection: {(_online ? "online" : "no internet")}, {(_metered ? "metered" : "not metered")}.");
     }
 
     private void OnNetworkStatusChanged(object? sender)
     {
         var metered = ReadMetered();
-        bool changed;
+        var online = ReadOnline();
+        bool changed, onlineChanged;
         lock (_gate)
         {
             changed = metered != _metered;
+            onlineChanged = online != _online;
             _metered = metered;
+            _online = online;
         }
         if (changed) Log.Info($"Connection is now {(metered ? "metered" : "not metered")}.");
+        if (onlineChanged) Log.Info(online ? "The internet is back." : "No internet: downloads wait for it.");
         NetworkChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Whether Windows' own check reaches the internet. A captive portal
+    /// (a hotel's sign-in page) counts as offline: nothing downloads until
+    /// it's passed. When Windows can't say, the PC counts as online.
+    /// </summary>
+    private static bool ReadOnline()
+    {
+        try
+        {
+            return NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
+        }
+        catch (Exception ex) when (Recoverable(ex))
+        {
+            Log.Warn($"Couldn't tell whether the PC is online: {ex.Message}");
+            return true;
+        }
     }
 
     /// <summary>Fixed and variable data plans, roaming and an exceeded data limit all count as metered.</summary>
@@ -190,6 +237,50 @@ public sealed partial class WindowsDesktop : IDesktop
     /// <summary>A notification that opens a danstore:// link when clicked, whether or not DanStore is still running.</summary>
     internal static string ToastXml(string title, string? message, string link) =>
         $"""<toast activationType="protocol" launch="{SecurityElement.Escape(link)}"><visual><binding template="ToastGeneric"><text>{SecurityElement.Escape(title)}</text>{(string.IsNullOrWhiteSpace(message) ? "" : $"<text>{SecurityElement.Escape(message)}</text>")}</binding></visual></toast>""";
+
+    // ---- Microsoft Store links ----
+
+    /// <summary>The installer's handler for ms-windows-store: links. Must match DanStore.iss.</summary>
+    public const string StoreLinkProgId = "DanStore.StoreLink";
+
+    /// <summary>The name the installer registers DanStore under for Default apps. Must match DanStore.iss.</summary>
+    private const string RegisteredName = "DanStore";
+
+    public bool OpensStoreLinks
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ms-windows-store\UserChoice");
+                return string.Equals(key?.GetValue("ProgId") as string, StoreLinkProgId, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is SecurityException or IOException or UnauthorizedAccessException)
+            {
+                Log.Warn($"Couldn't read which app opens Microsoft Store links: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    public bool ChooseStoreLinkApp()
+    {
+        // DanStore's own page of defaults where Windows has one (Windows 11),
+        // else the list of default apps.
+        foreach (var page in new[] { $"ms-settings:defaultapps?registeredAppUser={RegisteredName}", "ms-settings:defaultapps" })
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+                return true;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Log.Warn($"Couldn't open {page}: {ex.Message}");
+            }
+        }
+        return false;
+    }
 
     // ---- Taskbar progress ----
 

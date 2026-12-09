@@ -237,10 +237,10 @@
         <Grid ColumnDefinitions="Auto,*,Auto">
           <PathIcon Data="{StaticResource Icon.Sparkle}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
-            <TextBlock Text="Install updates automatically" />
-            <TextBlock Text="Updates start on their own; skipped versions are left alone" Classes="caption" />
+            <TextBlock Text="Keep apps up to date, even when DanStore is closed" TextWrapping="Wrap" />
+            <TextBlock Text="Updates download and install by themselves, about once a day. Apps you have open are updated another time, and versions you skipped are left alone." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallUpdatesAutomatically}" AutomationProperties.Name="Install updates automatically" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallUpdatesAutomatically}" IsEnabled="{Binding CheckUpdatesAutomatically}" AutomationProperties.Name="Keep apps up to date, even when DanStore is closed" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -274,6 +274,17 @@
             <TextBlock Text="Which country's Store catalogue, charts and prices to show" Classes="caption" />
           </StackPanel>
           <ComboBox Grid.Column="2" ItemsSource="{Binding Markets}" SelectedItem="{Binding Market}" MinWidth="220" AutomationProperties.Name="Region" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Link}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock Text="Microsoft Store links" />
+            <TextBlock Text="{Binding StoreLinksText}" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="2" Content="Choose in Windows Settings" Command="{Binding ChooseStoreLinkAppCommand}" IsVisible="{Binding !OpensStoreLinks}"
+                  AutomationProperties.Name="Choose DanStore for Microsoft Store links in Windows Settings" />
         </Grid>
       </Border>
       <Border Classes="setting">

@@ -199,6 +199,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
+    /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
+    public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
+
+    /// <summary>A category's charts from its name on an app's page, which the page looks up in the Store's list.</summary>
+    public void OpenCategory(ProductKind kind, string name) =>
+        NavigateTo(new BrowseViewModel(this, kind, new StoreCategory(name.Trim(), name.Trim()), found: false));
+
     public void ShowScreenshots(IReadOnlyList<string> images, int index)
     {
         Lightbox = new LightboxViewModel(this, images, index);
@@ -227,7 +234,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             return; // The search itself asks again.
         }
-        foreach (var icon in SearchViewModel.IconsToFetchAhead(page)) _ = Services.Images.LoadAsync(icon, SearchViewModel.IconWidth);
+        // At the size of the view the results will show in, so each icon is fetched once.
+        var layout = Services.Settings.SearchLayout;
+        foreach (var icon in SearchViewModel.IconsToFetchAhead(page, layout)) _ = Services.Images.LoadAsync(icon, SearchViewModel.IconWidth(layout));
     }
 
     [RelayCommand]
@@ -265,7 +274,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (card.IsBusy) return;
         if (card.HasUpdate) card.Job = Install(card.Card, JobKind.Update);
         else if (card.IsInstalled) await LaunchProductAsync(card.ProductId, card.Title);
-        else if (!card.Card.IsFree) OpenApp(card.ProductId, card.Card);
+        // Paid, or only the Microsoft Store can install it: the app's page says so and hands over.
+        else if (!card.Card.IsFree || card.IsStoreOnly) OpenApp(card.ProductId, card.Card);
         else card.Job = Install(card.Card);
     }
 
@@ -432,6 +442,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (_windowAway == away) return;
         _windowAway = away;
         foreach (var toast in Toasts) toast.SetAway(away);
+        // Back from Windows Settings, where the choice of app for Store links is made.
+        if (!away && ReferenceEquals(CurrentPage, Settings)) Settings.ReadStoreLinkChoice();
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, string primary, string? secondary = "Cancel", bool danger = false)
@@ -459,19 +471,23 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── Links and files from outside ────────────────────────────────────
 
+    private static bool IsBackgroundArgument(string arg) =>
+        arg.Trim().Trim('"') is var a
+        && (a.Equals(SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase) || a.Equals(UpdateSchedule.Argument, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// Handles what Windows passes in: package files ("Open with DanStore"),
-    /// danstore:// links, Store links and product IDs.
+    /// danstore:// links, Microsoft Store links and product IDs.
     /// </summary>
     public void HandleActivation(IReadOnlyList<string> args)
     {
-        // The sign-in start runs hidden; it brings nothing to the front.
-        if (args.Count > 0 && args.All(a => a.Trim().Trim('"').Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase))) return;
+        // The sign-in start and the update schedule run hidden; they bring nothing to the front.
+        if (args.Count > 0 && args.All(IsBackgroundArgument)) return;
         ActivateRequested?.Invoke();
         foreach (var raw in args)
         {
             var arg = raw.Trim().Trim('"');
-            if (arg.Length == 0 || arg == "--show" || arg.Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase)) continue;
+            if (arg.Length == 0 || arg == "--show" || IsBackgroundArgument(arg)) continue;
             if (IsPackageFile(arg) && File.Exists(arg))
             {
                 InstallPackageFile(arg);
@@ -482,8 +498,71 @@ public sealed partial class MainViewModel : ObservableObject
                 HandleLink(uri);
                 continue;
             }
+            if (StoreLinks.Parse(arg) is { } link)
+            {
+                OpenStoreLink(link);
+                continue;
+            }
             if (StoreIds.FindProductId(arg) is { } id) OpenApp(id);
         }
+    }
+
+    /// <summary>
+    /// A Microsoft Store link (DanStore can be the app Windows opens them
+    /// with) goes where the Store would have gone.
+    /// </summary>
+    private void OpenStoreLink(StoreLink link)
+    {
+        switch (link.Target)
+        {
+            case StoreLinkTarget.App:
+                OpenApp(link.Value!);
+                break;
+            case StoreLinkTarget.Family:
+                _ = OpenFamilyAsync(link.Value!);
+                break;
+            case StoreLinkTarget.Search:
+                SearchText = link.Value!;
+                Search();
+                break;
+            case StoreLinkTarget.Updates:
+                Navigate(NavItem.Updates);
+                break;
+            case StoreLinkTarget.Library:
+                Navigate(NavItem.Library);
+                break;
+            default:
+                Navigate(NavItem.Home);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A link that names an app by its package family: its listing is found
+    /// the way the update check finds one (the saved answer, else the
+    /// catalog). Without one, DanStore searches for the app's name.
+    /// </summary>
+    private async Task OpenFamilyAsync(string family)
+    {
+        var id = Services.Library.TryGetProductForFamily(family, out var known) && known.Length > 0 ? known : null;
+        if (id is null)
+        {
+            try
+            {
+                id = (await Services.Store.Catalog.LookupByFamilyNameAsync(family, Services.Store.Market, CancellationToken.None))?.ProductId;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or StoreServiceException or TaskCanceledException)
+            {
+                Log.Warn($"Lookup of {family} failed: {ex.Message}");
+            }
+        }
+        if (id is not null)
+        {
+            OpenApp(id);
+            return;
+        }
+        SearchText = StoreLinks.FamilySearchWords(family);
+        Search();
     }
 
     private void HandleLink(Uri uri)

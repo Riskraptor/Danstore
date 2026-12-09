@@ -5,6 +5,9 @@ namespace DanStore.Core.Settings;
 
 public enum ThemeChoice { System, Light, Dark }
 
+/// <summary>How search results are laid out: tiles like the Apps page, or one app per line.</summary>
+public enum ResultsLayout { Tiles, List }
+
 public sealed class AppSettings
 {
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
@@ -17,7 +20,14 @@ public sealed class AppSettings
     /// <summary>Total download speed limit in KB/s; 0 for none.</summary>
     public int SpeedLimitKBps { get; set; }
     public bool CheckUpdatesAutomatically { get; set; } = true;
-    public bool InstallUpdatesAutomatically { get; set; }
+    /// <summary>
+    /// Updates install by themselves, also while DanStore is closed. On for
+    /// new installs. Older versions of DanStore always wrote this down, off
+    /// unless turned on, so a saved "off" can't be told apart from a choice:
+    /// whatever the file says is kept, and only a file without it (none at
+    /// all, for a new install) gets the new default.
+    /// </summary>
+    public bool InstallUpdatesAutomatically { get; set; } = true;
     /// <summary>Prefer per-user installers for classic apps (no admin prompt).</summary>
     public bool PreferUserScope { get; set; } = true;
     /// <summary>Install Store apps for every account on this PC (asks for admin).</summary>
@@ -39,6 +49,8 @@ public sealed class AppSettings
     public string? Market { get; set; }
     public List<string> IgnoredUpdates { get; set; } = [];
     public List<string> RecentSearches { get; set; } = [];
+    /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
+    public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;
 }
 
 /// <summary>Where DanStore keeps its files: %LOCALAPPDATA%\DanStore on Windows.</summary>

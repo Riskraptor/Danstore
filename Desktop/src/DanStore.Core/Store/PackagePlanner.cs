@@ -19,6 +19,24 @@ public sealed class InstallBlockedException(string message) : Exception(message)
 {
     /// <summary>The driver, Windows version or device family this PC lacks, when that's the reason.</summary>
     public UnmetRequirement? Unmet { get; init; }
+
+    /// <summary>The kind of reason, so the app page can say it before Install is pressed (see <see cref="StoreOnly"/>).</summary>
+    public BlockedBecause Because { get; init; } = BlockedBecause.Other;
+}
+
+public enum BlockedBecause
+{
+    /// <summary>Not available here, or not for this PC: the Microsoft Store can't install it either.</summary>
+    Other,
+    /// <summary>Windows Update offers no files for it (games the Xbox app installs, mostly).</summary>
+    NoDownload,
+    /// <summary>Every package is encrypted for the Microsoft Store.</summary>
+    CopyProtected,
+    /// <summary>Nothing of its own to download: a bundle, an edition sold as a set, a membership or an add-on.</summary>
+    NotSoldAlone,
+    /// <summary>The publisher lets only the Microsoft Store run its installer.</summary>
+    PublisherOnly,
+    Paid,
 }
 
 /// <summary>
@@ -58,11 +76,11 @@ public static class PackagePlanner
             if (named.Count > 0) apps = named;
         }
         if (apps.Count == 0)
-            throw new InstallBlockedException("There's no download of this app for this PC right now.");
+            throw new InstallBlockedException("There's no download of this app for this PC right now.") { Because = BlockedBecause.NoDownload };
 
         var plain = apps.Where(f => !f.IsEncrypted).ToList();
         if (plain.Count == 0)
-            throw new InstallBlockedException("This app is DRM-protected; only the Microsoft Store can install it.");
+            throw new InstallBlockedException("This app is DRM-protected; only the Microsoft Store can install it.") { Because = BlockedBecause.CopyProtected };
 
         var compatible = plain.Where(f => RunsOn(f, runnable)).ToList();
         if (compatible.Count == 0)

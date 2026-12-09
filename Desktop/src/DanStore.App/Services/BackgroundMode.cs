@@ -96,15 +96,39 @@ public sealed class BackgroundMode : IDisposable
         Refresh();
     }
 
-    /// <summary>Started at sign-in to finish the queue: no window, just the tray, and close when done.</summary>
-    public void StartHidden()
+    /// <summary>Started at sign-in or by the update schedule: no window, just the tray, and close when done.</summary>
+    public void StartHidden(string why = "to finish unfinished downloads")
     {
         InTray = true;
         _main.SetWindowAway(true);
         ShowTray();
-        Log.Info("Started in the background to finish unfinished downloads.");
+        Log.Info($"Started in the background {why}.");
         Refresh();
     }
+
+    private int _holds;
+
+    /// <summary>Keeps a hidden DanStore open until <paramref name="work"/> is done, even with nothing in the queue (an update check).</summary>
+    public async Task HoldOpenWhile(Task work)
+    {
+        _holds++;
+        try
+        {
+            await work;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Background work failed", ex);
+        }
+        finally
+        {
+            _holds--;
+            Refresh();
+        }
+    }
+
+    /// <summary>Jobs whose own notification gives way to a summary (those of an update run); null for none.</summary>
+    public Func<InstallJob, bool>? Summarized { get; set; }
 
     /// <summary>Brings the window back (the tray's "Open DanStore", a link, a second launch).</summary>
     public void ShowWindow()
@@ -183,7 +207,7 @@ public sealed class BackgroundMode : IDisposable
 
     private void OnJobPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.WaitingForUnmetered)) Refresh();
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.WaitingForUnmetered) or nameof(InstallJob.WaitingForInternet)) Refresh();
     }
 
     /// <summary>Brings the tray, the taskbar and staying awake up to date with the queue.</summary>
@@ -192,7 +216,8 @@ public sealed class BackgroundMode : IDisposable
         if (_quitting) return;
         var work = BackgroundWork.Summarize(Services.Installs.Jobs);
 
-        var awake = work.Working > 0;
+        // Jobs waiting for the internet stay open for it, but don't keep the PC awake.
+        var awake = work.KeepingAwake > 0;
         if (awake != _awake)
         {
             _awake = awake;
@@ -216,14 +241,14 @@ public sealed class BackgroundMode : IDisposable
             _tray.ToolTipText = _finishingBeforeQuit && work.Installing > 0 ? "DanStore — finishing an install, then closing" : BackgroundWork.TrayText(work);
 
         // Hidden with nothing left to do: close, after a moment for the last notification.
-        if (InTray && work.Working == 0 && !_quitPending)
+        if (InTray && work.Working == 0 && _holds == 0 && !_quitPending)
         {
             _quitPending = true;
             DispatcherTimer.RunOnce(() =>
             {
                 if (!_quitPending) return;
                 _quitPending = false;
-                if (InTray && BackgroundWork.Summarize(Services.Installs.Jobs).Working == 0)
+                if (InTray && _holds == 0 && BackgroundWork.Summarize(Services.Installs.Jobs).Working == 0)
                 {
                     Log.Info("Nothing left to do in the background; closing.");
                     Quit();
@@ -242,7 +267,7 @@ public sealed class BackgroundMode : IDisposable
             _unseenError = true;
             Refresh();
         }
-        if (watching) return;
+        if (watching || Summarized?.Invoke(job) == true) return;
         // Nobody is looking at the window: say it in a Windows notification.
         if (Notification(job) is { } note && (note.IsError || Services.Settings.ShowNotifications))
             Services.Desktop.Notify(note.Title, note.Message, note.Link);
@@ -284,12 +309,16 @@ public sealed class BackgroundMode : IDisposable
         }
     }
 
-    // ---- Metered connections ----
+    // ---- Metered connections, and no internet ----
 
     private void OnNetworkChanged() => Dispatcher.UIThread.Post(ApplyNetwork);
 
-    /// <summary>Tells the queue whether the connection is metered now.</summary>
-    public void ApplyNetwork() => Services.Installs.OnMeteredConnection = Services.Desktop.IsMetered;
+    /// <summary>Tells the queue whether the connection is metered now, and whether there is one at all.</summary>
+    public void ApplyNetwork()
+    {
+        Services.Installs.OnMeteredConnection = Services.Desktop.IsMetered;
+        Services.Internet.IsOnline = Services.Desktop.IsOnline;
+    }
 
     // ---- The library follows Windows ----
 
