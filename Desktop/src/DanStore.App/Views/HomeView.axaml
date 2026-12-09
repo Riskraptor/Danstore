@@ -45,14 +45,15 @@
                     </Border.Background>
                   </Border>
                   <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="40,0,40,36" MaxWidth="540" Spacing="14">
-                    <StackPanel Orientation="Horizontal" Spacing="14">
+                    <!-- A long name ends in "…" within the banner's text column. -->
+                    <Grid ColumnDefinitions="Auto,*">
                       <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56"
                                    Source="{Binding App.IconUrl}" ProductId="{Binding App.ProductId}" Title="{Binding App.Title}" />
-                      <StackPanel VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{Binding App.Title}" FontSize="30" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding App.Publisher}" Foreground="#CCFFFFFF" />
+                      <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="HeroTitle" Text="{Binding App.Title}" FontSize="30" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding App.Publisher}" Foreground="#CCFFFFFF" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
-                    </StackPanel>
+                    </Grid>
                     <TextBlock Text="{Binding Tagline}" Foreground="#EBFFFFFF" FontSize="16" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
                       <Button Classes="accent" Height="36" MinWidth="120" HorizontalContentAlignment="Center"

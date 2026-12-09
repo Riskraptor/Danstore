@@ -4,12 +4,13 @@
                     xmlns:svc="using:DanStore.App.Services"
                     xmlns:ctl="using:DanStore.App.Controls">
 
-  <!-- The action on a card: Get / Open / Update, or a progress ring while installing. -->
+  <!-- The action on a card: Get / Open / Update, or a progress ring while installing.
+       No tooltip on the button: it would only repeat its own word ("Get Spotify"). -->
   <DataTemplate x:Key="CardAction" x:DataType="vm:AppCardViewModel">
     <Panel>
       <Button Classes="pill" Classes.accent="{Binding IsActionAccent}"
               Content="{Binding ActionText}" Command="{Binding ActCommand}"
-              IsVisible="{Binding ShowAction}" ToolTip.Tip="{Binding ActionName}"
+              IsVisible="{Binding ShowAction}"
               AutomationProperties.Name="{Binding ActionName}" />
       <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding IsBusy}"
               Command="{Binding CancelCommand}" ToolTip.Tip="{Binding CancelName}"
