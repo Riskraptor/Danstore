@@ -57,7 +57,8 @@
                     <TextBlock Text="{Binding Title}" Classes="strong" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Version}" Classes="caption tertiary" VerticalAlignment="Center" />
                   </StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  <!-- A failed job's message shows once, below, in red -->
+                  <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowStatus}">
                     <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}" />
                     <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsFailed}" />
                     <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
@@ -67,6 +68,8 @@
                   <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsFailed}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Content="Download anyway" IsVisible="{Binding CanDownloadAnyway}" ToolTip.Tip="Download this app now, even on a metered connection"
+                          Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).DownloadAnywayCommand}" CommandParameter="{Binding}" />
                   <Button Content="Open" IsVisible="{Binding CanOpen}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" />
                   <Button Content="Show files" IsVisible="{Binding CanShowFiles}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}" />
                   <Button Classes="accent" Content="Fix and retry" IsVisible="{Binding CanFix}" ToolTip.Tip="Turn back on what Windows needs to install apps (asks for administrator permission), then try again"
