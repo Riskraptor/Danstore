@@ -47,7 +47,8 @@ Every Store app has a page at `/product/<ProductID>` that search engines can
 index without running JavaScript:
 
 - `vercel.json` rewrites `/product/:id` to `api/app/[id].js`, which looks the
-  app up through the backend and serves the built `index.html` with the app's
+  app up through the backend and serves the app shell (`app-shell.html`, the
+  built `index.html` with an empty `#root`) with the app's
   title, description, canonical URL, Open Graph tags and `SoftwareApplication`
   structured data in `<head>`, and a readable copy of the page in `#root`
   (HTML from `api/_appPage.js`). In a browser React replaces `#root` as usual
@@ -116,4 +117,5 @@ itself; the full setup (Ko-fi account, webhook, env vars) is in
 ## Route refresh strategy
 
 - Vercel SPA fallback is handled in `vercel.json` rewrites.
-- Additional static-host fallback is provided via `public/_redirects` (`/* /index.html 200`) for Netlify-style hosts.
+- The home page, the tools, `/windows`, the guides and the legal pages are rendered to HTML at build time (`scripts/prerender.mjs`, from `src/prerender.tsx`). The home page goes into `index.html` itself, so the empty app shell is kept as `app-shell.html` (emitted by `vite.config.ts`): the service worker answers page visits with it, and the app pages are built from it.
+- Additional static-host fallback is provided via `public/_redirects` (`/* /app-shell.html 200`) for Netlify-style hosts.

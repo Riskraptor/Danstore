@@ -1,7 +1,26 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from 'vite-plugin-pwa';
 import path from "path";
+
+/**
+ * dist/app-shell.html: the built index.html with an empty #root. The service
+ * worker answers page visits with it and api/app/[id].js builds app pages
+ * from it, because scripts/prerender.mjs then fills index.html itself with
+ * the home page. Emitted here, not copied later, so the service worker's
+ * precache list includes it.
+ */
+const appShell = (): Plugin => ({
+  name: 'danstore-app-shell',
+  apply: 'build',
+  // After Vite has added the HTML entries to the bundle.
+  enforce: 'post',
+  generateBundle(_options, bundle) {
+    const index = bundle['index.html'];
+    if (index?.type !== 'asset') return;
+    this.emitFile({ type: 'asset', fileName: 'app-shell.html', source: index.source });
+  },
+});
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -31,6 +50,7 @@ export default defineConfig(({ mode }) => {
   },
   plugins: [
     react(),
+    appShell(),
 
     VitePWA({
       registerType: 'autoUpdate',

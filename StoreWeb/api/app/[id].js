@@ -1,5 +1,6 @@
 // /product/:id (rewritten here by vercel.json): the app page, pre-rendered.
-// Serves the built index.html with the app's own title, description,
+// Serves the app shell (dist/app-shell.html, the built index.html with an
+// empty #root) with the app's own title, description,
 // canonical URL, structured data and a readable copy of the page in #root,
 // so search engines can index every app without running JavaScript. In a
 // browser the React app starts from the same HTML as any other page.
@@ -22,14 +23,14 @@ const TEMPLATE_HOSTS = new Set(
 
 let template = null;
 
-// The built index.html: shipped with the function when vercel.json's
-// includeFiles finds it, otherwise fetched once from this deployment.
+// The app shell: shipped with the function when vercel.json's includeFiles
+// finds it, otherwise fetched once from this deployment. Not index.html,
+// which holds the prerendered home page (scripts/prerender.mjs).
 async function loadTemplate(req) {
   if (template) return template;
-  for (const candidate of [path.join(process.cwd(), 'dist', 'index.html'), path.join(process.cwd(), 'index.html')]) {
+  for (const candidate of [path.join(process.cwd(), 'dist', 'app-shell.html'), path.join(process.cwd(), 'app-shell.html')]) {
     try {
       const html = await fs.readFile(candidate, 'utf8');
-      // The source index.html (no built assets) is not usable.
       if (html.includes('/assets/')) return (template = html);
     } catch {
       // Not shipped with the function; try the next source.
@@ -38,7 +39,7 @@ async function loadTemplate(req) {
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
   if (!TEMPLATE_HOSTS.has(host)) return null;
   try {
-    const response = await fetch(`https://${host}/index.html`, { signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`https://${host}/app-shell.html`, { signal: AbortSignal.timeout(5000) });
     const html = response.ok ? await response.text() : '';
     if (html.includes('<div id="root"></div>')) return (template = html);
   } catch (error) {
@@ -83,7 +84,7 @@ export default async function handler(req, res) {
   if (!html) {
     // Without the template the app cannot start, so hand the visitor to the
     // regular details page instead of an empty one.
-    console.error('App page: no index.html template available');
+    console.error('App page: no app-shell.html template available');
     res.setHeader('location', `/query?id=${id}&type=ProductId`);
     res.setHeader('cache-control', 'no-store');
     return res.status(302).end();
