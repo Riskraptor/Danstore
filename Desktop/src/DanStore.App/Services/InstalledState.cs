@@ -20,6 +20,8 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
     [ObservableProperty] private bool _isCheckingUpdates;
     [ObservableProperty] private DateTime? _lastChecked;
     [ObservableProperty] private string? _updateError;
+    /// <summary>Newer versions not offered, and why, by product ID.</summary>
+    [ObservableProperty] private IReadOnlyDictionary<string, BlockedUpdate> _blocked = new Dictionary<string, BlockedUpdate>();
 
     /// <summary>Raised on the UI thread after each rescan.</summary>
     public event Action? Changed;
@@ -37,8 +39,11 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             }
             _byFamily = map;
             Apps = apps;
-            // Updates for apps that are gone, or already updated, drop out.
-            Updates = Updates.Where(u => Find(u) is { } now && now.Version == u.InstalledVersion).ToList();
+            // Updates for apps that are gone, or already updated, drop out;
+            // so does one Windows just refused for this PC (it's held now).
+            var refused = new Dictionary<string, BlockedUpdate>(Blocked, StringComparer.OrdinalIgnoreCase);
+            Updates = Updates.Where(u => Find(u) is { } now && now.Version == u.InstalledVersion && !IsHeld(u, refused)).ToList();
+            Blocked = refused;
             UpdateCount = Updates.Count(u => !IsIgnored(u));
             Changed?.Invoke();
         }
@@ -62,6 +67,7 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             if (Apps.Count == 0) await RefreshAsync();
             var updates = await Task.Run(() => services.Updates.CheckAsync(Apps, CancellationToken.None));
             Updates = updates;
+            Blocked = services.Updates.Blocked;
             UpdateCount = updates.Count(u => !IsIgnored(u));
             LastChecked = DateTime.Now;
             Changed?.Invoke();
@@ -78,6 +84,21 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             IsCheckingUpdates = false;
         }
     }
+
+    private bool IsHeld(AppUpdate update, Dictionary<string, BlockedUpdate> blocked)
+    {
+        if (services.Library.HeldUpdateDetails(update.ProductId) is not { } held
+            || !Version.TryParse(update.NewVersion, out var version) || version > held.Version) return false;
+        if (held.Reason is { } reason)
+        {
+            blocked[update.ProductId] = new BlockedUpdate(update.ProductId, update.Title, update.InstalledVersion, update.NewVersion,
+                $"The update to {update.NewVersion} didn't install: {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
+        }
+        return true;
+    }
+
+    /// <summary>Why a newer version of an installed app isn't offered, or null.</summary>
+    public string? NoteFor(string productId) => Blocked.TryGetValue(productId, out var b) ? b.Note : null;
 
     public bool IsIgnored(AppUpdate update) =>
         services.Settings.IgnoredUpdates.Contains($"{update.ProductId}@{update.NewVersion}", StringComparer.OrdinalIgnoreCase);
