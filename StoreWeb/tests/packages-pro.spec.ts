@@ -115,8 +115,11 @@ test.describe('Packages for this PC', () => {
   test('loads the toaster with the first notice, then shows it', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const toaster: string[] = [];
+    const stylesheets: string[] = [];
     page.on('request', (request) => {
-      if (/\/Toasts[-.][^/]*$/.test(new URL(request.url()).pathname)) toaster.push(request.url());
+      const { pathname } = new URL(request.url());
+      if (/\/Toasts[-.][^/]*$/.test(pathname)) toaster.push(request.url());
+      if (pathname.endsWith('.css')) stylesheets.push(request.url());
     });
     await stubPackages(page, terminal(inMinutes(12)));
     await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
@@ -126,6 +129,8 @@ test.describe('Packages for this PC', () => {
     await page.getByRole('button', { name: 'Copy links' }).click();
     await expect(page.getByText('3 links copied')).toBeVisible();
     expect(toaster).toHaveLength(1);
+    // The page carries its stylesheet inline; lazy chunks must not fetch it again.
+    expect(stylesheets).toEqual([]);
   });
 });
 

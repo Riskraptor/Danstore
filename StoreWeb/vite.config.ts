@@ -164,6 +164,11 @@ export default defineConfig(({ mode }) => {
     },
   },
   build: {
+    // One stylesheet for the whole site, linked from the HTML only. Every
+    // page carries it inline (scripts/prerender.mjs), so lazy chunks (the
+    // command palette, the toaster, ...) must not list it as a dependency:
+    // Vite would add it as a <link> and download it a second time.
+    cssCodeSplit: false,
     rollupOptions: {
       // The app, and the page Download buttons open in a new tab.
       input: {
