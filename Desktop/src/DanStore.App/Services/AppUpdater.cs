@@ -32,6 +32,16 @@ public sealed class AppUpdater(AppServices services)
             ExpectedSize = release.File.Size > 0 ? release.File.Size : null,
             Sha256 = release.File.Sha256,
         }, progress, ct);
+#if WINDOWS
+        // Once DanStore is code-signed, it only runs a setup signed by the same
+        // publisher: a check on top of the release key and SHA-256 above.
+        var publisher = Platform.Authenticode.SignerOf(Environment.ProcessPath);
+        if (!SelfUpdate.AcceptsPublisher(publisher, Platform.Authenticode.SignerOf(path)))
+        {
+            File.Delete(path);
+            throw new DanStore.Core.Store.StoreServiceException($"The new version isn't signed by {publisher}, who signed this copy of DanStore, so DanStore won't install it.");
+        }
+#endif
         Log.Info($"Starting DanStore {release.Version} setup");
         Process.Start(new ProcessStartInfo(path, "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1")
         {
