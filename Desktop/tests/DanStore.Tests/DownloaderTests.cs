@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -234,8 +235,14 @@ public sealed class DownloaderTests : IDisposable
         var path = Path.Combine(_dir, "resume.msix");
         var request = new DownloadRequest(new Uri("https://cdn.test/r"), path) { Sha256 = Sha256(data), ExpectedSize = data.Length };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1000));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => downloader.DownloadAsync(request, null, cts.Token));
+        // Pause once part of the file has arrived, not after a fixed time: a
+        // busy CI machine may not have served a byte within a second.
+        using var cts = new CancellationTokenSource();
+        var first = downloader.DownloadAsync(request, null, cts.Token);
+        var waited = Stopwatch.StartNew();
+        while (server.BytesServed < 1024 * 1024 && !first.IsCompleted && waited.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(20);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         Assert.True(File.Exists(path + ".dstate"));
         var servedBefore = server.BytesServed;
         Assert.True(servedBefore > 0 && servedBefore < data.Length, $"served {servedBefore}");

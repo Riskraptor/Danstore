@@ -79,7 +79,7 @@ internal static partial class Cli
         using var http = new StoreHttp();
         var store = new StoreService(http, platform, () => string.IsNullOrWhiteSpace(settings.Market)
             ? StoreMarket.FromSystem()
-            : StoreMarket.Parse(settings.Market, StoreMarket.FromSystem().Language));
+            : StoreMarket.Parse(settings.Market, StoreMarket.FromSystem().Language), paths.Fe3SessionFile);
         using var downloader = new Downloader
         {
             Connections = Math.Clamp(settings.ConnectionsPerDownload, 1, 16),
