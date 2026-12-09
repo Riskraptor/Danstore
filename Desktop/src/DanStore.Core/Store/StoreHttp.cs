@@ -99,7 +99,11 @@ public sealed class StoreHttp : IDisposable
     /// How many tries a dropped connection or a busy server gets. A caller
     /// with its own retries passes 1, so the two don't multiply.
     /// </param>
-    public async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> createRequest, CancellationToken ct, int attempts = 3)
+    /// <param name="version">
+    /// The HTTP version to use instead of HTTP/2 (or lower). HTTP/1.1 goes
+    /// over a connection of its own, never one shared with HTTP/2 requests.
+    /// </param>
+    public async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> createRequest, CancellationToken ct, int attempts = 3, Version? version = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attempts, 1);
         for (var attempt = 1; ; attempt++)
@@ -109,8 +113,8 @@ public sealed class StoreHttp : IDisposable
             // itself, so each one is set here. The Store's hosts speak HTTP/2,
             // which serves parallel calls on one connection; a host that
             // doesn't gets HTTP/1.1.
-            request.Version = _client.DefaultRequestVersion;
-            request.VersionPolicy = _client.DefaultVersionPolicy;
+            request.Version = version ?? _client.DefaultRequestVersion;
+            request.VersionPolicy = version is null ? _client.DefaultVersionPolicy : HttpVersionPolicy.RequestVersionOrLower;
             request.Headers.TryAddWithoutValidation("MS-CV", $"{_cvBase}.{Interlocked.Increment(ref _cvCounter)}");
             HttpResponseMessage? response = null;
             try

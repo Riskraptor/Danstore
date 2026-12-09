@@ -57,19 +57,28 @@ public sealed class Fe3Client
 
     /// <summary>
     /// How long one request may take before it's abandoned and tried again.
-    /// A healthy reply takes a second or two, and a connect that loses its
-    /// first packets is usually won by a raced attempt within a few more (see
-    /// <see cref="ConnectionRace"/>); this leaves room for that, but not for
-    /// a hung connection to hold the call for the client's full 45 seconds.
+    /// A healthy reply takes a second or two, but on the service's slow days
+    /// the file list has taken 22 to 27 seconds and still come back right,
+    /// so a try waits nearly as long as the shared client allows (45 s). A
+    /// connection that has quietly stopped is dealt with sooner, by
+    /// <see cref="HedgeAfter"/>.
     /// </summary>
-    internal TimeSpan AttemptTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    internal TimeSpan AttemptTimeout { get; init; } = TimeSpan.FromSeconds(40);
+
+    /// <summary>
+    /// How long a request goes without an answer before a copy of it is sent
+    /// over a new connection, the first answer winning. A slow service then
+    /// costs nothing extra, and a connection (or a server behind it) that
+    /// stopped answering doesn't hold the whole try.
+    /// </summary>
+    internal TimeSpan HedgeAfter { get; init; } = TimeSpan.FromSeconds(8);
 
     /// <summary>
     /// How long one call may take in all, every try and pause included, so
     /// the retries here can't add up to a long wait. The shared client's own
     /// retries are off for these calls, so they don't multiply with these.
     /// </summary>
-    internal TimeSpan CallBudget { get; init; } = TimeSpan.FromSeconds(40);
+    internal TimeSpan CallBudget { get; init; } = TimeSpan.FromSeconds(90);
 
     /// <summary>
     /// The pause before each retry, give or take a quarter so clients that
@@ -280,35 +289,80 @@ public sealed class Fe3Client
     private readonly record struct Fe3Reply(string Body, string Ids);
 
     /// <summary>
-    /// One request, tried once (the retries are <see cref="CallAsync"/>'s),
-    /// abandoned after <see cref="AttemptTimeout"/>. Every way it can fail
-    /// comes out as an <see cref="Fe3CallException"/> naming the call, except
-    /// the caller cancelling.
+    /// One try of a request (the retries are <see cref="CallAsync"/>'s),
+    /// abandoned after <see cref="AttemptTimeout"/>. When it has no answer
+    /// after <see cref="HedgeAfter"/>, the same request also goes out over a
+    /// new HTTP/1.1 connection; the first good answer wins and the other is
+    /// called off. Every way it can fail comes out as an
+    /// <see cref="Fe3CallException"/> naming the call, except the caller
+    /// cancelling.
     /// </summary>
     private async Task<Fe3Reply> PostAsync(string call, string url, string body, CancellationToken ct)
     {
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
         attempt.CancelAfter(AttemptTimeout);
-        HttpRequestMessage? sent = null;
+        var sent = new List<HttpRequestMessage>();
+        var running = new List<Task<Fe3Reply>> { SendOnceAsync(call, url, body, null, sent, attempt.Token) };
         try
         {
-            using var response = await _http.SendAsync(() => sent = new HttpRequestMessage(HttpMethod.Post, url)
+            if (HedgeAfter < AttemptTimeout
+                && await Task.WhenAny(running[0], Task.Delay(HedgeAfter, attempt.Token)).ConfigureAwait(false) != running[0]
+                && !attempt.IsCancellationRequested)
             {
-                Content = new StringContent(body, Encoding.UTF8, "application/soap+xml"),
-            }, attempt.Token, attempts: 1).ConfigureAwait(false);
-            var text = await response.Content.ReadAsStringAsync(attempt.Token).ConfigureAwait(false);
-            var ids = RequestIds(sent, response);
+                Log.Info($"Windows Update {call}: no answer after {Seconds(HedgeAfter)}; asking again over a new connection alongside.");
+                running.Add(SendOnceAsync(call, url, body, HttpVersion.Version11, sent, attempt.Token));
+            }
+            while (true)
+            {
+                var done = await Task.WhenAny(running).ConfigureAwait(false);
+                running.Remove(done);
+                try
+                {
+                    return await done.ConfigureAwait(false);
+                }
+                catch (Fe3CallException f) when (f.IsRetryable && running.Count > 0)
+                {
+                    // The other copy may still get through.
+                    Log.Info($"Windows Update {call}: one copy failed ({f.Summary}); waiting for the other.");
+                }
+            }
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw Fe3CallException.TimedOut(call, $"no answer within {Seconds(AttemptTimeout)}", RequestIds(sent.FirstOrDefault(), null), ex);
+        }
+        finally
+        {
+            // Whichever copy is still running lost the race.
+            if (running.Count > 0)
+            {
+                attempt.Cancel();
+                foreach (var loser in running)
+                    _ = loser.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
+    }
+
+    private async Task<Fe3Reply> SendOnceAsync(string call, string url, string body, Version? version, List<HttpRequestMessage> sent, CancellationToken ct)
+    {
+        HttpRequestMessage? request = null;
+        try
+        {
+            using var response = await _http.SendAsync(() =>
+            {
+                request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, "application/soap+xml") };
+                lock (sent) sent.Add(request);
+                return request;
+            }, ct, attempts: 1, version).ConfigureAwait(false);
+            var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var ids = RequestIds(request, response);
             if (!response.IsSuccessStatusCode)
                 throw Fe3CallException.Refused(call, (int)response.StatusCode, response.ReasonPhrase, text, ids);
             return new Fe3Reply(text, ids);
         }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            throw Fe3CallException.TimedOut(call, $"no answer within {Seconds(AttemptTimeout)}", RequestIds(sent, null), ex);
-        }
         catch (HttpRequestException ex)
         {
-            throw Fe3CallException.Unreachable(call, ex, RequestIds(sent, null));
+            throw Fe3CallException.Unreachable(call, ex, RequestIds(request, null));
         }
     }
 
