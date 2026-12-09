@@ -6,6 +6,7 @@ using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.App.Views;
 using DanStore.Core;
+using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 
 namespace DanStore.App;
@@ -21,22 +22,47 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Started at sign-in to finish unfinished downloads: no window, just the tray.
+            var hidden = StartupArgs.Contains(SignInStart.BackgroundArgument, StringComparer.OrdinalIgnoreCase);
             var services = new AppServices(new AppPaths());
             ApplyTheme(services.Settings.Theme);
             var main = new MainViewModel(services);
             CatchUnexpectedErrors(main);
+            var window = new MainWindow { DataContext = main };
+            var background = new BackgroundMode(main, window, () => desktop.Shutdown());
+            window.BackgroundMode = background;
+            // Before the queue comes back, so a metered connection holds its downloads from the start.
+            services.Desktop.Start();
+            background.ApplyNetwork();
             // After the view models subscribe, so restored jobs count in badges and toasts.
             services.Installs.EnablePersistence(services.Paths.QueueFile);
-            var window = new MainWindow { DataContext = main };
-            desktop.MainWindow = window;
-            desktop.Exit += (_, _) => services.Dispose();
+            desktop.Exit += (_, _) =>
+            {
+                background.Dispose();
+                services.Dispose();
+            };
 
             if (Instance is { } instance)
             {
                 instance.Activated += args => Dispatcher.UIThread.Post(() => main.HandleActivation(args));
                 instance.Listen();
             }
-            window.Opened += async (_, _) => await main.StartAsync(StartupArgs);
+            var started = false;
+            window.Opened += async (_, _) =>
+            {
+                if (started) return;
+                started = true;
+                await main.StartAsync(StartupArgs);
+            };
+            if (hidden)
+            {
+                background.StartHidden();
+                _ = services.State.RefreshAsync();
+            }
+            else
+            {
+                desktop.MainWindow = window;
+            }
         }
         base.OnFrameworkInitializationCompleted();
     }

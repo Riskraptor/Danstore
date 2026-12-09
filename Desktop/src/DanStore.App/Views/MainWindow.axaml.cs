@@ -4,6 +4,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using DanStore.App.ViewModels;
+using DanStore.Core.Jobs;
+using DanStore.Core.Platform;
 
 namespace DanStore.App.Views;
 
@@ -27,9 +29,30 @@ public partial class MainWindow : Window
             if (e.Property == TextBox.TextProperty && !SearchBox.IsFocused) SearchHint.IsVisible = string.IsNullOrEmpty(SearchBox.Text);
         };
         Opened += (_, _) => UseBackdropFallbackIfNeeded();
+        Activated += (_, _) => Vm?.SetWindowAway(false);
+        Deactivated += (_, _) => Vm?.SetWindowAway(true);
+        ToastList.ContainerPrepared += (_, e) => HoldWhileInUse(e.Container);
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
+
+    /// <summary>The tray, keeping awake, taskbar progress and notifications (null in some tests).</summary>
+    internal Services.BackgroundMode? BackgroundMode { get; set; }
+
+    /// <summary>A note under the pointer or holding the focus doesn't vanish while it's being read.</summary>
+    private static void HoldWhileInUse(Control container)
+    {
+        var pointer = false;
+        var focus = false;
+        void Update()
+        {
+            if (container.DataContext is ToastViewModel toast) toast.SetHeld(pointer || focus);
+        }
+        container.PointerEntered += (_, _) => { pointer = true; Update(); };
+        container.PointerExited += (_, _) => { pointer = false; Update(); };
+        container.GotFocus += (_, _) => { focus = true; Update(); };
+        container.LostFocus += (_, _) => { focus = container.IsKeyboardFocusWithin; Update(); };
+    }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
@@ -55,6 +78,12 @@ public partial class MainWindow : Window
 
     private void BringToFront()
     {
+        if (!IsVisible)
+        {
+            // Hidden in the tray (or started hidden at sign-in).
+            if (BackgroundMode is { } mode) mode.ShowWindow();
+            else Show();
+        }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         Topmost = true;
@@ -125,13 +154,33 @@ public partial class MainWindow : Window
 
     // ── Closing with work in progress ──────────────────────────────────
 
+    internal static CloseKind KindOf(WindowCloseReason reason) => reason switch
+    {
+        WindowCloseReason.OSShutdown => CloseKind.WindowsShutdown,
+        WindowCloseReason.ApplicationShutdown or WindowCloseReason.OwnerWindowClosing => CloseKind.AppShutdown,
+        _ => CloseKind.User,
+    };
+
     protected override async void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        if (_confirmedClose || Vm is not { } vm || vm.ActiveDownloads == 0) return;
+        if (Vm is not { } vm) return;
+        var kind = KindOf(e.CloseReason);
+        // Windows is shutting down or signing out: never hold it up. The
+        // downloads pause quickly and carry on next time.
+        if (kind == CloseKind.WindowsShutdown) vm.Services.WindowsIsShuttingDown = true;
+        if (_confirmedClose) return;
+        var working = vm.Services.Installs.Jobs.Count(BackgroundWork.IsWorking);
+        var action = CloseDecision.Decide(kind, working, vm.Services.Settings.KeepRunningInTray);
+        if (action == CloseAction.Close) return;
         e.Cancel = true;
+        if (action == CloseAction.HideToTray && BackgroundMode is { } mode)
+        {
+            mode.HideToTray();
+            return;
+        }
         var quit = await vm.ConfirmAsync("Quit DanStore?",
-            $"{vm.ActiveDownloads} download{(vm.ActiveDownloads == 1 ? " is" : "s are")} still running. Downloads pick up where they left off next time; an install that's already running will finish on its own.",
+            $"{working} download{(working == 1 ? " is" : "s are")} still running. Downloads pick up where they left off next time; an install that's already running will finish on its own.",
             "Quit", "Keep going");
         if (!quit) return;
         _confirmedClose = true;

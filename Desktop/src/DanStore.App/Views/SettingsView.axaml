@@ -166,7 +166,7 @@
           <PathIcon Data="{StaticResource Icon.AppsList}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Downloads at once" />
-            <TextBlock Text="How many apps download together (applies after a restart)" Classes="caption" />
+            <TextBlock Text="How many apps download together. A change applies straight away." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
             <Slider Minimum="1" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding ParallelDownloads}" />
@@ -182,6 +182,39 @@
             <TextBlock Text="Leave bandwidth for everything else on a slow or metered connection" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ComboBox Grid.Column="2" ItemsSource="{Binding SpeedChoices}" SelectedIndex="{Binding SpeedIndex}" MinWidth="150" />
+        </Grid>
+      </Border>
+
+      <!-- Running in the background -->
+      <TextBlock Text="Running in the background" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.ArrowDownload}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Keep running in the tray until downloads finish" />
+            <TextBlock Text="Closing the window while apps download or install hides DanStore in the corner of the taskbar. It closes by itself when they're done. Turned off, DanStore asks before closing." Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepRunningInTray}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.ArrowSync}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Finish unfinished downloads when I sign in" />
+            <TextBlock Text="If DanStore closes before its downloads are done, it starts quietly the next time you sign in to Windows, finishes them, and closes again" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding FinishAtSignIn}" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.DataUsage}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Pause downloads on metered connections" />
+            <TextBlock Text="On a connection with a data limit, like a phone hotspot, new downloads wait until you're back on an unlimited one. You can still choose Download anyway for any app." Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding PauseOnMeteredConnections}" />
         </Grid>
       </Border>
 
@@ -212,7 +245,7 @@
           <PathIcon Data="{StaticResource Icon.Info}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Show notifications" />
-            <TextBlock Text="A short note when an install finishes (errors always show)" Classes="caption" />
+            <TextBlock Text="A short note when an install finishes, as a Windows notification when DanStore isn't in front (errors always show)" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="2" IsChecked="{Binding ShowNotifications}" />
         </Grid>

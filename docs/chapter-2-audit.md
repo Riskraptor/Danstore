@@ -51,7 +51,11 @@ Where a store was run twice, both runs are shown.
 | "Finding the right files for this PC…" | (hidden inside "Preparing") | 4.7–11.9 s for To Do, more than 8 s for Spotify | < 1 s; 0 s when found ahead of time |
 | Install total (To Do) | 66.8 s / 84.8 s (92 MB) | 60.3 s / 62.1 s (87 MB) | download time + ≤ 5 s |
 | "Update all" → first byte | "Check for updates" still spinning at 60 s; updates then started on their own | 14.1 s for 2 updates | ≤ 1 s |
-| Data for the App Installer 1.29 → 1.30 update | 36 MB | 209 MB | about what the Microsoft Store downloads |
+| Data for the App Installer 1.29 → 1.30 update | 36 MB (only the changed blocks) | 209 MB (the whole bundle, for every kind of PC) | 61 MB (only this PC's parts) |
+| Data for a fresh To Do install | 92 MB | 87 MB | 28 MB (only this PC's parts) |
+
+Sizes are in megabytes as Windows Explorer and the Microsoft Store show them
+(1 MB = 1,048,576 bytes); DanStore uses the same units.
 
 Everyday download speed was the same in both stores: 2–3.5 MB/s, limited by the
 line. DanStore's speed sagged in the last 10% of a file, falling from
@@ -122,13 +126,32 @@ so a second visit costs the same 1.5 s.
   - Then "Downloading…" with no bytes. In one run that lasted 23 s: the network was idle, then the file arrived at up to 27 MB/s.
   - Then "12.4 MB of 80 MB · 3.2 MB/s · 13 s left", and "Installing… 63%".
   - It was faster overall than the Microsoft Store in both runs.
+- **Why the wait is long:**
+  - This network often loses the first packet of a new connection to Microsoft's servers. Windows tries again after 1, 3, 7 and 15 seconds, so roughly a quarter of new connections took 7, 15 or 21 seconds to open, and some failed. One took 28 seconds.
+  - DanStore gives up on a connection after exactly 15 seconds, the moment Windows' fourth try would have worked. It then waits and opens another slow connection. That is the 23 seconds with no bytes: a 15-second timeout, a pause, and a 7-second connect. Microsoft's download servers themselves answered within 0.2–1.2 s every time.
+  - DanStore closes idle connections after a minute, so almost every click opens new ones and takes that risk again. It also uses HTTP/1.1, although both Store services offer HTTP/2.
+  - Finding the files makes four calls one after another. Two of them (the catalogue and the Windows Update session) don't depend on each other. The catalogue is fetched again even though the app page already has it.
+  - Measured on this PC (milliseconds, first try → later tries):
+
+    | Step | To Do | App Installer | myHP | Spotify |
+    |---|---|---|---|---|
+    | Catalogue | 3,149 → 674–741 | 1,245 → 1,007–1,065 | 1,309 → 408–678 | 4,583 → 412–432 |
+    | Windows Update session | 2,765 → kept | 15,031 (timed out) + 8,629 → kept | 952 → kept | three 15 s timeouts → 889 |
+    | Find the update files | 6,341 → 5,434–10,189 | 5,138 → 1,847–3,854 | 1,805 → 644–728 | not reached → 1,518–2,788 |
+    | Get download links (per file, in parallel) | 2,189 → 558–971 | 297 → 279–886 | 329 → 301–320 | not reached → 301–588 |
+    | **Total** | **14.7 s → 6.8–11.9 s** | **31.0 s → 3.8–5.2 s** | **4.7 s → 1.5–1.7 s** | **failed at 51.8 s → 3.6 s** |
+
+  - Microsoft's server time for "Find the update files" also varies a lot: from 0.3 s to 12.2 s before the first byte of its reply, on good connections.
 - **Gap:**
   - The wait before the first byte is long and says nothing useful.
   - A stalled first byte isn't retried for 30 s.
   - The end of each download crawls.
 - **Fix:**
-  - Find files ahead of time and reuse the Windows Update session.
-  - Run the catalog and session calls in parallel.
+  - Race connections: if one hasn't opened after about a second, start a second, and at three seconds a third, and keep the first that opens. No hard 15-second cut-off.
+  - Use HTTP/2 for the Store services, keep connections open for minutes, and open them early (at start-up and when an app page opens).
+  - Find files ahead of time and reuse the Windows Update session (kept on disk between runs).
+  - Run the catalogue and session calls in parallel, and reuse the catalogue the app page already fetched.
+  - Skip the extra "how big is it?" request when the size is already known.
   - Staged, determinate progress: "Getting ready" under 1 s, then "Downloading 48 MB of 120 MB · 12 MB/s · 6 s left", then "Installing 63%". Move the bar smoothly between updates.
   - If the first byte doesn't come within a few seconds, open a second connection and keep whichever answers first.
   - When a connection finishes, let it take over half of the slowest remaining piece.
@@ -141,7 +164,7 @@ so a second visit costs the same 1.5 s.
 - **DanStore:**
   - "Update all" reached its first byte in 14.1 s.
   - It offered App Installer as 209 MB.
-  - It missed the myHP update.
+  - It missed the myHP update. The catalogue, the storefront and Windows Update all still hand DanStore the older myHP (63.52647.16546.0) when asked anonymously, even with this PC's real details. The newer version (64.52649.16993.0) is being rolled out to chosen devices, so only a request made under this PC's own identity sees it. Windows has a way to ask that (the Store's update search for installed apps); it needs testing.
   - It offered AMD Radeon Software 10.26.20224.0, which Windows refuses on this PC. More on that below.
   - Updates are only checked while the window is open, every 6 hours.
   - The Updates page has no pause or cancel buttons.
@@ -192,6 +215,7 @@ so a second visit costs the same 1.5 s.
   - It then retries the whole install "with every framework Windows Update offers", which fails the same way.
   - The message is shown twice on the same row.
   - The update stays offered, so "Update all" tries it again.
+  - **Why it was offered:** the requirement is in data DanStore already downloads. Every package in the catalogue (and in the Windows Update reply) has a `driverDependencies` list: version 10.26.20224.0 needs `Advanced_Micro_Devices,_Inc.-UWPPair.inf` 32.2620.0.0, and 10.25.20179.0 needs 32.2520.0.0. DanStore reads only the list of packages in a bundle and ignores this. This PC has that driver component at 32.2520.0.0 (device "AMD-UWP Version Control"), so the version already installed, 10.25.20179.0, is the newest it can run.
 - **Fix:**
   - Read the driver and hardware dependencies before downloading.
   - Don't offer the update; if it is installed anyway, say "Update your AMD graphics driver first".
@@ -277,7 +301,38 @@ so a second visit costs the same 1.5 s.
 
 ## Download size
 
-<!-- filled in below from the resolve measurements -->
+Store apps usually come as one bundle that holds a copy of the app for every
+kind of PC (x64, x86 and Arm64), plus pieces for every screen size and
+language. Windows needs only one copy of the app and a few small pieces. The
+Microsoft Store downloads just those, and for updates only the blocks that
+changed. DanStore downloads the whole bundle.
+
+| Package | Whole bundle (what DanStore downloads) | What an x64 PC needs | Microsoft Store |
+|---|---|---|---|
+| App Installer 1.30.320.0 | 209.0 MB: x64 60.1 MB, x86 56.4 MB, Arm64 59.5 MB, three placeholder copies of about 8–10 MB, about 80 languages and 4 screen sizes | 60.7 MB (29%): the x64 app plus the 125% and 150% screen-size pieces | 36 MB as an update from 1.29.380.0: only the changed 64 KB blocks |
+| Microsoft To Do 2.182.9283.0 | 86.8 MB: x64 27.7 MB, x86 25.4 MB, Arm64 25.2 MB, placeholders, about 65 languages | 27.9 MB (32%) | 92 MB for a fresh install |
+
+What was checked:
+
+- Reading what's inside a bundle takes 16–25 small range requests and
+  140–430 KB, so it costs well under a second on a warm connection.
+- **The parts can be checked as strictly as the whole file.** The bundle's
+  signature (Microsoft Corporation, chaining to Microsoft Root 2011) covers a
+  block map, which covers the bundle's manifest, which lists the exact position
+  and size of every part. Each part is itself a complete package with its own
+  Microsoft signature and a SHA-256 hash for every 64 KB block. For To Do, all
+  229 files (77.9 MB unpacked) of the x64 part matched their block hashes, with
+  nothing missing and nothing extra. The test compared hashes and certificates;
+  the shipped code must also run the full signature check. Windows checks the
+  signature again when it installs.
+- Microsoft's whole-file hash covers the whole bundle, so it can't check a
+  partial download. The parts are checked with their own signatures and block
+  hashes instead. If anything doesn't check out, DanStore falls back to the
+  whole bundle and today's whole-file check.
+- Microsoft's 36 MB App Installer update is a block-level difference: 36.3 MB
+  of changed blocks from the installed 1.29.380.0. From 1.30.310.0 it would be
+  only about 7 MB. DanStore could do this too later; it is a bigger change and is not part
+  of 1.1.0.
 
 ## The CI failure (deploy-frontend run 48198364409)
 
