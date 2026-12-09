@@ -397,21 +397,20 @@
     <Setter Property="Background" Value="White" />
   </Style>
 
-  <!-- Destructive confirmation -->
+  <!-- Destructive confirmation. Solid colours in every state (no fading), so the
+       label keeps at least 4.5:1: white on red in light mode, dark on pink in dark mode. -->
   <Style Selector="Button.danger /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
   <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="Opacity" Value="0.9" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
   </Style>
   <Style Selector="Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="Opacity" Value="0.8" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
   </Style>
   <Style Selector="Button.danger">
     <Setter Property="FontWeight" Value="SemiBold" />
