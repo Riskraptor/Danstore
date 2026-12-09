@@ -265,7 +265,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (card.IsBusy) return;
         if (card.HasUpdate) card.Job = Install(card.Card, JobKind.Update);
         else if (card.IsInstalled) await LaunchProductAsync(card.ProductId, card.Title);
-        else if (!card.Card.IsFree) OpenApp(card.ProductId, card.Card);
+        // Paid, or only the Microsoft Store can install it: the app's page says so and hands over.
+        else if (!card.Card.IsFree || card.IsStoreOnly) OpenApp(card.ProductId, card.Card);
         else card.Job = Install(card.Card);
     }
 

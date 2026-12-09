@@ -23,11 +23,85 @@ public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0,
     public string AccessibleName => Count > 0 ? $"Screenshot {Number} of {Count}, show it bigger" : "Screenshot, show it bigger";
 }
 
+/// <summary>A trailer's picture, in a box sized before it arrives, with a play button that opens the video in the browser.</summary>
+public sealed record TrailerItem(Trailer Trailer, double BoxWidth)
+{
+    public string ImageUrl => Trailer.ImageUrl;
+    public string Title => Trailer.Title;
+    public double ButtonWidth => BoxWidth + 2;
+    public int DecodeWidth => (int)Math.Ceiling(BoxWidth);
+    public string AccessibleName => $"Play the trailer \"{Title}\" in your browser";
+}
+
+/// <summary>A line of the system requirements card: "Memory", "8 GB", and whether this PC has it.</summary>
+public sealed record RequirementRow(string Name, string Value, RequirementState State)
+{
+    public bool IsMet => State == RequirementState.Met;
+    public bool IsNotMet => State == RequirementState.NotMet;
+    public bool IsNotChecked => State == RequirementState.NotChecked;
+
+    /// <summary>What the icon beside it means, in words (its tooltip and part of what a screen reader says).</summary>
+    public string StateText => State switch
+    {
+        RequirementState.Met => "This PC meets it",
+        RequirementState.NotMet => "This PC falls short",
+        _ => "Not checked",
+    };
+
+    public string AccessibleName => $"{Name}: {Value}. {StateText}";
+}
+
+/// <summary>The system requirements card: a line that sums it up, then the minimum and recommended lines.</summary>
+public sealed class RequirementsCard(RequirementsVerdict verdict)
+{
+    public string Summary => verdict.Summary;
+    public string? NotChecked => verdict.NotChecked;
+    public bool HasNotChecked => NotChecked is not null;
+    public bool AllMet => verdict.Overall == RequirementState.Met;
+    public bool FallsShort => !AllMet;
+    public IReadOnlyList<RequirementRow> Minimum { get; } = Rows(verdict.Minimum);
+    public IReadOnlyList<RequirementRow> Recommended { get; } = Rows(verdict.Recommended);
+    public bool HasMinimum => Minimum.Count > 0;
+    public bool HasRecommended => Recommended.Count > 0;
+
+    private static List<RequirementRow> Rows(IReadOnlyList<CheckedRequirement> items) =>
+        items.Select(r => new RequirementRow(r.Item.Name, r.Item.Value, r.State)).ToList();
+}
+
+/// <summary>The age rating card: "TEEN", "For ages 13 and up · ESRB", and what earned it.</summary>
+public sealed class AgeRatingCard(AgeRatingDetails rating)
+{
+    public string Value => rating.Value;
+    public string Subtitle => string.Join(" · ", new[] { rating.Description, rating.System }.Where(s => !string.IsNullOrWhiteSpace(s)));
+    public string? LogoUrl => rating.LogoUrl;
+    public bool HasLogo => LogoUrl is not null;
+    public string Descriptors => string.Join(", ", rating.Descriptors);
+    public bool HasDescriptors => rating.Descriptors.Count > 0;
+    public string InteractiveElements => string.Join(", ", rating.InteractiveElements);
+    public bool HasInteractiveElements => rating.InteractiveElements.Count > 0;
+
+    /// <summary>The logo's name for screen readers: "ESRB rating: TEEN".</summary>
+    public string LogoName => $"{rating.System} rating: {rating.Value}".Trim();
+}
+
+/// <summary>A warning shown with the product, with its link said in full for screen readers.</summary>
+public sealed record WarningItem(string Header, string Text, string? Url)
+{
+    public bool HasLink => Url is not null;
+    public string LinkName => $"Learn more about the {Text.ToLowerInvariant()}";
+}
+
 /// <summary>An app's page.</summary>
 public sealed partial class AppDetailsViewModel : PageViewModel
 {
     /// <summary>Screenshot boxes are this tall; their width follows each picture's shape.</summary>
     public const double ScreenshotHeight = 218;
+
+    /// <summary>Trailer pictures are this tall, smaller than screenshots so both rows fit on screen.</summary>
+    public const double TrailerHeight = 160;
+
+    /// <summary>Languages listed before "and 12 more".</summary>
+    public const int LanguagesShown = 5;
 
     private readonly AppCard? _seed;
     private bool _installWhenLoaded;
@@ -156,7 +230,102 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     private string? _plannedVersion;
     public bool HasUpdateNote => !string.IsNullOrEmpty(UpdateNote);
 
-    public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree ? "Get" : "Get in Microsoft Store";
+    public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree && !IsStoreOnly ? "Get" : "Get it in the Microsoft Store";
+
+    // ── Only the Microsoft Store can install it ─────────────────────────
+
+    /// <summary>Why the last search for this app's files found nothing DanStore can install, if it didn't.</summary>
+    [ObservableProperty] private InstallBlockedException? _blocked;
+
+    /// <summary>The last search found files DanStore can install: Get stays, whatever the listing says.</summary>
+    [ObservableProperty] private bool _filesFound;
+
+    /// <summary>
+    /// "This game is copy-protected, so only the Microsoft Store can install
+    /// it.", said beside the button before anything is queued; null when
+    /// DanStore can, or might, install it.
+    /// </summary>
+    public string? StoreOnlyReason => IsInstalled || HasUpdate ? null : StoreOnly.Reason(Details, Blocked, FilesFound);
+    public bool IsStoreOnly => StoreOnlyReason is not null;
+    public bool CanDownloadFiles => IsFree && !IsStoreOnly;
+
+    partial void OnBlockedChanged(InstallBlockedException? value) => StoreOnlyChanged();
+    partial void OnFilesFoundChanged(bool value) => StoreOnlyChanged();
+    partial void OnInstalledChanged(InstalledApp? value) => StoreOnlyChanged();
+    partial void OnUpdateChanged(Core.Library.AppUpdate? value) => StoreOnlyChanged();
+
+    private void StoreOnlyChanged()
+    {
+        OnPropertyChanged(nameof(StoreOnlyReason));
+        OnPropertyChanged(nameof(IsStoreOnly));
+        OnPropertyChanged(nameof(PrimaryText));
+        OnPropertyChanged(nameof(CanDownloadFiles));
+    }
+
+    /// <summary>What the last search for this app's files found, if one has finished (it's kept for the session).</summary>
+    private void NotePlanOutcome()
+    {
+        if (!Services.Installs.TryGetPlanOutcome(ProductId, out var blocked)) return;
+        Blocked = blocked;
+        FilesFound = blocked is null;
+    }
+
+    // ── What the listing says beyond the description ────────────────────
+
+    /// <summary>Things to buy inside it: the Store's own in-app purchases, the publisher's, or add-ons.</summary>
+    public bool HasInAppPurchases => Details is { HasInAppPurchases: true } or { HasAddOns: true };
+
+    /// <summary>
+    /// A trial of a paid app (or one the Store lists as "Free trial"). The
+    /// Store marks most free apps as having a trial too, which means nothing.
+    /// </summary>
+    public bool HasFreeTrial => Details is { HasFreeTrial: true } d
+                                && (!d.IsFree || d.DisplayPrice?.Contains("trial", StringComparison.OrdinalIgnoreCase) == true);
+    public bool HasOfferChips => HasInAppPurchases || HasFreeTrial;
+
+    public RequirementsCard? Requirements { get; private set; }
+    public bool HasRequirements => Requirements is not null;
+
+    public AgeRatingCard? AgeRatingCard { get; private set; }
+    public bool HasAgeRatingCard => AgeRatingCard is not null;
+
+    public IReadOnlyList<WarningItem> Warnings { get; private set; } = [];
+    public bool HasWarnings => Warnings.Count > 0;
+
+    public IReadOnlyList<TrailerItem> TrailerItems { get; private set; } = [];
+    public bool HasTrailers => TrailerItems.Count > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LanguagesText), nameof(LanguagesToggleText), nameof(LanguagesToggleName))]
+    private bool _languagesExpanded;
+
+    public IReadOnlyList<string> Languages => Details?.Languages ?? [];
+    public bool HasLanguages => Languages.Count > 0;
+    /// <summary>Folded only when it hides at least two: "and 1 more" would take as much room as the one.</summary>
+    public bool HasMoreLanguages => Languages.Count > LanguagesShown + 1;
+    public string LanguagesText => !HasMoreLanguages || LanguagesExpanded
+        ? Fmt.JoinAnd(Languages)
+        : $"{string.Join(", ", Languages.Take(LanguagesShown))} and {Languages.Count - LanguagesShown} more";
+    public string LanguagesToggleText => LanguagesExpanded ? "Show fewer" : "Show all";
+    public string LanguagesToggleName => LanguagesExpanded ? "Show fewer languages" : $"Show all {Languages.Count} languages";
+
+    partial void OnDetailsChanged(AppDetails? value)
+    {
+        var platform = Services.Platform;
+        Requirements = value is { Requirements.IsEmpty: false } d
+            ? new RequirementsCard(RequirementsCheck.Check(d.Requirements, new PcFacts(platform.SystemArchitecture, platform.OsVersion, platform.InstalledMemory)))
+            : null;
+        AgeRatingCard = value?.AgeRatingDetails is { } rating ? new AgeRatingCard(rating) : null;
+        Warnings = value?.Warnings.Select(w => new WarningItem(w.Header, w.Text, w.Url)).ToList() ?? [];
+        TrailerItems = value?.Trailers.Select(t => new TrailerItem(t, ImageBox.WidthFor(t.Width, t.Height, TrailerHeight))).ToList() ?? [];
+        foreach (var name in (string[])[nameof(Requirements), nameof(HasRequirements), nameof(AgeRatingCard), nameof(HasAgeRatingCard), nameof(Warnings), nameof(HasWarnings),
+                     nameof(TrailerItems), nameof(HasTrailers), nameof(HasInAppPurchases), nameof(HasFreeTrial), nameof(HasOfferChips),
+                     nameof(Languages), nameof(HasLanguages), nameof(HasMoreLanguages), nameof(LanguagesText), nameof(LanguagesToggleName)])
+        {
+            OnPropertyChanged(name);
+        }
+        StoreOnlyChanged();
+    }
 
     public IReadOnlyList<DetailRow> Rows
     {
@@ -176,7 +345,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             Add("Release date", d.ReleasedUtc is { } r ? Fmt.Date(r) : null);
             Add("Size", SizeTip ?? SizeText);
             Add("Category", string.Join(", ", d.Categories));
-            Add("Age rating", d.AgeRating);
+            // In full on its own card when the listing has the details.
+            if (d.AgeRatingDetails is null) Add("Age rating", d.AgeRating);
             Add("Installs as", KindText);
             Add("Works on", d.Architectures.Count == 0 ? null
                 : d.Architectures.Any(a => a.Equals("neutral", StringComparison.OrdinalIgnoreCase)) ? "Any PC"
@@ -239,11 +409,19 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         _prefetch = new CancellationTokenSource();
         Services.Installs.Prefetch(ProductId, _prefetch.Token);
         if (HasUpdate) _ = ShowPlannedVersionAsync(_prefetch.Token);
+        else _ = NotePlanOutcomeAsync(_prefetch.Token);
     }
 
     private async Task ShowPlannedVersionAsync(CancellationToken ct)
     {
         if (await Services.Installs.PlannedVersionAsync(ProductId, ct) is { } version) PlannedVersion = version;
+    }
+
+    /// <summary>Once the search started above finishes: Get, or why only the Microsoft Store can install it.</summary>
+    private async Task NotePlanOutcomeAsync(CancellationToken ct)
+    {
+        await Services.Installs.WhenPlanSettledAsync(ProductId, ct);
+        if (!ct.IsCancellationRequested) NotePlanOutcome();
     }
 
     private void OnJobFinished(InstallJob job)
@@ -257,6 +435,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Installed = Services.State.FindProduct(ProductId, Details?.PackageFamilyNames);
         Update = Services.State.UpdateFor(ProductId);
         UpdateNote = Installed is null ? null : Services.State.NoteFor(ProductId);
+        NotePlanOutcome();
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
@@ -294,7 +473,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;
-            if (!IsInstalled && IsFree) Install();
+            // Nothing queued for an app only the Microsoft Store can install: the page says why.
+            if (!IsInstalled && IsFree && !IsStoreOnly) Install();
         }
     }
 
@@ -344,7 +524,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     {
         if (HasUpdate) Job = Main.Install(Card, JobKind.Update);
         else if (Installed is { } app) await Main.LaunchAsync(app);
-        else if (!IsFree) OpenInMicrosoftStore();
+        else if (!IsFree || IsStoreOnly) OpenInMicrosoftStore();
         else Install();
     }
 
@@ -435,6 +615,22 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     [RelayCommand]
     private void ShowScreenshot(string url) => Main.ShowScreenshots(Screenshots, Screenshots.ToList().IndexOf(url));
+
+    /// <summary>Plays a trailer in the browser: DanStore has no video player of its own.</summary>
+    [RelayCommand]
+    private void PlayTrailer(TrailerItem? trailer)
+    {
+        if (trailer is not null) Services.Platform.OpenUri(trailer.Trailer.BrowserUrl);
+    }
+
+    [RelayCommand]
+    private void OpenWarning(WarningItem? warning)
+    {
+        if (warning?.Url is { } url) Services.Platform.OpenUri(url);
+    }
+
+    [RelayCommand]
+    private void ToggleLanguages() => LanguagesExpanded = !LanguagesExpanded;
 
     [RelayCommand]
     private void ToggleDescription() => DescriptionExpanded = !DescriptionExpanded;

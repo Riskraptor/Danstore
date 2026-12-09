@@ -237,13 +237,13 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
                       ?? throw new InstallBlockedException("This app isn't available in the Store in your region.");
         var catalogMs = total.ElapsedMilliseconds;
         if (product.IsPaid)
-            throw new InstallBlockedException("This is a paid app. Buy it in the Microsoft Store; DanStore installs free apps.");
+            throw new InstallBlockedException("This is a paid app. Buy it in the Microsoft Store; DanStore installs free apps.") { Because = BlockedBecause.Paid };
         if (product.WuCategoryId is null)
         {
             // A few listings deliver a classic installer under a Store ID.
             var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false);
             if (manifest is { Installers.Count: > 0 }) return Win32(productId, product.Title, manifest, preferUserScope);
-            throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).");
+            throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).") { Because = BlockedBecause.NotSoldAlone };
         }
 
         var sessionMs = await session.ConfigureAwait(false);
@@ -296,7 +296,10 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         {
             throw new InstallBlockedException(manifest.ProhibitedCount > 0
                 ? "The publisher only allows this app to be installed by the Microsoft Store."
-                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.");
+                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.")
+            {
+                Because = manifest.ProhibitedCount > 0 ? BlockedBecause.PublisherOnly : BlockedBecause.Other,
+            };
         }
         return new Win32Source(productId, manifest.Name ?? title, manifest, choice);
     }

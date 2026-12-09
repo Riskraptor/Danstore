@@ -27,6 +27,8 @@
   <ItemGroup>
     <None Include="..\DanStore.Tests\Fixtures\sf-topfree.json" Link="Fixtures\sf-topfree.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\DanStore.Tests\Fixtures\sf-autosuggest.json" Link="Fixtures\sf-autosuggest.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Real app pages: a copy-protected game, a bundle, apps with in-app purchases and trials. -->
+    <None Include="..\DanStore.Tests\Fixtures\sf-product-*.json" Link="Fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

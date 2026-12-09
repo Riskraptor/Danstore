@@ -56,6 +56,9 @@ public interface IPlatform
     /// <summary>"Windows.Desktop" on PCs: the device family packages target.</summary>
     string DeviceFamily { get; }
 
+    /// <summary>The memory fitted in this PC, in bytes, or null when it can't be read (then a game's memory needs go unchecked).</summary>
+    long? InstalledMemory => null;
+
     /// <summary>
     /// The drivers installed for this PC's devices, named as app packages
     /// depend on them, or null when they can't be read (then Windows alone
