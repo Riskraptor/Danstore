@@ -85,7 +85,15 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string KindText => IsWin32
         ? $"Desktop app{(Details?.InstallerType is { } t ? $" · {t.ToUpperInvariant()} installer" : "")}"
         : "Store app";
-    public string SizeText => Details?.ApproximateSize is > 0 ? Fmt.Size(Details.ApproximateSize) : "";
+    /// <summary>What installing downloads on this PC, once worked out (see <see cref="MeasureSizeAsync"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(InfoLine), nameof(Rows))]
+    private DownloadSizes? _sizes;
+
+    public string SizeText => Sizes is { Smaller: true } s ? Fmt.Size(s.ThisPc)
+        : Details?.ApproximateSize is > 0 ? Fmt.Size(Details.ApproximateSize) : "";
+    /// <summary>"27.9 MB for this PC (full package 86.8 MB)" when only part of the package is downloaded.</summary>
+    public string? SizeTip => Sizes is { Smaller: true } s ? $"{Fmt.Size(s.ThisPc)} for this PC (full package {Fmt.Size(s.Full)})" : null;
     public string InfoLine => string.Join("  ·  ", new[] { PriceText, KindText, SizeText }.Where(s => !string.IsNullOrEmpty(s)));
 
     public bool IsInstalled => Installed is not null;
@@ -117,7 +125,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             Add("Version", d.Version);
             Add("Last updated", d.LastUpdatedUtc is { } u ? Fmt.Date(u) : null);
             Add("Release date", d.ReleasedUtc is { } r ? Fmt.Date(r) : null);
-            Add("Size", SizeText);
+            Add("Size", SizeTip ?? SizeText);
             Add("Category", string.Join(", ", d.Categories));
             Add("Age rating", d.AgeRating);
             Add("Installs as", KindText);
@@ -184,10 +192,28 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Details = details;
         OnPropertyChanged(nameof(DisplayTitle));
         Sync();
+        if (!IsWin32 && IsFree && (!IsInstalled || HasUpdate)) _ = MeasureSizeAsync();
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;
             if (!IsInstalled && IsFree) Install();
+        }
+    }
+
+    /// <summary>
+    /// Works out, in the background, how much installing downloads on this
+    /// PC: often only part of the package (see InstallManager.MeasureAsync).
+    /// The listing's size stays until then, and if it can't be worked out.
+    /// </summary>
+    private async Task MeasureSizeAsync()
+    {
+        try
+        {
+            Sizes = await Services.Installs.MeasureAsync(ProductId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Core.Log.Info($"{ProductId}: no download size for this PC ({ex.GetType().Name}: {ex.Message})");
         }
     }
 

@@ -81,8 +81,7 @@ public sealed partial class InstallManager
     private async Task<BundleSlice?> SliceAsync(MsixSource msix, JobKind kind, string title, CancellationToken ct)
     {
         var main = msix.Plan.Main;
-        if (Slicer is null || Device is null || kind == JobKind.Download || _settings().KeepInstallers
-            || !main.IsBundle || main.Size <= 0 || _platform.OsVersion < new Version(10, 0, 19041)
+        if (!CanSlice(kind) || !main.IsBundle || main.Size <= 0
             || !PackageNames.TryParseFullName(main.PackageFullName, out var name, out var version, out _, out _))
         {
             return null;
@@ -105,6 +104,12 @@ public sealed partial class InstallManager
             return null;
         }
     }
+
+    /// <summary>Whether a job of this kind may download parts of bundles at all on this PC with these settings.</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, nameof(Slicer), nameof(Device))]
+    private bool CanSlice(JobKind kind) =>
+        Slicer is not null && Device is not null && kind != JobKind.Download && !_settings().KeepInstallers
+        && _platform.OsVersion >= new Version(10, 0, 19041);
 
     /// <summary>Checks every downloaded part completely; null when all are good, else what went wrong.</summary>
     private async Task<string?> CheckSliceAsync(InstallJob job, BundleSlice slice, string folder, CancellationToken ct)
@@ -161,6 +166,8 @@ public sealed partial class InstallManager
     /// </summary>
     public async Task<DownloadSizes?> MeasureAsync(string productId, CancellationToken ct)
     {
+        // Nothing to work out when every download is the whole package anyway.
+        if (!CanSlice(JobKind.Install) || StoreIds.IsWin32ProductId(productId)) return null;
         if (_measured.TryGetValue(productId, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromMinutes(30)) return known.Sizes;
         if (await _store.ResolveAsync(productId, _settings().PreferUserScope, ct).ConfigureAwait(false) is not MsixSource { DownloadSize: > 0 } msix) return null;
         var slice = await SliceAsync(msix, JobKind.Install, msix.Title, ct).ConfigureAwait(false);

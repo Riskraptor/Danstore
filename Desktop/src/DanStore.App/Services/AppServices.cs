@@ -4,6 +4,7 @@ using DanStore.Core;
 using DanStore.Core.Downloads;
 using DanStore.Core.Jobs;
 using DanStore.Core.Library;
+using DanStore.Core.Packages;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
@@ -30,7 +31,13 @@ public sealed class AppServices : IDisposable
         Downloader = new Downloader();
         ApplyDownloadSettings();
         Library = new LibraryStore(paths);
-        Installs = new InstallManager(Store, Platform, Downloader, Library, () => Settings, paths, Post);
+        var device = DeviceFor(Platform);
+        Installs = new InstallManager(Store, Platform, Downloader, Library, () => Settings, paths, Post)
+        {
+            // Bundles are taken apart only where Windows installs the parts (not in the simulated platform).
+            Slicer = device is null ? null : new BundleSlicer(),
+            Device = device,
+        };
         Updates = new UpdateChecker(Store, Platform, Library);
         Images = new ImageLoader(paths.ImageCache);
         State = new InstalledState(this);
@@ -67,6 +74,15 @@ public sealed class AppServices : IDisposable
         return new SimulatedPlatform();
     }
 
+    /// <summary>This PC's processor, display scales and languages, read each time a bundle is planned.</summary>
+    internal static Func<DeviceProfile>? DeviceFor(IPlatform platform)
+    {
+#if WINDOWS
+        if (platform is WindowsPlatform windows) return () => WindowsDevice.Read(windows.SystemArchitecture, windows.OsVersion);
+#endif
+        return null;
+    }
+
     /// <summary>Runs on the UI thread (now, if already there).</summary>
     public static void Post(Action action)
     {
@@ -84,6 +100,7 @@ public sealed class AppServices : IDisposable
         {
             Log.Error("Couldn't stop the downloads cleanly", ex);
         }
+        Installs.Slicer?.Dispose();
         Downloader.Dispose();
         Http.Dispose();
     }

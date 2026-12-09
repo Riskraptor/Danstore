@@ -57,7 +57,7 @@ public sealed class BundleSlicer : IDisposable
 
     public BundleSlicer(HttpMessageHandler? handler = null, PackageSignatureVerifier? verifier = null)
     {
-        _client = new HttpClient(handler ?? Store.StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(30) };
+        _client = new HttpClient(handler ?? Store.StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(60) };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.Version}");
         Verifier = verifier ?? PackageSignatureVerifier.Microsoft;
     }
