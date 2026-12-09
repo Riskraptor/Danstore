@@ -15,9 +15,11 @@ public sealed class AppUpdater(AppServices services)
 
     /// <summary>
     /// Downloads and verifies the new setup, then runs it quietly; it closes
-    /// DanStore, replaces it, and starts the new version.
+    /// DanStore, replaces it, and starts the new version. With
+    /// <paramref name="background"/> (nobody at the window: the update
+    /// schedule's run) nothing shows at all and DanStore isn't started again.
     /// </summary>
-    public async Task<bool> InstallAsync(AvailableRelease release, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    public async Task<bool> InstallAsync(AvailableRelease release, IProgress<DownloadProgress>? progress, CancellationToken ct, bool background = false)
     {
         if (!IsInstalledCopy)
         {
@@ -33,7 +35,10 @@ public sealed class AppUpdater(AppServices services)
             Sha256 = release.File.Sha256,
         }, progress, ct);
         Log.Info($"Starting DanStore {release.Version} setup");
-        Process.Start(new ProcessStartInfo(path, "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1")
+        var arguments = background
+            ? "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1 /BACKGROUND=1"
+            : "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1";
+        Process.Start(new ProcessStartInfo(path, arguments)
         {
             UseShellExecute = true,
         });

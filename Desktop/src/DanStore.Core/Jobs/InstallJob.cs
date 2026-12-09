@@ -20,6 +20,11 @@ public sealed record JobRequest
     public string? LocalPath { get; init; }
     /// <summary>For Download jobs: the folder the files end up in.</summary>
     public string? TargetFolder { get; init; }
+    /// <summary>
+    /// Started while DanStore was closed: an app that is open isn't closed
+    /// for its update. Windows switches to the new version when it closes.
+    /// </summary>
+    public bool KeepAppsOpen { get; init; }
 }
 
 /// <summary>
@@ -65,6 +70,8 @@ public sealed partial class InstallJob : ObservableObject
 
     /// <summary>Held back because the connection is metered; "Download anyway" starts it.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanDownloadAnyway))] private bool _waitingForUnmetered;
+    /// <summary>The PC has no internet: the job carries on by itself when it's back.</summary>
+    [ObservableProperty] private bool _waitingForInternet;
     /// <summary>When <see cref="Source"/> was found: its download links are trusted for <see cref="ResolvedPlanCache.Lifetime"/>.</summary>
     internal DateTime SourceResolvedUtc { get; set; }
     /// <summary>The plan saved with the queue last time, until this job has one again.</summary>

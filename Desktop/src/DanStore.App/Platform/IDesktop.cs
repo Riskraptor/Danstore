@@ -14,10 +14,19 @@ public interface IDesktop : IDisposable
     /// <summary>The Run entry that starts DanStore at sign-in.</summary>
     IStartAtSignIn SignIn { get; }
 
+    /// <summary>The scheduled task that keeps apps up to date while DanStore is closed.</summary>
+    IUpdateSchedule Schedule { get; }
+
     /// <summary>The internet connection is metered (a phone hotspot, a data plan).</summary>
     bool IsMetered { get; }
 
-    /// <summary>The connection changed (it may now be metered or not). Raised on any thread.</summary>
+    /// <summary>Windows says the PC can reach the internet.</summary>
+    bool IsOnline { get; }
+
+    /// <summary>Battery saver is on: updates started while DanStore is closed wait for another time.</summary>
+    bool BatterySaverOn { get; }
+
+    /// <summary>The connection changed (it may now be metered or not, online or not). Raised on any thread.</summary>
     event Action? NetworkChanged;
 
     /// <summary>Windows finished installing, updating or removing an app. Raised on any thread.</summary>
@@ -40,9 +49,13 @@ public interface IDesktop : IDisposable
 public sealed class SimulatedDesktop : IDesktop
 {
     private bool _metered;
+    private bool _online = true;
 
     public MemorySignIn Entry { get; } = new();
     public IStartAtSignIn SignIn => Entry;
+
+    public MemorySchedule UpdateTask { get; } = new();
+    public IUpdateSchedule Schedule => UpdateTask;
 
     public bool IsMetered
     {
@@ -53,6 +66,18 @@ public sealed class SimulatedDesktop : IDesktop
             NetworkChanged?.Invoke();
         }
     }
+
+    public bool IsOnline
+    {
+        get => _online;
+        set
+        {
+            _online = value;
+            NetworkChanged?.Invoke();
+        }
+    }
+
+    public bool BatterySaverOn { get; set; }
 
     public event Action? NetworkChanged;
     public event Action? PackagesChanged;
@@ -81,6 +106,13 @@ public sealed class SimulatedDesktop : IDesktop
     {
         public string? Command { get; private set; }
         public void Add(string command) => Command = command;
+        public void Remove() => Command = null;
+    }
+
+    public sealed class MemorySchedule : IUpdateSchedule
+    {
+        public string? Command { get; private set; }
+        public void Add(string exePath, string arguments) => Command = $"\"{exePath}\" {arguments}";
         public void Remove() => Command = null;
     }
 }

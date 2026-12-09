@@ -35,13 +35,36 @@ public sealed partial class WindowsDesktop : IDesktop
     private ITaskbarList3? _taskbar;
     private bool _taskbarFailed;
     private bool _metered;
+    private bool _online = true;
     private bool _started;
 
     public IStartAtSignIn SignIn { get; } = new RunKeyEntry();
 
+    public IUpdateSchedule Schedule { get; } = new WindowsUpdateTask();
+
     public bool IsMetered
     {
         get { lock (_gate) return _metered; }
+    }
+
+    public bool IsOnline
+    {
+        get { lock (_gate) return _online; }
+    }
+
+    public bool BatterySaverOn
+    {
+        get
+        {
+            try
+            {
+                return Windows.System.Power.PowerManager.EnergySaverStatus == Windows.System.Power.EnergySaverStatus.On;
+            }
+            catch (Exception ex) when (Recoverable(ex))
+            {
+                return false;
+            }
+        }
     }
 
     public event Action? NetworkChanged;
@@ -73,6 +96,7 @@ public sealed partial class WindowsDesktop : IDesktop
             if (_started) return;
             _started = true;
             _metered = ReadMetered();
+            _online = ReadOnline();
         }
         try
         {
@@ -97,20 +121,42 @@ public sealed partial class WindowsDesktop : IDesktop
             Log.Warn($"Couldn't follow app installs and removals: {ex.Message}");
             _catalog = null;
         }
-        Log.Info($"Connection: {(_metered ? "metered" : "not metered")}.");
+        Log.Info($"Connection: {(_online ? "online" : "no internet")}, {(_metered ? "metered" : "not metered")}.");
     }
 
     private void OnNetworkStatusChanged(object? sender)
     {
         var metered = ReadMetered();
-        bool changed;
+        var online = ReadOnline();
+        bool changed, onlineChanged;
         lock (_gate)
         {
             changed = metered != _metered;
+            onlineChanged = online != _online;
             _metered = metered;
+            _online = online;
         }
         if (changed) Log.Info($"Connection is now {(metered ? "metered" : "not metered")}.");
+        if (onlineChanged) Log.Info(online ? "The internet is back." : "No internet: downloads wait for it.");
         NetworkChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Whether Windows' own check reaches the internet. A captive portal
+    /// (a hotel's sign-in page) counts as offline: nothing downloads until
+    /// it's passed. When Windows can't say, the PC counts as online.
+    /// </summary>
+    private static bool ReadOnline()
+    {
+        try
+        {
+            return NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
+        }
+        catch (Exception ex) when (Recoverable(ex))
+        {
+            Log.Warn($"Couldn't tell whether the PC is online: {ex.Message}");
+            return true;
+        }
     }
 
     /// <summary>Fixed and variable data plans, roaming and an exceeded data limit all count as metered.</summary>

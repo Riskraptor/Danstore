@@ -24,6 +24,8 @@ public sealed class WindowTests
         var root = Path.Combine(Path.GetTempPath(), "danstore-ui-" + Guid.NewGuid().ToString("N")[..8]);
         var services = new AppServices(new AppPaths(root), new SimulatedPlatform());
         services.Settings.Theme = theme == "Dark" ? ThemeChoice.Dark : ThemeChoice.Light;
+        // These pages are about what's shown: updates found for the simulated apps are listed, not downloaded.
+        services.Settings.InstallUpdatesAutomatically = false;
         DanStore.App.App.ApplyTheme(services.Settings.Theme);
         var vm = new MainViewModel(services);
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };

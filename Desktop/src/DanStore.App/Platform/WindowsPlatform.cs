@@ -220,6 +220,19 @@ public sealed class WindowsPlatform : IPlatform
         }
     }
 
+    public IReadOnlyList<string>? GetRunningPrograms()
+    {
+        try
+        {
+            return WindowsProcesses.RunningPrograms();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't list the programs running: {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
     {
         var package = new Uri(Path.GetFullPath(packagePath));

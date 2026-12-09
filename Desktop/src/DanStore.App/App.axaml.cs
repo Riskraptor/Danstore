@@ -30,7 +30,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // Started at sign-in to finish unfinished downloads: no window, just the tray.
+            // Started at sign-in to finish unfinished downloads, or by the update
+            // schedule (with --update-apps): no window, just the tray.
             var hidden = StartupArgs.Contains(SignInStart.BackgroundArgument, StringComparer.OrdinalIgnoreCase);
             // Ready long before now; a failure there surfaces here, as before.
             var services = EarlyServices?.GetAwaiter().GetResult() ?? new AppServices(new AppPaths());
@@ -77,7 +78,17 @@ public partial class App : Application
                 Dispatcher.UIThread.Post(services.Connectivity.Start, DispatcherPriority.ApplicationIdle);
                 await main.StartAsync(StartupArgs);
             };
-            if (hidden)
+            // Keeps the update schedule in step with Settings (and with where DanStore is now).
+            _ = Task.Run(services.SyncUpdateSchedule);
+            if (hidden && StartupArgs.Contains(UpdateSchedule.Argument, StringComparer.OrdinalIgnoreCase))
+            {
+                // Started by the update schedule: update quietly, then close.
+                var run = new QuietUpdateRun(services, background.Quit);
+                background.Summarized = run.Started;
+                _ = background.HoldOpenWhile(run.RunAsync());
+                background.StartHidden("to keep apps up to date");
+            }
+            else if (hidden)
             {
                 background.StartHidden();
                 _ = services.State.RefreshAsync();

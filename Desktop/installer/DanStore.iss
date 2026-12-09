@@ -116,17 +116,34 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKA; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
 
 [Run]
-; A normal install offers to start DanStore; a self-update starts it again.
+; A normal install offers to start DanStore; a self-update starts it again,
+; unless it ran in the background (/BACKGROUND=1) while DanStore was closed.
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsSelfUpdate and WizardSilent
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsSelfUpdate and WizardSilent and not IsBackgroundUpdate
+
+[UninstallRun]
+; While "Keep apps up to date" is on, the app keeps a Task Scheduler task of
+; this user's that runs it daily and after sign-in. It goes with DanStore:
+; the app removes it itself, before its files are deleted.
+Filename: "{app}\{#AppExe}"; Parameters: "--remove-update-schedule"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveUpdateSchedule"
 
 [Code]
-function IsSelfUpdate: Boolean;
+function HasParam(const Name: String): Boolean;
 var
   I: Integer;
 begin
   Result := False;
   for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/UPDATE=1') = 0 then
+    if CompareText(ParamStr(I), Name) = 0 then
       Result := True;
+end;
+
+function IsSelfUpdate: Boolean;
+begin
+  Result := HasParam('/UPDATE=1');
+end;
+
+function IsBackgroundUpdate: Boolean;
+begin
+  Result := HasParam('/BACKGROUND=1');
 end;

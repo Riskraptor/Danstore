@@ -177,8 +177,30 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     // Updates & notifications
-    public bool CheckUpdatesAutomatically { get => S.CheckUpdatesAutomatically; set => Save(() => S.CheckUpdatesAutomatically = value); }
-    public bool InstallUpdatesAutomatically { get => S.InstallUpdatesAutomatically; set => Save(() => S.InstallUpdatesAutomatically = value); }
+    public bool CheckUpdatesAutomatically
+    {
+        get => S.CheckUpdatesAutomatically;
+        // "Keep apps up to date" needs checking on: its switch follows this one.
+        set => Save(() =>
+        {
+            S.CheckUpdatesAutomatically = value;
+            SyncUpdateSchedule();
+        }, nameof(CheckUpdatesAutomatically));
+    }
+
+    /// <summary>Also adds or removes the daily update check that runs while DanStore is closed.</summary>
+    public bool InstallUpdatesAutomatically
+    {
+        get => S.InstallUpdatesAutomatically;
+        set => Save(() =>
+        {
+            S.InstallUpdatesAutomatically = value;
+            SyncUpdateSchedule();
+        });
+    }
+
+    /// <summary>Task Scheduler takes a moment to answer: never on the UI thread.</summary>
+    private void SyncUpdateSchedule() => _ = Task.Run(Services.SyncUpdateSchedule);
     public bool ShowNotifications { get => S.ShowNotifications; set => Save(() => S.ShowNotifications = value); }
 
     // Running in the background

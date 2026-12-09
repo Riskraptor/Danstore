@@ -36,7 +36,7 @@ public sealed class AppServices : IDisposable
             Cache = new ResponseCache(Path.Combine(paths.Root, "Cache", "Store")),
         };
         Details = new DetailsCache(Store.GetDetailsAsync);
-        Downloader = new Downloader();
+        Downloader = new Downloader { Internet = Internet };
         ApplyDownloadSettings();
         Library = new LibraryStore(paths);
         var device = DeviceFor(Platform);
@@ -75,6 +75,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>Says when the network comes back, so pages that failed try again.</summary>
     public Connectivity Connectivity { get; } = new();
+
+    /// <summary>Whether Windows says the PC is online: downloads and installs wait for it instead of failing.</summary>
+    public InternetState Internet { get; } = new();
 
     private HomeFeed? _homeFeed;
 
@@ -120,6 +123,22 @@ public sealed class AppServices : IDisposable
     {
         if (Environment.ProcessPath is not { } exe) return;
         SignInStart.Update(Desktop.SignIn, Settings.FinishAtSignIn, Installs.Jobs.Any(BackgroundWork.ResumesOnStart), exe);
+    }
+
+    private readonly object _scheduleLock = new();
+
+    /// <summary>Apps are kept up to date while DanStore is closed: updates are both looked for and installed automatically.</summary>
+    public bool UpdatesWhileClosed => Settings.CheckUpdatesAutomatically && Settings.InstallUpdatesAutomatically;
+
+    /// <summary>
+    /// Adds the task that keeps apps up to date while DanStore is closed, or
+    /// removes it, to match the settings. It asks Task Scheduler, so call it
+    /// off the UI thread.
+    /// </summary>
+    public void SyncUpdateSchedule()
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        lock (_scheduleLock) UpdateSchedule.Update(Desktop.Schedule, UpdatesWhileClosed, exe);
     }
 
     /// <summary>This PC's processor, display scales and languages, read each time a bundle is planned.</summary>

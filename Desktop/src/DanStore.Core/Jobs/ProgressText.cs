@@ -25,6 +25,19 @@ public static class ProgressText
         return text;
     }
 
+    public const string WaitingForInternet = "Waiting for the internet…";
+
+    /// <summary>
+    /// "Waiting for the internet… 48 MB of 120 MB downloaded so far" when the
+    /// PC is offline, or "Waiting for the network…" when it's online and the
+    /// download server isn't answering.
+    /// </summary>
+    public static string Waiting(bool offline, long received, long total)
+    {
+        var text = offline ? WaitingForInternet : "Waiting for the network…";
+        return received > 0 && total > 0 ? $"{text} {Size(Math.Min(received, total))} of {Size(total)} downloaded so far" : text;
+    }
+
     /// <summary>"12 MB/s", on the same 1024 base as sizes.</summary>
     public static string Speed(double bytesPerSecond) => $"{Size((long)bytesPerSecond)}/s";
 
