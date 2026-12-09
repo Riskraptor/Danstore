@@ -52,7 +52,7 @@ const STEPS = [
 
 /** How the site works, beside the home page's heading on wide screens. */
 const HowItWorks = () => (
-  <ol className="hidden rounded-lg border border-border bg-card p-5 lg:block" aria-label="How DanStore works">
+  <ol className="fluent-card hidden p-5 lg:block" aria-label="How DanStore works">
     {STEPS.map((step, i) => (
       <li key={step.title} className="flex gap-3 [&+li]:mt-4">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-medium text-primary">
