@@ -40,17 +40,20 @@ public partial class App : Application
             StartupTimer.Mark("view models ready");
             CatchUnexpectedErrors(main);
             var window = new MainWindow { DataContext = main };
+            StartupTimer.Mark("window made");
             var background = new BackgroundMode(main, window, () => desktop.Shutdown());
             window.BackgroundMode = background;
+            StartupTimer.Mark("tray ready");
             // Before the queue comes back, so a metered connection holds its downloads from the start.
             services.Desktop.Start();
             background.ApplyNetwork();
+            StartupTimer.Mark("windows events followed");
             // After the view models subscribe, so restored jobs count in badges and toasts.
             services.Installs.EnablePersistence(services.Paths.QueueFile);
+            StartupTimer.Mark("queue restored");
             services.Images.Follow(window);
             Prefetch.Handler = id => services.Details.Prefetch(id);
             Motion.Attach(window);
-            services.Connectivity.Start();
             StartupTimer.Watch(window);
             desktop.Exit += (_, _) =>
             {
@@ -68,6 +71,8 @@ public partial class App : Application
             {
                 if (started) return;
                 started = true;
+                // Only needed once a page has failed: after the first frame, not before it.
+                Dispatcher.UIThread.Post(services.Connectivity.Start, DispatcherPriority.ApplicationIdle);
                 await main.StartAsync(StartupArgs);
             };
             if (hidden)
