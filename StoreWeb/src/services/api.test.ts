@@ -3,7 +3,7 @@ import { clearRateLimit, isRateLimited } from '@/lib/rateLimit';
 import { ApiError, RateLimitedError, apiUrl, getApiError, getChart, getProduct } from './api';
 
 const answer = (status: number, body?: unknown) =>
-  vi.fn(async () => new Response(body === undefined ? '' : JSON.stringify(body), { status }));
+  vi.fn(async (_url: string) => new Response(body === undefined ? '' : JSON.stringify(body), { status }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -43,7 +43,7 @@ describe('API requests', () => {
   });
 
   it('says when no answer came', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+    vi.stubGlobal('fetch', vi.fn(async (_url: string) => Promise.reject(new TypeError('Failed to fetch'))));
     const error = await getProduct('9N0DX20HK701').catch((e: unknown) => e);
     expect(getApiError(error)).toEqual({ status: undefined, message: 'Network Error', error: undefined, retryAfter: undefined });
   });
