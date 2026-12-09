@@ -44,7 +44,7 @@ public sealed partial class LayoutPolishTests
     }
 
     /// <summary>The app uses Windows' own font, whose lines are wider and taller than the tests' Inter.</summary>
-    private static void UseWindowsFont(Session s)
+    internal static void UseWindowsFont(Session s)
     {
         if (OperatingSystem.IsWindows()) s.Window.FontFamily = new FontFamily("Segoe UI");
     }
@@ -75,7 +75,7 @@ public sealed partial class LayoutPolishTests
     private static bool EndsInEllipsis(TextBlock text) =>
         text.Text?.TrimEnd().EndsWith('…') == true || text.TextLayout.TextLines.Any(l => l.HasCollapsed);
 
-    private static AppDetails Details(string id, string title, string? description = null, string? publisher = "Contoso",
+    internal static AppDetails Details(string id, string title, string? description = null, string? publisher = "Contoso",
         IReadOnlyList<string>? categories = null) => new()
     {
         ProductId = id,
@@ -89,7 +89,7 @@ public sealed partial class LayoutPolishTests
     };
 
     /// <summary>An app's page with these details, already known (no Store needed).</summary>
-    private static async Task<AppDetailsView> OpenPage(Session s, AppDetails details)
+    internal static async Task<AppDetailsView> OpenPage(Session s, AppDetails details)
     {
         var seed = new AppCard(details.ProductId, details.Title, details.Publisher, null, null, null, "Free", 0, ProductKind.App, null, null, false);
         var page = new AppDetailsViewModel(s.Vm, details.ProductId, seed) { Details = details };

@@ -71,7 +71,8 @@ public class CoreLogicTests
         var installer = Installer([42], new() { [2] = "cancelledByUser", [7] = "packageInUse", [9] = "alreadyInstalled" });
         Assert.Null(InstallManager.InterpretExitCode(42, installer));
         Assert.Null(InstallManager.InterpretExitCode(9, installer));
-        Assert.Equal("The installer was cancelled.", InstallManager.InterpretExitCode(2, installer));
+        // True whether or not a window appeared: some installers say "cancelled" when anything goes wrong.
+        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", InstallManager.InterpretExitCode(2, installer));
         Assert.Contains("Close it", InstallManager.InterpretExitCode(7, installer));
     }
 

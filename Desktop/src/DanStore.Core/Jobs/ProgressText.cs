@@ -40,6 +40,23 @@ public static class ProgressText
         return rest == 0 ? $"{hours} h left" : $"{hours} h {rest} min left";
     }
 
+    /// <summary>
+    /// While an app's own installer runs (one without a silent mode). Some show
+    /// a window to finish in; others show none for minutes, or ever (Visual
+    /// Studio Code's downloads the real setup first, then runs it quietly). So
+    /// it promises no window, and from a minute on says how long it has run,
+    /// so it doesn't look stuck: "Its own installer is running · 3 min. If a
+    /// window opens, finish there."
+    /// </summary>
+    public static string OwnInstaller(TimeSpan running)
+    {
+        const string runs = "Its own installer is running", then = "If a window opens, finish there.";
+        var minutes = (long)Math.Floor(Math.Max(0, running.TotalMinutes));
+        if (minutes < 1) return $"{runs}. {then}";
+        var time = minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
+        return $"{runs} · {time}. {then}";
+    }
+
     /// <summary>"Installing 63%" or "Updating 63%", from what Windows reports.</summary>
     public static string Installing(bool update, double fraction) =>
         $"{(update ? "Updating" : "Installing")} {Percent(fraction)}";
