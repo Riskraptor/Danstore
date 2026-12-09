@@ -33,6 +33,28 @@ public static class Fmt
 
     public static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
 
+    /// <summary>
+    /// The opening of an app's description for a hover card or a one-line
+    /// summary: its first paragraph without bullets, at most
+    /// <paramref name="max"/> characters, cut between words with "…". Store
+    /// descriptions can run to pages of headings and bullet points.
+    /// </summary>
+    public static string? Teaser(string? description, int max = 150)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return null;
+        foreach (var raw in description.Split('\n'))
+        {
+            var line = string.Join(' ', raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                .TrimStart('*', '•', '-', '–', '—', '·', '►', '✓', ' ');
+            if (line.Length < 2) continue;
+            if (line.Length <= max) return line;
+            var cut = line.LastIndexOf(' ', max - 1);
+            if (cut < max / 2) cut = max - 1;
+            return line[..cut].TrimEnd(',', ';', ':', '-', '–', '—', ' ', '.') + "…";
+        }
+        return null;
+    }
+
     public static string Remaining(long received, long total, double speed)
     {
         if (speed <= 1 || total <= received) return "";

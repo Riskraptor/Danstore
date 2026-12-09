@@ -37,6 +37,10 @@ public sealed partial class AppCardViewModel : ObservableObject
     public string? IconUrl => Card.IconUrl;
     public string? Category => Card.Category;
     public string? Description => Card.Description;
+
+    /// <summary>The description's opening line, for the hover card and search rows, not the whole text.</summary>
+    public string? Teaser => _teaser ??= Fmt.Teaser(Card.Description);
+    private string? _teaser;
     public string RatingText => Fmt.Rating(Card.Rating);
     public bool HasRating => Card.Rating is > 0;
     public string? RatingCount => string.IsNullOrEmpty(Card.RatingCount) ? null : $"({Card.RatingCount})";

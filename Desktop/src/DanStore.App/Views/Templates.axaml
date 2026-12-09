@@ -24,11 +24,26 @@
     </Panel>
   </DataTemplate>
 
+  <!-- What hovering over an app shows: like the Microsoft Store's hover card, the
+       name, who makes it and two lines about it, never the whole Store description. -->
+  <DataTemplate x:Key="AppHoverCard" x:DataType="vm:AppCardViewModel">
+    <StackPanel MaxWidth="300" Spacing="2">
+      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+      <TextBlock Text="{Binding Subtitle}" Classes="caption" MaxLines="1" TextTrimming="CharacterEllipsis"
+                 IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Teaser}" Margin="0,6,0,0" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                 IsVisible="{Binding Teaser, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+  </DataTemplate>
+
   <!-- A tile in rows and grids. -->
   <DataTemplate x:Key="AppTile" x:DataType="vm:AppCardViewModel">
     <Button Classes="card tile" Height="226" Command="{Binding OpenCommand}"
             svc:Prefetch.ProductId="{Binding ProductId}" AutomationProperties.Name="{Binding AccessibleName}"
-            ToolTip.Tip="{Binding Description}" ToolTip.ShowDelay="900">
+            ToolTip.ShowDelay="600">
+      <ToolTip.Tip>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AppHoverCard}" />
+      </ToolTip.Tip>
       <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,16,14,14">
         <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="60" HorizontalAlignment="Left"
                      Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding Title}" />
@@ -51,14 +66,17 @@
   <DataTemplate x:Key="AppListItem" x:DataType="vm:AppCardViewModel">
     <Button Classes="card" Margin="0,0,0,8" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}"
             svc:Prefetch.ProductId="{Binding ProductId}" AutomationProperties.Name="{Binding AccessibleName}"
-            ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="900">
+            ToolTip.ShowDelay="600">
+      <ToolTip.Tip>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AppHoverCard}" />
+      </ToolTip.Tip>
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14">
         <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56" VerticalAlignment="Center"
                      Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding Title}" />
         <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="{Binding Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />
           <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding Description}" Classes="tertiary" FontSize="12" Margin="0,4,0,0"
+          <TextBlock Text="{Binding Teaser}" Classes="tertiary" FontSize="12" Margin="0,4,0,0"
                      TextTrimming="CharacterEllipsis" MaxLines="1" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
