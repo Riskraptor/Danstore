@@ -6,9 +6,35 @@
              x:Class="DanStore.App.Views.AppDetailsView"
              x:DataType="vm:AppDetailsViewModel">
   <UserControl.Styles>
-    <!-- Narrow windows: details stack under the description -->
+    <!-- Wide windows: the actions to the right of the title, the details beside the description.
+         (Set here rather than on the elements, so the narrow styles below can change them.) -->
+    <Style Selector="Grid#Header > StackPanel#TitleBlock">
+      <Setter Property="Margin" Value="26,4,24,0" />
+    </Style>
+    <Style Selector="Grid#Header > StackPanel#Actions">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Width" Value="280" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
+    <Style Selector="Grid#Columns > StackPanel#Side">
+      <Setter Property="Grid.Column" Value="2" />
+    </Style>
+
+    <!-- Narrow windows (AppDetailsView.axaml.cs): the actions go under the title, as wide
+         as it, so the title keeps its room; the details stack under the description. -->
+    <Style Selector="Grid#Header.narrow > StackPanel#TitleBlock">
+      <Setter Property="Margin" Value="26,4,0,0" />
+    </Style>
+    <Style Selector="Grid#Header.narrow > StackPanel#Actions">
+      <Setter Property="Grid.Column" Value="1" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="Margin" Value="26,18,0,0" />
+    </Style>
     <Style Selector="Grid#Columns.narrow > StackPanel#Side">
       <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
       <Setter Property="Grid.Row" Value="1" />
       <Setter Property="Margin" Value="0,16,0,0" />
     </Style>
@@ -39,7 +65,7 @@
 
       <StackPanel Margin="40,32,40,48" Spacing="26" MaxWidth="1240">
         <!-- Header -->
-        <Grid ColumnDefinitions="Auto,*,Auto">
+        <Grid x:Name="Header" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
           <Border Width="120" Height="120" CornerRadius="22" BoxShadow="{DynamicResource CardHoverShadow}" Background="{DynamicResource FlyoutBrush}" Padding="10" VerticalAlignment="Top">
             <Panel>
               <ctl:AppIcon Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding AppTitle}" DecodeWidth="100" CornerRadius="14"
@@ -48,7 +74,7 @@
             </Panel>
           </Border>
 
-          <StackPanel Grid.Column="1" Margin="26,4,24,0" Spacing="6">
+          <StackPanel x:Name="TitleBlock" Grid.Column="1" Spacing="6">
             <TextBlock x:Name="Heading" Text="{Binding DisplayTitle}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding !ShowHeaderSkeleton}" />
             <!-- Opened from a link: nothing is known until the page arrives. -->
             <StackPanel Spacing="10" IsVisible="{Binding ShowHeaderSkeleton}" Margin="0,4,0,8">
@@ -57,7 +83,7 @@
             </StackPanel>
             <Button Classes="link" Command="{Binding SearchPublisherCommand}" HorizontalAlignment="Left" ToolTip.Tip="More from this publisher"
                     AutomationProperties.Name="{Binding Publisher, StringFormat='More from {0}'}">
-              <TextBlock Text="{Binding Publisher}" />
+              <TextBlock x:Name="PublisherText" Text="{Binding Publisher}" TextTrimming="CharacterEllipsis" />
             </Button>
             <WrapPanel Margin="0,6,0,0">
               <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,14,6" IsVisible="{Binding HasRating}" VerticalAlignment="Center">
@@ -65,9 +91,10 @@
                 <TextBlock Text="{Binding RatingText}" Classes="strong" />
                 <TextBlock Text="{Binding RatingCountText}" Classes="caption" VerticalAlignment="Center" />
               </StackPanel>
-              <ItemsControl ItemsSource="{Binding Categories}" Margin="0,0,0,6">
+              <!-- Chips go on to another line rather than past the edge. -->
+              <ItemsControl x:Name="CategoryChips" ItemsSource="{Binding Categories}" Margin="0,0,0,6">
                 <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                  <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="x:String">
@@ -77,7 +104,7 @@
               </ItemsControl>
               <Border Classes="chip" Margin="6,0,0,6" IsVisible="{Binding HasAgeRating}"><TextBlock Text="{Binding AgeRating}" /></Border>
             </WrapPanel>
-            <TextBlock Text="{Binding InfoLine}" Classes="caption" ToolTip.Tip="{Binding SizeTip}" />
+            <TextBlock x:Name="InfoLineText" Text="{Binding InfoLine}" Classes="caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SizeTip}" />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsInstalled}" Margin="0,4,0,0">
               <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" />
               <TextBlock Text="{Binding InstalledVersionText}" Foreground="{DynamicResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />
@@ -93,8 +120,8 @@
             </Grid>
           </StackPanel>
 
-          <!-- Actions -->
-          <StackPanel Grid.Column="2" Width="280" Spacing="10" VerticalAlignment="Top" Margin="0,8,0,0">
+          <!-- Actions (where they go: the styles at the top) -->
+          <StackPanel x:Name="Actions" Spacing="10" VerticalAlignment="Top">
             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowPrimary}">
               <Button Classes="accent" Height="42" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="15"
                       Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsEnabled="{Binding CanInstall}" />
@@ -132,15 +159,21 @@
             <Border Classes="card" Padding="14,12" IsVisible="{Binding IsBusy}">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="strong" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <!-- Wraps: the column is narrow, and the size, speed and time left are the point. -->
+                  <TextBlock x:Name="JobStatus" Text="{Binding Job.StatusText, Converter={x:Static ctl:JobStates.KeepUnits}, FallbackValue=''}" Classes="strong" TextWrapping="Wrap" MaxLines="3"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
                     <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding PauseCommand}" IsVisible="{Binding Job.CanPause, FallbackValue=False}" ToolTip.Tip="Pause"
                             AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Pause {0}'}">
                       <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
                     </Button>
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}" ToolTip.Tip="Resume"
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}"
+                            ToolTip.Tip="{Binding Job.State, Converter={x:Static ctl:JobStates.ResumeTip}, FallbackValue=Resume}"
                             AutomationProperties.Name="{Binding Job.ResumeName, FallbackValue=Resume}">
-                      <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" />
+                      <Panel>
+                        <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsPaused}, FallbackValue=True}" />
+                        <PathIcon Data="{StaticResource Icon.ArrowClockwise}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsNotPaused}, FallbackValue=False}" />
+                      </Panel>
                     </Button>
                     <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel"
                             AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Cancel {0}'}">
@@ -241,11 +274,13 @@
         <!-- About + details -->
         <Grid x:Name="Columns" ColumnDefinitions="*,24,340" RowDefinitions="Auto,Auto" IsVisible="{Binding HasDetails}">
           <StackPanel x:Name="Main" Spacing="16">
-            <Border Classes="card" Padding="24,20">
+            <Border Classes="card" Padding="24,20" IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
               <StackPanel Spacing="10">
                 <TextBlock Text="Description" Classes="section" />
-                <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" LineHeight="22" MaxLines="10" x:Name="DescriptionText" />
-                <Button Classes="link" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DescriptionToggleName}">
+                <!-- Folded to a few lines ending in "…"; Show more appears only when there is more
+                     to show. AppDetailsView.axaml.cs measures it and sets the text. -->
+                <SelectableTextBlock TextWrapping="Wrap" LineHeight="22" MaxLines="10" TextTrimming="WordEllipsis" x:Name="DescriptionText" />
+                <Button x:Name="ShowMore" Classes="link" IsVisible="False" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DescriptionToggleName}">
                   <Panel>
                     <TextBlock Text="Show more" IsVisible="{Binding !DescriptionExpanded}" FontWeight="SemiBold" />
                     <TextBlock Text="Show less" IsVisible="{Binding DescriptionExpanded}" FontWeight="SemiBold" />
@@ -278,7 +313,7 @@
             </Border>
           </StackPanel>
 
-          <StackPanel x:Name="Side" Grid.Column="2" Spacing="16">
+          <StackPanel x:Name="Side" Spacing="16">
             <Border Classes="card" Padding="22,18">
               <StackPanel Spacing="12">
                 <TextBlock Text="Details" Classes="section" />

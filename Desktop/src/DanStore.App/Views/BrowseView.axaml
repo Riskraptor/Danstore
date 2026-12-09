@@ -53,7 +53,11 @@
         <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
       </ctl:TileGrid>
 
-      <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource AppTile}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="{Binding Title}">
+      <!-- Nothing to show (Free only on with "Top paid", or an empty chart): say so, and offer the way out. -->
+      <ctl:EmptyState x:Name="Empty" IsVisible="{Binding IsEmpty}" Margin="0,40,0,0" Icon="{StaticResource Icon.Filter}"
+                      Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}" ActionText="{Binding EmptyActionText}" Command="{Binding EmptyActionCommand}" />
+
+      <ItemsControl Classes="tiles" ItemsSource="{Binding Items}" ItemTemplate="{StaticResource AppTile}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="{Binding Title}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>

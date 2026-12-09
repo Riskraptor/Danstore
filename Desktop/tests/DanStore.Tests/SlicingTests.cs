@@ -148,7 +148,7 @@ public sealed class SlicingTests : IDisposable
         Assert.True(setup.Server.BytesServed <= parts + 65536, $"served {setup.Server.BytesServed:N0} of {bundle.Length:N0} for {parts:N0} of parts");
         Assert.NotNull(job.Slice);
         Assert.StartsWith("Only the parts this PC needs: ", job.SizeNote);
-        Assert.Contains("(full package ", job.SizeNote);
+        Assert.Contains("(the whole app is ", job.SizeNote);
     }
 
     [Fact]

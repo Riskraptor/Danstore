@@ -172,4 +172,30 @@ public sealed class ResolvedPlanCacheTests
             await Task.Delay(10);
         }
     }
+
+    [Fact]
+    public async Task Waiting_for_a_plan_to_show_its_version_neither_starts_nor_hurries_a_search()
+    {
+        var cache = Cache(background: 1);
+        Assert.Null(cache.WhenFound("b"));
+
+        var first = new TaskCompletionSource<InstallSource>();
+        var searches = 0;
+        cache.Prefetch("a", _ => first.Task);
+        cache.Prefetch("b", Counting(() => searches++, "9NBLGGH5R558"));
+        var waiting = cache.WhenFound("b");
+        Assert.NotNull(waiting);
+        await Task.Delay(100);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(0, searches); // still waiting its turn behind "a"
+
+        first.SetResult(new FakeSource("9NBLGGH4QGHW"));
+        var plan = await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("9NBLGGH5R558", plan.Source.ProductId);
+        Assert.Equal(1, searches);
+        Assert.Same(plan, await cache.WhenFound("b")!);
+
+        _now += ResolvedPlanCache.Lifetime;
+        Assert.Null(cache.WhenFound("b"));
+    }
 }

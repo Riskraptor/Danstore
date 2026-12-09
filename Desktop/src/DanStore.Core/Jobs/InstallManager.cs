@@ -26,7 +26,8 @@ public sealed partial class InstallManager
     private readonly AppPaths _paths;
     private readonly Action<Action> _post;
     private readonly SlotGate _downloadSlots;
-    private readonly SemaphoreSlim _installSlot = new(1, 1);
+    /// <summary>One Windows install at a time; the next goes by the order of the line, like downloads.</summary>
+    private readonly SlotGate _installSlot = new(1);
     /// <summary>Plans found at the same time for installs (not background ones, which the plan cache limits).</summary>
     private readonly SemaphoreSlim _resolveSlots = new(4, 4);
 
@@ -47,6 +48,7 @@ public sealed partial class InstallManager
             if (e.OldItems is not null)
                 foreach (InstallJob job in e.OldItems) LeaveBatch(job);
             RefreshOverall();
+            RefreshLine();
         };
     }
 
@@ -127,7 +129,7 @@ public sealed partial class InstallManager
     /// <summary>Explains network failures (blocked servers). Replaceable for tests.</summary>
     public NetworkCheck Network { get; init; } = new();
 
-    /// <summary>Newest first. Changed on the UI thread only.</summary>
+    /// <summary>Newest first (the Downloads page shows them in <see cref="ListOrder"/>). Changed on the UI thread only.</summary>
     public ObservableCollection<InstallJob> Jobs { get; } = [];
 
     /// <summary>Raised on the UI thread when a job completes, fails or is cancelled.</summary>
@@ -138,18 +140,115 @@ public sealed partial class InstallManager
     public InstallJob? FindActive(string productId) =>
         Jobs.FirstOrDefault(j => (j.IsActive || j.State == JobState.Paused) && string.Equals(j.ProductId, productId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Queues a job (call on the UI thread). An app already in the queue isn't added twice.</summary>
+    /// <summary>
+    /// Queues a job (call on the UI thread). An app already in the queue isn't
+    /// added twice, and its finished lines from before go: one line per app.
+    /// </summary>
     public InstallJob Enqueue(JobRequest request)
     {
         if (request.ProductId is { } id && FindActive(id) is { } existing)
         {
             if (existing.State == JobState.Paused) Resume(existing);
+            DropReplacedLines(existing);
             return existing;
         }
         var job = new InstallJob(request);
         Jobs.Insert(0, job);
+        DropReplacedLines(job);
         Start(job);
         return job;
+    }
+
+    // ---- One line per app ----
+
+    /// <summary>
+    /// Two lines are for the same app: the same Store product, else the same
+    /// installed package family, else the same file. Saved installer files
+    /// (with Show files) are a line of their own, apart from installs; an
+    /// update replaces an install's line.
+    /// </summary>
+    internal static bool SameApp(InstallJob a, InstallJob b)
+    {
+        if ((a.Kind == JobKind.Download) != (b.Kind == JobKind.Download)) return false;
+        if (a.ProductId is { } id && b.ProductId is { } other) return string.Equals(id, other, StringComparison.OrdinalIgnoreCase);
+        if (a.InstalledFamilyName is { } family && b.InstalledFamilyName is { } otherFamily) return string.Equals(family, otherFamily, StringComparison.OrdinalIgnoreCase);
+        return a.Request.LocalPath is { } path && b.Request.LocalPath is { } otherPath && string.Equals(path, otherPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Takes away the finished lines (installed, failed, cancelled) this job
+    /// replaces, as the Microsoft Store shows one line per app. Their files
+    /// stay: this job uses the same download folder (call on the UI thread).
+    /// </summary>
+    private void DropReplacedLines(InstallJob job)
+    {
+        foreach (var old in Jobs.ToArray())
+        {
+            if (old != job && old.IsFinished && SameApp(old, job)) Jobs.Remove(old);
+        }
+    }
+
+    // ---- The order of the line ----
+
+    private int _lastPosition;
+    private readonly object _lineLock = new();
+
+    /// <summary>The jobs waiting their turn (queued or paused), the next to start first.</summary>
+    public IReadOnlyList<InstallJob> Waiting() => Jobs.ToArray().Where(j => j.IsWaiting).OrderBy(j => j.QueuePosition).ToList();
+
+    /// <summary>
+    /// The Downloads page's order: the line first (running and waiting, the
+    /// next to start at the top), then the finished ones, the latest first.
+    /// </summary>
+    public static IReadOnlyList<InstallJob> ListOrder(IEnumerable<InstallJob> jobs)
+    {
+        var all = jobs.ToList();
+        return all.Where(j => !j.IsFinished).OrderBy(j => j.QueuePosition)
+            .Concat(all.Where(j => j.IsFinished).OrderByDescending(j => j.FinishedAt ?? j.QueuedAt))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Moves a waiting job to the top of the line, or one place up or down
+    /// among the waiting jobs (call on the UI thread). Running jobs carry on;
+    /// the order decides which waiting job starts next. False when it can't go that way.
+    /// </summary>
+    public bool Move(InstallJob job, QueueMove move)
+    {
+        var line = Waiting().ToList();
+        var from = line.IndexOf(job);
+        var to = move switch
+        {
+            QueueMove.ToTop => 0,
+            QueueMove.Up => from - 1,
+            _ => from + 1,
+        };
+        if (from < 0 || to < 0 || to >= line.Count || to == from) return false;
+        // The waiting jobs trade the places they hold, so a running job's place never changes.
+        var places = line.Select(j => j.QueuePosition).ToList();
+        line.RemoveAt(from);
+        line.Insert(to, job);
+        for (var i = 0; i < line.Count; i++) line[i].QueuePosition = places[i];
+        Log.Info($"{job.Title}: moved {(move == QueueMove.ToTop ? "to the top" : move == QueueMove.Up ? "up" : "down")} the line, {to + 1} of {line.Count} waiting");
+        RefreshLine();
+        SaveQueue();
+        return true;
+    }
+
+    /// <summary>Which waiting jobs can move up or down, for their menus.</summary>
+    private void RefreshLine()
+    {
+        lock (_lineLock)
+        {
+            var all = Jobs.ToArray();
+            var line = all.Where(j => j.IsWaiting).OrderBy(j => j.QueuePosition).ToList();
+            foreach (var job in all)
+            {
+                var i = line.IndexOf(job);
+                job.CanMoveUp = i > 0;
+                job.CanMoveDown = i >= 0 && i < line.Count - 1;
+            }
+        }
     }
 
     public void Pause(InstallJob job)
@@ -192,6 +291,8 @@ public sealed partial class InstallManager
 
     private void Start(InstallJob job)
     {
+        // New, or tried again after it finished: to the end of the line. A paused job keeps its place.
+        if (job.QueuePosition == 0 || job.IsFinished) job.QueuePosition = Interlocked.Increment(ref _lastPosition);
         var cts = new CancellationTokenSource();
         job.Cancellation = cts;
         job.PauseRequested = false;
@@ -217,6 +318,7 @@ public sealed partial class InstallManager
             job.ProgressKnown = false;
         }
         JoinBatch(job);
+        RefreshLine();
         job.RunTask = Task.Run(() => RunAsync(job, cts.Token));
     }
 
@@ -236,6 +338,25 @@ public sealed partial class InstallManager
         // Opening the Store's connections now gives the search a head start (a no-op if they were opened lately).
         _ = _store.Http.PrewarmAsync(StoreHttp.StoreHosts, CancellationToken.None);
         Plans.Prefetch(PlanKey(productId, settings), c => ResolveLimitedAsync(productId, settings.PreferUserScope, c), ct);
+    }
+
+    /// <summary>
+    /// The version installing or updating <paramref name="productId"/> gets on
+    /// this PC, once the plan being found ahead of time is ready; null when no
+    /// plan is ready or on its way. Only for showing: it never starts a search.
+    /// </summary>
+    public async Task<string?> PlannedVersionAsync(string productId, CancellationToken ct = default)
+    {
+        if (Plans.WhenFound(PlanKey(productId, _settings())) is not { } found) return null;
+        try
+        {
+            return (await found.WaitAsync(ct).ConfigureAwait(false)).Source.Version;
+        }
+        catch (Exception)
+        {
+            // Called off, or not found: Install finds it again and says why if it fails.
+            return null;
+        }
     }
 
     private string PlanKey(string productId, AppSettings settings) =>
@@ -395,6 +516,7 @@ public sealed partial class InstallManager
         if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Progress) or nameof(InstallJob.ProgressKnown) or nameof(InstallJob.Received)
             or nameof(InstallJob.Total) or nameof(InstallJob.TimeLeft))
             RefreshOverall();
+        if (e.PropertyName == nameof(InstallJob.State)) RefreshLine();
     }
 
     private void RefreshOverall()
@@ -444,6 +566,18 @@ public sealed partial class InstallManager
                 Log.Warn($"Skipped a saved job ({entry.Request?.Title}): {ex.Message}");
             }
         }
+        // The line as it was: by the places saved, or (a queue saved before
+        // there were places) first come, first served.
+        var line = Jobs.Where(j => !j.IsFinished).OrderBy(j => j.QueuePosition == 0).ThenBy(j => j.QueuePosition).ThenBy(j => j.QueuedAt).ToList();
+        for (var i = 0; i < line.Count; i++) line[i].QueuePosition = i + 1;
+        _lastPosition = line.Count;
+        // One line per app, even from a queue an older DanStore saved with
+        // every attempt: unfinished jobs win, then the latest finished one.
+        foreach (var job in line.Concat(Jobs.Where(j => j.IsFinished)).ToList())
+        {
+            if (Jobs.Contains(job)) DropReplacedLines(job);
+        }
+        RefreshLine();
         foreach (var job in Jobs) Watch(job);
         Jobs.CollectionChanged += (_, e) =>
         {
@@ -472,6 +606,7 @@ public sealed partial class InstallManager
             FinishedAt = saved.FinishedAt,
             Error = saved.Error,
             SavedPlan = saved.Plan,
+            QueuePosition = saved.Position,
         };
         switch (saved.State)
         {
@@ -489,9 +624,8 @@ public sealed partial class InstallManager
             case JobState.Installing when saved.Win32:
                 // Its installer runs on its own and may have finished; running
                 // it again unasked could start a second copy.
-                job.State = JobState.Failed;
                 job.Error = "DanStore closed while this app's installer was running. If the app isn't installed, select Retry.";
-                job.StatusText = job.Error;
+                job.State = JobState.Failed;
                 job.FinishedAt = DateTime.Now;
                 break;
             default:
@@ -537,7 +671,9 @@ public sealed partial class InstallManager
 
     private void Watch(InstallJob job) => job.PropertyChanged += (_, e) =>
     {
-        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Version) or nameof(InstallJob.Error) or nameof(InstallJob.OutputFolder))
+        // A finished job's last words are saved too, so a restart never brings back a step from before.
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Version) or nameof(InstallJob.Error) or nameof(InstallJob.OutputFolder)
+            || (e.PropertyName == nameof(InstallJob.StatusText) && job.IsFinished))
             SaveQueue();
     };
 
@@ -573,6 +709,7 @@ public sealed partial class InstallManager
                 OutputFolder = j.OutputFolder,
                 InstalledFamilyName = j.InstalledFamilyName,
                 Win32 = j.Source is Win32Source || (j.Source is null && j.ProductId is { } id && StoreIds.IsWin32ProductId(id)),
+                Position = j.IsFinished ? 0 : j.QueuePosition,
                 Plan = j.IsFinished ? null : j.Source is MsixSource msix ? SavedPlan.From(msix, j.SourceResolvedUtc) : j.SavedPlan,
             }).ToList(),
         };
@@ -670,7 +807,7 @@ public sealed partial class InstallManager
                         j.State = JobState.Queued;
                         j.StatusText = ProgressText.WaitingForDownloads;
                     });
-                    await _downloadSlots.WaitAsync(ct).ConfigureAwait(false);
+                    await _downloadSlots.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
                 }
                 try
                 {
@@ -705,10 +842,10 @@ public sealed partial class InstallManager
                     return;
                 }
 
-                if (!_installSlot.Wait(0))
+                if (!_installSlot.TryTake())
                 {
                     Set(job, j => j.StatusText = ProgressText.WaitingToInstall);
-                    await _installSlot.WaitAsync(ct).ConfigureAwait(false);
+                    await _installSlot.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
                 }
                 try
                 {
@@ -888,7 +1025,17 @@ public sealed partial class InstallManager
     {
         if (job.Fixes is not { Count: > 0 } fixes) return RepairResult.Nothing;
         Set(job, j => j.StatusText = "Turning back on what Windows needs to install apps…");
-        var result = await _platform.RepairAsync(fixes, CancellationToken.None).ConfigureAwait(false);
+        RepairResult result;
+        try
+        {
+            result = await _platform.RepairAsync(fixes, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The line doesn't keep saying it is turning things on: the failure is still what's true.
+            Set(job, j => j.StatusText = InstallJob.FinalStatusText(j.State, j.Kind, j.StatusText, j.Error));
+            throw;
+        }
         Log.Info($"Repair for {job.Title}: {(result.Succeeded ? "done" : "failed")}: {result.Message}");
         if (!result.Succeeded || result.NeedsRestart)
         {
@@ -1151,7 +1298,7 @@ public sealed partial class InstallManager
             {
                 var choice = win32.Choice;
                 var interactive = choice.SilentArguments is null;
-                Set(job, j => j.StatusText = interactive ? "Finish setup in the installer window…" : job.Kind == JobKind.Update ? "Updating…" : "Installing…");
+                Set(job, j => j.StatusText = interactive ? ProgressText.OwnInstaller(TimeSpan.Zero) : job.Kind == JobKind.Update ? "Updating…" : "Installing…");
                 string file, args;
                 if (choice.IsMsi)
                 {
@@ -1163,7 +1310,28 @@ public sealed partial class InstallManager
                     file = files[0];
                     args = choice.SilentArguments ?? "";
                 }
-                var code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
+                var startedAt = Clock.GetLocalNow();
+                var started = Clock.GetTimestamp();
+                int code;
+                using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    var clock = interactive ? ShowInstallerTimeAsync(job, started, stop.Token) : Task.CompletedTask;
+                    try
+                    {
+                        code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Stopped before the result is told, so the time can't overwrite it.
+                        await stop.CancelAsync().ConfigureAwait(false);
+                        await clock.ConfigureAwait(false);
+                    }
+                }
+                // Which installer ran, when, and what it said: an installer's exit code
+                // can mean something else than its manifest says (see InterpretExitCode).
+                choice.Installer.ReturnCodes.TryGetValue(code, out var meaning);
+                Log.Info($"{job.Title}: {Path.GetFileName(files[0])}{(args.Length > 0 ? $" ({args})" : "")} ran {startedAt:HH:mm:ss}–{Clock.GetLocalNow():HH:mm:ss} " +
+                         $"({Clock.GetElapsedTime(started).TotalSeconds:0} s) and exited with code {code}{(meaning is null ? "" : $" ({meaning})")}");
                 if (choice.IsMsi && code == 1601)
                     throw new InstallFailedException("Windows Installer is turned off, so this app's installer can't run.", code) { Remedy = Remedy.Repair, Fix = WindowsFix.InstallerService };
                 if (InterpretExitCode(code, choice.Installer) is { } failure) throw new InstallFailedException(failure, code);
@@ -1192,6 +1360,30 @@ public sealed partial class InstallManager
         }
     }
 
+    /// <summary>Time for the installer line; a stand-in in tests.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>How often the installer line looks at the time.</summary>
+    internal TimeSpan InstallerClockTick { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>While an app's own installer runs, its line says how long it has been running (from a minute on).</summary>
+    private async Task ShowInstallerTimeAsync(InstallJob job, long started, CancellationToken ct)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(InstallerClockTick, ct).ConfigureAwait(false);
+                var text = ProgressText.OwnInstaller(Clock.GetElapsedTime(started));
+                Set(job, j => j.StatusText = text);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The installer finished (or was cancelled).
+        }
+    }
+
     private async Task<string?> InstalledProgramVersionAsync(LibraryEntry entry, CancellationToken ct)
     {
         try
@@ -1210,8 +1402,12 @@ public sealed partial class InstallManager
     private async Task InstallLocalAsync(InstallJob job, AppSettings settings, CancellationToken ct)
     {
         var path = job.Request.LocalPath!;
-        if (!File.Exists(path)) throw new InstallFailedException($"The package file isn't there anymore: {path}");
-        await _installSlot.WaitAsync(ct).ConfigureAwait(false);
+        if (!File.Exists(path)) throw new InstallFailedException($"The app file isn't there anymore: {path}");
+        if (!_installSlot.TryTake())
+        {
+            Set(job, j => j.StatusText = ProgressText.WaitingForInstall);
+            await _installSlot.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+        }
         try
         {
             Set(job, j =>
@@ -1232,8 +1428,13 @@ public sealed partial class InstallManager
         {
             _installSlot.Release();
         }
+        // A file named like the package it holds tells which app it is, so its line replaces that app's earlier one.
+        if (PackageNames.FamilyNameOf(Path.GetFileNameWithoutExtension(path)) is { } family) Set(job, j => j.InstalledFamilyName = family);
         Finish(job, JobState.Completed, "Installed");
     }
+
+    /// <summary>An installer's "cancelled by the user" exit, said so it's true whether or not a window appeared.</summary>
+    public const string StoppedWithoutInstalling = "The installer stopped without installing. If you closed its window, select Retry to try again.";
 
     /// <summary>Null when the exit code means success; otherwise what to tell the user.</summary>
     public static string? InterpretExitCode(int code, Win32Installer installer)
@@ -1244,7 +1445,9 @@ public sealed partial class InstallManager
             return meaning switch
             {
                 "alreadyInstalled" or "rebootRequiredToFinish" or "rebootRequiredForInstall" or "rebootInitiated" => null,
-                "cancelledByUser" => "The installer was cancelled.",
+                // Not always the user: Visual Studio Code's installer shows no window at all
+                // and exits with its "cancelled" code (2) when anything goes wrong.
+                "cancelledByUser" => StoppedWithoutInstalling,
                 "packageInUse" or "packageInUseByApplication" or "fileInUse" => "The app is running. Close it and try again.",
                 "installInProgress" => "Another installation is in progress. Try again when it finishes.",
                 "diskFull" => "There isn't enough disk space.",
@@ -1255,7 +1458,8 @@ public sealed partial class InstallManager
                 "systemNotSupported" => "This installer doesn't support this version of Windows.",
                 "missingDependency" => "This installer needs something that isn't installed on this PC.",
                 "invalidParameter" => "The installer didn't accept its options. Try again with the installer window.",
-                _ => $"The installer stopped: {meaning} (code {code}).",
+                "contactSupport" => "The installer stopped and asks you to contact the app's maker for help.",
+                _ => $"The installer stopped (error code {code}).",
             };
         }
         return code switch
@@ -1293,14 +1497,16 @@ public sealed partial class InstallManager
             Plans.Invalidate(PlanKey(id, _settings()));
         _post(() =>
         {
-            // The text first: the queue is saved when the state changes, and
-            // must keep the final word, not the step before it.
+            // The text and time first: the queue is saved (and the Downloads
+            // page sorted) when the state changes, and must have the final word.
             job.StatusText = text;
             job.WaitingForUnmetered = false;
+            job.FinishedAt = DateTime.Now;
             job.State = state;
             job.BytesPerSecond = 0;
-            job.FinishedAt = DateTime.Now;
             if (state == JobState.Completed) job.Progress = 1;
+            // What an install learned (the package family of a file) can show an older line is the same app.
+            if (job.IsFinished && Jobs.Contains(job)) DropReplacedLines(job);
             if (raise) JobFinished?.Invoke(job);
         });
     }

@@ -45,8 +45,75 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
 
     public StoreMarket Market => market();
 
-    public Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct) =>
-        Storefront.SearchAsync(query, Market, cursor, ct);
+    /// <summary>
+    /// A page of search results. The first page comes from
+    /// <see cref="SearchAhead"/> when it already asked for the same words.
+    /// </summary>
+    public async Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct)
+    {
+        var market = Market;
+        if (cursor is null && FindAhead(query, market) is { } ahead)
+        {
+            try
+            {
+                return await ahead.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Log.Info($"Searching ahead for \"{query.Trim()}\" didn't work ({ex.Message}); asking again.");
+            }
+        }
+        return await Storefront.SearchAsync(query, market, cursor, ct).ConfigureAwait(false);
+    }
+
+    private const int AheadKept = 4;
+    private static readonly TimeSpan AheadLifetime = TimeSpan.FromMinutes(2);
+    private readonly List<(string Key, Task<SearchPage> Page, long Started)> _ahead = [];
+
+    /// <summary>
+    /// Starts asking for the first page of results while the person is still
+    /// looking at the suggestions, so pressing Enter shows them at once: the
+    /// Store's search often takes a second or more to answer. The last few are
+    /// kept for two minutes. Returns the page on its way (null for no words).
+    /// </summary>
+    public Task<SearchPage>? SearchAhead(string query)
+    {
+        var market = Market;
+        if (AheadKey(query, market) is not { } key) return null;
+        lock (_ahead)
+        {
+            PruneAhead();
+            var known = _ahead.Find(a => a.Key == key).Page;
+            if (known is not null) return known;
+            var text = query.Trim();
+            var page = Task.Run(() => Storefront.SearchAsync(text, market, null, CancellationToken.None));
+            // Seen here, so a failure nobody waits for isn't reported as an error: the search asks again.
+            _ = page.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _ahead.Add((key, page, Stopwatch.GetTimestamp()));
+            if (_ahead.Count > AheadKept) _ahead.RemoveAt(0);
+            return page;
+        }
+    }
+
+    private Task<SearchPage>? FindAhead(string query, StoreMarket market)
+    {
+        if (AheadKey(query, market) is not { } key) return null;
+        lock (_ahead)
+        {
+            PruneAhead();
+            return _ahead.Find(a => a.Key == key).Page;
+        }
+    }
+
+    private void PruneAhead() =>
+        _ahead.RemoveAll(a => a.Page.IsFaulted || a.Page.IsCanceled || Stopwatch.GetElapsedTime(a.Started) > AheadLifetime);
+
+    private static string? AheadKey(string query, StoreMarket market)
+    {
+        var text = query.Trim();
+        return text.Length == 0 ? null : $"{market.Market}|{market.Locale}|{text.ToLowerInvariant()}";
+    }
 
     /// <summary>A chart, fresh from the Store; saved in <see cref="Cache"/> for the next start.</summary>
     public async Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct)
@@ -175,7 +242,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         {
             // A few listings deliver a classic installer under a Store ID.
             var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false);
-            if (manifest is { Installers.Count: > 0 }) return Win32(productId, product.Title, manifest, preferUserScope);
+            if (manifest is { Installers.Count: > 0 }) return await WithRealInstallerAsync(Win32(productId, product.Title, manifest, preferUserScope), ct).ConfigureAwait(false);
             throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).");
         }
 
@@ -219,17 +286,48 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false)
                        ?? throw new InstallBlockedException("This app's installer isn't available right now.");
         Log.Info($"Found the installer for {manifest.Name ?? productId} ({productId}) in {watch.ElapsedMilliseconds} ms");
-        return Win32(productId, manifest.Name ?? productId, manifest, preferUserScope);
+        return await WithRealInstallerAsync(Win32(productId, manifest.Name ?? productId, manifest, preferUserScope), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// When the listing's installer only downloads the real one (see
+    /// <see cref="WebBootstrappers"/>), the real one in its place, found the
+    /// way the bootstrapper finds it, so DanStore's own downloader fetches it.
+    /// </summary>
+    private async Task<Win32Source> WithRealInstallerAsync(Win32Source source, CancellationToken ct)
+    {
+        if (WebBootstrappers.LookupUrl(source.Choice.Installer) is not { } lookup) return source;
+        var watch = Stopwatch.StartNew();
+        string? answer;
+        try
+        {
+            answer = await http.GetStringAsync(lookup, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is StoreServiceException or HttpRequestException or TimeoutException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // The bootstrapper would ask the same server with no retries, and fail the same way.
+            Log.Warn($"{source.Title}: couldn't ask {new Uri(lookup).Host} for its installer: {ex.Message}");
+            throw new StoreServiceException($"Couldn't reach {source.Title}'s download server. Check your internet connection, then select Retry.", inner: ex);
+        }
+        if (WebBootstrappers.RealInstaller(source.Choice, answer) is not { } real)
+        {
+            Log.Warn($"{source.Title}: {new Uri(lookup).Host} didn't name an installer DanStore can check; running the Store's own installer");
+            return source;
+        }
+        Log.Info($"{source.Title}: the Store's installer only downloads {real.FileName}, so DanStore downloads it itself (found in {watch.ElapsedMilliseconds} ms)");
+        return source with { Choice = real };
     }
 
     private Win32Source Win32(string productId, string title, Win32Manifest manifest, bool preferUserScope)
     {
-        var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, System.Globalization.CultureInfo.CurrentUICulture.Name, preferUserScope);
+        var language = System.Globalization.CultureInfo.CurrentUICulture.Name;
+        var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, language, preferUserScope);
         if (choice is null)
         {
-            throw new InstallBlockedException(manifest.ProhibitedCount > 0
+            throw new InstallBlockedException(Win32InstallerPicker.WhyNone(manifest, platform.SystemArchitecture, language) ?? (manifest.ProhibitedCount > 0
                 ? "The publisher only allows this app to be installed by the Microsoft Store."
-                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.");
+                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs."));
         }
         return new Win32Source(productId, manifest.Name ?? title, manifest, choice);
     }
@@ -327,7 +425,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         {
             Log.Warn($"Suggestions for \"{prefix}\": {ex.Message}");
         }
-        var page = await Storefront.SearchAsync(prefix, Market, null, ct).ConfigureAwait(false);
+        var page = await SearchAsync(prefix, null, ct).ConfigureAwait(false);
         var apps = page.Results.Take(5)
             .Select(c => new SuggestedApp(c.ProductId, c.Title, c.IconUrl, c.Kind == ProductKind.Game ? "Game" : "App", c.Kind))
             .ToList();

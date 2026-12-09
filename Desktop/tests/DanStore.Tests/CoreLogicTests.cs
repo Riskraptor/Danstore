@@ -71,8 +71,18 @@ public class CoreLogicTests
         var installer = Installer([42], new() { [2] = "cancelledByUser", [7] = "packageInUse", [9] = "alreadyInstalled" });
         Assert.Null(InstallManager.InterpretExitCode(42, installer));
         Assert.Null(InstallManager.InterpretExitCode(9, installer));
-        Assert.Equal("The installer was cancelled.", InstallManager.InterpretExitCode(2, installer));
+        // True whether or not a window appeared: some installers say "cancelled" when anything goes wrong.
+        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", InstallManager.InterpretExitCode(2, installer));
         Assert.Contains("Close it", InstallManager.InterpretExitCode(7, installer));
+    }
+
+    [Fact]
+    public void Installer_codes_are_never_shown_as_raw_words()
+    {
+        // "The installer stopped: contactSupport (code 1)." used to reach the screen.
+        var installer = Installer(codes: new() { [1] = "contactSupport", [3] = "someNewReason" });
+        Assert.Equal("The installer stopped and asks you to contact the app's maker for help.", InstallManager.InterpretExitCode(1, installer));
+        Assert.Equal("The installer stopped (error code 3).", InstallManager.InterpretExitCode(3, installer));
     }
 
     [Theory]
@@ -84,6 +94,16 @@ public class CoreLogicTests
     [InlineData("1.0", null, false)]
     public void Lenient_version_compare(string latest, string? current, bool newer) =>
         Assert.Equal(newer, UpdateChecker.IsNewer(latest, current));
+
+    [Theory]
+    [InlineData(null, null, true)]            // an unsigned copy takes what the release key vouches for
+    [InlineData(null, "DanStore Ltd", true)]
+    [InlineData("DanStore Ltd", "DanStore Ltd", true)]
+    [InlineData("DanStore Ltd", "danstore ltd", true)]
+    [InlineData("DanStore Ltd", null, false)]   // a signed copy never runs an unsigned setup
+    [InlineData("DanStore Ltd", "Someone Else", false)]
+    public void A_signed_DanStore_only_runs_a_setup_from_the_same_publisher(string? running, string? setup, bool runs) =>
+        Assert.Equal(runs, SelfUpdate.AcceptsPublisher(running, setup));
 
     [Fact]
     public void Self_update_offers_only_newer_https_builds()

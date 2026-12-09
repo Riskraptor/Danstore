@@ -331,6 +331,57 @@ public sealed class BrowsingTests : IDisposable
     }
 
     [Fact]
+    public async Task Results_fetched_ahead_are_shown_without_asking_again()
+    {
+        var server = new FakeStore();
+        server.Routes["/search?"] = _ => (HttpStatusCode.OK, Fixture("sf-topfree.json").Replace("\"Cards\"", "\"SearchResults\""));
+        var store = Store(server);
+
+        var ahead = store.SearchAhead("netflix");
+        Assert.Same(ahead, store.SearchAhead(" NETFLIX "));
+        Assert.Null(store.SearchAhead("   "));
+        var page = await store.SearchAsync(" Netflix ", null, CancellationToken.None);
+        // The suggestions' own look at the results uses it too.
+        await store.SuggestAsync("netflix", CancellationToken.None);
+
+        Assert.NotEmpty(page.Results);
+        Assert.Equal(1, server.Count("/search?"));
+        // Later pages, and other words, are asked for as usual.
+        await store.SearchAsync("netflix", "cursor-2", CancellationToken.None);
+        await store.SearchAsync("spotify", null, CancellationToken.None);
+        Assert.Equal(3, server.Count("/search?"));
+    }
+
+    [Fact]
+    public async Task A_search_ahead_that_failed_is_asked_again()
+    {
+        var server = new FakeStore();
+        var answers = 0;
+        server.Routes["/search?"] = _ => Interlocked.Increment(ref answers) == 1
+            ? (HttpStatusCode.Forbidden, "")
+            : (HttpStatusCode.OK, Fixture("sf-topfree.json").Replace("\"Cards\"", "\"SearchResults\""));
+        var store = Store(server);
+
+        _ = store.SearchAhead("netflix");
+        var page = await store.SearchAsync("netflix", null, CancellationToken.None);
+
+        Assert.NotEmpty(page.Results);
+        Assert.True(server.Count("/search?") >= 2);
+    }
+
+    [Fact]
+    public async Task Waiting_for_a_search_ahead_can_be_cancelled()
+    {
+        var server = new FakeStore { Delay = TimeSpan.FromSeconds(30) };
+        server.Routes["/search?"] = _ => (HttpStatusCode.OK, Fixture("sf-topfree.json").Replace("\"Cards\"", "\"SearchResults\""));
+        var store = Store(server);
+        _ = store.SearchAhead("netflix");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.SearchAsync("netflix", null, cts.Token));
+    }
+
+    [Fact]
     public async Task Suggestions_for_nothing_ask_nothing()
     {
         var server = new FakeStore();

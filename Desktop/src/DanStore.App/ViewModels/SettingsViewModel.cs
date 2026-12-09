@@ -217,6 +217,29 @@ public sealed partial class SettingsViewModel : PageViewModel
         Main.Toast(ToastKind.Info, "Region changed", "Prices and charts follow the new region from your next search.");
     }
 
+    // Microsoft Store links
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StoreLinksText))] private bool _opensStoreLinks;
+
+    public string StoreLinksText => OpensStoreLinks
+        ? "DanStore opens Microsoft Store links."
+        : "Make links to the Microsoft Store open here. Choose DanStore for them once, in Windows Settings.";
+
+    public override void OnActivated()
+    {
+        base.OnActivated();
+        ReadStoreLinkChoice();
+    }
+
+    /// <summary>Reads again whether the user chose DanStore for Store links (they choose in Windows Settings).</summary>
+    public void ReadStoreLinkChoice() => OpensStoreLinks = Services.Desktop.OpensStoreLinks;
+
+    [RelayCommand]
+    private void ChooseStoreLinkApp()
+    {
+        if (!Services.Desktop.ChooseStoreLinkApp())
+            Main.Toast(ToastKind.Error, "Couldn't open Windows Settings", "Open Settings, then Apps, then Default apps, and choose DanStore for Microsoft Store links.");
+    }
+
     // About
     public string VersionText => $"Version {AppInfo.VersionText}";
     public string SystemText => Services.Platform.OsDescription;
@@ -268,7 +291,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         S.IgnoredUpdates.Clear();
         Services.SaveSettings();
         Services.State.RecountUpdates();
-        Main.Toast(ToastKind.Success, "Ignored updates cleared");
+        Main.Toast(ToastKind.Success, "Skipped versions cleared");
     }
 
     [RelayCommand]

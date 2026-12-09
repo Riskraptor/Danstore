@@ -52,4 +52,19 @@ public class UpdateCheckTests
         var newest = Copy("3.1.0.0", "x86");
         Assert.Same(newest, UpdateChecker.NewestInstalled([Copy("3.0.0.0", "x86"), newest], "x64"));
     }
+
+    [Theory]
+    [InlineData("1.2603.26301.0", "2.2609.102.0", "1.2608.17301.0", "1.2608.17301.0")]
+    [InlineData("1.2603.26301.0", "2.2609.102.0", null, "2.2609.102.0")]
+    [InlineData("1.2603.26301.0", "2.2609.102.0", "1.2603.26301.0", "2.2609.102.0")]
+    [InlineData("1.2603.26301.0", "2.2609.102.0", "not a version", "2.2609.102.0")]
+    [InlineData(null, "2.2609.102.0", "1.2608.17301.0", "1.2608.17301.0")]
+    public void An_update_names_the_version_Windows_Update_gives_this_PC_once_it_is_known(string? installed, string listed, string? planned, string shown)
+    {
+        // The Store listed Feedback Hub 2.2609.102.0 while Windows Update gave this PC 1.2608.17301.0.
+        // No plan yet, or one for what's already installed, leaves the listing's version.
+        var app = new InstalledApp { Id = "Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe", Name = "Feedback Hub", Version = installed, Kind = InstalledKind.Package, FromStore = true };
+        var update = new AppUpdate("9NBLGGH4R32N", "Feedback Hub", "Microsoft Corporation", null, installed, listed, 0, false, app);
+        Assert.Equal(shown, update.VersionWith(planned));
+    }
 }
