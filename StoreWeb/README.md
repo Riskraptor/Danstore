@@ -104,7 +104,14 @@ itself; the full setup (Ko-fi account, webhook, env vars) is in
 - The download page for the desktop app. Its download box fetches `/downloads/windows/latest.json` in the browser (`cache: 'no-store'`); CI copies the release files and that manifest into `public/downloads/windows/` before deploying. Nothing under `public/downloads/` is committed.
 - Parsing, the x64/ARM64 choice and formatting live in `src/lib/windowsRelease.ts` (tested in `windowsRelease.test.ts`). Download links must be https on the site's own host, or a path on it.
 - Until the manifest exists (and always in local dev) the box shows "Coming soon". The prerendered `dist/windows.html` shows a loading skeleton, never a version.
-- Screenshots are in `public/screenshots/windows/` (WebP, 1280 and 640 px wide).
+- Screenshots are in `public/screenshots/windows/`. That folder's README lists the five expected names (`home-dark`, `home-light`, `app-page`, `downloads-progress`, `updates`) and how to add one. A file only shows once it is listed in `src/content/windowsScreenshots.ts`, with its size. Any listed name without a file shows a plain "Screenshot coming soon" frame drawn in CSS, never a fake picture of the app. `windowsScreenshots.test.ts` reads each image's header, and fails if the list and the folder disagree.
+- The comparison with the Microsoft Store (the "In our side-by-side tests" cards and both tables) comes from one file: `src/content/windowsComparison.ts`. Its numbers are from the DanStore 1.0.0 audit (`../docs/chapter-2-audit.md`). Values to re-measure are marked `// 1.0.0`, and features to re-check are marked `// re-check`. After new measurements, update `danStoreVersion` and `measuredOn`, then set `awaitingNewMeasurements` to `false`; this removes the "results for 1.0.0" note. Keep the rows where the Microsoft Store does better. `windowsComparison.test.ts` fails if none are left.
+
+## Look and feel
+
+- The site follows the desktop app's Windows 11 style: the colours, corner radii and motion come from `../Desktop/src/DanStore.App/App.axaml` and `Styles/Controls.axaml` beside it. Theme colours are CSS variables in `src/index.css`, light and dark. In dark mode the accent is `#5EA4FF`, a touch lighter than the app's `#4C9AFF`, so links pass WCAG AA contrast on tinted surfaces.
+- Text uses the system fonts (Segoe UI Variable on Windows 11, then the platform's own UI font). No web fonts are downloaded.
+- Shared pieces: `.fluent-card` (a card with a soft shadow), `.lift` (a small rise on hover for clickable cards) and `.acrylic` (the frosted header). Fades and lifts take 140–200 ms, and all of them are turned off when the visitor asks for reduced motion.
 
 ## Route refresh strategy
 
