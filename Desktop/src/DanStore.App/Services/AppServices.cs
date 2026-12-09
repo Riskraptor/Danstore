@@ -121,7 +121,7 @@ public sealed class AppServices : IDisposable
     /// </summary>
     public void UpdateSignInStart()
     {
-        if (Environment.ProcessPath is not { } exe) return;
+        if (Environment.ProcessPath is not { } exe || Paths.SideBySide) return;
         SignInStart.Update(Desktop.SignIn, Settings.FinishAtSignIn, Installs.Jobs.Any(BackgroundWork.ResumesOnStart), exe);
     }
 
@@ -164,7 +164,7 @@ public sealed class AppServices : IDisposable
     /// </summary>
     public void SyncUpdateSchedule()
     {
-        if (Environment.ProcessPath is not { } exe) return;
+        if (Environment.ProcessPath is not { } exe || Paths.SideBySide) return;
         lock (_scheduleLock) UpdateSchedule.Update(Desktop.Schedule, UpdatesWhileClosed, exe);
     }
 

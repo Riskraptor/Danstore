@@ -27,11 +27,11 @@ public sealed class BackgroundUiTests
         public int Quits;
     }
 
-    private static Session Open()
+    private static Session Open(bool sideBySide = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "danstore-bg-" + Guid.NewGuid().ToString("N")[..8]);
         var desktop = new SimulatedDesktop();
-        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), desktop);
+        var services = new AppServices(new AppPaths(root) { SideBySide = sideBySide }, new SimulatedPlatform(), desktop);
         var vm = new MainViewModel(services);
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
         Session? session = null;
@@ -415,6 +415,40 @@ public sealed class BackgroundUiTests
     }
 
     // ---- Updating while DanStore is closed ----
+
+    [AvaloniaFact]
+    public async Task A_copy_with_its_own_data_folder_leaves_the_everyday_copys_task_and_sign_in_start_alone()
+    {
+        var s = Open(sideBySide: true);
+        try
+        {
+            // What the everyday copy set up.
+            const string everyday = @"C:\Users\Pat\AppData\Local\Programs\DanStore\DanStore.exe";
+            s.Desktop.UpdateTask.Add(everyday, UpdateSchedule.Arguments);
+            s.Desktop.Entry.Add($"\"{everyday}\" {SignInStart.BackgroundArgument}");
+            var task = s.Desktop.UpdateTask.Command;
+            var entry = s.Desktop.Entry.Command;
+
+            // Updates on: not pointed at this copy.
+            s.Services.SyncUpdateSchedule();
+            Assert.Equal(task, s.Desktop.UpdateTask.Command);
+
+            // Updates off: not removed either.
+            s.Vm.Settings.InstallUpdatesAutomatically = false;
+            await Settle(300);
+            s.Services.SyncUpdateSchedule();
+            Assert.Equal(task, s.Desktop.UpdateTask.Command);
+
+            // Same for the sign-in start.
+            s.Vm.Settings.FinishAtSignIn = false;
+            s.Services.UpdateSignInStart();
+            Assert.Equal(entry, s.Desktop.Entry.Command);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
 
     [AvaloniaFact]
     public async Task The_keep_apps_up_to_date_setting_adds_and_removes_the_schedule()

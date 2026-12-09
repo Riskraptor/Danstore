@@ -60,13 +60,23 @@ public sealed class AppPaths
     {
         // DANSTORE_DATA points a copy at its own folder (timing runs, testing
         // side by side) without touching the everyday one.
+        var custom = Environment.GetEnvironmentVariable("DANSTORE_DATA") is { Length: > 0 } folder ? folder : null;
         Root = root
-               ?? (Environment.GetEnvironmentVariable("DANSTORE_DATA") is { Length: > 0 } custom ? custom : null)
+               ?? custom
                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
+        SideBySide = root is null && custom is not null;
         Directory.CreateDirectory(Root);
     }
 
     public string Root { get; }
+
+    /// <summary>
+    /// A copy pointed at its own folder with DANSTORE_DATA. It leaves the
+    /// sign-in start and the daily update task alone: each user has one of
+    /// each, they belong to the everyday copy, and they couldn't carry this
+    /// folder anyway (they'd start this copy on the everyday files).
+    /// </summary>
+    public bool SideBySide { get; init; }
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string LibraryFile => Path.Combine(Root, "library.json");
     public string QueueFile => Path.Combine(Root, "jobs.json");
