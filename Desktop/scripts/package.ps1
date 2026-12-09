@@ -15,6 +15,10 @@
     latest.json.sig   with the release key in $env:DANSTORE_RELEASE_KEY (a PEM
                       private key): installed copies only update themselves
                       to a latest.json that carries it
+
+  When a code-signing certificate is set up (see scripts/sign-code.ps1),
+  DanStore.exe, the libraries that come unsigned, the setup program and its
+  uninstaller are signed with it.
 #>
 param(
     [string[]] $Architectures = @('x64', 'arm64'),
@@ -22,7 +26,9 @@ param(
     [string] $BaseUrl = 'https://danstore.kavangi.co.ke/downloads/windows',
     [string] $Configuration = 'Release',
     # Fail rather than leave latest.json unsigned.
-    [switch] $RequireSignature
+    [switch] $RequireSignature,
+    # Fail rather than leave the programs without a code signature.
+    [switch] $RequireCodeSignature
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +80,21 @@ function Describe([string] $path) {
 Remove-Item $release -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $release | Out-Null
 $iscc = Find-InnoSetup
+
+$sign = Join-Path $PSScriptRoot 'sign-code.ps1'
+$codeSigning = [bool] (& $sign -Configured)
+if ($RequireCodeSignature -and -not $codeSigning) { & $sign -Require }
+$innoSigning = @()
+if ($codeSigning) {
+    # Inno Setup signs the setup and its uninstaller with the same script;
+    # $q and $f are its quote and file name. The signed uninstaller is kept,
+    # so the second architecture doesn't sign it again.
+    $shell = (Get-Process -Id $PID).Path
+    $uninstallers = Join-Path $artifacts 'signed-uninstaller'
+    New-Item -ItemType Directory -Force $uninstallers | Out-Null
+    $innoSigning = @('/DSignCode=1', "/DSignedUninstallerDir=$uninstallers", ('/Sdanstore=$q' + $shell + '$q -NoProfile -ExecutionPolicy Bypass -File $q' + $sign + '$q $f'))
+}
+Write-Host ('Code signing: ' + $(if ($codeSigning) { 'on' } else { 'off (no certificate set up)' }))
 $setup = [ordered] @{}
 $portable = [ordered] @{}
 
@@ -89,6 +110,12 @@ foreach ($arch in $Architectures) {
 
     $exe = Join-Path $publish 'DanStore.exe'
     if (-not (Test-Path $exe)) { throw "No DanStore.exe in $publish" }
+    if ($codeSigning) {
+        # Smart App Control checks every program and library it loads; the
+        # ones their makers already signed keep their own signature.
+        $unsigned = Get-ChildItem $publish -Recurse -Include *.exe, *.dll | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -eq 'NotSigned' }
+        & $sign @($unsigned.FullName)
+    }
     $size = (Get-ChildItem $publish -Recurse | Measure-Object Length -Sum).Sum
     Write-Host ("{0}: DanStore.exe {1:N1} MB, folder {2:N1} MB" -f $arch, ((Get-Item $exe).Length / 1MB), ($size / 1MB))
 
@@ -97,7 +124,7 @@ foreach ($arch in $Architectures) {
     $portable[$arch] = Describe $zip
 
     Write-Host "::group::Setup $arch"
-    & $iscc /Q "/DAppVersion=$Version" "/DArch=$arch" "/DSourceDir=$publish" "/DOutputDir=$release" (Join-Path $root 'installer/DanStore.iss')
+    & $iscc /Q "/DAppVersion=$Version" "/DArch=$arch" "/DSourceDir=$publish" "/DOutputDir=$release" @innoSigning (Join-Path $root 'installer/DanStore.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $arch" }
     Write-Host '::endgroup::'
     $setup[$arch] = Describe (Join-Path $release "DanStore-$Version-$arch-setup.exe")

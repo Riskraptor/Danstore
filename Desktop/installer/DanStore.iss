@@ -67,6 +67,13 @@ UninstallDisplayName={#AppName}
 WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
+#ifdef SignCode
+; package.ps1 defines the "danstore" sign tool (scripts/sign-code.ps1) when a
+; code-signing certificate is set up: the setup and its uninstaller are signed.
+SignTool=danstore
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerDir}
+#endif
 LZMAUseSeparateProcess=yes
 CloseApplications=yes
 CloseApplicationsFilter={#AppExe}
