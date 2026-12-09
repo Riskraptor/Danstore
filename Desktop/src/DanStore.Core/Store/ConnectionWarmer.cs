@@ -42,7 +42,7 @@ internal sealed class ConnectionWarmer(Func<Uri, CancellationToken, Task> open, 
             {
                 // No head start this time; let the next call try again.
                 _opened.TryRemove(origin.AbsoluteUri, out _);
-                Log.Info($"Couldn't open a connection to {origin.Host} ahead of time: {ex.Message}");
+                Log.Info($"Couldn't open a connection to {origin.Host} ahead of time: {Log.Causes(ex)}");
             }
         }));
     }

@@ -349,4 +349,6 @@ public sealed partial class BrowseViewModel : PageViewModel
     }
 
     protected override Task RetryAsync() => Refresh();
+
+    protected override void ForgetFailure() => _charts.Remove(Selected.Id);
 }

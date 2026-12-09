@@ -20,6 +20,29 @@ public static class Log
     public static void Warn(string message) => Write("WARN", message);
     public static void Error(string message, Exception? ex = null) => Write("ERROR", ex is null ? message : $"{message}: {ex}");
 
+    /// <summary>
+    /// An error and what caused it, on one line: "HttpRequestException
+    /// (SecureConnectionError): … ← IOException (0x80131620): …". The outer
+    /// words alone ("An error occurred while sending the request") don't say
+    /// which part failed: the connection, the TLS handshake or the server.
+    /// </summary>
+    public static string Causes(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var e = ex; e is not null && parts.Count < 6; e = e.InnerException)
+        {
+            var detail = e switch
+            {
+                System.Net.Http.HttpRequestException h => $" ({h.HttpRequestError}{(h.StatusCode is { } status ? $", {(int)status}" : "")})",
+                System.Net.Sockets.SocketException s => $" ({s.SocketErrorCode})",
+                IOException io => $" (0x{io.HResult:X8})",
+                _ => "",
+            };
+            parts.Add($"{e.GetType().Name}{detail}: {e.Message}");
+        }
+        return string.Join(" <- ", parts);
+    }
+
     private static void Write(string level, string message)
     {
         var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {level} {message}{Environment.NewLine}";

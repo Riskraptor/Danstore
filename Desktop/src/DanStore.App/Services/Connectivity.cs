@@ -20,6 +20,17 @@ public sealed class Connectivity : IDisposable
     /// <summary>How long changes must stop before checking.</summary>
     public TimeSpan SettleTime { get; init; } = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>For every new copy: see <see cref="QuietRetries"/>. Tests set it once.</summary>
+    public static IReadOnlyList<TimeSpan> DefaultQuietRetries { get; set; } = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(6)];
+
+    /// <summary>
+    /// How long a page waits before asking the Store again by itself when a
+    /// request was dropped on the way while the PC is online: one wait per
+    /// extra try. A blip like that is usually gone seconds later, so the
+    /// page keeps its spinner instead of showing an error at once.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> QuietRetries { get; set; } = DefaultQuietRetries;
+
     /// <summary>Starts listening; call on the UI thread.</summary>
     public void Start()
     {

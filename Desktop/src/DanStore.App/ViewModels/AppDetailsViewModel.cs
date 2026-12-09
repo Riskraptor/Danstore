@@ -670,5 +670,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     protected override Task RetryAsync() => Retry();
 
+    protected override void ForgetFailure() => Services.Details.Forget(ProductId);
+
     public string ShareLink => StoreIds.StoreWebUrl(ProductId);
 }
