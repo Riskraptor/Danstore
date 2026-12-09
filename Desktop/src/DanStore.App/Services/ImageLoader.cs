@@ -30,11 +30,20 @@ public sealed class ImageLoader
     private const int IconCapacity = 600;
     private double _scale = 1;
 
-    public ImageLoader(string cacheDir)
+    /// <summary>
+    /// How long to wait before asking again for a picture whose request was
+    /// dropped on the way or that the server couldn't serve just then: one
+    /// wait per extra try. Without them one lost request left a screenshot
+    /// blank for as long as the page was open.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> Retries { get; set; } = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4)];
+
+    /// <param name="handler">For tests: a pretend server. Otherwise DanStore's own connections.</param>
+    public ImageLoader(string cacheDir, HttpMessageHandler? handler = null)
     {
         _cacheDir = cacheDir;
         Directory.CreateDirectory(cacheDir);
-        _http = new HttpClient(Core.Store.StoreHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(25) };
+        _http = new HttpClient(handler ?? Core.Store.StoreHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(25) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.Version}");
     }
 
@@ -101,32 +110,17 @@ public sealed class ImageLoader
     {
         try
         {
-            await _gate.WaitAsync().ConfigureAwait(false);
-            try
+            for (var attempt = 0; ; attempt++)
             {
-                var bytes = await ReadBytesAsync(source, pixels).ConfigureAwait(false);
-                if (bytes is null) return null;
-                var bitmap = await Task.Run(() =>
+                try
                 {
-                    using var stream = new MemoryStream(bytes);
-                    return Bitmap.DecodeToWidth(stream, pixels, BitmapInterpolationMode.HighQuality);
-                }).ConfigureAwait(false);
-                lock (_lru)
-                {
-                    var node = _lru.AddFirst((key, bitmap));
-                    _memory[key] = node;
-                    while (_lru.Count > MemoryCapacity)
-                    {
-                        var last = _lru.Last!;
-                        _lru.RemoveLast();
-                        _memory.Remove(last.Value.Key);
-                    }
+                    return await LoadOnceAsync(source, pixels, key).ConfigureAwait(false);
                 }
-                return bitmap;
-            }
-            finally
-            {
-                _gate.Release();
+                catch (Exception ex) when (attempt < Retries.Count && WorthAnotherTry(ex))
+                {
+                    // Waits without holding one of the eight places other pictures need.
+                    await Task.Delay(Retries[attempt]).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or ArgumentException or InvalidOperationException or NotSupportedException)
@@ -142,6 +136,52 @@ public sealed class ImageLoader
         finally
         {
             _inFlight.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>
+    /// A request that got no answer (dropped, or no answer in time), or an
+    /// answer that says "not just now": busy, or a server error.
+    /// </summary>
+    internal static bool WorthAnotherTry(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: null } => true,
+        HttpRequestException { StatusCode: { } status } => IsBriefTrouble(status),
+        TaskCanceledException => true, // the 25-second limit: nothing else cancels a picture
+        _ => false,
+    };
+
+    private static bool IsBriefTrouble(System.Net.HttpStatusCode status) =>
+        status is System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests || (int)status >= 500;
+
+    private async Task<Bitmap?> LoadOnceAsync(string source, int pixels, string key)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var bytes = await ReadBytesAsync(source, pixels).ConfigureAwait(false);
+            if (bytes is null) return null;
+            var bitmap = await Task.Run(() =>
+            {
+                using var stream = new MemoryStream(bytes);
+                return Bitmap.DecodeToWidth(stream, pixels, BitmapInterpolationMode.HighQuality);
+            }).ConfigureAwait(false);
+            lock (_lru)
+            {
+                var node = _lru.AddFirst((key, bitmap));
+                _memory[key] = node;
+                while (_lru.Count > MemoryCapacity)
+                {
+                    var last = _lru.Last!;
+                    _lru.RemoveLast();
+                    _memory.Remove(last.Value.Key);
+                }
+            }
+            return bitmap;
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 
@@ -161,6 +201,7 @@ public sealed class ImageLoader
             catch (IOException) { }
         }
         using var response = await _http.GetAsync(url).ConfigureAwait(false);
+        if (IsBriefTrouble(response.StatusCode)) throw new HttpRequestException($"The picture server answered {(int)response.StatusCode}", null, response.StatusCode);
         if (!response.IsSuccessStatusCode) return null;
         var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         try
