@@ -521,7 +521,17 @@ public sealed class Fe3ReliabilityTests : IDisposable
                     await Task.Delay(600, ct);
                     return Reply(HttpStatusCode.OK, SyncReply(newCookie: "sync-1"));
                 }
-                using (ct.Register(() => copyCalledOff.TrySetResult())) return await Hang(ct);
+                // Not ct.Register: the copy's own wait is called off first (callbacks run
+                // newest first) and can end it inline, removing a registration before it runs.
+                try
+                {
+                    return await Hang(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    copyCalledOff.TrySetResult();
+                    throw;
+                }
             },
         };
         var files = await Client(server, attemptTimeout: TimeSpan.FromSeconds(20), hedgeAfter: TimeSpan.FromMilliseconds(150))
