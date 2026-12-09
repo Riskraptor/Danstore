@@ -166,7 +166,14 @@ jobs:
           unset GITHUB_RUN_ID
           unset GITHUB_RUN_NUMBER
 
-          vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}
+          # This workflow is the only way to production: StoreWeb/vercel.json
+          # turns off Vercel's own Git deploys of master, which would publish
+          # the site without /downloads/windows/. Stage the deployment, then
+          # promote it: that also brings production back after a rollback
+          # (a rollback stops new deployments from taking the domain).
+          URL=$(vercel deploy --prod --skip-domain --token=${{ secrets.VERCEL_TOKEN }})
+          echo "Deployed $URL"
+          vercel promote "$URL" --yes --timeout=5m --token=${{ secrets.VERCEL_TOKEN }}
         env:
           VERCEL_FORCE_NO_GIT: '1'
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
