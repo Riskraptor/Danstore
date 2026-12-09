@@ -473,4 +473,192 @@ public sealed class BackgroundTests : IDisposable
         entry.Command = "\"C:\\DanStore.exe\" --background";
         Assert.False(SignInStart.Update(entry, wanted: false, unfinishedWork: false, @"C:\DanStore.exe"));
     }
+
+    // ---- Updating while DanStore is closed: the schedule ----
+
+    private sealed class FakeSchedule : IUpdateSchedule
+    {
+        public string? Command { get; set; }
+        public int Adds, Removes;
+        public bool Fail;
+        public void Add(string exePath, string arguments)
+        {
+            if (Fail) throw new InvalidOperationException("Task Scheduler said no.");
+            Adds++;
+            Command = $"\"{exePath}\" {arguments}";
+        }
+        public void Remove()
+        {
+            if (Fail) throw new InvalidOperationException("Task Scheduler said no.");
+            Removes++;
+            Command = null;
+        }
+    }
+
+    [Fact]
+    public void The_update_schedule_is_there_only_while_automatic_updates_are_on()
+    {
+        const string exe = @"C:\Users\Me\AppData\Local\Programs\DanStore\DanStore.exe";
+        var schedule = new FakeSchedule();
+
+        UpdateSchedule.Update(schedule, wanted: false, exe);
+        Assert.Null(schedule.Command);
+        Assert.Equal(0, schedule.Removes);
+
+        UpdateSchedule.Update(schedule, wanted: true, exe);
+        Assert.Equal($"\"{exe}\" --background --update-apps", schedule.Command);
+        // Already right: not written again (each start checks).
+        UpdateSchedule.Update(schedule, wanted: true, exe);
+        Assert.Equal(1, schedule.Adds);
+
+        // DanStore moved: the task follows it.
+        UpdateSchedule.Update(schedule, wanted: true, @"D:\Apps\DanStore.exe");
+        Assert.Equal("\"D:\\Apps\\DanStore.exe\" --background --update-apps", schedule.Command);
+        Assert.Equal(2, schedule.Adds);
+
+        // Turned off: gone.
+        UpdateSchedule.Update(schedule, wanted: false, exe);
+        Assert.Null(schedule.Command);
+        Assert.Equal(1, schedule.Removes);
+    }
+
+    [Fact]
+    public void A_task_scheduler_that_refuses_is_only_logged()
+    {
+        var schedule = new FakeSchedule { Fail = true };
+        UpdateSchedule.Update(schedule, wanted: true, @"C:\DanStore.exe");
+        schedule.Command = "\"C:\\DanStore.exe\" --background --update-apps";
+        UpdateSchedule.Update(schedule, wanted: false, @"C:\DanStore.exe");
+        Assert.NotNull(schedule.Command);
+    }
+
+    [Fact]
+    public void The_task_runs_for_this_user_without_admin_after_sign_in_and_daily_with_a_network()
+    {
+        const string exe = @"C:\Users\Me & You\DanStore\DanStore.exe";
+        var xml = UpdateSchedule.TaskXml(exe, UpdateSchedule.Arguments, "S-1-5-21-1-2-3-1001", atSignIn: true, new DateTime(2026, 12, 9, 12, 0, 0));
+        var task = System.Xml.Linq.XDocument.Parse(xml);
+        System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        string Value(string name) => task.Descendants(ns + name).Single().Value;
+
+        Assert.Equal("S-1-5-21-1-2-3-1001", task.Descendants(ns + "LogonTrigger").Single().Element(ns + "UserId")!.Value);
+        Assert.Equal("PT5M", task.Descendants(ns + "LogonTrigger").Single().Element(ns + "Delay")!.Value);
+        Assert.Equal("1", Value("DaysInterval"));
+        Assert.Equal("2026-12-09T12:00:00", Value("StartBoundary"));
+        Assert.Equal("LeastPrivilege", Value("RunLevel"));
+        Assert.Equal("InteractiveToken", Value("LogonType"));
+        Assert.Equal("true", Value("RunOnlyIfNetworkAvailable"));
+        Assert.Equal("true", Value("StartWhenAvailable"));
+        Assert.Equal("IgnoreNew", Value("MultipleInstancesPolicy"));
+        // Never ended by Windows mid-install.
+        Assert.Equal("PT0S", Value("ExecutionTimeLimit"));
+        Assert.Equal(exe, Value("Command"));
+        Assert.Equal("--background --update-apps", Value("Arguments"));
+        Assert.Contains("Keep apps up to date", Value("Description"));
+
+        // Read back, it's the same command line the schedule compares with.
+        Assert.Equal(UpdateSchedule.CommandFor(exe), UpdateSchedule.CommandIn(xml));
+        Assert.Null(UpdateSchedule.CommandIn("<Task />"));
+
+        // Without the sign-in trigger (some PCs refuse it), still once a day.
+        var daily = System.Xml.Linq.XDocument.Parse(UpdateSchedule.TaskXml(exe, UpdateSchedule.Arguments, "S-1-5-21-1", atSignIn: false, DateTime.Today));
+        Assert.Empty(daily.Descendants(ns + "LogonTrigger"));
+        Assert.Single(daily.Descendants(ns + "CalendarTrigger"));
+    }
+
+    // ---- Updating while DanStore is closed: what it takes on and what it says ----
+
+    private static AppUpdate Update(string title, InstalledKind kind = InstalledKind.Package, string? folder = null) =>
+        new("9" + title.ToUpperInvariant(), title, null, null, "1.0", "2.0", 1000, kind == InstalledKind.Program,
+            new InstalledApp { Id = title, Name = title, Kind = kind, InstallLocation = folder });
+
+    [Fact]
+    public void A_quiet_run_leaves_skipped_versions_and_open_apps_alone()
+    {
+        var spotify = Update("Spotify", folder: @"C:\Program Files\WindowsApps\Spotify_1.0_x64__abc");
+        var netflix = Update("Netflix", folder: @"C:\Program Files\WindowsApps\Netflix_1.0_x64__abc\");
+        var skipped = Update("Skipped");
+        var program = Update("Zoom", InstalledKind.Program, folder: @"C:\Users\Me\AppData\Roaming\Zoom");
+        var unknownProgram = Update("Old tool", InstalledKind.Program);
+        var running = new[] { @"C:\Program Files\WindowsApps\Netflix_1.0_x64__abc\Netflix.exe", @"C:\Users\Me\AppData\Roaming\Zoom\bin\Zoom.exe" };
+
+        var (install, open) = QuietUpdates.Choose([spotify, netflix, skipped, program, unknownProgram], u => u == skipped, running);
+
+        Assert.Equal(["Spotify"], install.Select(u => u.Title));
+        // Open apps wait; so does a classic program it can't tell apart, as its installer might close it.
+        Assert.Equal(["Netflix", "Zoom", "Old tool"], open.Select(u => u.Title));
+
+        // A folder that only starts the same isn't the same app.
+        Assert.False(QuietUpdates.IsOpen(new InstalledApp { Id = "a", Name = "a", InstallLocation = @"C:\Apps\Net" }, [@"C:\Apps\Netflix\n.exe"]));
+        // When running programs can't be listed: Store apps go ahead, classic programs wait.
+        Assert.False(QuietUpdates.IsOpen(spotify.Installed, null));
+        Assert.True(QuietUpdates.IsOpen(program.Installed, null));
+    }
+
+    private static InstallJob Done(string title, JobState state, string? version = null, string? error = null, bool onClose = false, bool upToDate = false) =>
+        new(new JobRequest { Title = title, ProductId = "9" + title.ToUpperInvariant(), Kind = JobKind.Update })
+        {
+            State = state,
+            Version = version,
+            Error = error,
+            FinishesOnClose = onClose,
+            WasUpToDate = upToDate,
+        };
+
+    [Fact]
+    public void A_quiet_run_says_what_it_did_in_one_notification()
+    {
+        Assert.Empty(QuietUpdates.Notes([]));
+        Assert.Empty(QuietUpdates.Notes([Done("Spotify", JobState.Completed, upToDate: true)]));
+
+        var one = Assert.Single(QuietUpdates.Notes([Done("Spotify", JobState.Completed, "1.2.3.0")]));
+        Assert.Equal(new QuietNote("Spotify was updated", "Version 1.2.3.0", "danstore://updates", false), one);
+
+        var open = Assert.Single(QuietUpdates.Notes([Done("Spotify", JobState.Completed, "1.2.3.0", onClose: true)]));
+        Assert.Equal("The new version starts once Spotify is closed.", open.Message);
+
+        var three = Assert.Single(QuietUpdates.Notes([Done("Spotify", JobState.Completed), Done("Netflix", JobState.Completed), Done("WhatsApp", JobState.Completed)]));
+        Assert.Equal("3 apps were updated", three.Title);
+        Assert.Equal("Spotify, Netflix and WhatsApp", three.Message);
+        Assert.Equal("danstore://updates", three.Link);
+
+        var five = Assert.Single(QuietUpdates.Notes([.. "ABCDE".Select(c => Done(c.ToString(), JobState.Completed))]));
+        Assert.Equal("A, B and 3 more", five.Message);
+
+        var mixed = QuietUpdates.Notes([Done("Spotify", JobState.Completed, "2.0"), Done("Netflix", JobState.Failed, error: "There isn't enough space on C:.")]);
+        Assert.Equal(2, mixed.Count);
+        Assert.Equal(new QuietNote("Couldn't update Netflix", "There isn't enough space on C:.", "danstore://downloads", true), mixed[1]);
+
+        var failures = Assert.Single(QuietUpdates.Notes([Done("A", JobState.Failed, error: "x"), Done("B", JobState.Failed, error: "y")]));
+        Assert.Equal("Couldn't update 2 apps", failures.Title);
+        Assert.True(failures.IsError);
+    }
+
+    // ---- Updating while DanStore is closed: on for new installs, kept for others ----
+
+    [Fact]
+    public void Automatic_updates_are_on_for_new_installs_and_an_earlier_choice_is_kept()
+    {
+        var paths = new AppPaths(_dir);
+        // No settings yet: a new install.
+        Assert.True(JsonFile.LoadSettings(paths).InstallUpdatesAutomatically);
+
+        // An older DanStore saved it off (as it always did, unless turned on): kept off.
+        File.WriteAllText(paths.SettingsFile, """{ "checkUpdatesAutomatically": true, "installUpdatesAutomatically": false }""");
+        Assert.False(JsonFile.LoadSettings(paths).InstallUpdatesAutomatically);
+
+        // Turned on: kept on.
+        File.WriteAllText(paths.SettingsFile, """{ "installUpdatesAutomatically": true }""");
+        Assert.True(JsonFile.LoadSettings(paths).InstallUpdatesAutomatically);
+
+        // Settings that never had it: the new default.
+        File.WriteAllText(paths.SettingsFile, """{ "theme": "Dark" }""");
+        var settings = JsonFile.LoadSettings(paths);
+        Assert.True(settings.InstallUpdatesAutomatically);
+
+        // And what's saved now reads back the same.
+        settings.InstallUpdatesAutomatically = false;
+        JsonFile.SaveSettings(paths, settings);
+        Assert.False(JsonFile.LoadSettings(paths).InstallUpdatesAutomatically);
+    }
 }

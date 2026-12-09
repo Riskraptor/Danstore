@@ -11,6 +11,10 @@ public readonly record struct WorkSummary
     public int Installing { get; init; }
     /// <summary>Jobs held back until the connection isn't metered.</summary>
     public int WaitingForUnmetered { get; init; }
+    /// <summary>Working jobs waiting for the internet to come back: worth staying open for, not keeping the PC awake for.</summary>
+    public int WaitingForInternet { get; init; }
+    /// <summary>Jobs that have something to do right now, so the PC stays awake for them.</summary>
+    public int KeepingAwake => Working - WaitingForInternet;
     /// <summary>Jobs paused by the user.</summary>
     public int Paused { get; init; }
     /// <summary>Average progress, 0..1, of the working jobs (or the paused ones when nothing works).</summary>
@@ -48,6 +52,7 @@ public static class BackgroundWork
             Working = working.Count,
             Installing = working.Count(j => j.State == JobState.Installing),
             WaitingForUnmetered = list.Count(j => j.IsActive && j.WaitingForUnmetered),
+            WaitingForInternet = working.Count(j => j.WaitingForInternet),
             Paused = paused.Count,
             Progress = measured.Count == 0 ? 0 : Math.Clamp(measured.Average(j => j.Progress), 0, 1),
             ProgressKnown = working.Any(j => j.ProgressKnown),
@@ -62,6 +67,7 @@ public static class BackgroundWork
         const string name = "DanStore";
         if (work.Working == 0)
             return work.WaitingForUnmetered > 0 ? $"{name} — waiting for a non-metered connection" : name;
+        if (work.KeepingAwake == 0) return $"{name} — waiting for the internet";
         var verb = work.Kind switch
         {
             JobKind.Update => "updating",
