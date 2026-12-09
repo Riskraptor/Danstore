@@ -133,7 +133,11 @@ internal static partial class Cli
     {
         Console.WriteLine("Checking for updates…");
         var installed = await platform.GetInstalledAppsAsync(CancellationToken.None).ConfigureAwait(false);
-        var updates = await new UpdateChecker(store, platform, library).CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
+        var checker = new UpdateChecker(store, platform, library);
+        var updates = await checker.CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
+        // Newer versions that can't install on this PC: say why instead of offering them.
+        foreach (var b in checker.Blocked.Values.OrderBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase))
+            Console.WriteLine($"  Not offered: {b.Title}. {b.Note}");
         if (updates.Count == 0)
         {
             Console.WriteLine("Everything is up to date.");

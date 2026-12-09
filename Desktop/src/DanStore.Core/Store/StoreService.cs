@@ -119,7 +119,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
 
         var files = await Fe3.GetFilesAsync(product.WuCategoryId, ct).ConfigureAwait(false);
-        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks);
+        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks, PcProfile.Of(platform));
 
         var urls = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);
         var tasks = plan.Files.Select(async f => (f.PackageFullName, Url: await Fe3.GetDownloadUrlAsync(f, ct).ConfigureAwait(false)));

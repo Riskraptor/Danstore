@@ -98,8 +98,11 @@ public sealed partial class InstallJob : ObservableObject
     public bool CanShowFiles => OutputFolder is not null;
     public bool CanFix => IsFailed && Fixes is { Count: > 0 };
     public bool CanDownloadAnyway => WaitingForUnmetered;
-    /// <summary>The status line is worth showing: a failed job's message is shown once, as its error.</summary>
-    public bool ShowStatus => !IsFailed || string.IsNullOrWhiteSpace(Error) || StatusText != Error;
+    /// <summary>
+    /// The status line is worth showing. A failed job's message is shown once,
+    /// as its error, so its status line only shows when it says something else.
+    /// </summary>
+    public bool ShowStatus => !IsFailed || (!string.IsNullOrWhiteSpace(StatusText) && StatusText != Error);
 
     /// <summary>
     /// What a finished job says after a restart. The saved text can be a

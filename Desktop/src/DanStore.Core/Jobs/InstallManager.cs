@@ -462,7 +462,7 @@ public sealed class InstallManager
                     var installFiles = files;
                     await WithRemediesAsync(job, settings, () => InstallAsync(job, source, installFiles, settings, ct), ct).ConfigureAwait(false);
                 }
-                catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !allFrameworks && source is MsixSource)
+                catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !ex.NotForThisPc && !allFrameworks && source is MsixSource)
                 {
                     Log.Warn($"{job.Title}: {ex.Message} Retrying with every framework Windows Update offers.");
                     allFrameworks = true;
@@ -510,6 +510,7 @@ public sealed class InstallManager
             Log.Warn($"{job.Title}: {ex.Message}{(ex.Code is { } code ? $" (0x{code:X8})" : "")}");
             var fixes = await FixesForAsync(ex).ConfigureAwait(false);
             Set(job, j => j.Fixes = fixes.Count > 0 ? fixes : null);
+            if (ex.NotForThisPc && job.Source is MsixSource refused) HoldRefusedUpdate(job, refused, ex.Message);
             Fail(job, ex.Message);
         }
         catch (InstallBlockedException ex)
@@ -750,6 +751,32 @@ public sealed class InstallManager
         if (job.FinishesOnClose && installed is not null) _library.HoldUpdate(msix.ProductId, installed);
     }
 
+    /// <summary>
+    /// Windows refused the package because this PC lacks a driver, Windows
+    /// version or processor it needs: the update check stops offering this
+    /// version until one of those changes (or a newer version comes out),
+    /// instead of downloading it again every time.
+    /// </summary>
+    private void HoldRefusedUpdate(InstallJob job, MsixSource msix, string reason)
+    {
+        if (!Version.TryParse(msix.Version, out var version)) return;
+        var drivers = msix.Plan.Main.Requirements.DriverNames.ToList();
+        var pc = PcProfile.Of(_platform);
+        Log.Info($"{job.Title}: {version} won't be offered again until this PC's drivers or Windows change, or a newer version comes out.");
+        _library.HoldUpdate(msix.ProductId, version, reason, drivers, pc.Fingerprint(drivers));
+    }
+
+    /// <summary>
+    /// Windows' "a prerequisite isn't met", told in terms of the driver or
+    /// Windows version the package names (null when that isn't the reason).
+    /// </summary>
+    private InstallFailedException? ExplainRefusal(InstallJob job, MsixSource msix, InstallFailedException ex)
+    {
+        var specific = Applicability.ExplainFailure(ex, msix.Plan.Main.Requirements, PcProfile.Of(_platform), $"{job.Title} {msix.Version}");
+        if (specific is not null) Log.Warn($"{job.Title}: Windows refused it (0x{ex.Code ?? 0:X8}): {specific.Message}");
+        return specific;
+    }
+
     private async Task InstallAsync(InstallJob job, InstallSource source, List<string> files, AppSettings settings, CancellationToken ct)
     {
         switch (source)
@@ -783,6 +810,11 @@ public sealed class InstallManager
                         version = installed.ToString();
                         Set(job, j => j.Version = version);
                     }
+                }
+                catch (InstallFailedException ex) when (ExplainRefusal(job, msix, ex) is { } refusal)
+                {
+                    // A missing driver: no framework retry or new download can help.
+                    throw refusal;
                 }
                 Set(job, j => j.InstalledFamilyName = family);
                 HoldSettledUpdate(job, msix, version);

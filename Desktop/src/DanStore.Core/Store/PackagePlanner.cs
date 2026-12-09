@@ -1,3 +1,5 @@
+using DanStore.Core.Platform;
+
 namespace DanStore.Core.Store;
 
 /// <summary>What to download and install for one MSIX app, in install order: frameworks first.</summary>
@@ -13,12 +15,18 @@ public sealed record InstallPlan(
 }
 
 /// <summary>Why an app can't be installed through DanStore.</summary>
-public sealed class InstallBlockedException(string message) : Exception(message);
+public sealed class InstallBlockedException(string message) : Exception(message)
+{
+    /// <summary>The driver, Windows version or device family this PC lacks, when that's the reason.</summary>
+    public UnmetRequirement? Unmet { get; init; }
+}
 
 /// <summary>
 /// Picks, out of everything Windows Update offers for a product, the exact
 /// files this machine needs: the newest version of the app it can run
-/// (a bundle when there is one, so Windows takes the native package), and
+/// (a bundle when there is one, so Windows takes the native package) whose
+/// drivers and device family this PC has, falling back to an older version
+/// when the newest needs, say, a newer graphics driver; and
 /// for each framework the app declares, the newest build for the
 /// architecture that will actually run, unless that framework is already
 /// installed at a high enough version.
@@ -28,14 +36,18 @@ public static class PackagePlanner
     /// <param name="installedVersion">Version of a framework installed for an architecture, or null.</param>
     /// <param name="allFrameworks">Take every framework Windows Update lists, not just the ones the catalog names
     /// (the retry after Windows reports a missing dependency).</param>
+    /// <param name="pc">This PC's drivers and device family; without it, driver requirements aren't checked
+    /// (Windows still checks them when it installs).</param>
     public static InstallPlan Plan(
         IReadOnlyList<Fe3File> files,
         CatalogProduct? product,
         string systemArchitecture,
         Version osVersion,
         Func<string, string, Version?> installedVersion,
-        bool allFrameworks = false)
+        bool allFrameworks = false,
+        PcProfile? pc = null)
     {
+        pc ??= new PcProfile(systemArchitecture, osVersion, PcProfile.Desktop, null);
         var runnable = PackageNames.RunnableArchitectures(systemArchitecture);
         var identity = product?.PackageIdentityName;
 
@@ -60,10 +72,23 @@ public static class PackagePlanner
         if (supported.Count == 0)
         {
             var needed = compatible.Min(f => f.MinWindowsVersion)!;
-            throw new InstallBlockedException($"This app needs Windows build {needed.Build} or newer; this PC has {osVersion.Build}.");
+            throw new InstallBlockedException($"This app needs Windows build {needed.Build} or newer; this PC has {osVersion.Build}. DanStore didn't download anything.")
+            {
+                Unmet = new UnmetRequirement(UnmetKind.Windows) { NeededWindows = needed, HaveWindows = osVersion },
+            };
         }
 
-        var main = supported
+        // Drivers and device family, newest version first: the first one that
+        // fits is the one to install.
+        var applicable = supported.Where(f => Applicability.Check(RequirementsOf(f, product), pc) is null).ToList();
+        if (applicable.Count == 0)
+        {
+            var newest = supported.OrderByDescending(f => f.Version).First();
+            var unmet = Applicability.Check(RequirementsOf(newest, product), pc)!;
+            throw new InstallBlockedException(unmet.Describe("This app") + " DanStore didn't download anything.") { Unmet = unmet };
+        }
+
+        var main = applicable
             .OrderByDescending(f => f.Version)
             .ThenByDescending(f => f.IsBundle)
             .ThenBy(f => ArchitectureRank(f, runnable))
@@ -133,6 +158,17 @@ public static class PackagePlanner
         }
 
         return new InstallPlan(main, deps, satisfied, appArch, sha256);
+    }
+
+    /// <summary>
+    /// A file's requirements: Windows Update's own blob, or, when that names
+    /// no drivers, the catalog's description of the same package.
+    /// </summary>
+    private static PackageRequirements RequirementsOf(Fe3File file, CatalogProduct? product)
+    {
+        if (file.Requirements.Drivers.Count > 0 || product is null) return file.Requirements;
+        var same = product.Packages.FirstOrDefault(p => string.Equals(p.FullName, file.PackageFullName, StringComparison.OrdinalIgnoreCase));
+        return same is { Requirements.Drivers.Count: > 0 } ? file.Requirements with { Drivers = same.Requirements.Drivers } : file.Requirements;
     }
 
     private static bool RunsOn(Fe3File file, IReadOnlyList<string> runnable)

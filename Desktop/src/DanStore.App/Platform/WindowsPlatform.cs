@@ -48,6 +48,33 @@ public sealed class WindowsPlatform : IPlatform
 
     public bool CanInstall => true;
 
+    public string DeviceFamily { get; } = ReadDeviceFamily();
+
+    private static string ReadDeviceFamily()
+    {
+        try
+        {
+            return Windows.System.Profile.AnalyticsInfo.VersionInfo.DeviceFamily is { Length: > 0 } family ? family : PcProfile.Desktop;
+        }
+        catch (Exception ex) when (ex is COMException or TypeInitializationException or InvalidCastException)
+        {
+            return PcProfile.Desktop;
+        }
+    }
+
+    public IReadOnlyList<InstalledDriver>? GetInstalledDrivers()
+    {
+        try
+        {
+            return WindowsDrivers.Read();
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or InvalidOperationException or Win32Exception)
+        {
+            Log.Warn($"Couldn't read the installed drivers: {ex.Message}");
+            return null;
+        }
+    }
+
     public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.Run<IReadOnlyList<InstalledApp>>(() =>
     {
         var list = new List<InstalledApp>();
