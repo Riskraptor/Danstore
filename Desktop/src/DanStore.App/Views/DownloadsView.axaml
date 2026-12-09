@@ -66,19 +66,33 @@
                     <TextBlock Grid.Column="1" Text="{Binding Version}" Classes="caption tertiary" VerticalAlignment="Center" Margin="8,0,0,0"
                                IsVisible="{Binding Version, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                   </Grid>
-                  <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowStatus}">
-                    <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}" />
-                    <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
+                  <!-- Two lines at most, so "Installed. Restart your PC to finish setting up …" is read in full. -->
+                  <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding ShowStatus}">
+                    <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}"
+                              VerticalAlignment="Top" Margin="0,1,6,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding StatusText}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                  </Grid>
                   <!-- 0 to 100, so screen readers say "48" rather than "0.48"; the help text says it in full. -->
                   <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0"
                                AutomationProperties.Name="{Binding Title, StringFormat='{}{0} progress'}" AutomationProperties.HelpText="{Binding SpokenProgress}" />
-                  <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" ToolTip.Tip="{Binding SizeNote}" />
+                  <!-- In place of Cancel while an app's own installer runs (only it can stop itself), the hint takes the transfer line: nothing transfers then. -->
+                  <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" ToolTip.Tip="{Binding SizeNote}">
+                    <TextBlock.IsVisible>
+                      <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="ShowProgress" />
+                        <Binding Path="!HasStopHint" />
+                      </MultiBinding>
+                    </TextBlock.IsVisible>
+                  </TextBlock>
+                  <TextBlock x:Name="StopHint" Text="{Binding StopHint}" Classes="caption tertiary" TextWrapping="Wrap" IsVisible="{Binding HasStopHint}" />
                   <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
-                  <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsFailed}">
+                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" IsVisible="{Binding IsFailed}">
                     <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
                     <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
-                                         AutomationProperties.LiveSetting="Assertive" />
+                                         AutomationProperties.LiveSetting="Assertive" AutomationProperties.HelpText="{Binding ErrorDetails}" />
+                    <!-- The code, for whoever looks into it; never in the message itself. -->
+                    <SelectableTextBlock x:Name="ErrorDetails" Grid.Row="1" Grid.Column="1" Text="{Binding ErrorDetails}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" Margin="0,2,0,0"
+                                         IsVisible="{Binding HasErrorDetails}" />
                   </Grid>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -88,6 +102,9 @@
                   <Button Content="Show files" IsVisible="{Binding CanShowFiles}" AutomationProperties.Name="{Binding Title, StringFormat='Show the files for {0}'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}" />
                   <Button Classes="accent" Content="Fix and retry" IsVisible="{Binding CanFix}" ToolTip.Tip="Turns on what Windows needs, then tries again"
                           Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).FixAndRetryCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Publisher's website" IsVisible="{Binding CanVisitWebsite}" ToolTip.Tip="{Binding Website}"
+                          AutomationProperties.Name="{Binding Title, StringFormat='Open the publisher website for {0}'}"
+                          Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).OpenWebsiteCommand}" CommandParameter="{Binding}" />
                   <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" AutomationProperties.Name="{Binding Title, StringFormat='Pause {0}'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).PauseCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
                   </Button>

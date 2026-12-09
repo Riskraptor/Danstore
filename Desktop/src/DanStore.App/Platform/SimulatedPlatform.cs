@@ -133,10 +133,23 @@ public sealed class SimulatedPlatform : IPlatform
         }
     }
 
+    /// <summary>When set, an app's own installer runs until this completes (to preview or test what shows meanwhile).</summary>
+    public TaskCompletionSource? InstallerGate { get; set; }
+
+    /// <summary>What an app's own installer exits with (3010: installed, restart to finish).</summary>
+    public int InstallerExitCode { get; set; }
+
     public async Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct)
     {
         await Task.Delay(1500, ct);
-        return 0;
+        if (InstallerGate is { } gate) await gate.Task.WaitAsync(ct);
+        // Its program shows up in Installed apps, as a real installer's does.
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        lock (_gate)
+        {
+            if (!_apps.Any(a => a.Name == name)) _apps.Add(Program(name, "", "1.0", 0, machine: false));
+        }
+        return InstallerExitCode;
     }
 
     public async Task UninstallAsync(InstalledApp app, CancellationToken ct)

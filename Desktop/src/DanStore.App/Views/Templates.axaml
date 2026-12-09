@@ -12,7 +12,7 @@
               Content="{Binding ActionText}" Command="{Binding ActCommand}"
               IsVisible="{Binding ShowAction}"
               AutomationProperties.Name="{Binding ActionName}" />
-      <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding IsBusy}"
+      <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding CanStop}"
               Command="{Binding CancelCommand}" ToolTip.Tip="{Binding CancelName}"
               AutomationProperties.Name="{Binding CancelName}"
               AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}">
@@ -22,6 +22,12 @@
           <PathIcon Data="{StaticResource Icon.Stop}" Width="8" Height="8" Foreground="{DynamicResource AccentBrush}" />
         </Panel>
       </Button>
+      <!-- An app's own installer is running: nothing to stop here, so no stop button, only why. -->
+      <Panel Width="30" Height="30" IsVisible="{Binding ShowRingOnly}" Background="Transparent" ToolTip.Tip="{Binding CancelName}"
+             AutomationProperties.Name="{Binding CancelName}" AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}">
+        <ctl:ProgressRing Width="24" Height="24" Value="{Binding Job.Progress, FallbackValue=0}"
+                          IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+      </Panel>
     </Panel>
   </DataTemplate>
 

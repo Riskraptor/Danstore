@@ -30,6 +30,12 @@ public static class ProgressText
     public const string WaitingForInternet = "Waiting for the internet…";
 
     /// <summary>
+    /// The network answers with a sign-in page (hotel or airport Wi-Fi) instead
+    /// of the app: the download keeps trying and carries on once the user signs in.
+    /// </summary>
+    public const string WaitingForSignIn = "Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser and sign in; the download then carries on by itself.";
+
+    /// <summary>
     /// "Waiting for the internet… 48 MB of 120 MB downloaded so far" when the
     /// PC is offline, or "Waiting for the network…" when it's online and the
     /// download server isn't answering.
@@ -59,15 +65,17 @@ public static class ProgressText
     /// While an app's own installer runs (one without a silent mode). Some show
     /// a window to finish in; others show none for minutes, or ever (Visual
     /// Studio Code's downloads the real setup first, then runs it quietly). So
-    /// it promises no window, and from a minute on says how long it has run,
-    /// so it doesn't look stuck: "Its own installer is running · 3 min. If a
-    /// window opens, finish there."
+    /// it promises no window (Brave, Zoom, Copilot and OneNote show none at
+    /// all), and from a minute on says how long it has run, so it doesn't look
+    /// stuck: "Installing · 3 min. If the installer opens a window, finish
+    /// setup there."
     /// </summary>
-    public static string OwnInstaller(TimeSpan running)
+    public static string OwnInstaller(bool update, TimeSpan running)
     {
-        const string runs = "Its own installer is running", then = "If a window opens, finish there.";
+        var runs = update ? "Updating" : "Installing";
+        const string then = "If the installer opens a window, finish setup there.";
         var minutes = (long)Math.Floor(Math.Max(0, running.TotalMinutes));
-        if (minutes < 1) return $"{runs}. {then}";
+        if (minutes < 1) return $"{runs}… {then}";
         var time = minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
         return $"{runs} · {time}. {then}";
     }

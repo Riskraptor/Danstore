@@ -115,6 +115,13 @@ public sealed partial class DownloadsViewModel : PageViewModel
         if (job.ProductId is { } id) await Main.LaunchProductAsync(id, job.Title);
     }
 
+    /// <summary>The publisher's website, for a desktop app whose installer only they can help with.</summary>
+    [RelayCommand]
+    private void OpenWebsite(InstallJob job)
+    {
+        if (job.Website is { } site) Services.Platform.OpenUri(site);
+    }
+
     [RelayCommand]
     private void ShowFiles(InstallJob job)
     {

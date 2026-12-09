@@ -8,6 +8,7 @@ using DanStore.App.Services;
 using DanStore.Core;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
+using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
@@ -123,10 +124,43 @@ public sealed partial class MainViewModel : ObservableObject
     {
         CurrentPage.OnActivated();
         if (args.Length > 0) HandleActivation(args);
+        // DanStore's setup may still be finishing: what it did is said once it's done.
+        var setupRunning = AppUpdater.SetupIsRunning();
+        var updateFailed = !setupRunning && ExplainFailedUpdate();
+        if (setupRunning) _ = ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(15));
         await Services.State.RefreshAsync();
         _updateTimer.Start();
         await CheckUpdatesInBackgroundAsync();
-        await Settings.CheckAppUpdateAsync(quiet: true);
+        // After a failed update its note offers Update; no second note saying it's available.
+        // Nor while the setup is installing it.
+        await Settings.CheckAppUpdateAsync(quiet: !updateFailed && !setupRunning);
+    }
+
+    /// <summary>
+    /// DanStore's setup closed it to update, and DanStore is still the same
+    /// version: the update didn't happen (the permission prompt declined, the
+    /// setup stopped). Says so once, with Update to try again. True when it did.
+    /// </summary>
+    public bool ExplainFailedUpdate()
+    {
+        // Still running: its note waits (see ExplainFailedUpdateOnceSetupEndsAsync).
+        if (AppUpdater.SetupIsRunning()) return false;
+        if (UpdateAttempt.TakeFailed(Services.Paths.UpdateAttemptFile, AppInfo.Version, DateTime.UtcNow) is not { } version) return false;
+        Toast(ToastKind.Error, $"DanStore couldn't update to {version.ToString(3)}", "Nothing changed. Select Update to try again.", "Update", () => _ = Settings.UpdateAgainAsync());
+        return true;
+    }
+
+    /// <summary>
+    /// DanStore opened while its setup was still running: looks again every
+    /// <paramref name="every"/> until the setup is done, then says if it didn't
+    /// update DanStore. After <paramref name="upTo"/> it stops looking, and the
+    /// note waits for the next start. True when it said so.
+    /// </summary>
+    public async Task<bool> ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan every, TimeSpan upTo)
+    {
+        for (var waited = TimeSpan.Zero; AppUpdater.SetupIsRunning() && waited < upTo; waited += every)
+            await Task.Delay(every);
+        return ExplainFailedUpdate();
     }
 
     private async Task CheckUpdatesInBackgroundAsync()
@@ -347,7 +381,7 @@ public sealed partial class MainViewModel : ObservableObject
                     break;
                 default:
                     var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
-                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.Version is { } v ? job.WasUpToDate ? $"Version {v} is the newest for this PC" : $"Version {v}" : null,
+                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.WasUpToDate && job.Version is { } v ? $"Version {v} is the newest for this PC" : BackgroundMode.FinishedMessage(job),
                         job.ProductId is null ? null : "Open",
                         job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
                     break;

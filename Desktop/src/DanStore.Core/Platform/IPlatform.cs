@@ -106,9 +106,16 @@ public interface IPlatform
 
 public sealed record PackageInstallOptions
 {
-    /// <summary>Make the app available to every account on this PC (needs an administrator).</summary>
+    /// <summary>
+    /// Make the app available to every account on this PC (needs an
+    /// administrator). A package with a Windows service is then installed by
+    /// an administrator too, as Windows requires (0x80073D28).
+    /// </summary>
     public bool AllUsers { get; init; }
-    /// <summary>Close the app if it is running, instead of failing.</summary>
+    /// <summary>
+    /// Close the app if it is running. When false, an app in use gets its
+    /// new version when it next closes (<see cref="FinishesOnClose"/>).
+    /// </summary>
     public bool ForceAppShutdown { get; init; } = true;
     /// <summary>Allow installing an older version over a newer one.</summary>
     public bool AllowDowngrade { get; init; }
@@ -135,11 +142,28 @@ public sealed class InstallFailedException(string message, int? code = null, Exc
     /// can't help until something on the PC changes.
     /// </summary>
     public bool NotForThisPc { get; init; }
+    /// <summary>Windows' app deployment refused it, and <see cref="Code"/> is its HRESULT.</summary>
+    public bool FromWindows { get; init; }
+    /// <summary>Windows' own words about it, for the log; the message is DanStore's.</summary>
+    public string? WindowsText { get; init; }
+    /// <summary>
+    /// Installed for this account after all: only making it available to every
+    /// account failed, and the message says why ("It wasn't added for other accounts…").
+    /// </summary>
+    public bool InstalledForYou { get; init; }
+    /// <summary>For whoever looks into it ("Exit code 1603"); never part of the message.</summary>
+    public string? Details { get; init; }
+    /// <summary>Only the app's publisher can help, so their website is worth offering.</summary>
+    public bool OffersWebsite { get; init; }
 
     /// <summary>The exception for a failed Windows app deployment.</summary>
     public static InstallFailedException FromDeployment(int hresult, string? errorText, Exception? inner = null)
     {
         var diagnosis = DeploymentErrors.Describe(hresult, errorText);
-        return new InstallFailedException(diagnosis.Message, hresult, inner) { Remedy = diagnosis.Remedy, Fix = diagnosis.Fix, NotForThisPc = diagnosis.NotForThisPc };
+        return new InstallFailedException(diagnosis.Message, hresult, inner)
+        {
+            Remedy = diagnosis.Remedy, Fix = diagnosis.Fix, NotForThisPc = diagnosis.NotForThisPc,
+            FromWindows = true, WindowsText = string.IsNullOrWhiteSpace(errorText) ? null : DeploymentErrors.FirstSentence(errorText),
+        };
     }
 }

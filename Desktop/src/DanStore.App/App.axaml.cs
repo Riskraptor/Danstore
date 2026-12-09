@@ -95,6 +95,8 @@ public partial class App : Application
             }
             else
             {
+                // The queue is back: what no line refers to any more can go.
+                _ = services.CleanUpLeftoversAsync();
                 desktop.MainWindow = window;
             }
         }

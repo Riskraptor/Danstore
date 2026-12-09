@@ -58,10 +58,13 @@ public static class DeploymentErrors
     public const int AlreadyInstalled = unchecked((int)0x80073CFB);
     public const int Downgrade = unchecked((int)0x80073D06);
     public const int Cancelled = unchecked((int)0x80073CF8);
+    /// <summary>The package has a Windows service, so only an administrator can install it.</summary>
+    public const int NeedsAdministrator = unchecked((int)0x80073D28);
 
     public static DeploymentDiagnosis Describe(int hresult, string? errorText = null) => unchecked((uint)hresult) switch
     {
         0x80073CF0 => new("Windows couldn't open the app file; the download may be damaged.", Remedy.Redownload),
+        0x80073CF1 => new("Windows couldn't find a package this app needs."),
         0x80073CF2 => new("Windows says the app file isn't valid; the download may be damaged.", Remedy.Redownload),
         0x80073CF3 => new("A component this app needs is missing or too old, and Windows couldn't add it.", Remedy.AllFrameworks),
         0x80073CF4 or 0x80070070 or 0x80070027 => new("There isn't enough free space on the system drive to install this app. Free up some space and try again."),
@@ -69,7 +72,9 @@ public static class DeploymentErrors
         0x80073CF6 => new("Windows couldn't register the app; a Windows service it needs may be turned off.", Remedy.CheckWindows),
         0x80073CF7 => new("Windows couldn't remove the old version first.", Remedy.WaitAndRetry),
         0x80073CF8 => new("The install was cancelled."),
-        0x80073CF9 => new(Explain(errorText, "Windows couldn't install the app."), Remedy.CheckWindows),
+        // Windows' own words ("Deployment of package failed. See http://go.microsoft.com/…")
+        // say no more than this; they go to the log (InstallFailedException.WindowsText).
+        0x80073CF9 => new(CouldNotInstall, Remedy.CheckWindows),
         0x80073CFA => new(Explain(errorText, "Windows couldn't remove the app.")),
         0x80073CFC => new("Windows has to repair this app before it can change it. Uninstall it, then install it again."),
         // "A prerequisite for an install could not be satisfied": a driver or
@@ -88,6 +93,7 @@ public static class DeploymentErrors
         0x80073D06 => new("A newer version of this app is already installed.", Remedy.AlreadyNewer),
         0x80073D0A => new("The Windows Firewall service is turned off, and Windows won't install Store apps without it (it doesn't have to block anything).", Remedy.Repair, WindowsFix.Firewall),
         0x80073D0B => new("Windows couldn't move the app to its install folder.", Remedy.WaitAndRetry),
+        0x80073D0C => new("Windows couldn't use the drive it installs apps to: it says the drive isn't empty. If you changed where new apps are saved, set it back in Settings › System › Storage, then try again."),
         0x80073D0D => new("The drive Windows installs apps to is offline. Reconnect it, or change where new apps are saved in Settings › System › Storage."),
         0x80073D0E => new("The drive Windows installs apps to has errors. Run \"chkdsk /f\" on it, then try again."),
         0x80073D10 => new("This app doesn't support this PC's processor.", NotForThisPc: true),
@@ -96,17 +102,44 @@ public static class DeploymentErrors
         0x80073D19 => new("Windows is signing someone out, which pauses installs.", Remedy.WaitAndRetry),
         0x80073D1B => new("SmartScreen flagged this app, so Windows won't install it."),
         0x80073D1C => new("SmartScreen took too long to check the app.", Remedy.WaitAndRetry),
+        0x80073D1D => new("This version of Windows doesn't support a way DanStore asked it to install the app. Update Windows, then try again."),
         0x80073D1F => new("Windows can't install from a network drive. Choose a download folder on this PC in DanStore's Settings."),
+        0x80073D28 => new("This app includes a Windows service, so an administrator must install it."),
         0x80070422 => new("A Windows service needed for installs is turned off.", Remedy.CheckWindows),
         0x80070426 or 0x8007042C => new("A Windows service needed for installs isn't running.", Remedy.CheckWindows),
         0x80070005 => new("Windows refused access while installing.", Remedy.CheckWindows),
         0x80070020 or 0x80070021 => new("Another program is using a file the install needs.", Remedy.WaitAndRetry),
         0x8007000E => new("There isn't enough memory to install. Close some apps and try again."),
+        // "The parameter is incorrect": something in the package Windows won't
+        // take (characters in its name, say), or an option it won't take.
+        0x80070057 => new("Windows didn't accept the app's package: it says part of it isn't valid."),
         0x800B0100 or 0x800B0109 or 0x800B010A or 0x800B0101 or 0x80096004 or 0x800B0004 =>
             new("Windows doesn't trust the app's signature. Check that this PC's date and time are right, then try again."),
-        _ => new(string.IsNullOrWhiteSpace(errorText)
-            ? $"Windows couldn't install the app (error code 0x{hresult:X8})."
-            : $"{FirstSentence(errorText).TrimEnd('.')} (error code 0x{hresult:X8})."),
+        // The code and Windows' words go to the log and the details line, never the message.
+        _ => new(CouldNotInstall),
+    };
+
+    private const string CouldNotInstall = "Windows couldn't install the app.";
+
+    /// <summary>
+    /// What to tell people when Windows refused to install <paramref name="app"/>,
+    /// with its name and what to do next, for the codes where the general words
+    /// of <see cref="Describe(int, string?)"/> would leave them stuck; null for
+    /// the rest. <paramref name="forEveryone"/> is "Make Store apps available to
+    /// everyone on this PC", with which an administrator installs it.
+    /// </summary>
+    public static string? ForApp(int hresult, string app, bool forEveryone) => unchecked((uint)hresult) switch
+    {
+        0x80073D28 => forEveryone
+            ? $"{app} includes a Windows service, so an administrator must install it. Select Retry, then select Yes when Windows asks for administrator permission."
+            : $"{app} includes a Windows service, so an administrator must install it. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then select Retry.",
+        0x80073D02 => $"Windows couldn't finish because {app} or something it uses is open. Close {app}, then select Retry.",
+        0x80073CF1 => $"Windows couldn't find a package that {app} needs. Select Retry.",
+        0x80073D0C => $"Windows couldn't use the drive it installs apps to: it says the drive isn't empty. If you changed where new apps are saved, set it back in Settings › System › Storage, then select Retry.",
+        0x80073D1D => $"This version of Windows doesn't support a way DanStore asked it to install {app}. Update Windows, then select Retry.",
+        0x80070057 => $"Windows didn't accept {app}'s package: it says part of it isn't valid. Select Retry. If it fails again, only the app's publisher can fix it.",
+        _ when Describe(hresult).Message == CouldNotInstall => $"Windows couldn't install {app}. Select Retry. If it fails again, Check this PC can look for the cause.",
+        _ => null,
     };
 
     private static bool Mentions(string? text, params string[] words) =>

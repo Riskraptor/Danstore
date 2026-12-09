@@ -300,6 +300,8 @@ public sealed class FastDownloadTests : IDisposable
         public Func<int, HttpStatusCode?>? Status { get; init; }
         /// <summary>Connections drop after this many bytes (0: never).</summary>
         public int DropAfterBytes { get; set; }
+        /// <summary>While true, every request gets a Wi-Fi sign-in page instead of the file.</summary>
+        public Func<bool>? SignInPage { get; set; }
         public ConcurrentQueue<(int N, long From, long To)> Log { get; } = new();
         public int Requests => _requests;
         public int Cancelled => Volatile.Read(ref _cancelled);
@@ -317,6 +319,12 @@ public sealed class FastDownloadTests : IDisposable
             }
             Log.Enqueue((n, from, to));
             if (Status?.Invoke(n) is { } status) return new HttpResponseMessage(status);
+            if (SignInPage?.Invoke() == true)
+            {
+                var page = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<!DOCTYPE html><html><body>Sign in to Wi-Fi</body></html>") };
+                page.Content.Headers.ContentType = new MediaTypeHeaderValue("text/html");
+                return page;
+            }
             if (!partial) (from, to) = (0, data.Length - 1);
             if (BeforeHeaders is not null)
             {

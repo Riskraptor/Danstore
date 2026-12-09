@@ -51,6 +51,10 @@ DisableDirPage=auto
 DisableReadyPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; Held while setup runs. DanStore checks for it as it starts, so a setup
+; still finishing isn't taken for one that stopped (AppUpdater.SetupMutexName),
+; and two setups at once (the daily check and a click) can't run over each other.
+SetupMutex=DanStoreSetup
 MinVersion=10.0.17763
 #if Arch == "arm64"
 ArchitecturesAllowed=arm64
