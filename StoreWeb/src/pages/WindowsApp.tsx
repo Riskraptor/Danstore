@@ -105,7 +105,7 @@ const TOUR: { slot: ScreenshotSlot; title: string; text: string; alt: string }[]
     slot: 'app-page',
     title: 'Every app gets a proper page',
     text: 'Screenshots, a description, ratings and what the app needs, with one button to install, update or open it.',
-    alt: 'Windows Terminal’s page in DanStore for Windows, with Update and Open buttons, its rating, screenshots and description',
+    alt: 'Spotify’s page in DanStore for Windows, with a Get button, its rating, size, screenshots, description and details',
   },
   {
     slot: 'downloads-progress',
@@ -116,8 +116,8 @@ const TOUR: { slot: ScreenshotSlot; title: string; text: string; alt: string }[]
   {
     slot: 'updates',
     title: 'Updates for every Store app',
-    text: 'DanStore finds new versions of the Store apps on your PC, including ones the Microsoft Store installed, with each download size up front.',
-    alt: 'The Updates page listing eight Store apps with new versions and their download sizes, with an Update all button',
+    text: 'DanStore finds new versions of the Store apps on your PC, including ones the Microsoft Store installed, with each download size up front. It offers only the ones your PC can install, and keeps them up to date even while it’s closed.',
+    alt: 'The Updates page in DanStore for Windows saying every app on the PC is up to date',
   },
 ];
 
