@@ -74,8 +74,10 @@ public class WebBootstrapperTests
         Assert.Equal(["Microsoft Visual Studio Code (User)"], real.Installer.DisplayNames);
         // The bootstrapper's "2 = cancelled by the user" isn't the setup's: a failure isn't called a cancel.
         Assert.Empty(real.Installer.ReturnCodes);
-        Assert.DoesNotContain("cancel", InstallManager.InterpretExitCode(2, real.Installer), StringComparison.OrdinalIgnoreCase);
-        Assert.Null(InstallManager.InterpretExitCode(0, real.Installer));
+        var failed = InstallManager.InterpretExit(2, real.Installer, "Visual Studio Code", silent: true);
+        Assert.False(failed.Succeeded);
+        Assert.DoesNotContain("cancel", failed.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(InstallManager.InterpretExit(0, real.Installer, "Visual Studio Code", silent: true).Succeeded);
     }
 
     [Theory]
