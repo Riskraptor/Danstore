@@ -321,12 +321,13 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
 
     private Win32Source Win32(string productId, string title, Win32Manifest manifest, bool preferUserScope)
     {
-        var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, System.Globalization.CultureInfo.CurrentUICulture.Name, preferUserScope);
+        var language = System.Globalization.CultureInfo.CurrentUICulture.Name;
+        var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, language, preferUserScope);
         if (choice is null)
         {
-            throw new InstallBlockedException(manifest.ProhibitedCount > 0
+            throw new InstallBlockedException(Win32InstallerPicker.WhyNone(manifest, platform.SystemArchitecture, language) ?? (manifest.ProhibitedCount > 0
                 ? "The publisher only allows this app to be installed by the Microsoft Store."
-                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.");
+                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs."));
         }
         return new Win32Source(productId, manifest.Name ?? title, manifest, choice);
     }

@@ -49,6 +49,8 @@ public class WebBootstrapperTests
     [InlineData(Stub, "x64", "https://update.code.visualstudio.com/api/update/win32-x64-user/stable/latest")]
     [InlineData("https://github.com/microsoft/vscode-winsta11er/releases/download/v0.0.5/vscode-winsta11er-arm64.exe", "arm64", "https://update.code.visualstudio.com/api/update/win32-arm64-user/stable/latest")]
     [InlineData("https://github.com/microsoft/vscode-winsta11er/releases/download/v0.0.6/vscode-winsta11er-x86.exe", "x86", "https://update.code.visualstudio.com/api/update/win32-user/stable/latest")]
+    [InlineData("https://github.com/microsoft/vscode-winsta11er/releases/download/v0.0.6/vscode-winsta11er-insiders-x64.exe", "x64", "https://update.code.visualstudio.com/api/update/win32-x64-user/insider/latest")]
+    [InlineData("https://github.com/microsoft/vscode-winsta11er/releases/download/v0.0.6/vscode-winsta11er-insiders-arm64.exe", "arm64", "https://update.code.visualstudio.com/api/update/win32-arm64-user/insider/latest")]
     [InlineData("https://github.com/someone-else/installer/releases/download/v1/setup.exe", "x64", null)]
     [InlineData("https://example.com/microsoft/vscode-winsta11er/setup.exe", "x64", null)]
     [InlineData("https://vscode.download.prss.microsoft.com/VSCodeUserSetup-x64-1.150.0.exe", "x64", null)]

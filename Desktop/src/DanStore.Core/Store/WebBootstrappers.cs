@@ -33,7 +33,9 @@ public static class WebBootstrappers
             "x86" => "win32-user",
             _ => null,
         };
-        return setup is null ? null : $"https://update.code.visualstudio.com/api/update/{setup}/stable/latest";
+        // vscode-winsta11er-insiders-x64.exe installs Visual Studio Code - Insiders.
+        var quality = Path.GetFileName(uri.AbsolutePath).Contains("insiders", StringComparison.OrdinalIgnoreCase) ? "insider" : "stable";
+        return setup is null ? null : $"https://update.code.visualstudio.com/api/update/{setup}/{quality}/latest";
     }
 
     /// <summary>
