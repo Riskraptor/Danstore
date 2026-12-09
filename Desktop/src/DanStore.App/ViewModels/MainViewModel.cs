@@ -296,8 +296,8 @@ public sealed partial class MainViewModel : ObservableObject
                         () => { if (job.OutputFolder is { } f) Services.Platform.OpenFolder(f); });
                     break;
                 default:
-                    var verb = job.Kind == JobKind.Update ? "updated" : "installed";
-                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.Version is { } v ? $"Version {v}" : null,
+                    var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
+                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.Version is { } v ? job.WasUpToDate ? $"Version {v} is the newest for this PC" : $"Version {v}" : null,
                         job.ProductId is null ? null : "Open",
                         job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
                     break;

@@ -200,6 +200,7 @@ public sealed partial class InstallManager
         job.Error = null;
         job.Fixes = null;
         job.FinishesOnClose = false;
+        job.WasUpToDate = false;
         job.StartedTimestamp = Stopwatch.GetTimestamp();
         job.State = JobState.Queued;
         job.StatusText = ProgressText.GettingReady;
@@ -652,6 +653,16 @@ public sealed partial class InstallManager
                 // Found before taking a download slot, so the next download is ready the moment one frees up.
                 var planned = await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false);
                 var source = planned.Source;
+                if (job.Kind == JobKind.Update && source is MsixSource offered && NewestAlreadyInstalled(job, offered) is { } current)
+                {
+                    Set(job, j =>
+                    {
+                        j.Version = current;
+                        j.WasUpToDate = true;
+                    });
+                    Finish(job, JobState.Completed, "Already up to date");
+                    return;
+                }
                 if (!_downloadSlots.TryTake())
                 {
                     Set(job, j =>
@@ -711,17 +722,20 @@ public sealed partial class InstallManager
                     var installFiles = files;
                     await WithRemediesAsync(job, settings, () => InstallAsync(job, source, installFiles, settings, ct), ct).ConfigureAwait(false);
                 }
-                catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !ex.NotForThisPc && !allFrameworks && source is MsixSource)
-                {
-                    Log.Warn($"{job.Title}: {ex.Message} Retrying with every framework Windows Update offers.");
-                    allFrameworks = true;
-                    continue;
-                }
+                // The parts first: Windows refuses some installs of parts that it takes as
+                // the whole bundle, and the whole bundle with the usual frameworks is what
+                // installs everywhere. Every framework is only tried after that.
                 catch (InstallFailedException ex) when (job.Slice is not null && SliceMayBeTheCause(ex))
                 {
                     Log.Warn($"{job.Title}: {ex.Message} Installing from the whole package instead of the parts for this PC.");
                     DeleteFiles(files);
                     job.WholeBundle = true;
+                    continue;
+                }
+                catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !ex.NotForThisPc && !allFrameworks && source is MsixSource)
+                {
+                    Log.Warn($"{job.Title}: {ex.Message} Retrying with every framework Windows Update offers.");
+                    allFrameworks = true;
                     continue;
                 }
                 catch (InstallFailedException ex) when (ex.Remedy == Remedy.Redownload && !redownloaded)
@@ -938,7 +952,7 @@ public sealed partial class InstallManager
                 j.ProgressKnown = total > 0;
                 j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
                 j.StatusText = stalled
-                    ? (total > 0 ? $"Waiting for the network… ({PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} kept)" : "Waiting for the network…")
+                    ? (got > 0 && total > 0 ? $"Waiting for the network… {PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} downloaded so far" : "Waiting for the network…")
                     : ProgressText.Downloading(got, total, speed, left);
             });
         }
@@ -1023,6 +1037,22 @@ public sealed partial class InstallManager
     /// (the newest isn't for this PC), or the new version is waiting for the
     /// app to close.
     /// </summary>
+    /// <summary>
+    /// For an update: the installed version, when it's already the newest
+    /// Windows Update has for this PC; then there's nothing to download. (The
+    /// Store can list a newer version this PC isn't offered.) Null otherwise.
+    /// </summary>
+    private string? NewestAlreadyInstalled(InstallJob job, MsixSource msix)
+    {
+        if (PackageNames.FamilyNameOf(msix.Plan.Main.PackageFullName) is not { } family
+            || !Version.TryParse(msix.AppVersion, out var offered)
+            || _platform.GetPackageVersion(family) is not { } installed
+            || installed < offered) return null;
+        Log.Info($"{job.Title}: {installed} is installed and Windows Update has nothing newer for this PC ({offered}); nothing to download");
+        HoldSettledUpdate(job, msix, installed.ToString());
+        return installed.ToString();
+    }
+
     private void HoldSettledUpdate(InstallJob job, MsixSource msix, string? installedText)
     {
         var arch = msix.Plan.Architecture is "neutral" ? null : msix.Plan.Architecture;

@@ -84,6 +84,11 @@ public sealed partial class InstallManager
         if (!CanSlice(kind) || !CanReadBundle(msix)) return null;
         try
         {
+            if (await InstalledAsBundleAsync(msix, ct).ConfigureAwait(false))
+            {
+                Log.Info($"{title}: the whole bundle is needed (Windows installed this app from one, and takes its updates only as one)");
+                return null;
+            }
             var bundle = await ReadBundleAsync(msix, ct).ConfigureAwait(false);
             var slice = BundleSlicer.Plan(bundle, Device());
             if (slice is null)
@@ -100,6 +105,18 @@ public sealed partial class InstallManager
             return null;
         }
     }
+
+    /// <summary>
+    /// Whether Windows installed this app from a whole bundle. It then refuses
+    /// an update made of the bundle's parts (0x80073CF3), so the whole bundle
+    /// is downloaded. An app installed from parts (as DanStore does) takes
+    /// updates either way, the Microsoft Store's whole bundles included.
+    /// </summary>
+    /// <remarks>Asked away from the UI thread: the app page measures sizes from there.</remarks>
+    private Task<bool> InstalledAsBundleAsync(MsixSource msix, CancellationToken ct) =>
+        PackageNames.FamilyNameOf(msix.Plan.Main.PackageFullName) is { } family
+            ? Task.Run(() => _platform.IsInstalledAsBundle(family), ct)
+            : Task.FromResult(false);
 
     /// <summary>Whether the plan's main file is a bundle whose table of contents can be read.</summary>
     private static bool CanReadBundle(MsixSource msix) =>
@@ -125,6 +142,7 @@ public sealed partial class InstallManager
         if (source is not MsixSource msix || !CanSlice(JobKind.Install) || !CanReadBundle(msix)) return;
         try
         {
+            if (await InstalledAsBundleAsync(msix, CancellationToken.None).ConfigureAwait(false)) return;
             await ReadBundleAsync(msix, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)

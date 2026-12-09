@@ -71,6 +71,13 @@ public interface IPlatform
     /// <summary>Installed version of a package family (any architecture), or null.</summary>
     Version? GetPackageVersion(string packageFamilyName);
 
+    /// <summary>
+    /// Whether Windows installed this package family from a whole bundle.
+    /// Windows then takes updates only as a whole bundle: the parts for this
+    /// PC alone are refused (0x80073CF3).
+    /// </summary>
+    bool IsInstalledAsBundle(string packageFamilyName) => false;
+
     /// <summary>Installs an MSIX/APPX (or bundle) with its framework packages.</summary>
     Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct);
 

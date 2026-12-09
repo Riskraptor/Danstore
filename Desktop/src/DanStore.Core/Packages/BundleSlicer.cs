@@ -66,6 +66,12 @@ public sealed class BundleSlicer : IDisposable
     public PackageSignatureVerifier Verifier { get; }
 
     /// <summary>
+    /// How long a read of the bundle's table of contents may go unanswered
+    /// before a second request races it (as the downloader does for files).
+    /// </summary>
+    internal TimeSpan HedgeDelay { get; init; } = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>
     /// Reads and checks a remote bundle's table of contents. The result is
     /// kept under <paramref name="cacheKey"/> (the bundle's own digest), so
     /// the app page and the install that follows read it once; a read still
@@ -95,7 +101,7 @@ public sealed class BundleSlicer : IDisposable
     private async Task<VerifiedBundle> ReadCheckedAsync(Uri url, long size, (string Name, Version Version)? identity, CancellationToken ct)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var remote = new RemoteFile(_client, url, size);
+        var remote = new RemoteFile(_client, url, size, HedgeDelay);
         var bundle = await ReadAsync(remote, ct).ConfigureAwait(false);
         if (identity is { } expected
             && (!string.Equals(bundle.Manifest.Identity.Name, expected.Name, StringComparison.OrdinalIgnoreCase) || bundle.Manifest.Identity.Version != expected.Version))
@@ -348,7 +354,7 @@ public sealed class BundleSlicer : IDisposable
     }
 
     /// <summary>A remote file read by byte ranges, keeping what it already fetched.</summary>
-    private sealed class RemoteFile(HttpClient client, Uri url, long length)
+    private sealed class RemoteFile(HttpClient client, Uri url, long length, TimeSpan hedgeDelay)
     {
         private readonly List<(long Offset, byte[] Data)> _chunks = [];
         public long Length => length;
@@ -374,20 +380,7 @@ public sealed class BundleSlicer : IDisposable
             {
                 try
                 {
-                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                    request.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
-                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                    if (response.StatusCode != HttpStatusCode.PartialContent)
-                        throw new NotSupportedException($"The download server answered a range request with HTTP {(int)response.StatusCode}.");
-                    var range = response.Content.Headers.ContentRange;
-                    if (range?.From != offset || range.To != offset + count - 1 || range.Length is { } total && total != length)
-                        throw new PackageVerificationException("The download server sent another part of the file than asked, or another file.");
-                    var data = new byte[count];
-                    await using (var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-                    {
-                        await stream.ReadExactlyAsync(data, ct).ConfigureAwait(false);
-                        if (stream.ReadByte() >= 0) throw new PackageVerificationException("The download server sent more than asked.");
-                    }
+                    var data = await FetchHedgedAsync(offset, count, ct).ConfigureAwait(false);
                     Requests++;
                     BytesRead += count;
                     return data;
@@ -397,6 +390,63 @@ public sealed class BundleSlicer : IDisposable
                     await Task.Delay(300 * attempt, ct).ConfigureAwait(false);
                 }
             }
+        }
+
+        /// <summary>
+        /// One range, read whole. When it hasn't come after the hedge delay (a
+        /// slow server, a lost connection attempt), a second request races it;
+        /// the first complete, correct answer is kept and the other called off.
+        /// </summary>
+        private async Task<byte[]> FetchHedgedAsync(long offset, int count, CancellationToken ct)
+        {
+            using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var attempts = new List<Task<byte[]>> { FetchOnceAsync(offset, count, race.Token) };
+            try
+            {
+                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    if (await Task.WhenAny(attempts[0], Task.Delay(hedgeDelay, wait.Token)).ConfigureAwait(false) != attempts[0])
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        Log.Info($"Bundle table of contents: no answer after {hedgeDelay.TotalSeconds:0.#} s, racing a second request for the same bytes");
+                        attempts.Add(FetchOnceAsync(offset, count, race.Token));
+                    }
+                    await wait.CancelAsync().ConfigureAwait(false);
+                }
+                while (true)
+                {
+                    var done = await Task.WhenAny(attempts).ConfigureAwait(false);
+                    // The quicker one failed: the other may still come through.
+                    if (done.IsCompletedSuccessfully || attempts.Count == 1) return await done.ConfigureAwait(false);
+                    attempts.Remove(done);
+                    _ = done.Exception;
+                }
+            }
+            finally
+            {
+                await race.CancelAsync().ConfigureAwait(false);
+                foreach (var attempt in attempts)
+                    _ = attempt.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            }
+        }
+
+        private async Task<byte[]> FetchOnceAsync(long offset, int count, CancellationToken ct)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.PartialContent)
+                throw new NotSupportedException($"The download server answered a range request with HTTP {(int)response.StatusCode}.");
+            var range = response.Content.Headers.ContentRange;
+            if (range?.From != offset || range.To != offset + count - 1 || range.Length is { } total && total != length)
+                throw new PackageVerificationException("The download server sent another part of the file than asked, or another file.");
+            var data = new byte[count];
+            await using (var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            {
+                await stream.ReadExactlyAsync(data, ct).ConfigureAwait(false);
+                if (stream.ReadByte() >= 0) throw new PackageVerificationException("The download server sent more than asked.");
+            }
+            return data;
         }
     }
 }
