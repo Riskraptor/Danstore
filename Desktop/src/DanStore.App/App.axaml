@@ -65,6 +65,12 @@
             <GradientStop Color="#00F6F8FB" Offset="0.5" />
             <GradientStop Color="#FFF6F8FB" Offset="1" />
           </LinearGradientBrush>
+          <SolidColorBrush x:Key="SkeletonBrush" Color="#0F000000" />
+          <LinearGradientBrush x:Key="SkeletonHighlightBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#00FFFFFF" Offset="0" />
+            <GradientStop Color="#A6FFFFFF" Offset="0.5" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </LinearGradientBrush>
           <BoxShadows x:Key="CardShadow">0 1 3 0 #0F000000</BoxShadows>
           <BoxShadows x:Key="CardHoverShadow">0 8 24 -4 #24000000</BoxShadows>
           <BoxShadows x:Key="FlyoutShadow">0 12 32 0 #30000000</BoxShadows>
@@ -105,6 +111,12 @@
           <LinearGradientBrush x:Key="HeaderFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Color="#00202227" Offset="0.5" />
             <GradientStop Color="#FF202227" Offset="1" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="SkeletonBrush" Color="#14FFFFFF" />
+          <LinearGradientBrush x:Key="SkeletonHighlightBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#00FFFFFF" Offset="0" />
+            <GradientStop Color="#14FFFFFF" Offset="0.5" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
           </LinearGradientBrush>
           <BoxShadows x:Key="CardShadow">0 1 2 0 #33000000</BoxShadows>
           <BoxShadows x:Key="CardHoverShadow">0 10 28 -4 #66000000</BoxShadows>
