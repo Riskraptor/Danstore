@@ -1,0 +1,276 @@
+#if WINDOWS
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+using System.Runtime.Versioning;
+using System.Security;
+using DanStore.Core;
+using DanStore.Core.Jobs;
+using DanStore.Core.Platform;
+using Microsoft.Win32;
+using Windows.ApplicationModel;
+using Windows.Networking.Connectivity;
+using Windows.UI.Notifications;
+
+namespace DanStore.App.Platform;
+
+/// <summary>
+/// The Windows desktop. Everything here is ahead-of-time safe: WinRT through
+/// the C#/WinRT projection, plain functions through LibraryImport, and the
+/// taskbar's COM interface through a generated (ComWrappers) interface.
+/// </summary>
+[SupportedOSPlatform("windows10.0.17763.0")]
+public sealed partial class WindowsDesktop : IDesktop
+{
+    /// <summary>
+    /// DanStore's identity for the taskbar and notifications. The Start menu
+    /// shortcut carries the same ID (set by the installer), which is what
+    /// lets an unpackaged app show Windows notifications.
+    /// </summary>
+    public const string AppUserModelId = "DanStore.DanStore";
+
+    private readonly object _gate = new();
+    private PackageCatalog? _catalog;
+    private ToastNotifier? _notifier;
+    private bool _notifyFailed;
+    private ITaskbarList3? _taskbar;
+    private bool _taskbarFailed;
+    private bool _metered;
+
+    public IStartAtSignIn SignIn { get; } = new RunKeyEntry();
+
+    public bool IsMetered
+    {
+        get { lock (_gate) return _metered; }
+    }
+
+    public event Action? NetworkChanged;
+    public event Action? PackagesChanged;
+
+    /// <summary>Gives this process DanStore's identity; call before any window opens.</summary>
+    public static void UseAppUserModelId()
+    {
+        try
+        {
+            var hr = SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
+            if (hr != 0) Log.Warn($"Couldn't set the app's identity for notifications (0x{hr:X8}).");
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Log.Warn($"Couldn't set the app's identity for notifications: {ex.Message}");
+        }
+    }
+
+    public void Start()
+    {
+        lock (_gate) _metered = ReadMetered();
+        try
+        {
+            NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeInitializationException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't follow network changes: {ex.Message}");
+        }
+        try
+        {
+            _catalog = PackageCatalog.OpenForCurrentUser();
+            _catalog.PackageInstalling += (_, e) => { if (e.IsComplete) PackagesChanged?.Invoke(); };
+            _catalog.PackageUpdating += (_, e) => { if (e.IsComplete) PackagesChanged?.Invoke(); };
+            _catalog.PackageUninstalling += (_, e) => { if (e.IsComplete) PackagesChanged?.Invoke(); };
+            _catalog.PackageStatusChanged += (_, _) => PackagesChanged?.Invoke();
+            Log.Info("Following app installs and removals in Windows.");
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeInitializationException or UnauthorizedAccessException)
+        {
+            // The library still refreshes after DanStore's own installs and when the window comes back.
+            Log.Warn($"Couldn't follow app installs and removals: {ex.Message}");
+            _catalog = null;
+        }
+        Log.Info($"Connection: {(_metered ? "metered" : "not metered")}.");
+    }
+
+    private void OnNetworkStatusChanged(object? sender)
+    {
+        var metered = ReadMetered();
+        bool changed;
+        lock (_gate)
+        {
+            changed = metered != _metered;
+            _metered = metered;
+        }
+        if (changed) Log.Info($"Connection is now {(metered ? "metered" : "not metered")}.");
+        NetworkChanged?.Invoke();
+    }
+
+    /// <summary>Fixed and variable data plans, roaming and an exceeded data limit all count as metered.</summary>
+    private static bool ReadMetered()
+    {
+        try
+        {
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile is null) return false;
+            var cost = profile.GetConnectionCost();
+            return cost.NetworkCostType is NetworkCostType.Fixed or NetworkCostType.Variable || cost.Roaming || cost.OverDataLimit;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeInitializationException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't tell whether the connection is metered: {ex.Message}");
+            return false;
+        }
+    }
+
+    // ---- Staying awake ----
+
+    private const uint EsContinuous = 0x80000000;
+    private const uint EsSystemRequired = 0x00000001;
+
+    public void KeepAwake(bool on)
+    {
+        // Applies to the calling thread until it says otherwise, so always the UI thread.
+        if (SetThreadExecutionState(on ? EsContinuous | EsSystemRequired : EsContinuous) == 0)
+            Log.Warn("Windows didn't accept the request to stay awake.");
+        else
+            Log.Info(on ? "Keeping the PC awake while apps download and install." : "The PC may sleep again.");
+    }
+
+    // ---- Notifications ----
+
+    public bool Notify(string title, string? message, string link)
+    {
+        if (_notifyFailed) return false;
+        try
+        {
+            _notifier ??= ToastNotificationManager.CreateToastNotifier(AppUserModelId);
+            if (_notifier.Setting != NotificationSetting.Enabled)
+            {
+                Log.Info($"Windows notifications are turned off for DanStore ({_notifier.Setting}).");
+                return false;
+            }
+            var xml = new Windows.Data.Xml.Dom.XmlDocument();
+            xml.LoadXml(ToastXml(title, message, link));
+            _notifier.Show(new ToastNotification(xml));
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException or UnauthorizedAccessException or TypeInitializationException)
+        {
+            // Usually: no Start menu shortcut with DanStore's ID (a copy run
+            // from a build folder). The in-app notes still show.
+            _notifyFailed = true;
+            Log.Warn($"Couldn't show a Windows notification (0x{ex.HResult:X8}): {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>A notification that opens a danstore:// link when clicked, whether or not DanStore is still running.</summary>
+    internal static string ToastXml(string title, string? message, string link) =>
+        $"""<toast activationType="protocol" launch="{SecurityElement.Escape(link)}"><visual><binding template="ToastGeneric"><text>{SecurityElement.Escape(title)}</text>{(string.IsNullOrWhiteSpace(message) ? "" : $"<text>{SecurityElement.Escape(message)}</text>")}</binding></visual></toast>""";
+
+    // ---- Taskbar progress ----
+
+    private static readonly Guid TaskbarListClass = new("56FDF344-FD6D-11D0-958A-006097C9A090");
+    private static readonly Guid TaskbarList3Interface = new("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF");
+
+    public void SetTaskbarProgress(nint window, TaskbarState state, double value)
+    {
+        if (window == 0 || _taskbarFailed) return;
+        try
+        {
+            _taskbar ??= CreateTaskbar();
+            _taskbar.SetProgressState(window, state switch
+            {
+                TaskbarState.Indeterminate => 0x1,
+                TaskbarState.Normal => 0x2,
+                TaskbarState.Error => 0x4,
+                TaskbarState.Paused => 0x8,
+                _ => 0x0,
+            });
+            if (state is TaskbarState.Normal or TaskbarState.Error or TaskbarState.Paused)
+                _taskbar.SetProgressValue(window, (ulong)Math.Round(Math.Clamp(value, 0, 1) * 1000), 1000);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidOperationException)
+        {
+            _taskbarFailed = true;
+            Log.Warn($"Couldn't show progress on the taskbar (0x{ex.HResult:X8}): {ex.Message}");
+        }
+    }
+
+    private static ITaskbarList3 CreateTaskbar()
+    {
+        var hr = CoCreateInstance(TaskbarListClass, 0, 1 /* CLSCTX_INPROC_SERVER */, TaskbarList3Interface, out var pointer);
+        Marshal.ThrowExceptionForHR(hr);
+        try
+        {
+            var taskbar = (ITaskbarList3)new StrategyBasedComWrappers().GetOrCreateObjectForComInstance(pointer, CreateObjectFlags.UniqueInstance);
+            taskbar.HrInit();
+            return taskbar;
+        }
+        finally
+        {
+            Marshal.Release(pointer);
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { }
+        _catalog = null;
+    }
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SetCurrentProcessExplicitAppUserModelID(string appId);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint SetThreadExecutionState(uint flags);
+
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(in Guid classId, nint outer, uint context, in Guid interfaceId, out nint instance);
+}
+
+/// <summary>The taskbar button's progress bar (ITaskbarList, ITaskbarList2 and ITaskbarList3 in vtable order, as far as needed).</summary>
+[GeneratedComInterface]
+[Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF")]
+internal partial interface ITaskbarList3
+{
+    void HrInit();
+    void AddTab(nint window);
+    void DeleteTab(nint window);
+    void ActivateTab(nint window);
+    void SetActiveAlt(nint window);
+    void MarkFullscreenWindow(nint window, int fullscreen);
+    void SetProgressValue(nint window, ulong completed, ulong total);
+    void SetProgressState(nint window, int flags);
+}
+
+/// <summary>HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DanStore: per user, no admin needed.</summary>
+[SupportedOSPlatform("windows")]
+internal sealed class RunKeyEntry : IStartAtSignIn
+{
+    private const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string Name = "DanStore";
+
+    public string? Command
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            return key?.GetValue(Name) as string;
+        }
+    }
+
+    public void Add(string command)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(Key, writable: true);
+        key.SetValue(Name, command, RegistryValueKind.String);
+    }
+
+    public void Remove()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(Key, writable: true);
+        key?.DeleteValue(Name, throwOnMissingValue: false);
+    }
+}
+#endif

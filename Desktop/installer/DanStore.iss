@@ -24,6 +24,9 @@
 #define AppName "DanStore"
 #define AppExe "DanStore.exe"
 #define AppUrl "https://danstore.kavangi.co.ke"
+; Must match WindowsDesktop.AppUserModelId in the app: Windows shows an
+; unpackaged app's notifications only when a Start menu shortcut carries it.
+#define AppUserModelId "DanStore.DanStore"
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise an existing install.
@@ -78,8 +81,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,*.dbg"
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Registry]
 ; danstore:// links (from the website's "Open in DanStore" buttons) open the app.
@@ -103,6 +106,10 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appxbundle"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+
+; The app adds this itself ("Finish unfinished downloads when I sign in") and
+; removes it when nothing is left; never created here, only cleaned up.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 ; A normal install offers to start DanStore; a self-update starts it again.
