@@ -165,6 +165,10 @@
       </StackPanel>
 
       <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemsPanel>
+          <!-- Rows below the fold are made as they scroll in, so they don't slow the first frame. -->
+          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:AppRow">
             <StackPanel Spacing="12" Margin="0,0,0,22">

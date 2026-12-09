@@ -188,6 +188,29 @@ public sealed class BrowsingUiTests
     }
 
     [AvaloniaFact]
+    public async Task Home_makes_the_rows_in_view_first_and_the_rest_as_they_scroll_in()
+    {
+        using var services = Services(TempRoot(), ChartsStore());
+        var (window, vm) = Open(services);
+        var home = vm.Home;
+        home.OnActivated();
+        await Until(() => home.Rows.Count == HomeFeed.Rows.Length);
+        window.UpdateLayout();
+
+        var view = window.GetVisualDescendants().OfType<HomeView>().Single();
+        var rows = view.GetVisualDescendants().OfType<ItemsControl>().Single(i => ReferenceEquals(i.ItemsSource, home.Rows));
+        Assert.True(rows.GetRealizedContainers().Count() < home.Rows.Count, "Rows below the fold should wait until they scroll in.");
+
+        ((ScrollViewer)view.Content!).ScrollToEnd();
+        await Until(() =>
+        {
+            window.UpdateLayout();
+            return rows.ContainerFromIndex(home.Rows.Count - 1) is not null;
+        }, 5);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Leaving_a_search_cancels_its_request()
     {
         var store = new FakeStore { Routes = { ["/search?"] = async ct => { await Task.Delay(Timeout.Infinite, ct); return ""; } } };
