@@ -221,6 +221,8 @@ public sealed partial class InstallManager
         });
         try
         {
+            // Checked and saved a moment ago; antivirus may have taken it away since.
+            if (!File.Exists(files[0])) throw new InstallFailedException(LocalFileProblem.InstallerGone);
             var startedAt = Clock.GetLocalNow();
             var started = Clock.GetTimestamp();
             int code;
@@ -230,6 +232,11 @@ public sealed partial class InstallManager
                 try
                 {
                     code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
+                }
+                catch (InstallFailedException ex) when (ex.Code is 2 or 3)
+                {
+                    // Windows couldn't find the file it was asked to start: the installer went between the check and the start.
+                    throw new InstallFailedException(LocalFileProblem.InstallerGone, ex.Code, ex);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {

@@ -258,7 +258,7 @@ public sealed class DownloaderTests : IDisposable
         var server = new FakeServer(data);
         using var downloader = new Downloader(server) { FreeSpace = _ => 1000 };
         var path = Path.Combine(_dir, "full.msix");
-        var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
+        var ex = await Assert.ThrowsAsync<NotEnoughSpaceException>(() =>
             downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/f"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None));
         Assert.Contains("isn't enough free space", ex.Message);
         Assert.False(File.Exists(path + ".part"));

@@ -8,6 +8,7 @@ using DanStore.App.Services;
 using DanStore.Core;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
+using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
@@ -123,10 +124,24 @@ public sealed partial class MainViewModel : ObservableObject
     {
         CurrentPage.OnActivated();
         if (args.Length > 0) HandleActivation(args);
+        var updateFailed = ExplainFailedUpdate();
         await Services.State.RefreshAsync();
         _updateTimer.Start();
         await CheckUpdatesInBackgroundAsync();
-        await Settings.CheckAppUpdateAsync(quiet: true);
+        // After a failed update its note offers Update; no second note saying it's available.
+        await Settings.CheckAppUpdateAsync(quiet: !updateFailed);
+    }
+
+    /// <summary>
+    /// DanStore's setup closed it to update, and DanStore is still the same
+    /// version: the update didn't happen (the permission prompt declined, the
+    /// setup stopped). Says so once, with Update to try again. True when it did.
+    /// </summary>
+    public bool ExplainFailedUpdate()
+    {
+        if (UpdateAttempt.TakeFailed(Services.Paths.UpdateAttemptFile, AppInfo.Version, DateTime.UtcNow) is not { } version) return false;
+        Toast(ToastKind.Error, $"DanStore couldn't update to {version.ToString(3)}", "Nothing changed. Select Update to try again.", "Update", () => _ = Settings.UpdateAgainAsync());
+        return true;
     }
 
     private async Task CheckUpdatesInBackgroundAsync()

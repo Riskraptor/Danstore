@@ -125,6 +125,33 @@ public sealed class AppServices : IDisposable
         SignInStart.Update(Desktop.SignIn, Settings.FinishAtSignIn, Installs.Jobs.Any(BackgroundWork.ResumesOnStart), exe);
     }
 
+    /// <summary>
+    /// At start-up in the window (not the command line or a hidden run):
+    /// removes download folders no line on the Downloads page refers to that
+    /// haven't changed for a week, and setups of DanStore's earlier updates.
+    /// Call on the UI thread once the queue is back; the files go on another.
+    /// </summary>
+    public Task CleanUpLeftoversAsync()
+    {
+        var jobs = Installs.Jobs.ToList();
+        var ids = jobs.Select(j => j.ProductId).OfType<string>().ToList();
+        var folders = jobs.SelectMany(j => new[] { j.Request.TargetFolder, j.OutputFolder }).OfType<string>().ToList();
+        var downloads = Paths.DownloadsFor(Settings);
+        var keepInstallers = Settings.KeepInstallers;
+        return Task.Run(() =>
+        {
+            try
+            {
+                DownloadLeftovers.Clean(downloads, ids, folders, keepInstallers, DateTime.UtcNow);
+                AppUpdater.CleanOldSetups();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Couldn't clean up old downloads", ex);
+            }
+        });
+    }
+
     private readonly object _scheduleLock = new();
 
     /// <summary>Apps are kept up to date while DanStore is closed: updates are both looked for and installed automatically.</summary>

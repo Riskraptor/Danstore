@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using DanStore.Core;
+using DanStore.Core.Downloads;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
@@ -456,9 +457,11 @@ public sealed partial class WindowsPlatform : IPlatform
         }
         catch (Win32Exception ex)
         {
-            throw new InstallFailedException($"Couldn't start the installer: {ex.Message}", ex.NativeErrorCode, ex);
+            // Windows' own words name paths and working folders: the log has them, the line says what happened.
+            Log.Warn($"Couldn't start {fileName}: {ex.NativeErrorCode} {ex.Message}");
+            throw new InstallFailedException(LocalFileProblem.InstallerWontStart(fileName, ex.NativeErrorCode), ex.NativeErrorCode, ex);
         }
-        if (process is null) throw new InstallFailedException("Couldn't start the installer.");
+        if (process is null) throw new InstallFailedException($"Windows didn't start {Path.GetFileName(fileName)}. Select Retry.");
         using (process)
         {
             // An installer is never killed halfway; cancelling stops waiting only.
