@@ -8,6 +8,9 @@ public enum JobState { Queued, Preparing, Downloading, Verifying, Installing, Co
 
 public enum JobKind { Install, Update, Download, LocalPackage }
 
+/// <summary>Where a waiting download moves in the line on the Downloads page.</summary>
+public enum QueueMove { ToTop, Up, Down }
+
 /// <summary>What to install: a Store product, or a package file from disk.</summary>
 public sealed record JobRequest
 {
@@ -82,8 +85,35 @@ public sealed partial class InstallJob : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
         nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix), nameof(ShowStatus),
-        nameof(SpokenProgress), nameof(ResumeName))]
+        nameof(SpokenProgress), nameof(ResumeName), nameof(IsWaiting))]
     private JobState _state;
+
+    /// <summary>
+    /// Its place in the line: of the jobs waiting for a download or install
+    /// slot, the lowest starts first. Given when it joins the line (first
+    /// come, first served) and swapped by Move to the top, up and down.
+    /// </summary>
+    [ObservableProperty] private int _queuePosition;
+
+    /// <summary>Another waiting job is ahead of it in the line.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanReorder))] private bool _canMoveUp;
+    /// <summary>Another waiting job is behind it in the line.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanReorder))] private bool _canMoveDown;
+
+    /// <summary>Waiting its turn (queued, or paused), so it can move up or down the line.</summary>
+    public bool IsWaiting => State is JobState.Queued or JobState.Paused;
+    public bool CanReorder => CanMoveUp || CanMoveDown;
+
+    /// <summary>What a failed job says when nothing said why.</summary>
+    public const string DidNotFinish = "Didn't finish. You can try again.";
+
+    // A failed or cancelled job says so in its final words, never a step from
+    // before: "Finish setup in the installer window…" once stayed beside the error.
+    partial void OnStateChanged(JobState value)
+    {
+        if (value == JobState.Failed && string.IsNullOrWhiteSpace(Error)) Error = DidNotFinish;
+        if (value is JobState.Failed or JobState.Cancelled) StatusText = FinalStatusText(value, Kind, StatusText, Error);
+    }
 
     /// <summary>0..1 over the whole job.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private double _progress;
@@ -153,7 +183,7 @@ public sealed partial class InstallJob : ObservableObject
             case JobState.Cancelled:
                 return "Cancelled";
             case JobState.Failed:
-                return !string.IsNullOrWhiteSpace(error) ? error : "Didn't finish. You can try again.";
+                return !string.IsNullOrWhiteSpace(error) ? error : DidNotFinish;
             default:
                 return saved ?? "Waiting…";
         }
