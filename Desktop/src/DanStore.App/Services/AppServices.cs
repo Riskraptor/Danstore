@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using DanStore.App.Platform;
+using DanStore.App.ViewModels;
 using DanStore.Core;
 using DanStore.Core.Downloads;
 using DanStore.Core.Jobs;
@@ -17,16 +18,21 @@ public sealed class AppServices : IDisposable
 
     public static AppServices Current => _current ?? throw new InvalidOperationException("Services aren't ready yet.");
 
-    public AppServices(AppPaths paths, IPlatform? platform = null)
+    /// <param name="http">The Store connection; tests pass one with a fake server behind it.</param>
+    public AppServices(AppPaths paths, IPlatform? platform = null, StoreHttp? http = null)
     {
         Paths = paths;
         Log.Initialize(paths.LogFile);
         Settings = JsonFile.LoadSettings(paths);
         Platform = platform ?? CreatePlatform(paths);
-        Http = new StoreHttp();
+        Http = http ?? new StoreHttp();
         Store = new StoreService(Http, Platform, () => string.IsNullOrWhiteSpace(Settings.Market)
             ? StoreMarket.FromSystem()
-            : StoreMarket.Parse(Settings.Market, StoreMarket.FromSystem().Language));
+            : StoreMarket.Parse(Settings.Market, StoreMarket.FromSystem().Language))
+        {
+            Cache = new ResponseCache(Path.Combine(paths.Root, "Cache", "Store")),
+        };
+        Details = new DetailsCache(Store.GetDetailsAsync);
         Downloader = new Downloader();
         ApplyDownloadSettings();
         Library = new LibraryStore(paths);
@@ -50,6 +56,23 @@ public sealed class AppServices : IDisposable
     public UpdateChecker Updates { get; }
     public ImageLoader Images { get; }
     public InstalledState State { get; }
+
+    /// <summary>App pages fetched a moment ago or being fetched now (search results and hovers prefetch).</summary>
+    public DetailsCache Details { get; }
+
+    /// <summary>Says when the network comes back, so pages that failed try again.</summary>
+    public Connectivity Connectivity { get; } = new();
+
+    private HomeFeed? _homeFeed;
+
+    /// <summary>
+    /// Starts reading Home's saved copy and fetching a fresh one. Called at
+    /// start-up before the window is set up, so both are ready sooner.
+    /// </summary>
+    public void StartHomeFeed() => _homeFeed ??= new HomeFeed(Store, CancellationToken.None);
+
+    /// <summary>The feed <see cref="StartHomeFeed"/> began, once (Home's first load uses it).</summary>
+    public HomeFeed? TakeHomeFeed() => Interlocked.Exchange(ref _homeFeed, null);
 
     public void SaveSettings() => JsonFile.SaveSettings(Paths, Settings);
 
@@ -84,6 +107,7 @@ public sealed class AppServices : IDisposable
         {
             Log.Error("Couldn't stop the downloads cleanly", ex);
         }
+        Connectivity.Dispose();
         Downloader.Dispose();
         Http.Dispose();
     }

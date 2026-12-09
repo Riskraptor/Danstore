@@ -39,7 +39,10 @@
         </Grid>
       </Border>
 
-      <ctl:TileGrid IsVisible="{Binding IsLoading}">
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StaleNote}" />
+
+      <!-- Placeholders only before anything is known; a saved copy shows instead when there is one. -->
+      <ctl:TileGrid IsVisible="{Binding ShowSkeleton}">
         <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
         <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
         <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />

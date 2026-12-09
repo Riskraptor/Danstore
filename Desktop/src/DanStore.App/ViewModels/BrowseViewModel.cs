@@ -16,6 +16,7 @@ public sealed partial class ChartChoice(string id, string title) : ObservableObj
 /// <summary>Apps or Games: the Store's charts, as a grid.</summary>
 public sealed partial class BrowseViewModel : PageViewModel
 {
+    private const int ChartSize = 60;
     private readonly ProductKind _kind;
     private readonly Dictionary<string, IReadOnlyList<AppCardViewModel>> _cache = new(StringComparer.OrdinalIgnoreCase);
     private int _version;
@@ -51,6 +52,11 @@ public sealed partial class BrowseViewModel : PageViewModel
 
     private ChartChoice Selected => Charts.First(c => c.IsSelected);
 
+    /// <summary>Placeholders only when there is nothing to show yet (a saved copy shows at once instead).</summary>
+    public bool ShowSkeleton => IsLoading && Items.Count == 0;
+
+    protected override void OnLoadingChanged() => OnPropertyChanged(nameof(ShowSkeleton));
+
     public void Select(string chartId)
     {
         var chart = Charts.FirstOrDefault(c => c.Id.Equals(chartId, StringComparison.OrdinalIgnoreCase));
@@ -73,6 +79,11 @@ public sealed partial class BrowseViewModel : PageViewModel
 
     public override void OnDeactivated() => Services.State.Changed -= Sync;
 
+    public override void OnNetworkRestored()
+    {
+        if (NeedsRetry) _ = Refresh();
+    }
+
     private void Sync()
     {
         foreach (var item in Items) item.Sync(Services);
@@ -82,21 +93,50 @@ public sealed partial class BrowseViewModel : PageViewModel
     {
         var version = ++_version;
         var chart = Selected;
-        if (!_cache.TryGetValue(chart.Id, out var cards))
+        StaleNote = null;
+        if (_cache.TryGetValue(chart.Id, out var known))
         {
-            Items.Clear();
-            var collection = await Services.Store.GetCollectionAsync(chart.Id, _kind, 60, CancellationToken.None);
-            cards = collection.Apps.Select(a => new AppCardViewModel(a)).ToList();
-            _cache[chart.Id] = cards;
+            Show(known);
+            return;
         }
+
+        // The copy saved last time, at once; then the Store's current one, in place.
+        var saved = await Services.Store.CachedCollectionAsync(chart.Id, _kind, ChartSize);
         if (version != _version) return;
-        Items.Clear();
-        foreach (var card in cards.Where(c => !FreeOnly || c.Card.IsFree))
+        var shown = saved is null ? [] : Cards(saved.Value.Apps, []);
+        Show(shown);
+        try
         {
-            card.Sync(Services);
-            Items.Add(card);
+            var collection = await Services.Store.GetCollectionAsync(chart.Id, _kind, ChartSize, CancellationToken.None);
+            if (version != _version) return;
+            var cards = Cards(collection.Apps, shown);
+            _cache[chart.Id] = cards;
+            Show(cards);
+            if (cards.Count == 0 && !FreeOnly) Log.Info($"Chart {chart.Id} ({_kind}) came back empty");
         }
-        if (Items.Count == 0 && !FreeOnly) Log.Info($"Chart {chart.Id} ({_kind}) came back empty");
+        catch (Exception ex) when (saved is not null)
+        {
+            if (version != _version) return;
+            Log.Warn($"Chart {chart.Id} ({_kind}): {ex.Message}");
+            StaleNote = StaleNoteFor(ex);
+        }
+    }
+
+    /// <summary>Cards for <paramref name="apps"/>, reusing the ones already shown so their tiles stay.</summary>
+    private static List<AppCardViewModel> Cards(IReadOnlyList<AppCard> apps, IReadOnlyList<AppCardViewModel> reuse)
+    {
+        var old = new Dictionary<AppCard, AppCardViewModel>();
+        foreach (var card in reuse) old.TryAdd(card.Card, card);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return apps.Where(a => seen.Add(a.ProductId)).Select(a => old.GetValueOrDefault(a) ?? new AppCardViewModel(a)).ToList();
+    }
+
+    private void Show(IReadOnlyList<AppCardViewModel> cards)
+    {
+        var visible = cards.Where(c => !FreeOnly || c.Card.IsFree).ToList();
+        foreach (var card in visible) card.Sync(Services);
+        Items.SyncTo(visible, ReferenceEquals, c => c);
+        OnPropertyChanged(nameof(ShowSkeleton));
     }
 
     [RelayCommand]
@@ -105,4 +145,6 @@ public sealed partial class BrowseViewModel : PageViewModel
         _cache.Remove(Selected.Id);
         await SafeLoadAsync();
     }
+
+    protected override Task RetryAsync() => Refresh();
 }

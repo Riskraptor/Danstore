@@ -15,6 +15,9 @@ public partial class App : Application
     internal static string[] StartupArgs { get; set; } = [];
     internal static SingleInstance? Instance { get; set; }
 
+    /// <summary>Services made in Main before Avalonia starts (see Program).</summary>
+    internal static AppServices? EarlyServices { get; set; }
+
     public override void Initialize()
     {
         StartupTimer.Mark("platform ready");
@@ -26,7 +29,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var services = new AppServices(new AppPaths());
+            var services = EarlyServices ?? new AppServices(new AppPaths());
             StartupTimer.Mark("services ready");
             ApplyTheme(services.Settings.Theme);
             var main = new MainViewModel(services);
@@ -35,6 +38,10 @@ public partial class App : Application
             // After the view models subscribe, so restored jobs count in badges and toasts.
             services.Installs.EnablePersistence(services.Paths.QueueFile);
             var window = new MainWindow { DataContext = main };
+            services.Images.Follow(window);
+            Prefetch.Handler = id => services.Details.Prefetch(id);
+            Motion.Attach(window);
+            services.Connectivity.Start();
             StartupTimer.Watch(window);
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => services.Dispose();

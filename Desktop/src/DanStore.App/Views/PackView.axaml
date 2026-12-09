@@ -17,10 +17,10 @@
         </Grid>
       </Border>
 
-      <StackPanel Spacing="8" IsVisible="{Binding IsLoading}">
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+      <StackPanel IsVisible="{Binding IsLoading}">
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
       </StackPanel>
 
       <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppListItem}" />

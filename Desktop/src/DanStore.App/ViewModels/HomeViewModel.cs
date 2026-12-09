@@ -18,12 +18,25 @@ public sealed partial class HeroItem(AppCardViewModel app, string heroUrl, strin
 }
 
 /// <summary>A horizontal row of apps ("Trending apps", "Top free games"…).</summary>
-public sealed class AppRow(string title, string collectionId, ProductKind kind, IReadOnlyList<AppCardViewModel> apps)
+public sealed class AppRow(string title, string collectionId, ProductKind kind, int order)
 {
     public string Title { get; } = title;
     public string CollectionId { get; } = collectionId;
     public ProductKind Kind { get; } = kind;
-    public IReadOnlyList<AppCardViewModel> Apps { get; } = apps;
+
+    /// <summary>Where the row sits on Home (rows can arrive in any order).</summary>
+    public int Order { get; } = order;
+
+    public ObservableCollection<AppCardViewModel> Apps { get; } = [];
+
+    /// <summary>Brings the row up to date in place: unchanged tiles stay as they are.</summary>
+    public void Update(IReadOnlyList<AppCard> cards, AppServices services) =>
+        Apps.SyncTo(cards, (vm, card) => vm.Card == card, card =>
+        {
+            var vm = new AppCardViewModel(card);
+            vm.Sync(services);
+            return vm;
+        });
 }
 
 /// <summary>A curated set of apps that installs in one click.</summary>
@@ -35,23 +48,14 @@ public sealed partial class StarterPack(string title, string description, string
     public IReadOnlyList<string> ProductIds { get; } = productIds;
     public string CountText => $"{ProductIds.Count} apps";
 
-    [ObservableProperty] private IReadOnlyList<string> _icons = [];
+    [ObservableProperty] private IReadOnlyList<PackIcon> _icons = [];
 }
+
+/// <summary>One of the icons along the top of a starter pack's card.</summary>
+public sealed record PackIcon(string ProductId, string Url);
 
 public sealed partial class HomeViewModel : PageViewModel
 {
-    // Featured banners: popular free apps whose listings carry wide artwork.
-    private static readonly (string Id, string Tagline)[] Featured =
-    [
-        ("9NCBCSZSJRSB", "Millions of songs and podcasts, free."),
-        ("9N0DX20HK701", "Tabs, panes and themes for every shell."),
-        ("9PP3C07GTVRH", "Free 3D creation for everyone."),
-        ("9WZDNCRFJ3TJ", "Watch anywhere. Download to watch offline."),
-        ("9NXQXXLFST89", "Stream the stories you love."),
-        ("9MV0B5HZVK9Z", "Your games, friends and Game Pass in one place."),
-        ("9PKTQ5699M62", "Your photos and files, on every device."),
-    ];
-
     public static readonly IReadOnlyList<StarterPack> Packs =
     [
         new("Developer", "Terminal, VS Code, PowerToys, Python and Ubuntu.", "</>",
@@ -65,10 +69,18 @@ public sealed partial class HomeViewModel : PageViewModel
     ];
 
     private readonly DispatcherTimer _rotate;
+    private HomeFeed? _feed;
+    private bool _active;
+    private bool _heroHeld;
 
     public HomeViewModel(MainViewModel main) : base(main)
     {
-        _rotate = new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (_, _) => NextHero());
+        _rotate = new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (_, _) => Advance());
+        Motion.Changed += UpdateRotation;
+        // Start-up began reading the saved copy before the window existed;
+        // when it is in, Home is filled before its first frame.
+        _feed = Services.TakeHomeFeed();
+        if (_feed is { CacheRead: true } feed) ShowSaved(feed);
     }
 
     public override string Title => "Home";
@@ -90,9 +102,13 @@ public sealed partial class HomeViewModel : PageViewModel
     {
         for (var i = 0; i < Heroes.Count; i++) Heroes[i].IsCurrent = i == HeroIndex;
     }
+
     public bool HasHero => Heroes.Count > 0;
     public bool ShowHeroSkeleton => IsLoading && Heroes.Count == 0;
     public bool ShowRowsSkeleton => IsLoading && Rows.Count == 0;
+
+    /// <summary>Whether the banners are turning by themselves right now.</summary>
+    public bool IsRotating => _rotate.IsEnabled;
 
     protected override void OnLoadingChanged()
     {
@@ -110,16 +126,24 @@ public sealed partial class HomeViewModel : PageViewModel
 
     public override void OnActivated()
     {
+        if (Rows.Count > 0) StartupTimer.MarkAfterRender("home content");
         base.OnActivated();
         Sync();
         Services.State.Changed += Sync;
-        _rotate.Start();
+        _active = true;
+        UpdateRotation();
     }
 
     public override void OnDeactivated()
     {
         Services.State.Changed -= Sync;
-        _rotate.Stop();
+        _active = false;
+        UpdateRotation();
+    }
+
+    public override void OnNetworkRestored()
+    {
+        if (NeedsRetry) _ = Retry();
     }
 
     private void Sync()
@@ -133,117 +157,197 @@ public sealed partial class HomeViewModel : PageViewModel
 
     protected override async Task LoadAsync()
     {
-        var store = Services.Store;
-        var rows = new (string Title, string Id, ProductKind Kind)[]
+        var feed = Interlocked.Exchange(ref _feed, null) ?? new HomeFeed(Services.Store, CancellationToken.None);
+        StaleNote = null;
+
+        // What DanStore saw last time, at once (nothing is replaced that is already showing).
+        try
         {
-            ("Must-have free apps", "TopFree", ProductKind.App),
-            ("Trending apps", "toptrendingvariant", ProductKind.App),
-            ("Top free games", "TopFree", ProductKind.Game),
-            ("Best rated apps", "BestRated", ProductKind.App),
-            ("New and rising", "NewAndRising", ProductKind.App),
-        };
+            await Task.WhenAll(feed.CachedRows.Cast<Task>().Append(feed.CachedHeroes).Append(feed.CachedPacks));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Home's saved copy: {ex.Message}");
+        }
+        ShowSaved(feed);
+        if (Rows.Count > 0) StartupTimer.MarkAfterRender("home content");
 
-        var heroTask = LoadHeroesAsync();
-        var rowTasks = rows.Select(r => store.GetCollectionAsync(r.Id, r.Kind, 24, CancellationToken.None)).ToArray();
-        var packTask = LoadPackIconsAsync();
-
-        // Show each row as soon as it arrives, in order.
-        var failures = 0;
-        for (var i = 0; i < rows.Length; i++)
+        // Then the Store's current answer, updating the page in place as each part arrives.
+        Exception? failure = null;
+        var failed = 0;
+        for (var i = 0; i < HomeFeed.Rows.Length; i++)
         {
             try
             {
-                var collection = await rowTasks[i];
-                var cards = collection.Apps.Select(a => new AppCardViewModel(a)).ToList();
-                foreach (var card in cards) card.Sync(Services);
-                if (cards.Count > 0) Rows.Add(new AppRow(rows[i].Title, rows[i].Id, rows[i].Kind, cards));
-                if (Rows.Count == 1) StartupTimer.MarkAfterRender("home content");
-                OnPropertyChanged(nameof(ShowRowsSkeleton));
+                ShowRow(i, (await feed.FreshRows[i]).Apps);
+                StartupTimer.MarkAfterRender("home content");
             }
             catch (Exception ex)
             {
-                failures++;
-                Log.Warn($"Home row {rows[i].Id}: {ex.Message}");
-                if (failures == rows.Length) throw;
+                failed++;
+                failure = ex;
+                Log.Warn($"Home row {HomeFeed.Rows[i].Id}: {ex.Message}");
             }
         }
-        await heroTask;
-        await packTask;
-        StartupTimer.HomeComplete();
-    }
+        if (failed == 0) StartupTimer.MarkAfterRender("home fresh");
 
-    private async Task LoadHeroesAsync()
-    {
         try
         {
-            var products = await Services.Store.Catalog.GetProductsAsync(Featured.Select(f => f.Id), Services.Store.Market, CancellationToken.None);
-            foreach (var (id, tagline) in Featured)
-            {
-                var p = products.FirstOrDefault(x => x.ProductId.Equals(id, StringComparison.OrdinalIgnoreCase));
-                if (p?.HeroUrl is null || p.IsPaid) continue;
-                var card = new AppCardViewModel(new AppCard(p.ProductId, p.Title, p.Publisher, p.IconUrl, null, null, "Free", 0,
-                    p.IsGame ? ProductKind.Game : ProductKind.App, p.Category, tagline, false));
-                card.Sync(Services);
-                Heroes.Add(new HeroItem(card, p.HeroUrl, tagline));
-            }
-            MarkCurrentHero();
-            OnPropertyChanged(nameof(Hero));
-            OnPropertyChanged(nameof(HasHero));
-            OnPropertyChanged(nameof(ShowHeroSkeleton));
+            ShowHeroes(await feed.FreshHeroes);
         }
         catch (Exception ex)
         {
             Log.Warn($"Featured: {ex.Message}");
         }
-    }
-
-    private async Task LoadPackIconsAsync()
-    {
         try
         {
-            var ids = Packs.SelectMany(p => p.ProductIds).Distinct().ToList();
-            var products = await Services.Store.Catalog.GetProductsAsync(ids.Where(i => !StoreIds.IsWin32ProductId(i)), Services.Store.Market, CancellationToken.None);
-            var icons = products.Where(p => p.IconUrl is not null).ToDictionary(p => p.ProductId, p => p.IconUrl!, StringComparer.OrdinalIgnoreCase);
-            // Desktop (XP…) apps aren't in the catalog service; ask the storefront.
-            foreach (var id in ids.Where(StoreIds.IsWin32ProductId))
-            {
-                try
-                {
-                    var details = await Services.Store.Storefront.GetProductAsync(id, Services.Store.Market, CancellationToken.None);
-                    if (details?.IconUrl is { } icon) icons[id] = icon;
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn($"Pack icon {id}: {ex.Message}");
-                }
-            }
-            foreach (var pack in Packs)
-            {
-                pack.Icons = pack.ProductIds.Select(id => icons.GetValueOrDefault(id)).OfType<string>().Take(5).ToList();
-            }
+            ShowPackIcons(await feed.FreshPacks);
         }
         catch (Exception ex)
         {
             Log.Warn($"Pack icons: {ex.Message}");
         }
+
+        if (failed == HomeFeed.Rows.Length && failure is not null)
+        {
+            // Nothing saved either: say so. Otherwise keep the old copy and a note.
+            if (Rows.Count == 0) throw failure;
+            StaleNote = StaleNoteFor(failure);
+        }
+        StartupTimer.HomeComplete();
+    }
+
+    /// <summary>Shows the saved copy where nothing is showing yet.</summary>
+    private void ShowSaved(HomeFeed feed)
+    {
+        for (var i = 0; i < HomeFeed.Rows.Length; i++)
+        {
+            if (Rows.Any(r => r.Order == i)) continue;
+            if (feed.CachedRows[i] is { IsCompletedSuccessfully: true, Result: { } saved }) ShowRow(i, saved.Value.Apps);
+        }
+        if (Heroes.Count == 0 && feed.CachedHeroes is { IsCompletedSuccessfully: true, Result: { } heroes }) ShowHeroes(heroes.Value);
+        if (feed.CachedPacks is { IsCompletedSuccessfully: true, Result: { } packs } && Packs.All(p => p.Icons.Count == 0)) ShowPackIcons(packs.Value);
+    }
+
+    private void ShowRow(int order, IReadOnlyList<AppCard> cards)
+    {
+        if (cards.Count == 0) return;
+        var row = Rows.FirstOrDefault(r => r.Order == order);
+        if (row is null)
+        {
+            var (title, id, kind) = HomeFeed.Rows[order];
+            row = new AppRow(title, id, kind, order);
+            row.Update(cards, Services);
+            Rows.Insert(Rows.Count(r => r.Order < order), row);
+            OnPropertyChanged(nameof(ShowRowsSkeleton));
+        }
+        else
+        {
+            row.Update(cards, Services);
+        }
+    }
+
+    private void ShowHeroes(IReadOnlyList<ProductSummary> products)
+    {
+        var heroes = new List<(ProductSummary Product, string Tagline)>();
+        foreach (var (id, tagline) in HomeFeed.Featured)
+        {
+            var p = products.FirstOrDefault(x => x.ProductId.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (p?.HeroUrl is null || p.IsPaid) continue;
+            heroes.Add((p, tagline));
+        }
+        if (heroes.Count == 0) return;
+
+        // Stay on the banner being shown, wherever it ends up.
+        var current = Hero?.App.ProductId;
+        var before = Hero;
+        Heroes.SyncTo(heroes,
+            (item, h) => item.App.ProductId == h.Product.ProductId && item.HeroUrl == h.Product.HeroUrl && item.App.Title == h.Product.Title && item.App.IconUrl == h.Product.IconUrl,
+            h =>
+            {
+                var p = h.Product;
+                var card = new AppCardViewModel(new AppCard(p.ProductId, p.Title, p.Publisher, p.IconUrl, null, null, "Free", 0, p.Kind, p.Category, h.Tagline, false));
+                card.Sync(Services);
+                return new HeroItem(card, p.HeroUrl!, h.Tagline);
+            });
+        var index = current is null ? 0 : Heroes.ToList().FindIndex(h => h.App.ProductId == current);
+        HeroIndex = Math.Max(0, index);
+        MarkCurrentHero();
+        if (!ReferenceEquals(before, Hero)) OnPropertyChanged(nameof(Hero));
+        OnPropertyChanged(nameof(HasHero));
+        OnPropertyChanged(nameof(ShowHeroSkeleton));
+        UpdateRotation();
+    }
+
+    private static void ShowPackIcons(IReadOnlyList<ProductSummary> products)
+    {
+        var icons = products.Where(p => p.IconUrl is not null).ToDictionary(p => p.ProductId, p => p.IconUrl!, StringComparer.OrdinalIgnoreCase);
+        foreach (var pack in Packs)
+        {
+            var list = pack.ProductIds
+                .Select(id => icons.TryGetValue(id, out var url) ? new PackIcon(id, url) : null)
+                .OfType<PackIcon>().Take(5).ToList();
+            // Only when something changed, so the icons don't blink.
+            if (list.Count > 0 && !list.SequenceEqual(pack.Icons)) pack.Icons = list;
+        }
+    }
+
+    // ── Banner rotation ──
+
+    /// <summary>
+    /// The pointer is over the banner, or keyboard focus is inside it: hold
+    /// still, so it doesn't change under the reader (or take a focused button
+    /// away).
+    /// </summary>
+    public void HoldHero(bool held)
+    {
+        if (_heroHeld == held) return;
+        _heroHeld = held;
+        UpdateRotation();
+    }
+
+    private void UpdateRotation()
+    {
+        var run = _active && !_heroHeld && !Motion.IsReduced && Heroes.Count > 1;
+        if (run == _rotate.IsEnabled) return;
+        if (run) _rotate.Start();
+        else _rotate.Stop();
+        OnPropertyChanged(nameof(IsRotating));
+    }
+
+    /// <summary>Starts the wait for the next turn again after the user picked a banner.</summary>
+    private void RestartRotation()
+    {
+        if (!_rotate.IsEnabled) return;
+        _rotate.Stop();
+        _rotate.Start();
+    }
+
+    private void Advance()
+    {
+        if (Heroes.Count > 1) HeroIndex = (HeroIndex + 1) % Heroes.Count;
     }
 
     [RelayCommand]
     private void NextHero()
     {
-        if (Heroes.Count > 1) HeroIndex = (HeroIndex + 1) % Heroes.Count;
+        Advance();
+        RestartRotation();
     }
 
     [RelayCommand]
     private void PreviousHero()
     {
         if (Heroes.Count > 1) HeroIndex = (HeroIndex - 1 + Heroes.Count) % Heroes.Count;
-        _rotate.Stop();
-        _rotate.Start();
+        RestartRotation();
     }
 
     [RelayCommand]
-    private void ShowHero(HeroItem item) => HeroIndex = Heroes.IndexOf(item);
+    private void ShowHero(HeroItem item)
+    {
+        HeroIndex = Heroes.IndexOf(item);
+        RestartRotation();
+    }
 
     [RelayCommand]
     private void OpenRow(AppRow row)
@@ -256,12 +360,14 @@ public sealed partial class HomeViewModel : PageViewModel
     [RelayCommand]
     private void OpenPack(StarterPack pack) => Main.NavigateTo(new PackViewModel(Main, pack));
 
+    /// <summary>Asks the Store again, keeping what is showing until the answer arrives.</summary>
     [RelayCommand]
     private async Task Retry()
     {
-        Rows.Clear();
-        Heroes.Clear();
+        if (IsLoading) return;
         await SafeLoadAsync();
         Sync();
     }
+
+    protected override Task RetryAsync() => Retry();
 }

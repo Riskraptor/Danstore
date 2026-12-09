@@ -31,6 +31,9 @@ public sealed partial class MainViewModel : ObservableObject
         Downloads = new DownloadsViewModel(this);
         Settings = new SettingsViewModel(this);
 
+        // Back online: the page on screen tries again if it couldn't reach the Store.
+        services.Connectivity.Restored += () => CurrentPage.OnNetworkRestored();
+
         services.Installs.JobFinished += OnJobFinished;
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;
         services.State.PropertyChanged += (_, e) =>

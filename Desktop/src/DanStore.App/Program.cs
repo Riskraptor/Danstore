@@ -28,6 +28,12 @@ internal static class Program
         StartupTimer.Mark("single instance");
         try
         {
+            // Home's saved copy and fresh data are asked for now, while Avalonia
+            // sets up windowing and the GPU (about half a second), not after.
+            var services = new AppServices(new Core.Settings.AppPaths());
+            services.StartHomeFeed();
+            App.EarlyServices = services;
+            StartupTimer.Mark("services ready");
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
