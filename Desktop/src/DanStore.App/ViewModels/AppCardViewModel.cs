@@ -52,18 +52,28 @@ public sealed partial class AppCardViewModel : ObservableObject
     private InstallJob? _job;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
     private bool _isInstalled;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
     private bool _hasUpdate;
+
+    /// <summary>
+    /// Why only the Microsoft Store can install it, when that's already known
+    /// without asking the Store anything: from its page opened earlier, or a
+    /// search for its files this session (see <see cref="Sync"/>).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStoreOnly), nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
+    private string? _storeOnlyReason;
 
     public bool IsBusy => Job is { CanCancel: true };
     public bool ShowAction => !IsBusy;
-    public bool IsActionAccent => !IsInstalled || HasUpdate;
+    public bool IsStoreOnly => StoreOnlyReason is not null && Card.IsFree && !IsInstalled && !HasUpdate;
+    public bool IsActionAccent => (!IsInstalled && !IsStoreOnly) || HasUpdate;
 
-    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : Card.IsFree ? "Get" : PriceText;
+    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsStoreOnly ? "Store only" : Card.IsFree ? "Get" : PriceText;
 
     /// <summary>
     /// What a screen reader says for the card: "Spotify, Spotify AB. 4.4 stars.
@@ -83,6 +93,7 @@ public sealed partial class AppCardViewModel : ObservableObject
             var state = Job is { CanCancel: true } job ? SpokenText.Brief(job.State, job.Kind)
                 : HasUpdate ? "Update available"
                 : IsInstalled ? "Installed"
+                : IsStoreOnly ? "Only the Microsoft Store can install it"
                 : null;
             if (state is not null) parts.Add(state);
             return SpokenText.Sentences([.. parts]);
@@ -92,6 +103,7 @@ public sealed partial class AppCardViewModel : ObservableObject
     /// <summary>The card's button, named for what it does: "Get Spotify", "Open Spotify", "Buy Spotify, $9.99".</summary>
     public string ActionName => HasUpdate ? $"Update {Title}"
         : IsInstalled ? $"Open {Title}"
+        : IsStoreOnly ? $"See why only the Microsoft Store can install {Title}"
         : Card.IsFree ? $"Get {Title}"
         : Card.DisplayPrice is { } price ? $"Buy {Title}, {price}" : $"Buy {Title}";
 
@@ -108,6 +120,9 @@ public sealed partial class AppCardViewModel : ObservableObject
         Job = services.Installs.FindActive(ProductId);
         IsInstalled = services.State.IsInstalled(ProductId);
         HasUpdate = services.State.UpdateFor(ProductId) is not null;
+        // Only what's already in memory: no request to the Store for a card.
+        var searched = services.Installs.TryGetPlanOutcome(ProductId, out var blocked);
+        StoreOnlyReason = StoreOnly.Reason(services.Details.TryGet(ProductId, out var details) ? details : null, blocked, searched && blocked is null);
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)

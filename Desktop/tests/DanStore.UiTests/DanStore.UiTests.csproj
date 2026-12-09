@@ -36,6 +36,8 @@
     <None Include="..\DanStore.Tests\Fixtures\sf-reviews-none.json" Link="Fixtures\sf-reviews-none.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\DanStore.Tests\Fixtures\web-categories-apps.json" Link="Fixtures\web-categories-apps.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\DanStore.Tests\Fixtures\web-categories-games.json" Link="Fixtures\web-categories-games.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Real app pages: a copy-protected game, a bundle, apps with in-app purchases and trials. -->
+    <None Include="..\DanStore.Tests\Fixtures\sf-product-*.json" Link="Fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

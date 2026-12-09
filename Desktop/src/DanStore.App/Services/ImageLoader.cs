@@ -154,7 +154,7 @@ public sealed class ImageLoader
         }
 
         var url = Sized(source, pixels);
-        var file = Path.Combine(_cacheDir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url)))[..24] + ".img");
+        var file = CacheFile(url);
         if (File.Exists(file))
         {
             try { return await File.ReadAllBytesAsync(file).ConfigureAwait(false); }
@@ -179,6 +179,9 @@ public sealed class ImageLoader
         if (!url.Contains("store-images.s-microsoft.com", StringComparison.OrdinalIgnoreCase) || url.Contains('?')) return url;
         return $"{url}?w={Math.Clamp(pixels, 32, 2400)}&mode=scale&q=90";
     }
+
+    /// <summary>Where the image at <paramref name="url"/> is kept on disk between launches.</summary>
+    internal string CacheFile(string url) => Path.Combine(_cacheDir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url)))[..24] + ".img");
 
     private static string Key(string source, int pixels) => pixels + "|" + source;
 

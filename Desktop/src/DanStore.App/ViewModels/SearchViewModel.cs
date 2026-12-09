@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
@@ -14,15 +15,21 @@ public sealed partial class SearchViewModel : PageViewModel
     /// <summary>How many of the first results get their pages fetched ahead, for a quick open.</summary>
     public const int PrefetchCount = 3;
 
-    /// <summary>The size of the icons in the results (the AppListItem template uses it).</summary>
-    public const int IconWidth = 56;
+    /// <summary>The size of the icons on tiles (the AppTile template uses it, on Home and Apps too).</summary>
+    public const int TileIconWidth = 60;
+
+    /// <summary>The size of the icons in list rows (the AppListItem template uses it).</summary>
+    public const int ListIconWidth = 56;
+
+    /// <summary>The size the results' icons are shown at in <paramref name="layout"/>.</summary>
+    public static int IconWidth(ResultsLayout layout) => layout == ResultsLayout.List ? ListIconWidth : TileIconWidth;
 
     /// <summary>How many of the first results get their icons fetched ahead: about a window's worth.</summary>
-    public const int IconsAhead = 8;
+    public static int IconsAhead(ResultsLayout layout) => layout == ResultsLayout.List ? 8 : 12;
 
     /// <summary>The icons of the first results, fetched while the person is still typing.</summary>
-    public static IEnumerable<string> IconsToFetchAhead(SearchPage page) =>
-        page.Results.Select(r => r.IconUrl).OfType<string>().Where(url => url.Length > 0).Take(IconsAhead);
+    public static IEnumerable<string> IconsToFetchAhead(SearchPage page, ResultsLayout layout) =>
+        page.Results.Select(r => r.IconUrl).OfType<string>().Where(url => url.Length > 0).Take(IconsAhead(layout));
 
     private readonly List<AppCardViewModel> _all = [];
     private CancellationTokenSource _cts = new();
@@ -35,12 +42,38 @@ public sealed partial class SearchViewModel : PageViewModel
     {
         Query = query;
         main.SearchText = query;
+        _layout = main.Services.Settings.SearchLayout;
     }
 
     public string Query { get; }
     public override string Title => $"Results for “{Query}”";
 
     public ObservableCollection<AppCardViewModel> Results { get; } = [];
+
+    /// <summary>
+    /// Tiles, like the Apps page and the Microsoft Store's search, or a list.
+    /// A setting, so the next search and the next start keep the choice.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTiles), nameof(ShowList), nameof(TileResults), nameof(ListResults))]
+    private ResultsLayout _layout;
+
+    public bool ShowTiles { get => Layout == ResultsLayout.Tiles; set { if (value) Layout = ResultsLayout.Tiles; } }
+    public bool ShowList { get => Layout == ResultsLayout.List; set { if (value) Layout = ResultsLayout.List; } }
+
+    /// <summary>
+    /// The results for whichever view is on screen. The other view gets none,
+    /// so it makes no cards and fetches no icons at its own size.
+    /// </summary>
+    public ObservableCollection<AppCardViewModel>? TileResults => ShowTiles ? Results : null;
+    public ObservableCollection<AppCardViewModel>? ListResults => ShowList ? Results : null;
+
+    partial void OnLayoutChanged(ResultsLayout value)
+    {
+        if (Services.Settings.SearchLayout == value) return;
+        Services.Settings.SearchLayout = value;
+        Services.SaveSettings();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAll), nameof(IsApps), nameof(IsGames))]
@@ -87,6 +120,8 @@ public sealed partial class SearchViewModel : PageViewModel
     {
         base.OnActivated();
         Main.SearchText = Query;
+        // Back to an earlier search: shown the way chosen since.
+        Layout = Services.Settings.SearchLayout;
         Sync();
         Services.State.Changed += Sync;
         // Left before the answer came: ask again now that the page is back.

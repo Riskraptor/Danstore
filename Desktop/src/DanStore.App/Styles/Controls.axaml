@@ -231,14 +231,17 @@
   <Style Selector="Button.card:pressed">
     <Setter Property="RenderTransform" Value="translateY(0px)" />
   </Style>
-  <!-- Tiles keep a fixed size in scrolling rows and stretch to fill a TileGrid. -->
+  <!-- Tiles keep a fixed size in scrolling rows and stretch to fill a TileGrid. Tiles
+       made by an ItemsControl belong to it, not to its TileGrid, so that ItemsControl
+       carries the "tiles" class (without it they kept the fixed size, short of the grid). -->
   <Style Selector=":is(Control).tile">
     <Setter Property="Width" Value="178" />
     <Setter Property="Margin" Value="0,0,12,12" />
   </Style>
-  <Style Selector="ctl|TileGrid :is(Control).tile">
+  <Style Selector="ctl|TileGrid :is(Control).tile, ItemsControl.tiles :is(Control).tile">
     <Setter Property="Width" Value="NaN" />
     <Setter Property="Margin" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
   </Style>
   <Style Selector="Button.card:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
@@ -311,6 +314,18 @@
   <Style Selector="RadioButton.segment:checked">
     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <!-- A segment with an icon for its word (tiles or a list): as tall as the word ones. -->
+  <Style Selector="RadioButton.segment.icon /template/ Border#Back">
+    <Setter Property="Padding" Value="9,7" />
+  </Style>
+  <Style Selector="RadioButton.segment.icon PathIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="RadioButton.segment.icon:checked PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
   </Style>
 
   <!-- Inputs -->

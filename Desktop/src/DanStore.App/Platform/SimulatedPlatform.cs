@@ -68,6 +68,9 @@ public sealed class SimulatedPlatform : IPlatform
     public bool CanInstall => false;
     public string DeviceFamily { get; set; } = PcProfile.Desktop;
 
+    /// <summary>The pretend PC's memory: 16 GB, change it to preview what the requirements card says.</summary>
+    public long? InstalledMemory { get; set; } = 16L << 30;
+
     /// <summary>
     /// The pretend PC's drivers (an AMD graphics card and Realtek audio);
     /// replace them to preview what DanStore says about driver-bound apps.
@@ -182,7 +185,14 @@ public sealed class SimulatedPlatform : IPlatform
 
     public void OpenFolder(string path) => Open(path);
 
-    public void OpenUri(string uri) => Open(uri);
+    public void OpenUri(string uri)
+    {
+        if (Opening is { } opening) opening(uri);
+        else Open(uri);
+    }
+
+    /// <summary>When set, given each link instead of opening it, so a test can check where a button goes without anything launching.</summary>
+    public Action<string>? Opening { get; set; }
 
     private static void Open(string target)
     {

@@ -1,4 +1,5 @@
 #if WINDOWS
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
@@ -190,6 +191,50 @@ public sealed partial class WindowsDesktop : IDesktop
     /// <summary>A notification that opens a danstore:// link when clicked, whether or not DanStore is still running.</summary>
     internal static string ToastXml(string title, string? message, string link) =>
         $"""<toast activationType="protocol" launch="{SecurityElement.Escape(link)}"><visual><binding template="ToastGeneric"><text>{SecurityElement.Escape(title)}</text>{(string.IsNullOrWhiteSpace(message) ? "" : $"<text>{SecurityElement.Escape(message)}</text>")}</binding></visual></toast>""";
+
+    // ---- Microsoft Store links ----
+
+    /// <summary>The installer's handler for ms-windows-store: links. Must match DanStore.iss.</summary>
+    public const string StoreLinkProgId = "DanStore.StoreLink";
+
+    /// <summary>The name the installer registers DanStore under for Default apps. Must match DanStore.iss.</summary>
+    private const string RegisteredName = "DanStore";
+
+    public bool OpensStoreLinks
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ms-windows-store\UserChoice");
+                return string.Equals(key?.GetValue("ProgId") as string, StoreLinkProgId, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is SecurityException or IOException or UnauthorizedAccessException)
+            {
+                Log.Warn($"Couldn't read which app opens Microsoft Store links: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    public bool ChooseStoreLinkApp()
+    {
+        // DanStore's own page of defaults where Windows has one (Windows 11),
+        // else the list of default apps.
+        foreach (var page in new[] { $"ms-settings:defaultapps?registeredAppUser={RegisteredName}", "ms-settings:defaultapps" })
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+                return true;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Log.Warn($"Couldn't open {page}: {ex.Message}");
+            }
+        }
+        return false;
+    }
 
     // ---- Taskbar progress ----
 

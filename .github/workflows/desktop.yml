@@ -13,8 +13,23 @@ on:
   workflow_dispatch:
   # The site deploy calls this to build the downloads it publishes.
   workflow_call:
+    inputs:
+      # Sign the programs with the real code-signing certificate (eSigner).
+      # Only releases do: every signature counts against the eSigner plan.
+      sign-code:
+        type: boolean
+        required: false
+        default: false
     secrets:
       DANSTORE_RELEASE_KEY:
+        required: false
+      ESIGNER_USERNAME:
+        required: false
+      ESIGNER_PASSWORD:
+        required: false
+      ESIGNER_TOTP_SECRET:
+        required: false
+      ESIGNER_CREDENTIAL_ID:
         required: false
 
 concurrency:
@@ -87,13 +102,35 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
+      # Builds that aren't releases sign with a throwaway certificate this
+      # runner trusts, so every change goes through the same signing steps
+      # (programs, setup, uninstaller) without spending real signatures.
+      - name: A test code-signing certificate
+        if: ${{ !inputs.sign-code }}
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=DanStore test signing' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          $cer = Join-Path $env:RUNNER_TEMP 'test-signing.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          # Trusted on this throwaway runner only.
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          "DANSTORE_SIGN_THUMBPRINT=$($cert.Thumbprint)" | Out-File $env:GITHUB_ENV -Append
+
       - name: Build the app, setup programs and portable zips
         working-directory: Desktop
         env:
           DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
           # Pull requests from forks get no secrets; everything else must be signed.
           REQUIRE_SIGNATURE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        run: ./scripts/package.ps1 -Architectures x64, arm64 -RequireSignature:($env:REQUIRE_SIGNATURE -eq 'true')
+          # Releases sign with the real certificate once its secrets are set
+          # up; until then they go out without a code signature, as before.
+          ESIGNER_USERNAME: ${{ inputs.sign-code && secrets.ESIGNER_USERNAME || '' }}
+          ESIGNER_PASSWORD: ${{ inputs.sign-code && secrets.ESIGNER_PASSWORD || '' }}
+          ESIGNER_TOTP_SECRET: ${{ inputs.sign-code && secrets.ESIGNER_TOTP_SECRET || '' }}
+          ESIGNER_CREDENTIAL_ID: ${{ inputs.sign-code && secrets.ESIGNER_CREDENTIAL_ID || '' }}
+        run: |
+          ./scripts/package.ps1 -Architectures x64, arm64 -RequireSignature:($env:REQUIRE_SIGNATURE -eq 'true')
+          if (& ./scripts/sign-code.ps1 -Configured) { 'CODE_SIGNED=true' | Out-File $env:GITHUB_ENV -Append }
 
       - name: latest.json is signed with the key DanStore checks updates against
         working-directory: Desktop
@@ -121,6 +158,17 @@ jobs:
           if (-not (Test-Path 'HKCU:\Software\Classes\.msixbundle\OpenWithProgids')) { throw '"Open with" for .msixbundle is missing' }
           "DANSTORE=$app\DanStore.exe" | Out-File $env:GITHUB_ENV -Append
           Write-Host "Installed to $app"
+
+      - name: The setup and everything it installed carry a valid code signature
+        if: env.CODE_SIGNED == 'true'
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\DanStore"
+          $files = @(Get-ChildItem Desktop/artifacts/release/*-setup.exe) + @(Get-ChildItem $app -Recurse -Include *.exe, *.dll)
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            if ($s.Status -ne 'Valid') { throw "$($f.Name): $($s.Status) $($s.StatusMessage)" }
+            Write-Host ("{0}: {1}" -f $f.Name, $s.SignerCertificate.GetNameInfo('SimpleName', $false))
+          }
 
       - name: The native app starts and knows its version
         run: |

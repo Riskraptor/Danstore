@@ -346,7 +346,73 @@ public sealed class StorefrontClient(StoreHttp http)
             HasAddOns = p.Bool("HasAddOns"),
             IsWin32 = StoreIds.IsWin32ProductId(id),
             BackgroundColor = p.Str("PdpBackgroundColor"),
+            Requirements = ParseRequirements(p.Prop("SystemRequirements")),
+            Trailers = ParseTrailers(p, title),
+            HasFreeTrial = p.Bool("HasFreeTrial"),
+            // Store purchases show in the rating ("In-App Purchases"); a publisher's own checkout only in HasThirdPartyIAPs.
+            HasInAppPurchases = p.Bool("HasThirdPartyIAPs") || p.Items("ProductRatings").Any(r => r.Bool("HasInAppPurchases")),
+            AgeRatingDetails = p.Items("ProductRatings").Select(ParseAgeRating).FirstOrDefault(r => r is not null),
+            Languages = p.Strings("SupportedLanguages").Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            Warnings = p.Items("WarningMessages")
+                .Select(w => w.Str("Text") is { } text ? new StoreWarning(w.Str("Header") ?? "Warning", text, Json.AbsoluteUrl(w.Str("Target"))) : null)
+                .OfType<StoreWarning>()
+                .ToList(),
+            IsMsixvc = p.Bool("IsMsixvc"),
+            // Missing means yes: only an explicit false says there's nothing to download.
+            ContainsDownloadPackage = p.Prop("ContainsDownloadPackage") is not { ValueKind: JsonValueKind.False },
+            ProductType = p.Str("ProductType"),
         };
+    }
+
+    private static SystemRequirements ParseRequirements(JsonElement? block)
+    {
+        if (block is null) return SystemRequirements.None;
+        List<RequirementItem> Level(string level) => block.Prop(level).Items("Items")
+            .Select(i => (Code: i.Str("ItemCode"), Name: i.Str("Name"), Value: i.Str("Description"), Passed: i.Prop("IsValidationPassed")?.ValueKind))
+            .Where(i => i.Code is not null && i.Name is not null && i.Value is not null
+                        && !i.Value.Equals("Not specified", StringComparison.OrdinalIgnoreCase))
+            .Select(i => new RequirementItem(i.Code!, i.Name!, i.Value!, i.Passed switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            }))
+            // "Available on: PC" is a fact about the product, not a need, unless it rules PCs out.
+            .Where(i => i.Code != "dvc" || i.StorePassed == false)
+            .ToList();
+        return new SystemRequirements(Level("Minimum"), Level("Recommended"));
+    }
+
+    private static List<Trailer> ParseTrailers(JsonElement p, string title)
+    {
+        var trailers = new List<Trailer>();
+        foreach (var t in p.Items("Trailers"))
+        {
+            var image = t.Prop("Image");
+            if (Json.AbsoluteUrl(t.Str("Url")) is not { } video || Json.AbsoluteUrl(image.Str("Url")) is not { } picture) continue;
+            if (trailers.Any(x => x.VideoUrl == video)) continue;
+            int width = 0, height = 0;
+            if (image is { } i)
+            {
+                width = (int)(i.Long("Width") ?? 0);
+                height = (int)(i.Long("Height") ?? 0);
+            }
+            trailers.Add(new Trailer(t.Str("Title") ?? $"{title} trailer", video, picture, width, height));
+        }
+        return trailers;
+    }
+
+    private static AgeRatingDetails? ParseAgeRating(JsonElement r)
+    {
+        var value = r.Str("LongName") ?? r.Str("RatingValue");
+        if (value is null) return null;
+        return new AgeRatingDetails(
+            r.Str("RatingSystemShortName") ?? r.Str("RatingSystem") ?? "",
+            value,
+            r.Str("Description"),
+            r.Strings("RatingDescriptors"),
+            r.Strings("InteractiveElements"),
+            Json.AbsoluteUrl(r.Str("RatingValueLogoUrl")));
     }
 
     public static Suggestions ParseSuggestions(string? json)
