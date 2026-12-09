@@ -199,6 +199,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
+    /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
+    public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
+
+    /// <summary>A category's charts from its name on an app's page, which the page looks up in the Store's list.</summary>
+    public void OpenCategory(ProductKind kind, string name) =>
+        NavigateTo(new BrowseViewModel(this, kind, new StoreCategory(name.Trim(), name.Trim()), found: false));
+
     public void ShowScreenshots(IReadOnlyList<string> images, int index)
     {
         Lightbox = new LightboxViewModel(this, images, index);
@@ -267,7 +274,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (card.IsBusy) return;
         if (card.HasUpdate) card.Job = Install(card.Card, JobKind.Update);
         else if (card.IsInstalled) await LaunchProductAsync(card.ProductId, card.Title);
-        else if (!card.Card.IsFree) OpenApp(card.ProductId, card.Card);
+        // Paid, or only the Microsoft Store can install it: the app's page says so and hands over.
+        else if (!card.Card.IsFree || card.IsStoreOnly) OpenApp(card.ProductId, card.Card);
         else card.Job = Install(card.Card);
     }
 
@@ -463,19 +471,23 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── Links and files from outside ────────────────────────────────────
 
+    private static bool IsBackgroundArgument(string arg) =>
+        arg.Trim().Trim('"') is var a
+        && (a.Equals(SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase) || a.Equals(UpdateSchedule.Argument, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// Handles what Windows passes in: package files ("Open with DanStore"),
     /// danstore:// links, Microsoft Store links and product IDs.
     /// </summary>
     public void HandleActivation(IReadOnlyList<string> args)
     {
-        // The sign-in start runs hidden; it brings nothing to the front.
-        if (args.Count > 0 && args.All(a => a.Trim().Trim('"').Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase))) return;
+        // The sign-in start and the update schedule run hidden; they bring nothing to the front.
+        if (args.Count > 0 && args.All(IsBackgroundArgument)) return;
         ActivateRequested?.Invoke();
         foreach (var raw in args)
         {
             var arg = raw.Trim().Trim('"');
-            if (arg.Length == 0 || arg == "--show" || arg.Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase)) continue;
+            if (arg.Length == 0 || arg == "--show" || IsBackgroundArgument(arg)) continue;
             if (IsPackageFile(arg) && File.Exists(arg))
             {
                 InstallPackageFile(arg);

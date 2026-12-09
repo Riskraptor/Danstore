@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DanStore.Core.Platform;
 using DanStore.Core.Serialization;
 using Microsoft.Win32.SafeHandles;
 
@@ -35,6 +36,9 @@ public readonly record struct DownloadProgress(long Received, long Total, double
 
     /// <summary>Nothing is arriving because the network (or the server) is away; the download waits for it.</summary>
     public bool WaitingForNetwork { get; init; }
+
+    /// <summary>Waiting because the PC has no internet: the download carries on when it's back, however long that takes.</summary>
+    public bool Offline { get; init; }
 }
 
 public sealed class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner);
@@ -58,8 +62,10 @@ public sealed class DownloadFailedException(string message, Exception? inner = n
 /// <para>
 /// When the network goes away the download waits for it, retrying with
 /// growing pauses, for as long as <see cref="Patience"/> allows without a
-/// single byte arriving. A file that arrives damaged is fetched once more
-/// from scratch before the download is reported as failed.
+/// single byte arriving. While the PC has no internet at all (see
+/// <see cref="Internet"/>) it waits with no time limit and carries on where
+/// it stopped once the internet is back. A file that arrives damaged is
+/// fetched once more from scratch before the download is reported as failed.
 /// </para>
 /// </summary>
 public sealed class Downloader : IDisposable
@@ -79,6 +85,9 @@ public sealed class Downloader : IDisposable
 
     /// <summary>The longest pause between two retries.</summary>
     public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Whether the PC is online. Time spent offline doesn't count against <see cref="Patience"/>.</summary>
+    public InternetState Internet { get; init; } = new();
 
     /// <summary>How long a request may go without its first byte before it is dropped and tried again.</summary>
     internal TimeSpan HeaderTimeout { get; set; } = TimeSpan.FromSeconds(8);
@@ -225,7 +234,8 @@ public sealed class Downloader : IDisposable
                 catch (OperationCanceledException) { break; }
                 var received = state.Received;
                 var rate = speed.Sample(received);
-                progress?.Report(new DownloadProgress(received, state.Total, rate) { WaitingForNetwork = Volatile.Read(ref waiting.Value) > 0 && rate <= 0 });
+                var stalled = Volatile.Read(ref waiting.Value) > 0 && rate <= 0;
+                progress?.Report(new DownloadProgress(received, state.Total, rate) { WaitingForNetwork = stalled, Offline = stalled && !Internet.IsOnline });
                 if (watch.ElapsedMilliseconds - lastSave > 1500)
                 {
                     lastSave = watch.ElapsedMilliseconds;
@@ -436,7 +446,8 @@ public sealed class Downloader : IDisposable
             }
             catch (Exception ex) when (IsRetryable(ex, ct))
             {
-                if (Stopwatch.GetElapsedTime(lastProgress) > Patience)
+                var offline = !Internet.IsOnline;
+                if (!offline && Stopwatch.GetElapsedTime(lastProgress) > Patience)
                 {
                     if (ex is OperationCanceledException) throw new IOException("The connection timed out.", ex);
                     throw;
@@ -444,7 +455,18 @@ public sealed class Downloader : IDisposable
                 Interlocked.Increment(ref transfer.Waiting.Value);
                 try
                 {
-                    await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
+                    if (offline)
+                    {
+                        // No internet: nothing to give up on. Carry on the moment it's back,
+                        // with the full patience again for whatever happens next.
+                        await Internet.WaitAsync(MaxRetryDelay, ct).ConfigureAwait(false);
+                        lastProgress = Stopwatch.GetTimestamp();
+                        failures = 0;
+                    }
+                    else
+                    {
+                        await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
@@ -606,10 +628,21 @@ public sealed class Downloader : IDisposable
                 if (!IsRetryable(error, ct)) throw new DownloadFailedException(error.Message, error);
                 throw error;
             }
-            catch (Exception ex) when (IsRetryable(ex, ct) && Stopwatch.GetElapsedTime(started) < Patience)
+            catch (Exception ex) when (IsRetryable(ex, ct) && (!Internet.IsOnline || Stopwatch.GetElapsedTime(started) < Patience))
             {
-                progress?.Report(new DownloadProgress(0, request.ExpectedSize ?? 0, 0) { WaitingForNetwork = true });
-                await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
+                var offline = !Internet.IsOnline;
+                progress?.Report(new DownloadProgress(0, request.ExpectedSize ?? 0, 0) { WaitingForNetwork = true, Offline = offline });
+                if (offline)
+                {
+                    // As for a download under way: no time limit while there's no internet.
+                    await Internet.WaitAsync(MaxRetryDelay, ct).ConfigureAwait(false);
+                    started = Stopwatch.GetTimestamp();
+                    failures = 0;
+                }
+                else
+                {
+                    await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException || ex is OperationCanceledException && !ct.IsCancellationRequested)
             {

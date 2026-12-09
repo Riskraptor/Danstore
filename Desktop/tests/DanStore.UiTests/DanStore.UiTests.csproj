@@ -27,6 +27,17 @@
   <ItemGroup>
     <None Include="..\DanStore.Tests\Fixtures\sf-topfree.json" Link="Fixtures\sf-topfree.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\DanStore.Tests\Fixtures\sf-autosuggest.json" Link="Fixtures\sf-autosuggest.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-product.json" Link="Fixtures\sf-product.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-chart-category.json" Link="Fixtures\sf-chart-category.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-rating-summary.json" Link="Fixtures\sf-rating-summary.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-rating-summary-none.json" Link="Fixtures\sf-rating-summary-none.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-reviews.json" Link="Fixtures\sf-reviews.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-reviews-newest.json" Link="Fixtures\sf-reviews-newest.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-reviews-none.json" Link="Fixtures\sf-reviews-none.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\web-categories-apps.json" Link="Fixtures\web-categories-apps.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\web-categories-games.json" Link="Fixtures\web-categories-games.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Real app pages: a copy-protected game, a bundle, apps with in-app purchases and trials. -->
+    <None Include="..\DanStore.Tests\Fixtures\sf-product-*.json" Link="Fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

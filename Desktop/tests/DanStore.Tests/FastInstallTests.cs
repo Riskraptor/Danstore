@@ -59,7 +59,7 @@ public sealed class FastInstallTests : IDisposable
         public string Key => ResolvedPlanCache.Key(Id, StoreMarket.UnitedStates, "x64", Settings.PreferUserScope);
     }
 
-    private Setup Create(TimeSpan? chunkDelay = null, bool cdnMissing = false)
+    private Setup Create(TimeSpan? chunkDelay = null, bool cdnMissing = false, InternetState? internet = null)
     {
         var paths = new AppPaths(_dir);
         var settings = new AppSettings();
@@ -69,9 +69,16 @@ public sealed class FastInstallTests : IDisposable
         {
             ChunkDelay = (_, _) => chunkDelay ?? TimeSpan.Zero,
             Status = cdnMissing ? _ => HttpStatusCode.NotFound : null,
+            // With no internet, nothing gets through.
+            BeforeHeaders = internet is null ? null : (_, _, _) => internet.IsOnline ? Task.CompletedTask : throw new HttpRequestException("No such host is known. (cdn.test:443)"),
         };
+        if (internet is not null) store.Offline = () => !internet.IsOnline;
         var service = new StoreService(new StoreHttp(store), platform, () => StoreMarket.UnitedStates);
-        var manager = new InstallManager(service, platform, new Downloader(cdn), new LibraryStore(paths), () => settings, paths, a => a());
+        var downloader = internet is null ? new Downloader(cdn) : new Downloader(cdn) { Internet = internet, MaxRetryDelay = TimeSpan.FromMilliseconds(100) };
+        var manager = new InstallManager(service, platform, downloader, new LibraryStore(paths), () => settings, paths, a => a())
+        {
+            InternetRecheck = TimeSpan.FromMilliseconds(100),
+        };
         return new Setup(manager, settings, store, cdn, platform);
     }
 
@@ -269,6 +276,117 @@ public sealed class FastInstallTests : IDisposable
         for (var i = 1; i < seen.Count; i++) Assert.True(seen[i] >= seen[i - 1], $"went back from {seen[i - 1]} to {seen[i]}");
     }
 
+    // ---- No internet ----
+
+    [Fact]
+    public async Task An_install_started_offline_waits_for_the_internet_then_carries_on()
+    {
+        var internet = new InternetState { IsOnline = false };
+        var s = Create(internet: internet);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Manager.JobFinished += j => done.TrySetResult(j);
+
+        var job = s.Manager.Enqueue(Install);
+        await WaitUntil(() => job.WaitingForInternet);
+        Assert.StartsWith(ProgressText.WaitingForInternet, job.StatusText);
+        // Waiting isn't working: it doesn't keep the PC awake, and the tray says why it's still there.
+        var work = BackgroundWork.Summarize([job]);
+        Assert.Equal(1, work.Working);
+        Assert.Equal(0, work.KeepingAwake);
+        Assert.Equal("DanStore — waiting for the internet", BackgroundWork.TrayText(work));
+
+        // Long past any patience, it's still waiting rather than failed.
+        await Task.Delay(800);
+        Assert.False(job.IsFinished, job.Error);
+
+        internet.IsOnline = true;
+        var finished = await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(JobState.Completed, finished.State);
+        Assert.False(finished.WaitingForInternet);
+        Assert.Equal(1, s.Platform.Installs);
+    }
+
+    [Fact]
+    public async Task Finding_the_files_with_no_internet_waits_and_tries_again_once_it_is_back()
+    {
+        var internet = new InternetState { IsOnline = false };
+        var s = Create(internet: internet);
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Manager.JobFinished += j => done.TrySetResult(j);
+
+        var job = s.Manager.Enqueue(Install);
+        await WaitUntil(() => job.WaitingForInternet);
+        Assert.Equal(JobState.Queued, job.State);
+        Assert.Equal(ProgressText.WaitingForInternet, job.StatusText);
+        await Task.Delay(300);
+        Assert.False(job.IsFinished, job.Error);
+
+        // Back online, and the Store has it now. (Asking can join one of the
+        // job's own tries, still failing; the next ask is answered.)
+        while (true)
+        {
+            try
+            {
+                await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+                break;
+            }
+            catch (HttpRequestException)
+            {
+            }
+        }
+        internet.IsOnline = true;
+        var finished = await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(JobState.Completed, finished.State);
+        Assert.Equal(1, s.Platform.Installs);
+    }
+
+    [Fact]
+    public async Task With_the_internet_up_a_store_that_cant_be_reached_still_fails()
+    {
+        var s = Create(internet: new InternetState());
+        s.Store.Offline = () => true;
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.False(job.WaitingForInternet);
+    }
+
+    [Fact]
+    public async Task An_update_started_while_danstore_was_closed_leaves_the_app_open()
+    {
+        var s = Create();
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        await Finished(s.Manager, m => m.Enqueue(Install));
+        Assert.True(s.Platform.LastOptions!.ForceAppShutdown);
+
+        s.Platform.Installed = new Version(1, 0, 0, 0);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        var quiet = await Finished(s.Manager, m => m.Enqueue(new JobRequest { Title = "Contoso App", ProductId = Id, Kind = JobKind.Update, KeepAppsOpen = true }));
+        Assert.Equal(JobState.Completed, quiet.State);
+        Assert.False(s.Platform.LastOptions!.ForceAppShutdown);
+    }
+
+    [Theory]
+    [InlineData("dns", true)]
+    [InlineData("status", false)]
+    [InlineData("store-dns", true)]
+    [InlineData("store-404", false)]
+    [InlineData("disk-full", false)]
+    [InlineData("blocked", false)]
+    public void Only_a_failure_to_reach_the_network_counts_as_no_internet(string what, bool network)
+    {
+        Exception ex = what switch
+        {
+            "dns" => new HttpRequestException("No such host is known."),
+            "status" => new HttpRequestException("Not found", null, HttpStatusCode.NotFound),
+            "store-dns" => new StoreServiceException("Couldn't reach the Store.", null, new HttpRequestException("No such host is known.")),
+            "store-404" => new StoreServiceException("Not found.", 404),
+            "disk-full" => new DownloadFailedException("There isn't enough space.", new IOException("full") { HResult = unchecked((int)0x80070070) }),
+            _ => new InstallBlockedException("Not for this PC."),
+        };
+        Assert.Equal(network, InstallManager.IsNetworkFailure(ex));
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -283,9 +401,12 @@ public sealed class FastInstallTests : IDisposable
     private sealed class StoreRequests : HttpMessageHandler
     {
         public ConcurrentQueue<string> Hosts { get; } = new();
+        /// <summary>While true, the Store can't be reached at all.</summary>
+        public Func<bool>? Offline { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (Offline?.Invoke() == true) throw new HttpRequestException("No such host is known. (storeedgefd.dsx.mp.microsoft.com:443)");
             Hosts.Enqueue(request.RequestUri!.Host);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("") });
         }
@@ -307,9 +428,12 @@ public sealed class FastInstallTests : IDisposable
         public Version? Installed { get; set; }
         public Version? GetPackageVersion(string packageFamilyName) => packageFamilyName == "Contoso.App_8wekyb3d8bbwe" ? Installed : null;
 
+        public PackageInstallOptions? LastOptions { get; private set; }
+
         public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
         {
             Interlocked.Increment(ref Installs);
+            LastOptions = options;
             progress(0.5);
             progress(1);
             return Task.CompletedTask;

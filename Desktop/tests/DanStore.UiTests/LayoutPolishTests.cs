@@ -268,7 +268,7 @@ public sealed partial class LayoutPolishTests
             Assert.True(box.Right <= title.Bounds.Width + 0.5, $"{part.Name} runs to {box.Right:0}, past the title's edge at {title.Bounds.Width:0}");
         }
         // The category chips go on to another line.
-        var chips = view.FindControl<ItemsControl>("CategoryChips")!.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("chip")).ToList();
+        var chips = view.FindControl<ItemsControl>("CategoryChips")!.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("chip")).ToList();
         Assert.Equal(6, chips.Count);
         Assert.True(chips.Max(c => BoundsIn(c, title).Top) > chips.Min(c => BoundsIn(c, title).Top), "the chips should wrap");
 

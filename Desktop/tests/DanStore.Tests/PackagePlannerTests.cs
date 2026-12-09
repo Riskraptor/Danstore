@@ -99,6 +99,17 @@ public class PackagePlannerTests
         var files = new[] { File("Contoso.Game_1.0.0.0_x64__abcdefghijklm", ext: "eappx") };
         var ex = Assert.Throws<InstallBlockedException>(() => PackagePlanner.Plan(files, null, "x64", Win11, (_, _) => null));
         Assert.Contains("DRM", ex.Message);
+        // So the app page can say, before Install, that only the Microsoft Store can install it.
+        Assert.Equal(BlockedBecause.CopyProtected, ex.Because);
+    }
+
+    [Fact]
+    public void Nothing_but_frameworks_on_offer_is_no_download()
+    {
+        // What Windows Update offers for games the Xbox app installs.
+        var files = TerminalFiles.Where(f => f.IsFramework).ToArray();
+        var ex = Assert.Throws<InstallBlockedException>(() => PackagePlanner.Plan(files, null, "x64", Win11, (_, _) => null));
+        Assert.Equal(BlockedBecause.NoDownload, ex.Because);
     }
 
     [Fact]
@@ -107,6 +118,8 @@ public class PackagePlannerTests
         var files = new[] { File("Contoso.App_1.0.0.0_arm64__abcdefghijklm") };
         var ex = Assert.Throws<InstallBlockedException>(() => PackagePlanner.Plan(files, null, "x64", Win11, (_, _) => null));
         Assert.Contains("64-bit", ex.Message);
+        // The Microsoft Store can't install it on this PC either: not a reason to send people there.
+        Assert.Equal(BlockedBecause.Other, ex.Because);
     }
 
     [Fact]

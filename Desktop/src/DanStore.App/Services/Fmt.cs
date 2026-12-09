@@ -33,6 +33,10 @@ public static class Fmt
 
     public static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
 
+    /// <summary>"English, French and German".</summary>
+    public static string JoinAnd(IReadOnlyList<string> items) =>
+        items.Count <= 1 ? string.Concat(items) : $"{string.Join(", ", items.Take(items.Count - 1))} and {items[^1]}";
+
     /// <summary>
     /// The opening of an app's description for a hover card or a one-line
     /// summary: its first paragraph without bullets, at most

@@ -11,4 +11,5 @@ namespace DanStore.Core.Serialization;
     IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(AppCollection))]
 [JsonSerializable(typeof(List<ProductSummary>))]
+[JsonSerializable(typeof(List<StoreCategory>))]
 internal sealed partial class CacheJson : JsonSerializerContext;
