@@ -362,7 +362,7 @@ public sealed class BrowsingTests : IDisposable
             : (HttpStatusCode.OK, Fixture("sf-topfree.json").Replace("\"Cards\"", "\"SearchResults\""));
         var store = Store(server);
 
-        store.SearchAhead("netflix");
+        _ = store.SearchAhead("netflix");
         var page = await store.SearchAsync("netflix", null, CancellationToken.None);
 
         Assert.NotEmpty(page.Results);
@@ -375,7 +375,7 @@ public sealed class BrowsingTests : IDisposable
         var server = new FakeStore { Delay = TimeSpan.FromSeconds(30) };
         server.Routes["/search?"] = _ => (HttpStatusCode.OK, Fixture("sf-topfree.json").Replace("\"Cards\"", "\"SearchResults\""));
         var store = Store(server);
-        store.SearchAhead("netflix");
+        _ = store.SearchAhead("netflix");
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.SearchAsync("netflix", null, cts.Token));

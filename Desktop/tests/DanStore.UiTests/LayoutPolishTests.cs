@@ -72,7 +72,8 @@ public sealed partial class LayoutPolishTests
 
     private static Rect BoundsIn(Visual visual, Visual root) => new(visual.TranslatePoint(default, root)!.Value, visual.Bounds.Size);
 
-    private static bool EndsInEllipsis(TextBlock text) => text.TextLayout.TextLines.Any(l => l.HasCollapsed);
+    private static bool EndsInEllipsis(TextBlock text) =>
+        text.Text?.TrimEnd().EndsWith('…') == true || text.TextLayout.TextLines.Any(l => l.HasCollapsed);
 
     private static AppDetails Details(string id, string title, string? description = null, string? publisher = "Contoso",
         IReadOnlyList<string>? categories = null) => new()
@@ -101,11 +102,16 @@ public sealed partial class LayoutPolishTests
 
     // ── 1. Show more ───────────────────────────────────────────────────
 
-    [AvaloniaFact]
-    public async Task Show_more_appears_only_under_a_description_longer_than_its_folded_view()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Show_more_appears_only_under_a_description_longer_than_its_folded_view(bool windowsFont)
     {
+        // The tests' own font and Windows' break lines in different places: the
+        // fold must end in "…" wherever its last line falls (it once didn't on Linux,
+        // when line 10 ended a paragraph).
         using var s = Open();
-        UseWindowsFont(s);
+        if (windowsFont) UseWindowsFont(s);
 
         // Short: all of it shows, and there is no link that would do nothing.
         var view = await OpenPage(s, Details("9SHORT000001", "Short app", "A small app that does one thing well."));
@@ -126,8 +132,11 @@ public sealed partial class LayoutPolishTests
         text = view.FindControl<SelectableTextBlock>("DescriptionText")!;
         more = view.FindControl<Button>("ShowMore")!;
         await Until(() => more.IsEffectivelyVisible);
-        Assert.Equal(AppDetailsView.CollapsedLines, text.TextLayout.TextLines.Count);
+        // Ten lines, or nine when the tenth would have been the gap between two paragraphs.
+        Assert.InRange(text.TextLayout.TextLines.Count, AppDetailsView.CollapsedLines - 1, AppDetailsView.CollapsedLines);
         Assert.True(EndsInEllipsis(text), "the folded description should end in …");
+        // Only the description's own words, cut short.
+        Assert.StartsWith(text.Text!.TrimEnd('…').TrimEnd(), string.Join("\n\n", paragraphs));
         Assert.Equal("Show more of the description", NameOf(more));
 
         // …which opens it all, and then offers Show less.

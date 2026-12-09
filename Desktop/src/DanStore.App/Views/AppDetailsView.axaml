@@ -276,8 +276,8 @@
               <StackPanel Spacing="10">
                 <TextBlock Text="Description" Classes="section" />
                 <!-- Folded to a few lines ending in "…"; Show more appears only when there is more
-                     to show (AppDetailsView.axaml.cs measures it). -->
-                <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" LineHeight="22" MaxLines="10" TextTrimming="WordEllipsis" x:Name="DescriptionText" />
+                     to show. AppDetailsView.axaml.cs measures it and sets the text. -->
+                <SelectableTextBlock TextWrapping="Wrap" LineHeight="22" MaxLines="10" TextTrimming="WordEllipsis" x:Name="DescriptionText" />
                 <Button x:Name="ShowMore" Classes="link" IsVisible="False" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DescriptionToggleName}">
                   <Panel>
                     <TextBlock Text="Show more" IsVisible="{Binding !DescriptionExpanded}" FontWeight="SemiBold" />
