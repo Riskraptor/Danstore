@@ -43,6 +43,20 @@
         </StackPanel>
       </Border>
 
+      <!-- Every update under way, as one line -->
+      <Border Classes="card" Padding="16,12" IsVisible="{Binding Overall.IsVisible}">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+          <TextBlock Text="{Binding Overall.Text}" Classes="strong" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0">
+            <Button Content="Pause all" Command="{Binding PauseAllCommand}" IsVisible="{Binding Overall.CanPause}" />
+            <Button Content="Resume all" Command="{Binding ResumeAllCommand}" IsVisible="{Binding Overall.CanResume}" />
+            <Button Content="Cancel all" Command="{Binding CancelAllCommand}" />
+          </StackPanel>
+          <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0" Minimum="0" Maximum="1"
+                       ctl:SmoothProgress.Value="{Binding Overall.Fraction}" IsIndeterminate="{Binding Overall.IsIndeterminate}" />
+        </Grid>
+      </Border>
+
       <ItemsControl ItemsSource="{Binding Items}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:UpdateItemViewModel">
@@ -58,10 +72,22 @@
                 </StackPanel>
                 <TextBlock Grid.Column="2" Text="{Binding SizeText}" Classes="caption" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding ShowUpdate}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <StackPanel Width="200" Spacing="6" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="caption" TextTrimming="CharacterEllipsis" />
-                    <ProgressBar Minimum="0" Maximum="1" Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                  <StackPanel Width="260" Spacing="6" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Job.StatusText, FallbackValue=''}" />
+                    <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
                   </StackPanel>
+                  <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding Job.CanPause, FallbackValue=False}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).PauseOneCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="Resume" IsVisible="{Binding Job.CanResume, FallbackValue=False}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).ResumeOneCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" />
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding IsBusy}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).CancelOneCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
+                  </Button>
                   <Button Classes="accent" Content="Update" MinWidth="90" HorizontalContentAlignment="Center" IsVisible="{Binding ShowUpdate}"
                           Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).UpdateOneCommand}" CommandParameter="{Binding}" />
                   <Button Classes="subtle icon" ToolTip.Tip="More" IsVisible="{Binding ShowUpdate}">

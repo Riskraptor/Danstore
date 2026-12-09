@@ -129,7 +129,7 @@
                     </Button>
                   </StackPanel>
                 </Grid>
-                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
                 <TextBlock Text="{Binding Job.TransferText, FallbackValue=''}" Classes="caption" />
               </StackPanel>
             </Border>

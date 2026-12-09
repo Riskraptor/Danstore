@@ -260,6 +260,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnJobFinished(InstallJob job)
     {
+        // Open at once; the rescan right after confirms it.
+        if (job.State == JobState.Completed && job.Kind is JobKind.Install or JobKind.Update) Services.State.MarkInstalled(job);
         _ = Services.State.RefreshAsync();
         UpdateActiveCount();
         if (job.State == JobState.Completed)

@@ -65,6 +65,9 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             UpdateCount = updates.Count(u => !IsIgnored(u));
             LastChecked = DateTime.Now;
             Changed?.Invoke();
+            // Find each update's files in the background (in the order Update all takes them), so updating starts at once.
+            foreach (var update in Core.Jobs.UpdateOrder.Order(updates.Where(u => !IsIgnored(u))))
+                services.Installs.Prefetch(update.ProductId);
         }
         catch (Exception ex)
         {
@@ -77,6 +80,31 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
         {
             IsCheckingUpdates = false;
         }
+    }
+
+    /// <summary>
+    /// Counts an app as installed the moment its job finishes, before the next
+    /// rescan confirms it, so its button says Open at once (and an update it
+    /// just got stops being offered). The rescan replaces this stand-in.
+    /// </summary>
+    public void MarkInstalled(Core.Jobs.InstallJob job)
+    {
+        if (job.InstalledFamilyName is not { } family) return;
+        var app = new InstalledApp
+        {
+            Id = family,
+            Name = job.Title,
+            Publisher = job.Publisher,
+            Version = job.Version,
+            Kind = InstalledKind.Package,
+            CanLaunch = true,
+            FromStore = true,
+        };
+        _byFamily = new Dictionary<string, InstalledApp>(_byFamily, StringComparer.OrdinalIgnoreCase) { [family] = app };
+        Apps = Apps.Where(a => !string.Equals(a.PackageFamilyName, family, StringComparison.OrdinalIgnoreCase)).Append(app).ToList();
+        Updates = Updates.Where(u => !string.Equals(u.ProductId, job.ProductId, StringComparison.OrdinalIgnoreCase)).ToList();
+        UpdateCount = Updates.Count(u => !IsIgnored(u));
+        Changed?.Invoke();
     }
 
     public bool IsIgnored(AppUpdate update) =>

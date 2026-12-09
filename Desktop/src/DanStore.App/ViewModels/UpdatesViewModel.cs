@@ -39,6 +39,33 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     }
 }
 
+/// <summary>Every update under way as one line at the top of the page: "Updating 5 apps · 180 MB of 420 MB · 3 min left".</summary>
+public sealed partial class UpdatesOverallViewModel : ObservableObject
+{
+    [ObservableProperty] private bool _isVisible;
+    [ObservableProperty] private string _text = "";
+    [ObservableProperty] private double _fraction;
+    [ObservableProperty] private bool _isIndeterminate;
+    [ObservableProperty] private bool _canPause;
+    [ObservableProperty] private bool _canResume;
+
+    private int _count;
+
+    public void Refresh(IReadOnlyCollection<InstallJob> updates)
+    {
+        var summary = ProgressSummary.Of(updates);
+        IsVisible = summary.Active > 0 || summary.Paused > 0;
+        if (!IsVisible) return;
+        Text = summary.Active == 0 ? $"{summary.Text("Updating")} · paused" : summary.Text("Updating");
+        // Only forward while the same updates are under way.
+        Fraction = summary.Count == _count ? Math.Max(Fraction, summary.Fraction) : summary.Fraction;
+        _count = summary.Count;
+        IsIndeterminate = summary.Active > 0 && !summary.IsKnown;
+        CanPause = updates.Any(j => j.CanPause);
+        CanResume = summary.Active == 0 && summary.Paused > 0;
+    }
+}
+
 public sealed partial class UpdatesViewModel : PageViewModel
 {
     public UpdatesViewModel(MainViewModel main) : base(main)
@@ -75,21 +102,70 @@ public sealed partial class UpdatesViewModel : PageViewModel
         : Services.State.LastChecked is { } at ? $"Last checked {Fmt.Relative(at.ToUniversalTime())}"
         : "Not checked yet";
 
+    public UpdatesOverallViewModel Overall { get; } = new();
+
     public override void OnActivated()
     {
         base.OnActivated();
         Rebuild();
         Services.State.Changed += Rebuild;
         Services.Installs.JobFinished += OnJobFinished;
+        Services.Installs.Overall.PropertyChanged += OnOverallChanged;
+        RefreshOverall();
+        // The update check already started finding their files; this catches any it hasn't.
+        foreach (var item in UpdateOrder.Order(Items.Where(i => !i.IsBusy), i => i.Update)) Services.Installs.Prefetch(item.Update.ProductId);
     }
 
     public override void OnDeactivated()
     {
         Services.State.Changed -= Rebuild;
         Services.Installs.JobFinished -= OnJobFinished;
+        Services.Installs.Overall.PropertyChanged -= OnOverallChanged;
     }
 
     private void OnJobFinished(InstallJob job) => Rebuild();
+
+    private void OnOverallChanged(object? sender, PropertyChangedEventArgs e) => RefreshOverall();
+
+    private List<InstallJob> UpdateJobs => Services.Installs.Batch.Where(j => j.Kind == JobKind.Update).ToList();
+
+    private void RefreshOverall() => Overall.Refresh(UpdateJobs);
+
+    [RelayCommand]
+    private void PauseAll()
+    {
+        foreach (var job in UpdateJobs) Services.Installs.Pause(job);
+    }
+
+    [RelayCommand]
+    private void ResumeAll()
+    {
+        foreach (var job in UpdateJobs.Where(j => j.State == JobState.Paused)) Services.Installs.Resume(job);
+    }
+
+    [RelayCommand]
+    private void CancelAll()
+    {
+        foreach (var job in UpdateJobs.Where(j => j.CanCancel)) Services.Installs.Cancel(job);
+    }
+
+    [RelayCommand]
+    private void PauseOne(UpdateItemViewModel item)
+    {
+        if (item.Job is { } job) Services.Installs.Pause(job);
+    }
+
+    [RelayCommand]
+    private void ResumeOne(UpdateItemViewModel item)
+    {
+        if (item.Job is { } job) Services.Installs.Resume(job);
+    }
+
+    [RelayCommand]
+    private void CancelOne(UpdateItemViewModel item)
+    {
+        if (item.Job is { } job) Services.Installs.Cancel(job);
+    }
 
     protected override async Task LoadAsync()
     {
@@ -100,7 +176,8 @@ public sealed partial class UpdatesViewModel : PageViewModel
     {
         Items.Clear();
         Ignored.Clear();
-        foreach (var update in Services.State.Updates.OrderBy(u => u.Title, StringComparer.CurrentCultureIgnoreCase))
+        // In the order Update all takes them: frameworks, then the smallest.
+        foreach (var update in UpdateOrder.Order(Services.State.Updates))
         {
             var icon = update.Installed.LogoPath;
             var item = new UpdateItemViewModel(update, icon) { Job = Services.Installs.FindActive(update.ProductId) };
@@ -124,7 +201,8 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public void UpdateAll()
     {
         if (Items.Count == 0) Rebuild();
-        foreach (var item in Items.Where(i => !i.IsBusy)) Start(item);
+        // Frameworks first, then the smallest: most apps are done soonest. Each starts downloading as soon as its files are known.
+        foreach (var item in UpdateOrder.Order(Items.Where(i => !i.IsBusy), i => i.Update)) Start(item);
         OnPropertyChanged(nameof(UpdateAllText));
         OnPropertyChanged(nameof(CanUpdateAll));
     }
