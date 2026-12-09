@@ -11,9 +11,15 @@
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LineHeight" Value="42" />
   </Style>
+  <!-- A page's title is its heading. The focus moves to it after going to the page
+       (MainWindow.axaml.cs), so a screen reader says where you are and Tab goes on
+       from there; it isn't a Tab stop itself. -->
   <Style Selector="TextBlock.title">
     <Setter Property="FontSize" Value="28" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="1" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="KeyboardNavigation.IsTabStop" Value="False" />
   </Style>
   <Style Selector="TextBlock.subtitle">
     <Setter Property="FontSize" Value="20" />
@@ -22,6 +28,7 @@
   <Style Selector="TextBlock.section">
     <Setter Property="FontSize" Value="17" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="2" />
   </Style>
   <Style Selector="TextBlock.strong">
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -39,8 +46,9 @@
   <Style Selector="TextBlock.accent">
     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
   </Style>
-  <!-- A live region for screen readers: in the accessibility tree, but not seen. -->
-  <Style Selector="TextBlock.announcer">
+  <!-- In the accessibility tree, but not seen: live regions, and a heading for a page
+       whose look doesn't need one (Home). -->
+  <Style Selector="TextBlock.announcer, TextBlock.unseen">
     <Setter Property="Opacity" Value="0" />
     <Setter Property="IsHitTestVisible" Value="False" />
     <Setter Property="Width" Value="1" />

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.PackView"
              x:DataType="vm:PackViewModel">
   <ScrollViewer>
@@ -23,7 +24,7 @@
         <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
       </StackPanel>
 
-      <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppListItem}" />
+      <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppListItem}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Apps in this pack" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

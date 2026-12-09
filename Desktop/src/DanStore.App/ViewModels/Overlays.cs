@@ -96,15 +96,26 @@ public sealed partial class LightboxViewModel(MainViewModel main, IReadOnlyList<
     public IReadOnlyList<string> Images { get; } = images;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Current), nameof(Position), nameof(CanPrevious), nameof(CanNext))]
+    [NotifyPropertyChangedFor(nameof(Current), nameof(Position), nameof(SpokenPosition), nameof(CanPrevious), nameof(CanNext))]
     private int _index = Math.Clamp(index, 0, Math.Max(0, images.Count - 1));
 
     public string? Current => Images.Count > 0 ? Images[Index] : null;
     public string Position => $"{Index + 1} / {Images.Count}";
+
+    /// <summary>The picture for screen readers: "Screenshot 2 of 5".</summary>
+    public string SpokenPosition => $"Screenshot {Index + 1} of {Images.Count}";
+
     public bool CanPrevious => Index > 0;
     public bool CanNext => Index < Images.Count - 1;
 
-    [RelayCommand] public void Previous() { if (CanPrevious) Index--; }
-    [RelayCommand] public void Next() { if (CanNext) Index++; }
+    [RelayCommand] public void Previous() { if (CanPrevious) Move(-1); }
+    [RelayCommand] public void Next() { if (CanNext) Move(1); }
+
+    private void Move(int by)
+    {
+        Index += by;
+        // The focus stays on the arrow button, so say which picture is showing now.
+        main.Announce(SpokenPosition);
+    }
     [RelayCommand] public void Close() => main.Lightbox = null;
 }

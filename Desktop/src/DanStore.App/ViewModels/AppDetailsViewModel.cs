@@ -11,13 +11,16 @@ namespace DanStore.App.ViewModels;
 public sealed record DetailRow(string Label, string Value);
 
 /// <summary>A screenshot and the size of its box, known before the picture arrives.</summary>
-public sealed record ScreenshotItem(string Url, double BoxWidth)
+public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0, int Count = 0)
 {
     /// <summary>The card around the picture: its box plus the card's 1-pixel edge on each side.</summary>
     public double ButtonWidth => BoxWidth + 2;
 
     /// <summary>Decoded at the box's width (times the screen's scaling, in ImageLoader).</summary>
     public int DecodeWidth => (int)Math.Ceiling(BoxWidth);
+
+    /// <summary>For screen readers: "Screenshot 2 of 5, show it bigger".</summary>
+    public string AccessibleName => Count > 0 ? $"Screenshot {Number} of {Count}, show it bigger" : "Screenshot, show it bigger";
 }
 
 /// <summary>An app's page.</summary>
@@ -76,7 +79,12 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [NotifyPropertyChangedFor(nameof(HasUpdateNote))]
     private string? _updateNote;
 
-    [ObservableProperty] private bool _descriptionExpanded;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DescriptionToggleName))]
+    private bool _descriptionExpanded;
+
+    /// <summary>The Show more / Show less link, said in full.</summary>
+    public string DescriptionToggleName => DescriptionExpanded ? "Show less of the description" : "Show more of the description";
     [ObservableProperty] private bool _isUninstalling;
 
     public string DisplayTitle => string.IsNullOrEmpty(AppTitle) ? "App" : AppTitle;
@@ -90,8 +98,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public IReadOnlyList<string> Screenshots => Details?.Screenshots ?? [];
 
     public IReadOnlyList<ScreenshotItem> ScreenshotItems => Details is not { } d ? []
-        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select(i => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight))).ToList()
-        : d.Screenshots.Select(url => new ScreenshotItem(url, ImageBox.WidthFor(0, 0, ScreenshotHeight))).ToList();
+        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, d.ScreenshotImages.Count)).ToList()
+        : d.Screenshots.Select((url, n) => new ScreenshotItem(url, ImageBox.WidthFor(0, 0, ScreenshotHeight), n + 1, d.Screenshots.Count)).ToList();
 
     /// <summary>Placeholders shaped like the page, until its details arrive.</summary>
     public bool ShowSkeleton => IsLoading && Details is null;

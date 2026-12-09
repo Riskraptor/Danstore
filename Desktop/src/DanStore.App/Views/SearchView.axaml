@@ -19,7 +19,7 @@
           <RadioButton Classes="segment" GroupName="kind" Content="Games" IsChecked="{Binding IsGames}" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" />
+          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" AutomationProperties.Name="Free only" />
           <TextBlock Text="Free only" VerticalAlignment="Center" />
         </StackPanel>
       </Grid>
@@ -42,14 +42,14 @@
         <TextBlock Text="Try a different spelling, fewer words, or paste the app's Store link." Classes="secondary" HorizontalAlignment="Center" />
       </StackPanel>
 
-      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}">
+      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results">
         <ItemsControl.ItemsPanel>
           <!-- Only the rows in view are made, however many pages have come in. -->
           <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
       </ItemsControl>
 
-      <Button HorizontalAlignment="Center" IsVisible="{Binding CanLoadMore}" Command="{Binding LoadMoreCommand}" MinWidth="160" HorizontalContentAlignment="Center">
+      <Button HorizontalAlignment="Center" IsVisible="{Binding CanLoadMore}" Command="{Binding LoadMoreCommand}" MinWidth="160" HorizontalContentAlignment="Center" AutomationProperties.Name="Show more results">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" IsVisible="{Binding IsLoadingMore}" />
           <TextBlock Text="Show more results" />

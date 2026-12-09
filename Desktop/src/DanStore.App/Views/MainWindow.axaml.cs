@@ -37,6 +37,10 @@ public partial class MainWindow : Window
         SearchBox.LostFocus += (_, _) => Vm?.Suggestions.Close();
         Deactivated += (_, _) => Vm?.Suggestions.Close();
         Opened += (_, _) => UseBackdropFallbackIfNeeded();
+        // Tab starts in the page, not in the title bar.
+        Opened += (_, _) => FocusPageSoon();
+        // In the picture viewer the arrow keys move between pictures.
+        LightboxLayer.AddHandler(KeyDownEvent, OnLightboxKeyDown);
         Activated += (_, _) => Vm?.SetWindowAway(false);
         Deactivated += (_, _) => Vm?.SetWindowAway(true);
         ToastList.ContainerPrepared += (_, e) => HoldWhileInUse(e.Container);
@@ -73,8 +77,91 @@ public partial class MainWindow : Window
                 SearchBox.SelectAll();
             };
             vm.ActivateRequested += BringToFront;
+            vm.PropertyChanged += OnVmPropertyChanged;
         }
     }
+
+    // ── Where the keyboard focus goes ──────────────────────────────────
+
+    /// <summary>What had the focus before a dialog or the picture viewer opened, to give it back after.</summary>
+    private IInputElement? _focusBeforeOverlay;
+
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(MainViewModel.CurrentPage):
+                // Typing a search goes to its results: the box keeps the focus.
+                if (!SearchBox.IsFocused) FocusPageSoon();
+                break;
+            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox):
+                OverlaysChanged();
+                break;
+        }
+    }
+
+    private bool OverlayOpen => Vm is { } vm && (vm.Dialog is not null || vm.Lightbox is not null);
+
+    /// <summary>
+    /// A dialog or the picture viewer opened or closed. While one is open the
+    /// rest of the window is hidden from screen readers and Tab goes round the
+    /// overlay; when it closes the focus goes back to where it was.
+    /// </summary>
+    private void OverlaysChanged()
+    {
+        var open = OverlayOpen;
+        if (open && !Shell.IsInert) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
+        Shell.IsInert = open;
+        if (open)
+        {
+            RunWhenLaidOut(FocusOverlay);
+            return;
+        }
+        var back = _focusBeforeOverlay;
+        _focusBeforeOverlay = null;
+        RunWhenLaidOut(() =>
+        {
+            if (OverlayOpen) return true;
+            if (back is Control c && c.IsAttachedToVisualTree() && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Focus()) return true;
+            return FocusPage();
+        });
+    }
+
+    /// <summary>The dialog's safe answer when it would delete something, otherwise its main one; the viewer's Close.</summary>
+    private bool FocusOverlay()
+    {
+        if (Vm?.Lightbox is not null) return LightboxClose.Focus(NavigationMethod.Tab);
+        if (Vm?.Dialog is not { } dialog) return true;
+        Button target = dialog.IsDanger && dialog.HasSecondary ? DialogSecondary : dialog.IsDanger ? DialogDanger : DialogPrimary;
+        return target.Focus(NavigationMethod.Tab);
+    }
+
+    internal void FocusPageSoon() => RunWhenLaidOut(FocusPage);
+
+    /// <summary>
+    /// Puts the focus on the page's heading (or, while that's hidden, its first
+    /// control), so a screen reader says where you are and Tab starts in the page.
+    /// </summary>
+    internal bool FocusPage()
+    {
+        if (OverlayOpen || Vm?.CurrentPage is not { } page) return true;
+        // The old page can still be fading out: look in the new one.
+        var view = PageHost.GetVisualDescendants().OfType<UserControl>().FirstOrDefault(v => ReferenceEquals(v.DataContext, page));
+        if (view is null) return false;
+        var heading = view.GetVisualDescendants().OfType<TextBlock>()
+            .FirstOrDefault(t => Avalonia.Automation.AutomationProperties.GetHeadingLevel(t) == 1 && t.Focusable && t.IsEffectivelyVisible);
+        if (heading is not null) return heading.Focus();
+        var first = view.GetVisualDescendants().OfType<InputElement>()
+            .FirstOrDefault(c => c.Focusable && KeyboardNavigation.GetIsTabStop(c) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
+        return first?.Focus() ?? false;
+    }
+
+    /// <summary>Runs <paramref name="action"/> once the new content is laid out, trying again for a few frames until it says it's done.</summary>
+    private static void RunWhenLaidOut(Func<bool> action, int tries = 8) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!action() && tries > 1) RunWhenLaidOut(action, tries - 1);
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
 
     /// <summary>Mica needs Windows 11; elsewhere paint the window's own background.</summary>
     private void UseBackdropFallbackIfNeeded()
@@ -122,11 +209,35 @@ public partial class MainWindow : Window
         if (vm.Suggestions.HandleKey(e.Key))
         {
             e.Handled = true;
+            // The focus stays in the box, so say which line the arrows moved to.
+            if (e.Key is Key.Up or Key.Down && vm.Suggestions.IsOpen)
+            {
+                var index = vm.Suggestions.HighlightedIndex;
+                vm.Announce(index >= 0 && index < vm.Suggestions.Items.Count
+                    ? $"{vm.Suggestions.Items[index].AccessibleName}, {index + 1} of {vm.Suggestions.Items.Count}"
+                    : SearchBox.Text ?? "");
+            }
         }
         else if (e.Key == Key.Enter)
         {
             vm.SearchCommand.Execute(null);
             e.Handled = true;
+        }
+    }
+
+    private void OnLightboxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm?.Lightbox is not { } lightbox || e.KeyModifiers != KeyModifiers.None) return;
+        switch (e.Key)
+        {
+            case Key.Left:
+                lightbox.Previous();
+                e.Handled = true;
+                break;
+            case Key.Right:
+                lightbox.Next();
+                e.Handled = true;
+                break;
         }
     }
 

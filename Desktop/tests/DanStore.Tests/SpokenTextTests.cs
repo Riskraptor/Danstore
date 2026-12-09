@@ -134,4 +134,18 @@ public sealed class SpokenTextTests
         Assert.Equal(3, changes.Count(c => c == nameof(InstallJob.SpokenProgress)));
         Assert.StartsWith("Downloading, 48 percent", InUsEnglish(() => job.SpokenProgress));
     }
+
+    [Fact]
+    public void The_button_that_starts_a_job_again_says_what_it_will_do()
+    {
+        var job = new InstallJob(new JobRequest { Title = "Spotify" });
+        var changes = new List<string?>();
+        job.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        job.State = JobState.Paused;
+        Assert.Equal("Resume Spotify", job.ResumeName);
+        Assert.Contains(nameof(InstallJob.ResumeName), changes);
+        job.State = JobState.Failed;
+        Assert.Equal("Try Spotify again", job.ResumeName);
+    }
 }

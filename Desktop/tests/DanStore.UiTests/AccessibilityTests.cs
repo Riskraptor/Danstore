@@ -1,7 +1,9 @@
 using System.Globalization;
 using Avalonia.Automation;
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -11,6 +13,7 @@ using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.App.Views;
 using DanStore.Core.Jobs;
+using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
@@ -205,6 +208,325 @@ public sealed class AccessibilityTests
         TextBlock? status = null;
         await Until(() => (status = s.Window.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "Status")) is not null);
         Assert.Equal(AutomationLiveSetting.Polite, ControlAutomationPeer.CreatePeerForElement(status!).GetLiveSetting());
+    }
+
+    /// <summary>
+    /// Every control a keyboard or screen reader user can reach on screen,
+    /// with what Narrator would call it when that is missing or a class name.
+    /// </summary>
+    internal static List<string> Unnamed(Visual root)
+    {
+        var problems = new List<string>();
+        foreach (var control in root.GetVisualDescendants().OfType<Control>())
+        {
+            if (!control.IsEffectivelyVisible || control.Bounds.Width <= 0) continue;
+            if (control is not (Button or ToggleButton or Slider or ComboBox or TextBox or ListBoxItem or ToggleSwitch)) continue;
+            // Parts inside another control's template (a combo box's button, a text box's clear button) belong to it.
+            if (control.TemplatedParent is not null) continue;
+            var name = NameOf(control);
+            if (string.IsNullOrWhiteSpace(name) || name.Contains("Avalonia.") || name.Contains("DanStore.") || name.Contains("ViewModel"))
+            {
+                var near = control.GetVisualAncestors().OfType<Control>().FirstOrDefault(a => !string.IsNullOrEmpty(a.Name))?.Name;
+                problems.Add($"{control.GetType().Name} [{string.Join(' ', control.Classes)}] tip='{ToolTip.GetTip(control)}' near '{near}' is read as '{name}'");
+            }
+        }
+        return problems;
+    }
+
+    [AvaloniaFact]
+    public async Task Every_button_switch_slider_list_and_box_has_a_plain_name()
+    {
+        using var s = Open();
+        var problems = new List<string>();
+        async Task Check(string page, Func<bool> ready)
+        {
+            await Until(ready);
+            await Settle(300);
+            problems.AddRange(Unnamed(s.Window).Select(p => $"{page}: {p}"));
+        }
+
+        s.Vm.Home.OnActivated();
+        await Check("Home", () => s.Window.GetVisualDescendants().OfType<Button>().Any(b => b.Classes.Contains("tile") && b.IsEffectivelyVisible));
+        s.Vm.Navigate(NavItem.Apps);
+        await Check("Apps", () => s.Vm.Apps.Items.Count > 0);
+        s.Vm.Navigate(NavItem.Library);
+        await Check("Library", () => !s.Vm.Library.IsLoading);
+        s.Vm.Navigate(NavItem.Updates);
+        await Check("Updates", () => !s.Vm.Updates.IsChecking);
+        s.Vm.Navigate(NavItem.Downloads);
+        var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
+        await Check("Downloads", () => job.State == JobState.Installing);
+        s.Vm.Navigate(NavItem.Settings);
+        await Check("Settings", () => s.Window.GetVisualDescendants().OfType<ToggleSwitch>().Any(t => t.IsEffectivelyVisible));
+        s.Vm.ShowScreenshots(["https://example.invalid/1.png", "https://example.invalid/2.png", "https://example.invalid/3.png"], 1);
+        await Check("Picture viewer", () => s.Vm.Lightbox is not null);
+        s.Vm.Lightbox = null;
+        var asked = s.Vm.ConfirmAsync("Uninstall Sample app?", "It will be removed from this PC.", "Uninstall", danger: true);
+        await Check("Question", () => s.Vm.Dialog is not null);
+        s.Vm.Dialog!.SecondaryCommand.Execute(null);
+        await asked;
+
+        Assert.True(problems.Count == 0, "Read without a proper name:\n" + string.Join("\n", problems.Distinct()));
+    }
+
+    [AvaloniaFact]
+    public async Task Buttons_that_count_things_and_lines_in_lists_say_what_they_show()
+    {
+        using var _ = new UsEnglish();
+        using var s = Open();
+        var downloads = s.Window.GetVisualDescendants().OfType<Button>().First(b => b.CommandParameter is NavItem.Downloads);
+        Assert.Equal("Downloads", NameOf(downloads));
+        s.Vm.ActiveDownloads = 2;
+        Assert.Equal("Downloads, 2 in progress", NameOf(downloads));
+        Assert.Equal("Updates", s.Vm.UpdatesNavName);
+
+        var suggestions = s.Vm.Suggestions;
+        Assert.Equal("Spotify, Spotify AB, Music", new SuggestionItem(suggestions, new SuggestedApp("9NCBCSZSJRSB", "Spotify", null, "Spotify AB · Music", ProductKind.App), null).AccessibleName);
+        Assert.Equal("Search for spotify premium", new SuggestionItem(suggestions, null, "spotify premium").AccessibleName);
+
+        var row = new InstalledItemViewModel(new InstalledApp
+        {
+            Id = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0", Name = "Spotify", Publisher = "Spotify AB", Version = "1.2.3",
+            Kind = DanStore.Core.Platform.InstalledKind.Package, FromStore = true,
+        }, "9NCBCSZSJRSB", null);
+        Assert.Equal("Spotify, Spotify AB. Store app. Version 1.2.3", row.AccessibleName);
+        row.HasUpdate = true;
+        Assert.Equal("Spotify, Spotify AB. Store app. Update available. Version 1.2.3", row.AccessibleName);
+
+        Assert.Equal("Screenshot 2 of 5, show it bigger", new ScreenshotItem("https://example.invalid/2.png", 300, 2, 5).AccessibleName);
+        var viewer = new LightboxViewModel(s.Vm, ["a", "b", "c"], 0);
+        Assert.Equal("Screenshot 1 of 3", viewer.SpokenPosition);
+        viewer.Next();
+        Assert.Equal("Screenshot 2 of 3", viewer.SpokenPosition);
+        Assert.Equal("Screenshot 2 of 3", s.Vm.PoliteAnnouncement.TrimEnd('​'));
+    }
+
+    // ── Headings and the keyboard ──────────────────────────────────────
+
+    /// <summary>The view of the page being shown (the old one can still be fading out).</summary>
+    private static UserControl ViewOf(Session s) =>
+        s.Window.GetVisualDescendants().OfType<UserControl>().First(v => ReferenceEquals(v.DataContext, s.Vm.CurrentPage));
+
+    private static List<(int Level, string Text)> Headings(Control view) =>
+        view.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible)
+            .Select(t => (ControlAutomationPeer.CreatePeerForElement(t).GetHeadingLevel(), t.Text ?? ""))
+            .Where(h => h.Item1 > 0)
+            .ToList();
+
+    private static Avalonia.Input.IInputElement? Focused(Session s) => s.Window.FocusManager?.GetFocusedElement();
+
+    private static async Task Press(Session s, Avalonia.Input.Key key)
+    {
+        var physical = key switch
+        {
+            Avalonia.Input.Key.Tab => Avalonia.Input.PhysicalKey.Tab,
+            Avalonia.Input.Key.Left => Avalonia.Input.PhysicalKey.ArrowLeft,
+            Avalonia.Input.Key.Right => Avalonia.Input.PhysicalKey.ArrowRight,
+            Avalonia.Input.Key.Up => Avalonia.Input.PhysicalKey.ArrowUp,
+            Avalonia.Input.Key.Down => Avalonia.Input.PhysicalKey.ArrowDown,
+            Avalonia.Input.Key.Home => Avalonia.Input.PhysicalKey.Home,
+            Avalonia.Input.Key.End => Avalonia.Input.PhysicalKey.End,
+            Avalonia.Input.Key.Escape => Avalonia.Input.PhysicalKey.Escape,
+            Avalonia.Input.Key.Enter => Avalonia.Input.PhysicalKey.Enter,
+            _ => Avalonia.Input.PhysicalKey.None,
+        };
+        s.Window.KeyPress(key, Avalonia.Input.RawInputModifiers.None, physical, null);
+        s.Window.KeyRelease(key, Avalonia.Input.RawInputModifiers.None, physical, null);
+        await Settle(80);
+    }
+
+    [AvaloniaFact]
+    public async Task Page_titles_are_headings_and_their_sections_one_level_down()
+    {
+        using var s = Open();
+        s.Vm.Home.OnActivated();
+        await Until(() => s.Vm.Home.Rows.Count > 0 && Headings(ViewOf(s)).Any(h => h.Text == s.Vm.Home.Rows[0].Title));
+        var home = Headings(ViewOf(s));
+        Assert.Equal([(1, "Home")], home.Where(h => h.Level == 1));
+        Assert.Contains((2, "Set up a PC in one click"), home);
+        Assert.Contains((2, s.Vm.Home.Rows[0].Title), home);
+
+        foreach (var (nav, title) in new[] { (NavItem.Apps, "Apps"), (NavItem.Library, "Library"), (NavItem.Updates, "Updates"), (NavItem.Downloads, "Downloads"), (NavItem.Settings, "Settings") })
+        {
+            s.Vm.Navigate(nav);
+            await Until(() => Headings(ViewOf(s)).Any(h => h.Level == 1));
+            Assert.Equal([(1, title)], Headings(ViewOf(s)).Where(h => h.Level == 1));
+        }
+        var settings = Headings(ViewOf(s));
+        Assert.Contains((2, "Appearance"), settings);
+        Assert.Contains((2, "Updates and notifications"), settings);
+        Assert.Contains((2, "About"), settings);
+    }
+
+    [AvaloniaFact]
+    public async Task After_going_to_a_page_the_focus_is_on_its_heading_and_Tab_carries_on_in_the_page()
+    {
+        using var s = Open();
+        // Opening the window: Tab starts in the page, not in the title bar.
+        await Until(() => Focused(s) is TextBlock { Text: "Home" });
+
+        s.Vm.Navigate(NavItem.Library);
+        await Until(() => Focused(s) is TextBlock { Text: "Library" });
+        await Press(s, Avalonia.Input.Key.Tab);
+        var next = Assert.IsAssignableFrom<Control>(Focused(s));
+        Assert.True(ViewOf(s).IsVisualAncestorOf(next), $"Tab went to {next.GetType().Name} '{NameOf(next)}', outside the page");
+
+        // With the keyboard on the rail too.
+        var settings = s.Window.GetVisualDescendants().OfType<Button>().First(b => b.CommandParameter is NavItem.Settings);
+        settings.Focus(Avalonia.Input.NavigationMethod.Tab);
+        await Press(s, Avalonia.Input.Key.Enter);
+        await Until(() => Focused(s) is TextBlock { Text: "Settings" });
+
+        // A search keeps the focus in the box, to change the words.
+        var box = s.Window.FindControl<TextBox>("SearchBox")!;
+        box.Focus();
+        s.Vm.SearchText = "paint";
+        s.Vm.SearchCommand.Execute(null);
+        await Until(() => s.Vm.CurrentPage is SearchViewModel);
+        await Settle(300);
+        Assert.Same(box, Focused(s));
+    }
+
+    [AvaloniaFact]
+    public async Task A_question_keeps_the_keyboard_until_it_is_answered_then_gives_the_focus_back()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Library);
+        await Until(() => Focused(s) is TextBlock { Text: "Library" });
+        var refresh = ViewOf(s).GetVisualDescendants().OfType<Button>().First(b => NameOf(b) == "Refresh the library");
+        refresh.Focus(Avalonia.Input.NavigationMethod.Tab);
+        var shell = s.Window.FindControl<DanStore.App.Controls.InertGrid>("Shell")!;
+        var shellPeer = ControlAutomationPeer.CreatePeerForElement(shell);
+        Assert.NotEmpty(shellPeer.GetChildren());
+
+        var asked = s.Vm.ConfirmAsync("Uninstall Sample app?", "It will be removed from this PC.", "Uninstall", danger: true);
+        var cancel = s.Window.FindControl<Button>("DialogSecondary")!;
+        var uninstall = s.Window.FindControl<Button>("DialogDanger")!;
+        // It would delete something, so the focus starts on the safe answer.
+        await Until(() => Focused(s) == cancel);
+        Assert.StartsWith("Uninstall Sample app?. It will be removed", s.Vm.PoliteAnnouncement);
+        // Screen readers see only the question.
+        Assert.True(shell.IsInert);
+        Assert.Empty(shellPeer.GetChildren());
+        // Tab goes round its buttons and never behind it.
+        await Press(s, Avalonia.Input.Key.Tab);
+        Assert.Same(uninstall, Focused(s));
+        await Press(s, Avalonia.Input.Key.Tab);
+        Assert.Same(cancel, Focused(s));
+
+        await Press(s, Avalonia.Input.Key.Escape);
+        Assert.False(await asked);
+        await Until(() => Focused(s) == refresh);
+        Assert.False(shell.IsInert);
+        Assert.NotEmpty(shellPeer.GetChildren());
+    }
+
+    [AvaloniaFact]
+    public async Task The_picture_viewer_takes_the_arrow_keys_and_Escape_gives_the_focus_back()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Library);
+        await Until(() => Focused(s) is TextBlock { Text: "Library" });
+        var refresh = ViewOf(s).GetVisualDescendants().OfType<Button>().First(b => NameOf(b) == "Refresh the library");
+        refresh.Focus(Avalonia.Input.NavigationMethod.Tab);
+
+        s.Vm.ShowScreenshots(["https://example.invalid/1.png", "https://example.invalid/2.png", "https://example.invalid/3.png"], 0);
+        var close = s.Window.FindControl<Button>("LightboxClose")!;
+        await Until(() => Focused(s) == close);
+        Assert.StartsWith("Screenshot 1 of 3. The left and right arrow keys", s.Vm.PoliteAnnouncement);
+
+        await Press(s, Avalonia.Input.Key.Right);
+        Assert.Equal(1, s.Vm.Lightbox!.Index);
+        Assert.Equal("Screenshot 2 of 3", s.Vm.PoliteAnnouncement.TrimEnd('​'));
+        await Press(s, Avalonia.Input.Key.Left);
+        Assert.Equal(0, s.Vm.Lightbox!.Index);
+        // Tab stays in the viewer.
+        var layer = s.Window.FindControl<Panel>("LightboxLayer")!;
+        for (var i = 0; i < 4; i++)
+        {
+            await Press(s, Avalonia.Input.Key.Tab);
+            Assert.True(Focused(s) is Visual v && layer.IsVisualAncestorOf(v), $"Tab left the viewer for {Focused(s)}");
+        }
+
+        await Press(s, Avalonia.Input.Key.Escape);
+        Assert.Null(s.Vm.Lightbox);
+        await Until(() => Focused(s) == refresh);
+    }
+
+    private static Button TileOf(Control container) =>
+        container.GetSelfAndVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("tile"));
+
+    [AvaloniaFact]
+    public async Task A_row_of_apps_is_one_tab_stop_and_the_arrow_keys_move_through_it()
+    {
+        using var s = Open();
+        s.Vm.Home.OnActivated();
+        await Until(() => s.Vm.Home.Rows.Count >= 2 && s.Window.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("tile") && b.IsEffectivelyVisible) > 4);
+        await Settle(300);
+        var rows = ViewOf(s).GetVisualDescendants().OfType<ItemsControl>()
+            .Where(i => DanStore.App.Controls.ArrowKeys.GetMode(i) == DanStore.App.Controls.ArrowMode.Row && i.IsEffectivelyVisible).ToList();
+        Assert.True(rows.Count >= 2);
+        var top = rows[0];
+        var apps = s.Vm.Home.Rows[0].Apps;
+        Assert.True(apps.Count >= 3);
+
+        Assert.True(TileOf(top.ContainerFromIndex(0)!).Focus(Avalonia.Input.NavigationMethod.Tab));
+        Assert.Same(apps[0], (Focused(s) as Control)?.DataContext);
+        await Press(s, Avalonia.Input.Key.Right);
+        Assert.True(ReferenceEquals(apps[1], (Focused(s) as Control)?.DataContext), $"focused {Focused(s)} '{(Focused(s) is Control fc ? NameOf(fc) : "")}'");
+        await Press(s, Avalonia.Input.Key.Right);
+        Assert.Same(apps[2], (Focused(s) as Control)?.DataContext);
+        await Press(s, Avalonia.Input.Key.Left);
+        Assert.Same(apps[1], (Focused(s) as Control)?.DataContext);
+        // End goes to the last card, even one that hasn't been made yet.
+        await Press(s, Avalonia.Input.Key.End);
+        Assert.Same(apps[^1], (Focused(s) as Control)?.DataContext);
+        await Press(s, Avalonia.Input.Key.Home);
+        Assert.Same(apps[0], (Focused(s) as Control)?.DataContext);
+
+        // Down goes to the row below, Up comes back.
+        await Press(s, Avalonia.Input.Key.Down);
+        Assert.Contains(s.Vm.Home.Rows[1].Apps, a => ReferenceEquals(a, (Focused(s) as Control)?.DataContext));
+        await Press(s, Avalonia.Input.Key.Up);
+        Assert.Contains(apps, a => ReferenceEquals(a, (Focused(s) as Control)?.DataContext));
+
+        // Tab leaves the row.
+        await Press(s, Avalonia.Input.Key.Tab);
+        Assert.False(Focused(s) is Visual v && top.IsVisualAncestorOf(v), "Tab stayed in the row");
+
+        // Round the whole window: a few dozen stops, not about 250.
+        var seen = new List<Avalonia.Input.IInputElement>();
+        while (Focused(s) is { } f && !seen.Contains(f) && seen.Count < 400)
+        {
+            seen.Add(f);
+            await Press(s, Avalonia.Input.Key.Tab);
+        }
+        Assert.InRange(seen.Count, 5, 60);
+        Assert.Contains(seen, f => f is Button b && b.Classes.Contains("tile"));
+    }
+
+    [AvaloniaFact]
+    public async Task In_a_grid_of_apps_Up_and_Down_keep_to_the_same_column()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Apps);
+        await Until(() => s.Vm.Apps.Items.Count > 8 && ViewOf(s).GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("tile") && b.IsEffectivelyVisible) > 8);
+        await Settle(300);
+        var grid = ViewOf(s).GetVisualDescendants().OfType<ItemsControl>().First(i => DanStore.App.Controls.ArrowKeys.GetMode(i) == DanStore.App.Controls.ArrowMode.Grid && i.IsEffectivelyVisible);
+        var first = grid.ContainerFromIndex(0)!;
+        var columns = grid.GetRealizedContainers().Count(c => Math.Abs(c.Bounds.Top - first.Bounds.Top) < 1);
+        Assert.True(columns > 1);
+
+        TileOf(first).Focus(Avalonia.Input.NavigationMethod.Tab);
+        int At() => s.Vm.Apps.Items.IndexOf((AppCardViewModel)((Control)Focused(s)!).DataContext!);
+        var trail = new List<int> { At() };
+        foreach (var key in new[] { Avalonia.Input.Key.Down, Avalonia.Input.Key.Right, Avalonia.Input.Key.Up, Avalonia.Input.Key.Left })
+        {
+            await Press(s, key);
+            trail.Add(At());
+        }
+        Assert.Equal([0, columns, columns + 1, 1, 0], trail);
     }
 
     [AvaloniaFact]

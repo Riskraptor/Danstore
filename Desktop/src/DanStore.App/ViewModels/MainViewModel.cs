@@ -52,7 +52,9 @@ public sealed partial class MainViewModel : ObservableObject
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;
         services.State.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(InstalledState.UpdateCount)) OnPropertyChanged(nameof(UpdateCount));
+            if (e.PropertyName != nameof(InstalledState.UpdateCount)) return;
+            OnPropertyChanged(nameof(UpdateCount));
+            OnPropertyChanged(nameof(UpdatesNavName));
         };
         services.State.Changed += RefreshJobIcons;
 
@@ -84,9 +86,17 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private DialogViewModel? _dialog;
     [ObservableProperty] private LightboxViewModel? _lightbox;
-    [ObservableProperty] private int _activeDownloads;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DownloadsNavName))]
+    private int _activeDownloads;
 
     public int UpdateCount => Services.State.UpdateCount;
+
+    /// <summary>The rail's Updates button for screen readers, with what its badge shows: "Updates, 3 available".</summary>
+    public string UpdatesNavName => UpdateCount > 0 ? $"Updates, {UpdateCount} available" : "Updates";
+
+    /// <summary>The rail's Downloads button for screen readers: "Downloads, 2 in progress".</summary>
+    public string DownloadsNavName => ActiveDownloads > 0 ? $"Downloads, {ActiveDownloads} in progress" : "Downloads";
     public bool CanGoBack => _back.Count > 0;
 
     public bool IsHome => CurrentPage.Nav == NavItem.Home;
@@ -185,7 +195,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
-    public void ShowScreenshots(IReadOnlyList<string> images, int index) => Lightbox = new LightboxViewModel(this, images, index);
+    public void ShowScreenshots(IReadOnlyList<string> images, int index)
+    {
+        Lightbox = new LightboxViewModel(this, images, index);
+        Announce(images.Count > 1
+            ? $"{Lightbox.SpokenPosition}. The left and right arrow keys move between pictures."
+            : Lightbox.SpokenPosition);
+    }
 
     [RelayCommand]
     private void FocusSearch() => FocusSearchRequested?.Invoke();
@@ -398,6 +414,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var dialog = new DialogViewModel(title, message, primary, secondary, danger);
         Dialog = dialog;
+        // The focus goes to one of its buttons; this says what the question is.
+        Announce($"{title}. {message}");
         try
         {
             return await dialog.Result;

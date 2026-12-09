@@ -19,6 +19,10 @@ public sealed partial class SuggestionItem(SuggestionsViewModel owner, Suggested
     public string? IconUrl => App?.IconUrl;
     public string? ProductId => App?.ProductId;
 
+    /// <summary>For screen readers: "Spotify, Spotify AB, Music", or "Search for spotify premium".</summary>
+    public string AccessibleName => App is null ? $"Search for {Title}"
+        : string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}, {Subtitle.Replace(" · ", ", ", StringComparison.Ordinal)}";
+
     [ObservableProperty] private bool _isHighlighted;
 
     [RelayCommand]

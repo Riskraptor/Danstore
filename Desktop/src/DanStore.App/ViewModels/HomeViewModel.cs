@@ -48,6 +48,9 @@ public sealed partial class StarterPack(string title, string description, string
     public IReadOnlyList<string> ProductIds { get; } = productIds;
     public string CountText => $"{ProductIds.Count} apps";
 
+    /// <summary>What a screen reader says for the pack's card: "Open the Essentials pack. 6 apps. The basics most people want."</summary>
+    public string AccessibleName => $"Open the {Title} pack. {CountText}. {Description}";
+
     [ObservableProperty] private IReadOnlyList<PackIcon> _icons = [];
 }
 

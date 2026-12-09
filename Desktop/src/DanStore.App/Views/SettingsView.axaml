@@ -7,6 +7,7 @@
   <UserControl.Styles>
     <Style Selector="TextBlock.group">
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="AutomationProperties.HeadingLevel" Value="2" />
       <Setter Property="Margin" Value="2,18,0,4" />
     </Style>
     <Style Selector="Border.setting > Grid > PathIcon">
@@ -32,9 +33,9 @@
             <TextBlock Text="Follow Windows, or always light or dark" Classes="caption" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
-            <RadioButton Classes="segment" GroupName="theme" Content="System" IsChecked="{Binding ThemeSystem}" />
-            <RadioButton Classes="segment" GroupName="theme" Content="Light" IsChecked="{Binding ThemeLight}" />
-            <RadioButton Classes="segment" GroupName="theme" Content="Dark" IsChecked="{Binding ThemeDark}" />
+            <RadioButton Classes="segment" GroupName="theme" Content="System" IsChecked="{Binding ThemeSystem}" AutomationProperties.Name="Theme: follow Windows" />
+            <RadioButton Classes="segment" GroupName="theme" Content="Light" IsChecked="{Binding ThemeLight}" AutomationProperties.Name="Theme: light" />
+            <RadioButton Classes="segment" GroupName="theme" Content="Dark" IsChecked="{Binding ThemeDark}" AutomationProperties.Name="Theme: dark" />
           </StackPanel>
         </Grid>
       </Border>
@@ -48,7 +49,7 @@
             <TextBlock Text="Install desktop apps just for me when possible" />
             <TextBlock Text="Picks per-user installers, so most apps install without an admin prompt" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding PreferUserScope}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding PreferUserScope}" AutomationProperties.Name="Install desktop apps just for me when possible" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -58,7 +59,7 @@
             <TextBlock Text="Make Store apps available to everyone on this PC" />
             <TextBlock Text="Also provisions each app for other and new user accounts (asks for admin once per install)" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallForAllUsers}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallForAllUsers}" AutomationProperties.Name="Make Store apps available to everyone on this PC" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -68,7 +69,7 @@
             <TextBlock Text="Open apps after installing" />
             <TextBlock Text="Starts a new app as soon as it's ready" Classes="caption" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding LaunchAfterInstall}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding LaunchAfterInstall}" AutomationProperties.Name="Open apps after installing" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -78,7 +79,7 @@
             <TextBlock Text="Keep installer files" />
             <TextBlock Text="Leaves the downloaded packages in the download folder after installing" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepInstallers}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepInstallers}" AutomationProperties.Name="Keep installer files" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -89,9 +90,9 @@
             <TextBlock Text="{Binding DownloadFolder}" Classes="caption" TextTrimming="CharacterEllipsis" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-            <Button Content="Open" Command="{Binding OpenDownloadFolderCommand}" />
-            <Button Content="Change…" Click="ChangeFolder" />
-            <Button Content="Reset" Command="{Binding ResetDownloadFolderCommand}" IsVisible="{Binding HasCustomFolder}" />
+            <Button Content="Open" Command="{Binding OpenDownloadFolderCommand}" AutomationProperties.Name="Open the download folder" />
+            <Button Content="Change…" Click="ChangeFolder" AutomationProperties.Name="Change the download folder" />
+            <Button Content="Reset" Command="{Binding ResetDownloadFolderCommand}" IsVisible="{Binding HasCustomFolder}" AutomationProperties.Name="Reset the download folder" />
           </StackPanel>
         </Grid>
       </Border>
@@ -103,7 +104,7 @@
             <TextBlock Text="Fix Windows settings that block installs" />
             <TextBlock Text="When a tweak turned off something Windows needs to install apps (the firewall service, app services, an install policy), turn it back on and try again. Asks for administrator permission." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding RepairWindowsAutomatically}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding RepairWindowsAutomatically}" AutomationProperties.Name="Fix Windows settings that block installs" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -124,7 +125,7 @@
                   </MultiBinding>
                 </ctl:ProgressRing.IsVisible>
               </ctl:ProgressRing>
-              <Button Content="Check" Command="{Binding RunCheckCommand}" IsEnabled="{Binding !IsChecking}" />
+              <Button Content="Check" Command="{Binding RunCheckCommand}" IsEnabled="{Binding !IsChecking}" AutomationProperties.Name="Check this PC" />
               <Button Classes="accent" Content="Fix problems" Command="{Binding RepairCommand}" IsVisible="{Binding CanRepair}" />
             </StackPanel>
           </Grid>
@@ -156,7 +157,8 @@
             <TextBlock Text="Large files download in parallel pieces, much faster on most connections" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
-            <Slider Minimum="1" Maximum="16" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding Connections}" />
+            <Slider Minimum="1" Maximum="16" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding Connections}"
+                    AutomationProperties.Name="Connections per download" AutomationProperties.HelpText="{Binding ConnectionsText}" />
             <TextBlock Text="{Binding ConnectionsText}" VerticalAlignment="Center" MinWidth="100" />
           </StackPanel>
         </Grid>
@@ -169,7 +171,8 @@
             <TextBlock Text="How many apps download together. A change applies straight away." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
-            <Slider Minimum="1" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding ParallelDownloads}" />
+            <Slider Minimum="1" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" Width="180" Value="{Binding ParallelDownloads}"
+                    AutomationProperties.Name="Downloads at once" AutomationProperties.HelpText="{Binding ParallelText}" />
             <TextBlock Text="{Binding ParallelText}" VerticalAlignment="Center" MinWidth="100" />
           </StackPanel>
         </Grid>
@@ -181,7 +184,7 @@
             <TextBlock Text="Speed limit" />
             <TextBlock Text="Leave bandwidth for everything else on a slow or metered connection" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ComboBox Grid.Column="2" ItemsSource="{Binding SpeedChoices}" SelectedIndex="{Binding SpeedIndex}" MinWidth="150" />
+          <ComboBox Grid.Column="2" ItemsSource="{Binding SpeedChoices}" SelectedIndex="{Binding SpeedIndex}" MinWidth="150" AutomationProperties.Name="Speed limit" />
         </Grid>
       </Border>
 
@@ -194,7 +197,7 @@
             <TextBlock Text="Keep running in the tray until downloads finish" />
             <TextBlock Text="Closing the window while apps download or install hides DanStore in the corner of the taskbar. It closes by itself when they're done. Turned off, DanStore asks before closing." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepRunningInTray}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepRunningInTray}" AutomationProperties.Name="Keep running in the tray until downloads finish" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -204,7 +207,7 @@
             <TextBlock Text="Finish unfinished downloads when I sign in" />
             <TextBlock Text="If DanStore closes before its downloads are done, it starts quietly the next time you sign in to Windows, finishes them, and closes again" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding FinishAtSignIn}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding FinishAtSignIn}" AutomationProperties.Name="Finish unfinished downloads when I sign in" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -214,7 +217,7 @@
             <TextBlock Text="Pause downloads on metered connections" />
             <TextBlock Text="On a connection with a data limit, like a phone hotspot, new downloads wait until you're back on an unlimited one. You can still choose Download anyway for any app." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding PauseOnMeteredConnections}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding PauseOnMeteredConnections}" AutomationProperties.Name="Pause downloads on metered connections" />
         </Grid>
       </Border>
 
@@ -227,7 +230,7 @@
             <TextBlock Text="Check for app updates automatically" />
             <TextBlock Text="When DanStore starts, and every few hours while it's open" Classes="caption" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding CheckUpdatesAutomatically}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding CheckUpdatesAutomatically}" AutomationProperties.Name="Check for app updates automatically" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -237,7 +240,7 @@
             <TextBlock Text="Install updates automatically" />
             <TextBlock Text="Updates start on their own; skipped versions are left alone" Classes="caption" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallUpdatesAutomatically}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallUpdatesAutomatically}" AutomationProperties.Name="Install updates automatically" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -247,7 +250,7 @@
             <TextBlock Text="Show notifications" />
             <TextBlock Text="A short note when an install finishes, as a Windows notification when DanStore isn't in front (errors always show)" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="2" IsChecked="{Binding ShowNotifications}" />
+          <ToggleSwitch Grid.Column="2" IsChecked="{Binding ShowNotifications}" AutomationProperties.Name="Show notifications" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -257,7 +260,7 @@
             <TextBlock Text="Skipped versions" />
             <TextBlock Text="Updates you chose to skip come back after this" Classes="caption" />
           </StackPanel>
-          <Button Grid.Column="2" Content="Clear" Command="{Binding ClearIgnoredCommand}" />
+          <Button Grid.Column="2" Content="Clear" Command="{Binding ClearIgnoredCommand}" AutomationProperties.Name="Clear skipped versions" />
         </Grid>
       </Border>
 
@@ -270,7 +273,7 @@
             <TextBlock Text="Region" />
             <TextBlock Text="Which country's Store catalogue, charts and prices to show" Classes="caption" />
           </StackPanel>
-          <ComboBox Grid.Column="2" ItemsSource="{Binding Markets}" SelectedItem="{Binding Market}" MinWidth="220" />
+          <ComboBox Grid.Column="2" ItemsSource="{Binding Markets}" SelectedItem="{Binding Market}" MinWidth="220" AutomationProperties.Name="Region" />
         </Grid>
       </Border>
       <Border Classes="setting">
@@ -280,7 +283,7 @@
             <TextBlock Text="Image cache" />
             <TextBlock Text="Icons and screenshots kept on disk so pages open instantly" Classes="caption" />
           </StackPanel>
-          <Button Grid.Column="2" Content="Clear" Command="{Binding ClearImageCacheCommand}" />
+          <Button Grid.Column="2" Content="Clear" Command="{Binding ClearImageCacheCommand}" AutomationProperties.Name="Clear the image cache" />
         </Grid>
       </Border>
 
@@ -299,8 +302,8 @@
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" IsVisible="{Binding IsCheckingApp}" Margin="0,0,6,0" />
-            <Button Content="Check for updates" Command="{Binding CheckAppUpdateCommand}" IsVisible="{Binding !AppUpdateAvailable}" />
-            <Button Classes="accent" Content="Update now" Command="{Binding InstallAppUpdateCommand}" IsVisible="{Binding AppUpdateAvailable}" IsEnabled="{Binding !IsInstallingApp}" />
+            <Button Content="Check for updates" Command="{Binding CheckAppUpdateCommand}" IsVisible="{Binding !AppUpdateAvailable}" AutomationProperties.Name="Check for DanStore updates" />
+            <Button Classes="accent" Content="Update now" Command="{Binding InstallAppUpdateCommand}" IsVisible="{Binding AppUpdateAvailable}" IsEnabled="{Binding !IsInstallingApp}" AutomationProperties.Name="Update DanStore now" />
           </StackPanel>
         </Grid>
       </Border>
@@ -313,8 +316,8 @@
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
             <Button Content="Open log" Command="{Binding OpenLogCommand}" />
-            <Button Content="Data folder" Command="{Binding OpenDataFolderCommand}" />
-            <Button Content="Website" Command="{Binding OpenWebsiteCommand}" />
+            <Button Content="Data folder" Command="{Binding OpenDataFolderCommand}" AutomationProperties.Name="Open the data folder" />
+            <Button Content="Website" Command="{Binding OpenWebsiteCommand}" AutomationProperties.Name="Open the DanStore website" />
           </StackPanel>
         </Grid>
       </Border>
