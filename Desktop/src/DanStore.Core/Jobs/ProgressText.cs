@@ -13,6 +13,8 @@ public static class ProgressText
     public const string GettingReady = "Getting ready…";
     public const string WaitingForDownloads = "Waiting for other downloads to finish…";
     public const string WaitingToInstall = "Downloaded · waiting to install";
+    /// <summary>An app file from this PC, waiting while another app installs (Windows installs one at a time).</summary>
+    public const string WaitingForInstall = "Waiting for another install to finish…";
 
     /// <summary>"Downloading 48 MB of 120 MB · 12 MB/s · 6 s left"; the speed and time left only once they are known.</summary>
     public static string Downloading(long received, long total, double bytesPerSecond, TimeSpan? left)
@@ -51,6 +53,23 @@ public static class ProgressText
         var hours = minutes / 60;
         var rest = minutes % 60;
         return rest == 0 ? $"{hours} h left" : $"{hours} h {rest} min left";
+    }
+
+    /// <summary>
+    /// While an app's own installer runs (one without a silent mode). Some show
+    /// a window to finish in; others show none for minutes, or ever (Visual
+    /// Studio Code's downloads the real setup first, then runs it quietly). So
+    /// it promises no window, and from a minute on says how long it has run,
+    /// so it doesn't look stuck: "Its own installer is running · 3 min. If a
+    /// window opens, finish there."
+    /// </summary>
+    public static string OwnInstaller(TimeSpan running)
+    {
+        const string runs = "Its own installer is running", then = "If a window opens, finish there.";
+        var minutes = (long)Math.Floor(Math.Max(0, running.TotalMinutes));
+        if (minutes < 1) return $"{runs}. {then}";
+        var time = minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
+        return $"{runs} · {time}. {then}";
     }
 
     /// <summary>"Installing 63%" or "Updating 63%", from what Windows reports.</summary>

@@ -48,7 +48,8 @@
         </StackPanel>
       </Panel>
 
-      <ItemsControl ItemsSource="{Binding Jobs}">
+      <!-- What runs and waits first, the next to start at the top; Alt+Up, Alt+Down and Alt+Home move a waiting one (see the code). -->
+      <ItemsControl x:Name="JobList" ItemsSource="{Binding Lines}">
         <ItemsControl.ItemsPanel>
           <!-- Only the rows in view are made: a long history stays smooth to scroll. -->
           <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
@@ -102,6 +103,21 @@
                   </Button>
                   <Button Classes="subtle icon" ToolTip.Tip="Remove from list" IsVisible="{Binding CanRemove}" AutomationProperties.Name="{Binding Title, StringFormat='Remove {0} from the list'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.DismissSmall}" Width="11" Height="11" />
+                  </Button>
+                  <!-- Waiting downloads change places; the top one starts first. -->
+                  <Button x:Name="OrderButton" Classes="subtle icon" ToolTip.Tip="Change the order" IsVisible="{Binding CanReorder}"
+                          AutomationProperties.Name="{Binding Title, StringFormat='Move {0} up or down'}" AutomationProperties.HelpText="Alt+Up and Alt+Down move it too. The top one starts first.">
+                    <PathIcon Data="{StaticResource Icon.ArrowSort}" Width="12" Height="12" />
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuItem Header="Move to the top" InputGesture="Alt+Home" IsEnabled="{Binding CanMoveUp}"
+                                  Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).MoveToTopCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Move up" InputGesture="Alt+Up" IsEnabled="{Binding CanMoveUp}"
+                                  Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).MoveUpCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Move down" InputGesture="Alt+Down" IsEnabled="{Binding CanMoveDown}"
+                                  Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).MoveDownCommand}" CommandParameter="{Binding}" />
+                      </MenuFlyout>
+                    </Button.Flyout>
                   </Button>
                 </StackPanel>
               </Grid>

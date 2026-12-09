@@ -23,6 +23,8 @@ public sealed class SavedJob
     public string? InstalledFamilyName { get; init; }
     /// <summary>A classic installer (run as its own process), not an MSIX package.</summary>
     public bool Win32 { get; init; }
+    /// <summary>An unfinished job's place in the line (see <see cref="InstallJob.QueuePosition"/>); 0 in queues saved before the line could be reordered.</summary>
+    public int Position { get; init; }
     /// <summary>What an unfinished MSIX job downloads, so it carries on after a restart without asking the Store again.</summary>
     public SavedPlan? Plan { get; init; }
 }
