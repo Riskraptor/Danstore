@@ -352,10 +352,14 @@ public sealed class Downloader : IDisposable
             try
             {
                 var from = segment.Start + segment.Done;
+                // The end asked for. Another connection may take over the back of this range
+                // while the reply is on its way (segment.End then moves); the reply still
+                // covers what was asked, and only what is left of the range is written.
+                var end = segment.End;
                 // Positions in the remote file are shifted for a slice; the local file starts at 0.
                 // (A slice's size is known, so its segments always have an end.)
                 var shift = request.Offset ?? 0;
-                using var connection = await ConnectHedgedAsync(current, shift + from, segment.End >= 0 ? shift + segment.End : -1, transfer.Name, ct).ConfigureAwait(false);
+                using var connection = await ConnectHedgedAsync(current, shift + from, end >= 0 ? shift + end : -1, transfer.Name, ct).ConfigureAwait(false);
                 var response = connection.Response;
 
                 if (IsExpiredLink(response.StatusCode) && request.RefreshUrl is not null && refreshes < MaxRefreshesInARow)
@@ -378,11 +382,11 @@ public sealed class Downloader : IDisposable
                     throw new HttpRequestException($"The download server answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
                 if (request.IsSlice
                     && (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange is not { } range
-                        || range.From != shift + from || range.To != shift + segment.End))
+                        || range.From != shift + from || range.To != shift + end))
                 {
                     // Anything but exactly the bytes asked for would be the wrong file.
                     throw new DownloadFailedException("The download server can't send part of a file.",
-                        new NotSupportedException($"Asked for bytes {shift + from}-{shift + segment.End}, got HTTP {(int)response.StatusCode} {response.Content.Headers.ContentRange}."));
+                        new NotSupportedException($"Asked for bytes {shift + from}-{shift + end}, got HTTP {(int)response.StatusCode} {response.Content.Headers.ContentRange}."));
                 }
                 if (from > 0 && response.StatusCode != HttpStatusCode.PartialContent)
                 {

@@ -10,7 +10,9 @@ namespace DanStore.Tests;
 /// <summary>
 /// Windows Update's FE3 service on a bad day, played by a fake server: HTTP
 /// 400s, faults, hung and dropped connections. Nothing here touches the network.
+/// Its timeouts are a few hundred milliseconds, so it runs on its own (see <see cref="TimingCollection"/>).
 /// </summary>
+[Collection(TimingCollection.Name)]
 public sealed class Fe3ReliabilityTests : IDisposable
 {
     private const string AppFullName = "Contoso.App_1.0.0.0_x64__8wekyb3d8bbwe";
