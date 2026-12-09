@@ -239,6 +239,33 @@ public static class Applicability
             return $"The newest version ({blocked}) needs {why.Need}. DanStore {(installed is null ? "installs" : "updates to")} {best}, the newest this PC can run.";
         return why.Describe("This app");
     }
+
+    /// <summary>
+    /// Windows refused a package with "a prerequisite isn't met": when the
+    /// package depends on a driver (or a Windows version) this PC lacks, an
+    /// exception that names it; otherwise null (the usual remedies apply).
+    /// </summary>
+    public static InstallFailedException? ExplainFailure(InstallFailedException ex, PackageRequirements requirements, PcProfile pc, string subject)
+    {
+        var prerequisite = ex.Code is PrerequisiteFailed or DependencyFailed;
+        if (!prerequisite && !ex.NotForThisPc) return null;
+        if (Check(requirements, pc) is { } unmet)
+            return new InstallFailedException(unmet.Describe(subject), ex.Code, ex) { NotForThisPc = true };
+        // DanStore couldn't read the drivers, but the package needs one and
+        // Windows says something is missing: that's almost certainly it.
+        if (ex.Code == PrerequisiteFailed && pc.Drivers is null && requirements.Drivers.Count > 0)
+        {
+            var d = requirements.Drivers[0][0];
+            var version = d.MinVersion is { } v ? $" {DriverNames.Short(v)} or newer" : "";
+            return new InstallFailedException(
+                $"{subject} needs the {DriverNames.Describe(d.Name)}{version}, and Windows says this PC doesn't have it. Update your {DriverNames.Vendor(d.Name)} driver first.",
+                ex.Code, ex) { NotForThisPc = true };
+        }
+        return null;
+    }
+
+    private const int PrerequisiteFailed = unchecked((int)0x80073CFD);
+    private const int DependencyFailed = unchecked((int)0x80073CF3);
 }
 
 /// <summary>Plain names for the drivers packages depend on.</summary>
