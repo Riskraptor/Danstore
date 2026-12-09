@@ -31,6 +31,13 @@ public sealed partial class InstallManager
     /// <summary>Plans found at the same time for installs (not background ones, which the plan cache limits).</summary>
     private readonly SemaphoreSlim _resolveSlots = new(4, 4);
 
+    /// <summary>
+    /// What the last search for each product's files found: null when it found
+    /// them, else why not. Kept in memory for the session, so a card or a page
+    /// can say "only the Microsoft Store can install it" without asking again.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, InstallBlockedException?> _outcomes = new(StringComparer.OrdinalIgnoreCase);
+
     public InstallManager(StoreService store, IPlatform platform, Downloader downloader, LibraryStore library, Func<AppSettings> settings, AppPaths paths, Action<Action> post)
     {
         _store = store;
@@ -359,6 +366,33 @@ public sealed partial class InstallManager
         }
     }
 
+    /// <summary>
+    /// What the last search for <paramref name="productId"/>'s files found this
+    /// session: false when none has finished; else true, with why it couldn't
+    /// be installed (null when the files were found). Never starts a search.
+    /// </summary>
+    public bool TryGetPlanOutcome(string productId, out InstallBlockedException? blocked) =>
+        _outcomes.TryGetValue(productId, out blocked);
+
+    /// <summary>
+    /// Waits for the search found ahead of time (see <see cref="Prefetch"/>) to
+    /// finish, like <see cref="PlannedVersionAsync"/>; afterwards
+    /// <see cref="TryGetPlanOutcome"/> has its result. Returns at once when no
+    /// search is on its way.
+    /// </summary>
+    public async Task WhenPlanSettledAsync(string productId, CancellationToken ct = default)
+    {
+        if (Plans.WhenFound(PlanKey(productId, _settings())) is not { } found) return;
+        try
+        {
+            await found.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Called off or blocked: the outcome (if any) is already noted.
+        }
+    }
+
     private string PlanKey(string productId, AppSettings settings) =>
         ResolvedPlanCache.Key(productId, _store.Market, _platform.SystemArchitecture, settings.PreferUserScope);
 
@@ -367,7 +401,17 @@ public sealed partial class InstallManager
         await _resolveSlots.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
+            InstallSource source;
+            try
+            {
+                source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
+                _outcomes[productId] = null;
+            }
+            catch (InstallBlockedException ex)
+            {
+                _outcomes[productId] = ex;
+                throw;
+            }
             if (source is MsixSource msix)
             {
                 // The download servers are known now: connect to them, and read the
