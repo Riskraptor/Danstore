@@ -50,7 +50,7 @@ public abstract partial class PageViewModel(MainViewModel main) : ObservableObje
     public virtual void OnNetworkRestored() { }
 
     /// <summary>Whether the page is showing an error or an old copy and could do better now.</summary>
-    protected bool NeedsRetry => !IsLoading && (Error is not null || StaleNote is not null);
+    public bool NeedsRetry => !IsLoading && (Error is not null || StaleNote is not null);
 
     protected virtual Task LoadAsync() => Task.CompletedTask;
 

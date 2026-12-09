@@ -41,7 +41,12 @@ public sealed partial class MainViewModel : ObservableObject
             },
             highlighted: app => services.Details.Prefetch(app.ProductId));
         // Back online: the page on screen tries again if it couldn't reach the Store.
-        services.Connectivity.Restored += () => CurrentPage.OnNetworkRestored();
+        services.Connectivity.Restored += () =>
+        {
+            if (!CurrentPage.NeedsRetry) return;
+            Log.Info($"The network changed: {CurrentPage.GetType().Name} asks the Store again.");
+            CurrentPage.OnNetworkRestored();
+        };
 
         services.Installs.JobFinished += OnJobFinished;
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;

@@ -172,14 +172,19 @@ public sealed partial class HomeViewModel : PageViewModel
         ShowSaved(feed);
         if (Rows.Count > 0) StartupTimer.MarkAfterRender("home content");
 
-        // Then the Store's current answer, updating the page in place as each part arrives.
+        // Then the Store's current answer, updating the page in place as each
+        // row arrives (in whatever order they come: a slow row holds up no other).
         Exception? failure = null;
         var failed = 0;
-        for (var i = 0; i < HomeFeed.Rows.Length; i++)
+        var waiting = new List<Task<AppCollection>>(feed.FreshRows);
+        while (waiting.Count > 0)
         {
+            var done = await Task.WhenAny(waiting);
+            waiting.Remove(done);
+            var i = Array.IndexOf(feed.FreshRows, done);
             try
             {
-                ShowRow(i, (await feed.FreshRows[i]).Apps);
+                ShowRow(i, (await done).Apps);
                 StartupTimer.MarkAfterRender("home content");
             }
             catch (Exception ex)

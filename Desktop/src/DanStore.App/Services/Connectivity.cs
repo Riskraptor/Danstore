@@ -53,9 +53,9 @@ public sealed class Connectivity : IDisposable
         {
             available = true;
         }
-        if (!available) return;
-        Log.Info("The network changed: trying the Store again where it failed.");
-        Restored?.Invoke();
+        // Pages say in the log when they actually try again (changes are
+        // common and usually need nothing).
+        if (available) Restored?.Invoke();
     }
 
     public void Dispose()
