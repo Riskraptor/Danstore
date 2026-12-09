@@ -264,7 +264,8 @@ public sealed class Downloader : IDisposable
                         || range.From != shift + from || range.To != shift + segment.End))
                 {
                     // Anything but exactly the bytes asked for would be the wrong file.
-                    throw new DownloadFailedException("The download server can't send part of a file.");
+                    throw new DownloadFailedException("The download server can't send part of a file.",
+                        new NotSupportedException($"Asked for bytes {shift + from}-{shift + segment.End}, got HTTP {(int)response.StatusCode} {response.Content.Headers.ContentRange}."));
                 }
                 if (from > 0 && response.StatusCode != HttpStatusCode.PartialContent)
                 {

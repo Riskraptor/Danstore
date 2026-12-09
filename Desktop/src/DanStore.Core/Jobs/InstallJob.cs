@@ -49,6 +49,13 @@ public sealed partial class InstallJob : ObservableObject
     internal Task? RunTask { get; set; }
     internal bool PauseRequested { get; set; }
     internal InstallSource? Source { get; set; }
+    /// <summary>The parts of a bundle this attempt downloads instead of all of it; null for whole files.</summary>
+    internal Packages.BundleSlice? Slice { get; set; }
+    /// <summary>Downloading parts of the bundle failed once; this job downloads whole bundles from now on.</summary>
+    internal bool WholeBundle { get; set; }
+
+    /// <summary>"Only the parts this PC needs: 27.9 MB (full package 86.8 MB)" while that is what downloads.</summary>
+    [ObservableProperty] private string? _sizeNote;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),

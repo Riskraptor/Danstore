@@ -13,7 +13,7 @@ namespace DanStore.Core.Jobs;
 /// at a time (Windows serialises them anyway), pause and resume without
 /// losing what was downloaded, and clear messages when something fails.
 /// </summary>
-public sealed class InstallManager
+public sealed partial class InstallManager
 {
     private readonly StoreService _store;
     private readonly IPlatform _platform;
@@ -344,6 +344,13 @@ public sealed class InstallManager
                     allFrameworks = true;
                     continue;
                 }
+                catch (InstallFailedException ex) when (job.Slice is not null && SliceMayBeTheCause(ex))
+                {
+                    Log.Warn($"{job.Title}: {ex.Message} Installing from the whole package instead of the parts for this PC.");
+                    DeleteFiles(files);
+                    job.WholeBundle = true;
+                    continue;
+                }
                 catch (InstallFailedException ex) when (ex.Remedy == Remedy.Redownload && !redownloaded)
                 {
                     Log.Warn($"{job.Title}: {ex.Message} Downloading the files again.");
@@ -512,7 +519,7 @@ public sealed class InstallManager
         return result;
     }
 
-    private async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
+    internal async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
     {
         _downloader.Connections = _settings().ConnectionsPerDownload;
         _downloader.SpeedLimit = _settings().SpeedLimitKBps * 1024L;
@@ -520,18 +527,7 @@ public sealed class InstallManager
         switch (source)
         {
             case MsixSource msix:
-                foreach (var file in msix.Plan.Files)
-                {
-                    var isMain = file == msix.Plan.Main;
-                    requests.Add(new DownloadRequest(msix.Urls[file.PackageFullName], Path.Combine(folder, file.FileName))
-                    {
-                        ExpectedSize = file.Size > 0 ? file.Size : null,
-                        Digest = file.Digest,
-                        DigestAlgorithm = file.DigestAlgorithm,
-                        Sha256 = isMain ? msix.Plan.ExpectedSha256 : null,
-                        RefreshUrl = c => _store.Fe3.GetDownloadUrlAsync(file, c),
-                    });
-                }
+                requests.AddRange(await PlanDownloadsAsync(job, msix, folder, ct).ConfigureAwait(false));
                 break;
             case Win32Source win32:
                 requests.Add(new DownloadRequest(new Uri(win32.Choice.Installer.Url), Path.Combine(folder, win32.Choice.FileName))
@@ -583,19 +579,28 @@ public sealed class InstallManager
         // When one file fails for good, stop the others too (their progress is kept for a resume)
         // instead of letting them run on for a job that has already failed.
         using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        await Task.WhenAll(requests.Select(async (r, i) =>
+        try
         {
-            try
+            await Task.WhenAll(requests.Select(async (r, i) =>
             {
-                await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                await siblings.CancelAsync().ConfigureAwait(false);
-                throw;
-            }
-        })).ConfigureAwait(false);
+                try
+                {
+                    await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await siblings.CancelAsync().ConfigureAwait(false);
+                    throw;
+                }
+            })).ConfigureAwait(false);
+        }
+        catch (DownloadFailedException ex) when (job.Slice is not null && ex.InnerException is NotSupportedException && !ct.IsCancellationRequested)
+        {
+            return await DownloadWholeBundleAsync(job, source, folder, ex.Message, ct).ConfigureAwait(false);
+        }
         ct.ThrowIfCancellationRequested();
+        if (job.Slice is { } slice && await CheckSliceAsync(job, slice, folder, ct).ConfigureAwait(false) is { } failure)
+            return await DownloadWholeBundleAsync(job, source, folder, failure, ct).ConfigureAwait(false);
         Set(job, j =>
         {
             j.State = JobState.Verifying;
