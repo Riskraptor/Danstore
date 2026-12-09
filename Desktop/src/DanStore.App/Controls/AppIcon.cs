@@ -35,6 +35,9 @@ public sealed class AppIcon : Border
     private TextBlock? _letter;
     private Border? _glyphTile;
 
+    /// <summary>Screen readers skip the icon: the card or row around it carries the app's name.</summary>
+    protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new DecorativeAutomationPeer(this);
+
     public AppIcon()
     {
         _layers.Children.Add(_image);

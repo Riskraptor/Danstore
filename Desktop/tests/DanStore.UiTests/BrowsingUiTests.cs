@@ -24,7 +24,7 @@ public sealed class BrowsingUiTests
     private static readonly string TopFree = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sf-topfree.json"));
 
     /// <summary>A pretend Store: answers by URL, can be taken offline, and counts cancelled requests.</summary>
-    private sealed class FakeStore : HttpMessageHandler
+    internal sealed class FakeStore : HttpMessageHandler
     {
         private int _cancelled;
         public volatile bool Online = true;
@@ -58,16 +58,16 @@ public sealed class BrowsingUiTests
         }
     }
 
-    private static FakeStore ChartsStore(bool online = true) => new()
+    internal static FakeStore ChartsStore(bool online = true) => new()
     {
         Online = online,
         OfflineDelay = TimeSpan.FromMilliseconds(300),
         Routes = { ["/recommendations/collections/"] = _ => Task.FromResult(TopFree) },
     };
 
-    private static string TempRoot() => Path.Combine(Path.GetTempPath(), "danstore-ui-" + Guid.NewGuid().ToString("N")[..8]);
+    internal static string TempRoot() => Path.Combine(Path.GetTempPath(), "danstore-ui-" + Guid.NewGuid().ToString("N")[..8]);
 
-    private static AppServices Services(string root, FakeStore store) =>
+    internal static AppServices Services(string root, FakeStore store) =>
         new(new AppPaths(root), new SimulatedPlatform(), http: new StoreHttp(store));
 
     private static (MainWindow Window, MainViewModel Vm) Open(AppServices services)
