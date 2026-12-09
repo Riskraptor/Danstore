@@ -164,7 +164,7 @@ public sealed class StoreLinkUiTests
     private static T? Visible<T>(Window window, Func<T, bool> match) where T : Control =>
         window.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.IsEffectivelyVisible && match(c));
 
-    private const string Offer = "Open links to the Microsoft Store in DanStore. Windows asks you to choose this once.";
+    private const string Offer = "Make links to the Microsoft Store open here. Choose DanStore for them once, in Windows Settings.";
     private const string Chosen = "DanStore opens Microsoft Store links.";
 
     [AvaloniaFact]

@@ -222,7 +222,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string StoreLinksText => OpensStoreLinks
         ? "DanStore opens Microsoft Store links."
-        : "Open links to the Microsoft Store in DanStore. Windows asks you to choose this once.";
+        : "Make links to the Microsoft Store open here. Choose DanStore for them once, in Windows Settings.";
 
     public override void OnActivated()
     {
