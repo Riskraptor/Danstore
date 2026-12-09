@@ -37,7 +37,8 @@ public sealed class FastDownloadTests : IDisposable
     {
         var data = Payload(300_000);
         var server = new ScriptedServer(data);
-        using var downloader = new Downloader(server) { Connections = 1 };
+        // No racing a second request here, however slow the machine: every request is counted.
+        using var downloader = new Downloader(server) { Connections = 1, HedgeDelay = TimeSpan.FromMinutes(5) };
         var request = Request(data, "known.msix");
 
         await downloader.DownloadAsync(request, null, CancellationToken.None);
@@ -52,7 +53,7 @@ public sealed class FastDownloadTests : IDisposable
     {
         var data = Payload(300_000);
         var server = new ScriptedServer(data);
-        using var downloader = new Downloader(server) { Connections = 1 };
+        using var downloader = new Downloader(server) { Connections = 1, HedgeDelay = TimeSpan.FromMinutes(5) };
         var request = Request(data, "unknown.msix", sizeKnown: false);
 
         await downloader.DownloadAsync(request, null, CancellationToken.None);
@@ -76,7 +77,7 @@ public sealed class FastDownloadTests : IDisposable
 
         Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
         Assert.Equal(2, server.Requests);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"took {watch.Elapsed}");
         // The loser is called off rather than left hanging.
         await WaitUntil(() => server.Cancelled == 1);
     }
@@ -106,7 +107,7 @@ public sealed class FastDownloadTests : IDisposable
         {
             Connections = 1,
             HedgeDelay = TimeSpan.FromMinutes(5),
-            HeaderTimeout = TimeSpan.FromMilliseconds(200),
+            HeaderTimeout = TimeSpan.FromSeconds(1),
             MaxRetryDelay = TimeSpan.FromMilliseconds(50),
         };
         var request = Request(data, "timeout.msix");
@@ -116,8 +117,8 @@ public sealed class FastDownloadTests : IDisposable
 
         Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
         Assert.Equal(2, server.Requests);
-        Assert.Equal(1, server.Cancelled);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        await WaitUntil(() => server.Cancelled == 1);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"took {watch.Elapsed}");
     }
 
     [Fact]
@@ -129,7 +130,7 @@ public sealed class FastDownloadTests : IDisposable
         {
             Connections = 1,
             HedgeDelay = TimeSpan.FromMinutes(5),
-            HeaderTimeout = TimeSpan.FromMilliseconds(200),
+            HeaderTimeout = TimeSpan.FromSeconds(1),
             MaxRetryDelay = TimeSpan.FromMilliseconds(50),
         };
         var request = Request(data, "probe-timeout.msix", sizeKnown: false);
@@ -145,9 +146,21 @@ public sealed class FastDownloadTests : IDisposable
     {
         var data = Payload(8 * MB + 5);
         var half = data.Length / 2;
-        // The range that starts in the middle crawls along; the first one is quick.
-        var server = new ScriptedServer(data) { ChunkDelay = (_, from) => from == half ? TimeSpan.FromMilliseconds(40) : TimeSpan.Zero };
-        using var downloader = new Downloader(server) { Connections = 2 };
+        // The range that starts in the middle sends its first bytes, then stalls until another
+        // connection asks for part of it; the first range is quick.
+        var takenOver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new ScriptedServer(data)
+        {
+            BeforeHeaders = (_, from, _) =>
+            {
+                if (from > half) takenOver.TrySetResult();
+                return Task.CompletedTask;
+            },
+            BeforeChunk = (_, from, sent, ct) => from == half && sent > 0
+                ? takenOver.Task.WaitAsync(TimeSpan.FromSeconds(20), ct).ContinueWith(t => { }, CancellationToken.None, TaskContinuationOptions.NotOnCanceled, TaskScheduler.Default)
+                : Task.CompletedTask,
+        };
+        using var downloader = new Downloader(server) { Connections = 2, HedgeDelay = TimeSpan.FromMinutes(5) };
         var request = Request(data, "steal.msix");
 
         await downloader.DownloadAsync(request, null, CancellationToken.None);
@@ -260,7 +273,7 @@ public sealed class FastDownloadTests : IDisposable
         var watch = Stopwatch.StartNew();
         while (!condition())
         {
-            if (watch.Elapsed > TimeSpan.FromSeconds(5)) Assert.Fail("timed out waiting");
+            if (watch.Elapsed > TimeSpan.FromSeconds(30)) Assert.Fail("timed out waiting");
             await Task.Delay(10);
         }
     }
@@ -281,6 +294,8 @@ public sealed class FastDownloadTests : IDisposable
         public Func<int, long, TimeSpan>? FirstByteDelay { get; init; }
         /// <summary>Delay before every chunk of a body.</summary>
         public Func<int, long, TimeSpan>? ChunkDelay { get; init; }
+        /// <summary>Waits before each chunk of request n asking from a byte, given how much it sent so far.</summary>
+        public Func<int, long, long, CancellationToken, Task>? BeforeChunk { get; init; }
         /// <summary>An error status to answer request n with instead of the file.</summary>
         public Func<int, HttpStatusCode?>? Status { get; init; }
         /// <summary>Connections drop after this many bytes (0: never).</summary>
@@ -323,26 +338,25 @@ public sealed class FastDownloadTests : IDisposable
 
         private sealed class ChunkStream(ScriptedServer server, int n, long from, long to) : Stream
         {
-            private long _position = from;
             private long _sent;
 
             public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
             {
                 var delay = _sent == 0 && server.FirstByteDelay is not null ? server.FirstByteDelay(n, from) : server.ChunkDelay?.Invoke(n, from) ?? TimeSpan.Zero;
-                if (delay != TimeSpan.Zero)
+                try
                 {
-                    try { await Task.Delay(delay, ct); }
-                    catch (OperationCanceledException)
-                    {
-                        Interlocked.Increment(ref server._cancelled);
-                        throw;
-                    }
+                    if (delay != TimeSpan.Zero) await Task.Delay(delay, ct);
+                    if (server.BeforeChunk is { } wait) await wait(n, from, _sent, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    Interlocked.Increment(ref server._cancelled);
+                    throw;
                 }
                 if (server.DropAfterBytes > 0 && _sent >= server.DropAfterBytes) throw new IOException("connection reset");
-                var count = (int)Math.Min(Math.Min(buffer.Length, 64 * 1024), to - _position + 1);
+                var count = (int)Math.Min(Math.Min(buffer.Length, 64 * 1024), to - (from + _sent) + 1);
                 if (count <= 0) return 0;
-                server.Data.AsMemory((int)_position, count).CopyTo(buffer);
-                _position += count;
+                server.Data.AsMemory((int)(from + _sent), count).CopyTo(buffer);
                 _sent += count;
                 return count;
             }

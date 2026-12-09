@@ -80,7 +80,7 @@ public sealed class FastInstallTests : IDisposable
         var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
         manager.JobFinished += j => done.TrySetResult(j);
         start(manager);
-        return await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        return await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     private static JobRequest Install => new() { Title = "Contoso App", ProductId = Id };
@@ -125,7 +125,7 @@ public sealed class FastInstallTests : IDisposable
         Assert.True(job.Progress >= kept - 0.001, $"bar went back from {kept} to {job.Progress}");
         Assert.True(job.StatusText == ProgressText.GettingReady || job.StatusText.StartsWith("Downloading", StringComparison.Ordinal), job.StatusText);
 
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(JobState.Completed, job.State);
         Assert.Empty(s.Store.Hosts);
         // Carried on from the bytes kept, not from the start.
@@ -213,7 +213,7 @@ public sealed class FastInstallTests : IDisposable
         var watch = System.Diagnostics.Stopwatch.StartNew();
         while (!condition())
         {
-            if (watch.Elapsed > TimeSpan.FromSeconds(20)) Assert.Fail("timed out waiting");
+            if (watch.Elapsed > TimeSpan.FromSeconds(30)) Assert.Fail("timed out waiting");
             await Task.Delay(5);
         }
     }

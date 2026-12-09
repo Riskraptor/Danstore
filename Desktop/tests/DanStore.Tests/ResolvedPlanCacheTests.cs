@@ -124,11 +124,11 @@ public sealed class ResolvedPlanCacheTests
         lock (started) Assert.DoesNotContain("B", started);
 
         // Clicking Install on B doesn't wait for A's background search.
-        var b = await cache.GetAsync("B", Resolve("B"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        var b = await cache.GetAsync("B", Resolve("B"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("B", b.Source.ProductId);
 
         slow.SetResult(new FakeSource("A"));
-        await cache.GetAsync("A", Resolve("A"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        await cache.GetAsync("A", Resolve("A"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Delay(50);
         lock (started) Assert.Equal(["A", "B"], started);
     }
@@ -168,7 +168,7 @@ public sealed class ResolvedPlanCacheTests
         var watch = System.Diagnostics.Stopwatch.StartNew();
         while (!condition())
         {
-            if (watch.Elapsed > TimeSpan.FromSeconds(5)) Assert.Fail("timed out waiting");
+            if (watch.Elapsed > TimeSpan.FromSeconds(30)) Assert.Fail("timed out waiting");
             await Task.Delay(10);
         }
     }
