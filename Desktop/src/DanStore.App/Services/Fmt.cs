@@ -39,7 +39,7 @@ public static class Fmt
     /// <paramref name="max"/> characters, cut between words with "…". Store
     /// descriptions can run to pages of headings and bullet points.
     /// </summary>
-    public static string? Teaser(string? description, int max = 150)
+    public static string? Teaser(string? description, int max = 100)
     {
         if (string.IsNullOrWhiteSpace(description)) return null;
         foreach (var raw in description.Split('\n'))

@@ -26,13 +26,13 @@
   </DataTemplate>
 
   <!-- What hovering over an app shows: like the Microsoft Store's hover card, the
-       name, who makes it and two lines about it, never the whole Store description. -->
+       name, who makes it and a line or two about it, never the whole Store description. -->
   <DataTemplate x:Key="AppHoverCard" x:DataType="vm:AppCardViewModel">
     <StackPanel MaxWidth="300" Spacing="2">
       <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
       <TextBlock Text="{Binding Subtitle}" Classes="caption" MaxLines="1" TextTrimming="CharacterEllipsis"
                  IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <TextBlock Text="{Binding Teaser}" Margin="0,6,0,0" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+      <TextBlock Text="{Binding Teaser}" Margin="0,6,0,0" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                  IsVisible="{Binding Teaser, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>
   </DataTemplate>

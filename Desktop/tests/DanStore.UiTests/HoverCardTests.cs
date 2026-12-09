@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using DanStore.App.Services;
 using DanStore.App.ViewModels;
+using DanStore.App.Views;
 using DanStore.Core.Store;
 
 namespace DanStore.UiTests;
@@ -39,10 +40,10 @@ public sealed class HoverCardTests
     {
         var text = string.Join(' ', Enumerable.Repeat("together", 40));
         var teaser = Fmt.Teaser(text)!;
-        Assert.True(teaser.Length <= 150, teaser);
+        Assert.True(teaser.Length <= 100, teaser);
         Assert.EndsWith("together…", teaser);
         // One endless word is cut anyway.
-        Assert.Equal(150, Fmt.Teaser(new string('x', 400))!.Length);
+        Assert.Equal(100, Fmt.Teaser(new string('x', 400))!.Length);
     }
 
     [AvaloniaFact]
@@ -62,12 +63,41 @@ public sealed class HoverCardTests
             await AccessibilityTests.Until(() => Shown().Count == 3);
 
             Assert.Equal(["Instagram", "Instagram · Social", "Bringing you closer to the people and things you love. – Instagram from Meta."], Shown());
-            // However long the text, no line of the card runs past two lines.
-            Assert.All(tip.GetVisualDescendants().OfType<TextBlock>(), t => Assert.InRange(t.MaxLines, 1, 2));
+            // However long the text, the card stays a few lines long.
+            Assert.All(tip.GetVisualDescendants().OfType<TextBlock>(), t => Assert.InRange(t.MaxLines, 1, 3));
         }
         finally
         {
             ToolTip.SetIsOpen(tile, false);
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Free, lightweight, extensible code editor for building web, desktop, and mobile applications, using any programming language and framework, with debugging built in.")]
+    [InlineData("Internationalization, accessibility, documentation, synchronization, administration, visualization, collaboration and troubleshooting.")]
+    public async Task A_long_summary_ends_in_an_ellipsis_inside_the_card(string description)
+    {
+        // The card stopped at "…applications, using any" with no "…": a wrapped
+        // line that breaks cleanly between words never gets one, so the summary
+        // itself must be short enough to fit the lines the card gives it.
+        var card = new AppCardViewModel(new AppCard("XP9KHM4BK9FZ7Q", "Visual Studio Code", "Microsoft Corporation", null, 4.3, "1M", "Free", 0, ProductKind.App, "Developer tools", description, false));
+        Assert.True(Application.Current!.TryFindResource("AppHoverCard", out var found));
+        var content = ((IDataTemplate)found!).Build(card)!;
+        content.DataContext = card;
+        // The card's words are no bigger than this; Windows' own font, as in the app.
+        var window = new Window { Content = content, Width = 600, Height = 400, FontSize = 14 };
+        if (OperatingSystem.IsWindows()) window.FontFamily = new Avalonia.Media.FontFamily("Segoe UI");
+        window.Show();
+        try
+        {
+            await AccessibilityTests.Settle(100);
+            var summary = content.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == card.Teaser);
+            Assert.EndsWith("…", card.Teaser);
+            Assert.InRange(AppDetailsView.FullLineCount(summary), 1, summary.MaxLines);
+        }
+        finally
+        {
             window.Close();
         }
     }
