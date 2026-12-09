@@ -137,6 +137,10 @@ public sealed class BackgroundUiTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(s.Background.InTray);
             Assert.Empty(s.Desktop.Notifications);
+            // A note raised while hidden waits for the window to come back.
+            s.Vm.Toast(ToastKind.Error, "Couldn't install Something");
+            var waitingNote = s.Vm.Toasts.Last();
+            Assert.False(waitingNote.IsCountingDown);
 
             // A link or a second launch brings it back.
             s.Vm.HandleActivation(["danstore://downloads"]);
@@ -145,6 +149,7 @@ public sealed class BackgroundUiTests
             Assert.False(s.Background.InTray);
             Assert.False(s.Background.TrayVisible);
             Assert.True(s.Vm.IsDownloads);
+            Assert.True(waitingNote.IsCountingDown);
 
             // Back in the window, the work finishing doesn't close DanStore.
             await Until(() => s.Services.Installs.Jobs.All(j => j.IsFinished));

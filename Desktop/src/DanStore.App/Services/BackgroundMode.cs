@@ -81,6 +81,8 @@ public sealed class BackgroundMode : IDisposable
     {
         InTray = true;
         _window.Hide();
+        // Notes inside the window wait until it's back.
+        _main.SetWindowAway(true);
         ShowTray();
         Log.Info("Window closed with work in progress; carrying on in the tray.");
         if (!Services.Settings.ShownTrayNote)
@@ -98,6 +100,7 @@ public sealed class BackgroundMode : IDisposable
     public void StartHidden()
     {
         InTray = true;
+        _main.SetWindowAway(true);
         ShowTray();
         Log.Info("Started in the background to finish unfinished downloads.");
         Refresh();
@@ -115,6 +118,7 @@ public sealed class BackgroundMode : IDisposable
         if (!_window.IsVisible) _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
+        _main.SetWindowAway(false);
         Refresh();
     }
 
