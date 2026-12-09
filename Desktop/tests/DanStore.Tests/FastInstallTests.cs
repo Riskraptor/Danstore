@@ -370,8 +370,14 @@ public sealed class FastInstallTests : IDisposable
     // ---- Failures on this PC, and a sign-in page ----
 
     /// <summary>A drive letter nothing is on.</summary>
+    /// <summary>
+    /// A download folder that isn't there and can't be made: on Windows, on a
+    /// drive letter with no drive. Elsewhere, where there are no drive
+    /// letters, inside something that is a file, which is also "not found".
+    /// </summary>
     private static string MissingDrive()
     {
+        if (!OperatingSystem.IsWindows()) return Path.Combine(Path.GetTempFileName(), "DanStore downloads");
         var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
         var letter = "QRSTUVWXYZ".First(c => !used.Contains(c));
         return $@"{letter}:\DanStore downloads";
