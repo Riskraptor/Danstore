@@ -76,7 +76,7 @@ public sealed partial class InstallJob : ObservableObject
     /// <summary>Downloading parts of the bundle failed once; this job downloads whole bundles from now on.</summary>
     internal bool WholeBundle { get; set; }
 
-    /// <summary>"Only the parts this PC needs: 27.9 MB (full package 86.8 MB)" while that is what downloads.</summary>
+    /// <summary>"Only the parts this PC needs: 27.9 MB (the whole app is 86.8 MB)" while that is what downloads.</summary>
     [ObservableProperty] private string? _sizeNote;
 
     [ObservableProperty]
@@ -153,7 +153,7 @@ public sealed partial class InstallJob : ObservableObject
             case JobState.Cancelled:
                 return "Cancelled";
             case JobState.Failed:
-                return !string.IsNullOrWhiteSpace(error) ? error : "Didn't finish. Select Retry to try again.";
+                return !string.IsNullOrWhiteSpace(error) ? error : "Didn't finish. You can try again.";
             default:
                 return saved ?? "Waiting…";
         }

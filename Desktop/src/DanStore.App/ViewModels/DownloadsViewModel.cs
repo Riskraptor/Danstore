@@ -59,7 +59,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         {
             var result = await Services.Installs.RepairAndRetryAsync(job);
             if (!result.Succeeded) Main.Toast(ToastKind.Error, "Couldn't fix it", result.Message);
-            else if (result.NeedsRestart) Main.Toast(ToastKind.Info, "Restart to finish", result.Message);
+            else if (result.NeedsRestart) Main.Toast(ToastKind.Info, "Restart your PC to finish", result.Message);
         }
         catch (Exception ex)
         {
@@ -111,6 +111,6 @@ public sealed partial class DownloadsViewModel : PageViewModel
             Main.InstallPackageFile(path);
             count++;
         }
-        if (count == 0) Main.Toast(ToastKind.Error, "Nothing to install", "Drop .msix, .msixbundle, .appx or .appxbundle files.");
+        if (count == 0) Main.Toast(ToastKind.Error, "Nothing to install", "Drop app files here (.msix, .msixbundle, .appx or .appxbundle).");
     }
 }

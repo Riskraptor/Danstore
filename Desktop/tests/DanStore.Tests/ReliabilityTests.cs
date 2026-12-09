@@ -52,7 +52,7 @@ public sealed class ReliabilityTests : IDisposable
         Assert.Contains("cancelled", DeploymentErrors.Describe(DeploymentErrors.Cancelled).Message);
         // Unknown codes keep Windows' first sentence and the code for searching.
         var unknown = DeploymentErrors.Describe(unchecked((int)0x80073D99), "Something odd happened.\r\nMore detail here.");
-        Assert.Equal("Something odd happened. (0x80073D99)", unknown.Message);
+        Assert.Equal("Something odd happened (error code 0x80073D99).", unknown.Message);
         Assert.Contains("Windows said: Deployment of package failed.",
             DeploymentErrors.Describe(unchecked((int)0x80073CF9), "Deployment of package failed. See http://go.microsoft.com/fwlink/?LinkId=235160 for help.").Message);
         var e = InstallFailedException.FromDeployment(unchecked((int)0x80073D0A), null);

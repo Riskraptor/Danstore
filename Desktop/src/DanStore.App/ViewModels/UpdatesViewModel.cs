@@ -14,7 +14,7 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     public string Title => Update.Title;
     public string? Publisher => Update.Publisher;
     public string? IconUrl => iconOverride ?? Update.IconUrl;
-    public string VersionText => Update.InstalledVersion is { } from ? $"{from}  →  {Update.NewVersion}" : $"Version {Update.NewVersion}";
+    public string VersionText => Update.InstalledVersion is { } from ? $"{from} → {Update.NewVersion}" : $"Version {Update.NewVersion}";
     public string SizeText => Update.DownloadSize > 0 ? Fmt.Size(Update.DownloadSize) : "";
     public string KindText => Update.IsWin32 ? "Desktop app" : "Store app";
 
@@ -97,7 +97,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public bool HasItems => Items.Count > 0;
     public bool HasIgnored => Ignored.Count > 0;
     public bool IsUpToDate => Items.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null;
-    public string IgnoredText => $"Ignored ({Ignored.Count})";
+    public string IgnoredText => $"Skipped ({Ignored.Count})";
     public string UpdateAllText => Items.Count(i => !i.IsBusy) is var n and > 0 ? $"Update all ({n})" : "Update all";
     public bool CanUpdateAll => Items.Any(i => !i.IsBusy);
 
@@ -229,7 +229,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     {
         Services.State.Ignore(item.Update);
         Rebuild();
-        Main.Toast(ToastKind.Info, $"Ignoring {item.Title} {item.Update.NewVersion}", "You'll hear about the next version.");
+        Main.Toast(ToastKind.Info, $"Skipping {item.Title} {item.Update.NewVersion}", "You'll hear about the next version.");
     }
 
     [RelayCommand]

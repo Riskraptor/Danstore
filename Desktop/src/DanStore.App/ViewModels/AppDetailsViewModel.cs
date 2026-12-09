@@ -128,9 +128,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public bool IsFree => Details?.IsFree ?? _seed?.IsFree ?? true;
     public string PriceText => IsFree ? "Free" : Details?.DisplayPrice ?? _seed?.DisplayPrice ?? "Paid";
     public bool IsWin32 => Details?.IsWin32 ?? StoreIds.IsWin32ProductId(ProductId);
-    public string KindText => IsWin32
-        ? $"Desktop app{(Details?.InstallerType is { } t ? $" · {t.ToUpperInvariant()} installer" : "")}"
-        : "Store app";
+    public string KindText => IsWin32 ? "Desktop app" : "Store app";
     /// <summary>What installing downloads on this PC, once worked out (see <see cref="MeasureSizeAsync"/>).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(InfoLine), nameof(Rows))]
@@ -138,9 +136,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     public string SizeText => Sizes is { Smaller: true } s ? Fmt.Size(s.ThisPc)
         : Details?.ApproximateSize is > 0 ? Fmt.Size(Details.ApproximateSize) : "";
-    /// <summary>"27.9 MB for this PC (full package 86.8 MB)" when only part of the package is downloaded.</summary>
-    public string? SizeTip => Sizes is { Smaller: true } s ? $"{Fmt.Size(s.ThisPc)} for this PC (full package {Fmt.Size(s.Full)})" : null;
-    public string InfoLine => string.Join("  ·  ", new[] { PriceText, KindText, SizeText }.Where(s => !string.IsNullOrEmpty(s)));
+    /// <summary>"27.9 MB for this PC (the whole app is 86.8 MB)" when only part of it is downloaded.</summary>
+    public string? SizeTip => Sizes is { Smaller: true } s ? $"{Fmt.Size(s.ThisPc)} for this PC (the whole app is {Fmt.Size(s.Full)})" : null;
+    public string InfoLine => string.Join(" · ", new[] { PriceText, KindText, SizeText }.Where(s => !string.IsNullOrEmpty(s)));
 
     public bool IsInstalled => Installed is not null;
     public bool HasUpdate => Update is not null;
@@ -154,7 +152,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string? UpdateText => Update is { } u ? $"Version {u.NewVersion} is available" : null;
     public bool HasUpdateNote => !string.IsNullOrEmpty(UpdateNote);
 
-    public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree ? "Install" : "Get in Microsoft Store";
+    public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree ? "Get" : "Get in Microsoft Store";
 
     public IReadOnlyList<DetailRow> Rows
     {

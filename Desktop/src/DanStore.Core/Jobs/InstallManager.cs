@@ -1210,7 +1210,7 @@ public sealed partial class InstallManager
     private async Task InstallLocalAsync(InstallJob job, AppSettings settings, CancellationToken ct)
     {
         var path = job.Request.LocalPath!;
-        if (!File.Exists(path)) throw new InstallFailedException($"The package file isn't there anymore: {path}");
+        if (!File.Exists(path)) throw new InstallFailedException($"The app file isn't there anymore: {path}");
         await _installSlot.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -1255,7 +1255,8 @@ public sealed partial class InstallManager
                 "systemNotSupported" => "This installer doesn't support this version of Windows.",
                 "missingDependency" => "This installer needs something that isn't installed on this PC.",
                 "invalidParameter" => "The installer didn't accept its options. Try again with the installer window.",
-                _ => $"The installer stopped: {meaning} (code {code}).",
+                "contactSupport" => "The installer stopped and asks you to contact the app's maker for help.",
+                _ => $"The installer stopped (error code {code}).",
             };
         }
         return code switch

@@ -61,11 +61,11 @@ public static class DeploymentErrors
 
     public static DeploymentDiagnosis Describe(int hresult, string? errorText = null) => unchecked((uint)hresult) switch
     {
-        0x80073CF0 => new("Windows couldn't open the package; the downloaded file may be damaged.", Remedy.Redownload),
-        0x80073CF2 => new("Windows says the package isn't valid; the downloaded file may be damaged.", Remedy.Redownload),
+        0x80073CF0 => new("Windows couldn't open the app file; the download may be damaged.", Remedy.Redownload),
+        0x80073CF2 => new("Windows says the app file isn't valid; the download may be damaged.", Remedy.Redownload),
         0x80073CF3 => new("A component this app needs is missing or too old, and Windows couldn't add it.", Remedy.AllFrameworks),
         0x80073CF4 or 0x80070070 or 0x80070027 => new("There isn't enough free space on the system drive to install this app. Free up some space and try again."),
-        0x80073CF5 => new("Windows lost access to the package while installing it.", Remedy.WaitAndRetry),
+        0x80073CF5 => new("Windows lost access to the app file while installing it.", Remedy.WaitAndRetry),
         0x80073CF6 => new("Windows couldn't register the app; a Windows service it needs may be turned off.", Remedy.CheckWindows),
         0x80073CF7 => new("Windows couldn't remove the old version first.", Remedy.WaitAndRetry),
         0x80073CF8 => new("The install was cancelled."),
@@ -94,8 +94,8 @@ public static class DeploymentErrors
         0x80073D11 => new("This PC has reached Windows' limit of apps installed from outside the Store. Remove one, then try again."),
         0x80073D13 => new("Windows can install apps only to an NTFS drive. Change where new apps are saved in Settings › System › Storage."),
         0x80073D19 => new("Windows is signing someone out, which pauses installs.", Remedy.WaitAndRetry),
-        0x80073D1B => new("SmartScreen flagged this package, so Windows won't install it."),
-        0x80073D1C => new("SmartScreen took too long to check the package.", Remedy.WaitAndRetry),
+        0x80073D1B => new("SmartScreen flagged this app, so Windows won't install it."),
+        0x80073D1C => new("SmartScreen took too long to check the app.", Remedy.WaitAndRetry),
         0x80073D1F => new("Windows can't install from a network drive. Choose a download folder on this PC in DanStore's Settings."),
         0x80070422 => new("A Windows service needed for installs is turned off.", Remedy.CheckWindows),
         0x80070426 or 0x8007042C => new("A Windows service needed for installs isn't running.", Remedy.CheckWindows),
@@ -103,10 +103,10 @@ public static class DeploymentErrors
         0x80070020 or 0x80070021 => new("Another program is using a file the install needs.", Remedy.WaitAndRetry),
         0x8007000E => new("There isn't enough memory to install. Close some apps and try again."),
         0x800B0100 or 0x800B0109 or 0x800B010A or 0x800B0101 or 0x80096004 or 0x800B0004 =>
-            new("Windows doesn't trust the package's signature. Check that this PC's date and time are right, then try again."),
+            new("Windows doesn't trust the app's signature. Check that this PC's date and time are right, then try again."),
         _ => new(string.IsNullOrWhiteSpace(errorText)
-            ? $"Windows couldn't install the app (error 0x{hresult:X8})."
-            : $"{FirstSentence(errorText)} (0x{hresult:X8})"),
+            ? $"Windows couldn't install the app (error code 0x{hresult:X8})."
+            : $"{FirstSentence(errorText).TrimEnd('.')} (error code 0x{hresult:X8})."),
     };
 
     private static bool Mentions(string? text, params string[] words) =>
