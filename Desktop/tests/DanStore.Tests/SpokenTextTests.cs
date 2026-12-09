@@ -33,6 +33,15 @@ public sealed class SpokenTextTests
     }
 
     [Fact]
+    public void Sentences_never_end_in_two_full_stops()
+    {
+        // Publishers such as "WhatsApp Inc." already end in a full stop.
+        Assert.Equal("WhatsApp, WhatsApp Inc. 4.6 stars. Free", SpokenText.Sentences("WhatsApp, WhatsApp Inc.", "4.6 stars", "Free"));
+        Assert.Equal("Notepad. Free", SpokenText.Sentences("Notepad", null, " ", "Free"));
+        Assert.Equal("", SpokenText.Sentences());
+    }
+
+    [Fact]
     public void Each_step_of_a_job_reads_naturally()
     {
         Assert.Equal("Waiting to start", SpokenText.Progress(JobState.Queued, JobKind.Install, 0, false, 0, 0, null));

@@ -16,6 +16,26 @@ public static class SpokenText
         return ((int)Math.Floor(value * 100)).ToString(CultureInfo.CurrentCulture) + " percent";
     }
 
+    /// <summary>
+    /// Joins phrases into sentences ("Spotify, Spotify AB. 4.4 stars. Free"),
+    /// skipping empty ones. A phrase that already ends in a full stop, such as
+    /// the publisher "WhatsApp Inc.", doesn't get a second one.
+    /// </summary>
+    public static string Sentences(params string?[] phrases)
+    {
+        var text = new System.Text.StringBuilder();
+        string? previous = null;
+        foreach (var phrase in phrases)
+        {
+            if (string.IsNullOrWhiteSpace(phrase)) continue;
+            var p = phrase.Trim();
+            if (previous is not null) text.Append(previous.EndsWith('.') ? " " : ". ");
+            text.Append(p);
+            previous = p;
+        }
+        return text.ToString();
+    }
+
     /// <summary>The whole state of a job, for a progress bar or a row.</summary>
     public static string Progress(InstallJob job) =>
         Progress(job.State, job.Kind, job.Progress, job.ProgressKnown, job.Received, job.Total, job.TimeLeft);

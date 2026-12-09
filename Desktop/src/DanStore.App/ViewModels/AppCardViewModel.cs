@@ -81,7 +81,7 @@ public sealed partial class AppCardViewModel : ObservableObject
                 : IsInstalled ? "Installed"
                 : null;
             if (state is not null) parts.Add(state);
-            return string.Join(". ", parts);
+            return SpokenText.Sentences([.. parts]);
         }
     }
 

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
+using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
 
@@ -47,7 +48,7 @@ public sealed partial class InstalledItemViewModel(InstalledApp app, string? pro
                 .Where(s => !string.IsNullOrEmpty(s));
             var line = string.Join(", ", details);
             if (line.Length > 0) parts.Add(line);
-            return string.Join(". ", parts);
+            return SpokenText.Sentences([.. parts]);
         }
     }
 
