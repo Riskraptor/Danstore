@@ -10,11 +10,26 @@ namespace DanStore.App.ViewModels;
 
 public sealed record DetailRow(string Label, string Value);
 
+/// <summary>A screenshot and the size of its box, known before the picture arrives.</summary>
+public sealed record ScreenshotItem(string Url, double BoxWidth)
+{
+    /// <summary>The card around the picture: its box plus the card's 1-pixel edge on each side.</summary>
+    public double ButtonWidth => BoxWidth + 2;
+
+    /// <summary>Decoded at the box's width (times the screen's scaling, in ImageLoader).</summary>
+    public int DecodeWidth => (int)Math.Ceiling(BoxWidth);
+}
+
 /// <summary>An app's page.</summary>
 public sealed partial class AppDetailsViewModel : PageViewModel
 {
+    /// <summary>Screenshot boxes are this tall; their width follows each picture's shape.</summary>
+    public const double ScreenshotHeight = 218;
+
     private readonly AppCard? _seed;
     private bool _installWhenLoaded;
+    private CancellationTokenSource _cts = new();
+    private bool _interrupted;
 
     public AppDetailsViewModel(MainViewModel main, string productId, AppCard? seed, bool installWhenLoaded = false) : base(main)
     {
@@ -24,6 +39,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         _appTitle = seed?.Title ?? "";
         _publisher = seed?.Publisher;
         _iconUrl = seed?.IconUrl;
+        // Opened a moment ago, or fetched ahead from a list: show it straight away.
+        if (Services.Details.TryGet(productId, out var known)) Apply(known);
     }
 
     public string ProductId { get; }
@@ -66,6 +83,22 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     // icon, which blurs into a grey blob.
     public string? HeroUrl => Details?.HeroUrl ?? (Details?.Screenshots.Count >= 2 ? Details.Screenshots[0] : null);
     public IReadOnlyList<string> Screenshots => Details?.Screenshots ?? [];
+
+    public IReadOnlyList<ScreenshotItem> ScreenshotItems => Details is not { } d ? []
+        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select(i => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight))).ToList()
+        : d.Screenshots.Select(url => new ScreenshotItem(url, ImageBox.WidthFor(0, 0, ScreenshotHeight))).ToList();
+
+    /// <summary>Placeholders shaped like the page, until its details arrive.</summary>
+    public bool ShowSkeleton => IsLoading && Details is null;
+
+    /// <summary>Opened without knowing even the name (a link): the header waits too.</summary>
+    public bool ShowHeaderSkeleton => ShowSkeleton && string.IsNullOrEmpty(AppTitle);
+
+    protected override void OnLoadingChanged()
+    {
+        OnPropertyChanged(nameof(ShowSkeleton));
+        OnPropertyChanged(nameof(ShowHeaderSkeleton));
+    }
     public bool HasScreenshots => Screenshots.Count > 0;
     public bool HasRating => Details?.Rating is > 0;
     public string RatingText => Fmt.Rating(Details?.Rating);
@@ -139,12 +172,26 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Sync();
         Services.State.Changed += Sync;
         Services.Installs.JobFinished += OnJobFinished;
+        // Left before the page arrived: pick it up again (the fetch carried on meanwhile).
+        if (_interrupted && !IsLoading)
+        {
+            _interrupted = false;
+            _ = SafeLoadAsync();
+        }
     }
 
     public override void OnDeactivated()
     {
         Services.State.Changed -= Sync;
         Services.Installs.JobFinished -= OnJobFinished;
+        _cts.Cancel();
+        _cts.Dispose();
+        _cts = new CancellationTokenSource();
+    }
+
+    public override void OnNetworkRestored()
+    {
+        if (NeedsRetry) _ = Retry();
     }
 
     private void OnJobFinished(InstallJob job)
@@ -176,19 +223,40 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     protected override async Task LoadAsync()
     {
-        var details = await Services.Store.GetDetailsAsync(ProductId, CancellationToken.None)
-            ?? throw new Core.Store.StoreServiceException("This app isn't available in your region, or it was removed from the Store.");
-        AppTitle = details.Title;
-        Publisher = details.Publisher;
-        IconUrl = details.IconUrl ?? IconUrl;
-        Details = details;
-        OnPropertyChanged(nameof(DisplayTitle));
-        Sync();
+        if (Details is null)
+        {
+            var ct = _cts.Token;
+            AppDetails? details;
+            try
+            {
+                details = await Services.Details.GetAsync(ProductId, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                _interrupted = true;
+                return;
+            }
+            Apply(details ?? throw new Core.Store.StoreServiceException("This app isn't available in your region, or it was removed from the Store."));
+        }
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;
             if (!IsInstalled && IsFree) Install();
         }
+    }
+
+    private void Apply(AppDetails details)
+    {
+        AppTitle = details.Title;
+        Publisher = details.Publisher;
+        // Keep the icon already showing (from the list it was opened from): no swap.
+        IconUrl ??= details.IconUrl;
+        Details = details;
+        OnPropertyChanged(nameof(DisplayTitle));
+        OnPropertyChanged(nameof(ScreenshotItems));
+        OnPropertyChanged(nameof(ShowSkeleton));
+        OnPropertyChanged(nameof(ShowHeaderSkeleton));
+        Sync();
     }
 
     private AppCard Card => Details is { } d ? AppCardViewModel.FromDetails(d)
@@ -303,7 +371,14 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     }
 
     [RelayCommand]
-    private async Task Retry() => await SafeLoadAsync();
+    private async Task Retry()
+    {
+        if (IsLoading) return;
+        Services.Details.Forget(ProductId);
+        await SafeLoadAsync();
+    }
+
+    protected override Task RetryAsync() => Retry();
 
     public string ShareLink => StoreIds.StoreWebUrl(ProductId);
 }
