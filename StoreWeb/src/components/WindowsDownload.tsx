@@ -235,7 +235,7 @@ export const WindowsDownload = () => {
   const loading = state.status === 'loading' || (state.status === 'ready' && !archReady);
 
   return (
-    <section aria-labelledby="download-heading" aria-busy={loading} className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-6">
+    <section aria-labelledby="download-heading" aria-busy={loading} className="fluent-card p-5 sm:p-6">
       <h2 id="download-heading" className="sr-only">
         Download
       </h2>
