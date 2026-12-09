@@ -67,6 +67,7 @@ export const sitemapEntries = (buildDate: string): SitemapEntry[] => {
     { path: '/packages', lastmod: buildDate, changefreq: 'weekly', priority: '0.8' },
     { path: '/query', lastmod: buildDate, changefreq: 'weekly', priority: '0.8' },
     { path: '/convert', lastmod: buildDate, changefreq: 'weekly', priority: '0.8' },
+    { path: '/windows', lastmod: PAGE_UPDATED['/windows'], changefreq: 'monthly', priority: '0.8' },
     { path: '/guides', lastmod: newestGuide, changefreq: 'weekly', priority: '0.7' },
     ...GUIDES.map((g): SitemapEntry => ({ path: `/guides/${g.slug}`, lastmod: g.updated, changefreq: 'monthly', priority: '0.7' })),
     { ...legal('/about', '0.5'), changefreq: 'monthly' },

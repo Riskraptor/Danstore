@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.LibraryView"
+             x:DataType="vm:LibraryViewModel">
+  <Grid RowDefinitions="Auto,Auto,*" Margin="36,28,36,0">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="4">
+        <TextBlock Text="Library" Classes="title" />
+        <TextBlock Text="{Binding Summary}" Classes="secondary" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+        <Button Click="ExportList" ToolTip.Tip="Save a list of your Store apps to set up another PC">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource Icon.ArrowExportLtr}" Width="14" Height="14" />
+            <TextBlock Text="Export list" />
+          </StackPanel>
+        </Button>
+        <Button Click="ImportList" ToolTip.Tip="Install everything from a list exported on another PC">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource Icon.ArrowImport}" Width="14" Height="14" />
+            <TextBlock Text="Import list" />
+          </StackPanel>
+        </Button>
+        <Button Classes="icon" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh">
+          <PathIcon Data="{StaticResource Icon.ArrowClockwise}" />
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,22,0,14">
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <RadioButton Classes="segment" GroupName="libfilter" Content="All" IsChecked="{Binding IsAll}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="Store apps" IsChecked="{Binding IsStoreApps}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop programs" IsChecked="{Binding IsPrograms}" />
+      </StackPanel>
+      <Panel Grid.Column="1" MaxWidth="320" HorizontalAlignment="Right" Margin="16,0,12,0" MinWidth="180">
+        <TextBox Classes="search" Text="{Binding Query}" Watermark="Filter by name or publisher" MinHeight="32" />
+        <PathIcon Data="{StaticResource Icon.Filter}" Width="13" Height="13" Margin="14,0,0,0" HorizontalAlignment="Left" Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False" />
+      </Panel>
+      <ComboBox Grid.Column="2" ItemsSource="{Binding SortChoices}" SelectedIndex="{Binding SortIndex}" MinWidth="170" VerticalAlignment="Center" ToolTip.Tip="Sort" />
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Frameworks and runtimes apps depend on">
+        <ToggleSwitch IsChecked="{Binding ShowFrameworks}" />
+        <TextBlock Text="Frameworks" VerticalAlignment="Center" />
+      </StackPanel>
+    </Grid>
+
+    <Panel Grid.Row="2">
+      <ListBox Classes="plain" ItemsSource="{Binding Items}" Padding="0,0,14,24">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:InstalledItemViewModel">
+            <Border Classes="row">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <ctl:AppIcon Width="38" Height="38" CornerRadius="8" DecodeWidth="38" Source="{Binding IconSource}" Title="{Binding Name}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center" Spacing="1">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" />
+                    <Border Classes="chip" Background="{DynamicResource AccentSoftBrush}" Padding="8,1" IsVisible="{Binding HasUpdate}" VerticalAlignment="Center">
+                      <TextBlock Text="Update" Foreground="{DynamicResource AccentTextBrush}" FontSize="11" FontWeight="SemiBold" />
+                    </Border>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding Publisher}" Classes="caption" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                    <TextBlock Text="·" Classes="caption tertiary" />
+                    <TextBlock Text="{Binding KindText}" Classes="caption tertiary" />
+                  </StackPanel>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Meta}" Classes="caption" VerticalAlignment="Center" Margin="0,0,16,0" />
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <ctl:ProgressRing IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="18" Height="18" Margin="0,0,8,0" />
+                  <Button Content="Open" MinWidth="72" HorizontalContentAlignment="Center" IsVisible="{Binding CanLaunch}"
+                          Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).LaunchCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="subtle icon" ToolTip.Tip="More">
+                    <PathIcon Data="{StaticResource Icon.MoreHorizontal}" />
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuItem Header="View in DanStore" IsVisible="{Binding HasStorePage}"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenStorePageCommand}" CommandParameter="{Binding}">
+                          <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Apps}" Width="14" Height="14" /></MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Open install folder" IsVisible="{Binding HasFolder}"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenFolderCommand}" CommandParameter="{Binding}">
+                          <MenuItem.Icon><PathIcon Data="{StaticResource Icon.FolderOpen}" Width="14" Height="14" /></MenuItem.Icon>
+                        </MenuItem>
+                        <Separator IsVisible="{Binding CanUninstall}" />
+                        <MenuItem Header="{Binding UninstallText}" IsVisible="{Binding CanUninstall}"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).UninstallCommand}" CommandParameter="{Binding}">
+                          <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Delete}" Width="14" Height="14" /></MenuItem.Icon>
+                        </MenuItem>
+                      </MenuFlyout>
+                    </Button.Flyout>
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,80,0,0" Spacing="10">
+        <PathIcon Data="{StaticResource Icon.Library}" Width="40" Height="40" Foreground="{DynamicResource TextTertiaryBrush}" />
+        <TextBlock Text="Nothing here" Classes="subtitle" HorizontalAlignment="Center" />
+        <TextBlock Text="No installed apps match this filter." Classes="secondary" HorizontalAlignment="Center" />
+      </StackPanel>
+
+      <ctl:ProgressRing IsIndeterminate="True" Width="32" Height="32" IsVisible="{Binding IsLoading}" VerticalAlignment="Top" Margin="0,60,0,0" />
+    </Panel>
+  </Grid>
+</UserControl>

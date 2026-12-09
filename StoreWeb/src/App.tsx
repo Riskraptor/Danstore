@@ -30,6 +30,7 @@ import AffiliateDisclosure from "./pages/legal/AffiliateDisclosure";
 import GuidesIndex from "./pages/guides/GuidesIndex";
 import GuidePage from "./pages/guides/GuidePage";
 import Donate from "./pages/Donate";
+import WindowsApp from "./pages/WindowsApp";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -76,6 +77,7 @@ export const AppRoutes = () => {
               addresses: the server redirects them (vercel.json), and these
               cover visits the service worker answers. */}
           <Route path="/donate" element={<Donate />} />
+          <Route path="/windows" element={<WindowsApp />} />
           <Route path="/donation" element={<Navigate to="/donate" replace />} />
           <Route path="/user/:id" element={<Index />} />
           <Route path="/users/:id" element={<Index />} />

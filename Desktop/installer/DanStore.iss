@@ -1,0 +1,121 @@
+; DanStore for Windows: setup program (Inno Setup 6).
+;
+; Built by scripts/package.ps1, which passes the version, the architecture and
+; the folder holding the published app:
+;   iscc /DAppVersion=1.0.0 /DArch=x64 /DSourceDir=..\artifacts\publish\x64 /DOutputDir=..\artifacts\release DanStore.iss
+;
+; It installs for the current user (no admin prompt), so DanStore can update
+; itself quietly: the app downloads the next setup and runs it with
+; /SILENT /UPDATE=1, which closes DanStore, replaces it and starts it again.
+
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+#ifndef Arch
+  #define Arch "x64"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\artifacts\publish\" + Arch
+#endif
+#ifndef OutputDir
+  #define OutputDir "..\artifacts\release"
+#endif
+
+#define AppName "DanStore"
+#define AppExe "DanStore.exe"
+#define AppUrl "https://danstore.kavangi.co.ke"
+
+[Setup]
+; Never change AppId: Windows uses it to recognise an existing install.
+AppId={{6B0E1C52-4F6A-4E7B-9C3D-2D5A8E1F7A40}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppName}
+AppPublisherURL={#AppUrl}
+AppSupportURL={#AppUrl}/contact
+AppUpdatesURL={#AppUrl}/windows
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName={#AppName}
+VersionInfoDescription={#AppName} setup
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+DisableReadyPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+MinVersion=10.0.17763
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+#endif
+OutputDir={#OutputDir}
+OutputBaseFilename={#AppName}-{#AppVersion}-{#Arch}-setup
+SetupIconFile=..\src\DanStore.App\Assets\danstore.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+WizardStyle=modern
+Compression=lzma2/ultra64
+SolidCompression=yes
+LZMAUseSeparateProcess=yes
+CloseApplications=yes
+CloseApplicationsFilter={#AppExe}
+RestartApplications=no
+ChangesAssociations=yes
+SetupLogging=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,*.dbg"
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+; danstore:// links (from the website's "Open in DanStore" buttons) open the app.
+Root: HKA; Subkey: "Software\Classes\danstore"; ValueType: string; ValueName: ""; ValueData: "URL:DanStore"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\danstore"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\danstore\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
+Root: HKA; Subkey: "Software\Classes\danstore\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+
+; App packages get "Open with DanStore", without taking over the default handler.
+Root: HKA; Subkey: "Software\Classes\DanStore.Package"; ValueType: string; ValueName: ""; ValueData: "App package"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\DanStore.Package\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
+Root: HKA; Subkey: "Software\Classes\DanStore.Package\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "DanStore"
+Root: HKA; Subkey: "Software\Classes\DanStore.Package\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.msix\OpenWithProgids"; ValueType: none; ValueName: "DanStore.Package"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.msixbundle\OpenWithProgids"; ValueType: none; ValueName: "DanStore.Package"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.appx\OpenWithProgids"; ValueType: none; ValueName: "DanStore.Package"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.appxbundle\OpenWithProgids"; ValueType: none; ValueName: "DanStore.Package"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "DanStore"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".msix"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".msixbundle"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appx"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appxbundle"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+
+[Run]
+; A normal install offers to start DanStore; a self-update starts it again.
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsSelfUpdate and WizardSilent
+
+[Code]
+function IsSelfUpdate: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/UPDATE=1') = 0 then
+      Result := True;
+end;

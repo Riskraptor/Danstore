@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowRight, Download, Loader2, MonitorDown, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
@@ -342,6 +342,28 @@ const SearchTab = () => {
             <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
             <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
           </div>
+
+          <section
+            aria-labelledby="windows-app-heading"
+            className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5 sm:flex-row sm:items-center sm:gap-5"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+              <MonitorDown className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="windows-app-heading" className="text-[0.9375rem] font-medium text-foreground">
+                DanStore for Windows
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                A desktop app that installs and updates Store apps in one click, without a Microsoft account.
+              </p>
+            </div>
+            <Button asChild variant="outline" className="self-start sm:self-auto">
+              <Link to="/windows">
+                Get the app <ArrowRight aria-hidden="true" />
+              </Link>
+            </Button>
+          </section>
 
           <section aria-labelledby="tools-heading">
             <h2 id="tools-heading" className="text-sm font-semibold text-foreground">

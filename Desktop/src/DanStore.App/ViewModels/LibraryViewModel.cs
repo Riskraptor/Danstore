@@ -1,0 +1,244 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DanStore.App.Services;
+using DanStore.Core.Library;
+using DanStore.Core.Platform;
+
+namespace DanStore.App.ViewModels;
+
+public enum LibraryFilter { All, StoreApps, Programs }
+
+public enum LibrarySort { Name, Recent, Size, Publisher }
+
+/// <summary>One installed app or program in the library.</summary>
+public sealed partial class InstalledItemViewModel(InstalledApp app, string? productId, string? storeIcon) : ObservableObject
+{
+    public InstalledApp App { get; } = app;
+    public string? ProductId { get; } = productId;
+    public string Name => App.Name;
+    public string? Publisher => App.Publisher;
+    public string? Version => App.Version;
+    public string IconSource => App.LogoPath ?? storeIcon ?? "";
+    public string KindText => App.Kind == InstalledKind.Package
+        ? (App.IsFramework ? "Framework" : App.FromStore || ProductId is not null ? "Store app" : "App package")
+        : "Desktop program";
+    public string SizeText => App.Size is > 0 ? Fmt.Size(App.Size) : "";
+    public string DateText => App.InstalledUtc is { } d ? Fmt.Date(d) : "";
+    public string Meta => string.Join("  ·  ", new[] { App.Version is { } v ? $"v{v}" : null, SizeText, DateText }.Where(s => !string.IsNullOrEmpty(s)));
+    public bool CanLaunch => App.CanLaunch;
+    public bool CanUninstall => App.CanUninstall;
+    public bool HasFolder => !string.IsNullOrEmpty(App.InstallLocation);
+    public bool HasStorePage => ProductId is not null;
+    public string UninstallText => App.UninstallNeedsAdmin ? "Uninstall (needs admin)" : "Uninstall";
+
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _hasUpdate;
+}
+
+public sealed partial class LibraryViewModel : PageViewModel
+{
+    private List<InstalledItemViewModel> _all = [];
+
+    public LibraryViewModel(MainViewModel main) : base(main)
+    {
+        _showFrameworks = main.Services.Settings.ShowFrameworksInLibrary;
+    }
+
+    public override string Title => "Library";
+    public override NavItem Nav => NavItem.Library;
+
+    public ObservableCollection<InstalledItemViewModel> Items { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAll), nameof(IsStoreApps), nameof(IsPrograms))]
+    private LibraryFilter _filter;
+
+    [ObservableProperty] private LibrarySort _sort;
+    [ObservableProperty] private string _query = "";
+    [ObservableProperty] private bool _showFrameworks;
+    [ObservableProperty] private string _summary = "";
+    [ObservableProperty] private bool _isEmpty;
+
+    public bool IsAll { get => Filter == LibraryFilter.All; set { if (value) Filter = LibraryFilter.All; } }
+    public bool IsStoreApps { get => Filter == LibraryFilter.StoreApps; set { if (value) Filter = LibraryFilter.StoreApps; } }
+    public bool IsPrograms { get => Filter == LibraryFilter.Programs; set { if (value) Filter = LibraryFilter.Programs; } }
+
+    public IReadOnlyList<string> SortChoices { get; } = ["Name", "Recently installed", "Size", "Publisher"];
+
+    public int SortIndex
+    {
+        get => (int)Sort;
+        set => Sort = (LibrarySort)value;
+    }
+
+    partial void OnFilterChanged(LibraryFilter value) => Apply();
+    partial void OnSortChanged(LibrarySort value) => Apply();
+    partial void OnQueryChanged(string value) => Apply();
+
+    partial void OnShowFrameworksChanged(bool value)
+    {
+        Services.Settings.ShowFrameworksInLibrary = value;
+        Services.SaveSettings();
+        Apply();
+    }
+
+    public override void OnActivated()
+    {
+        base.OnActivated();
+        Rebuild();
+        Services.State.Changed += Rebuild;
+    }
+
+    public override void OnDeactivated() => Services.State.Changed -= Rebuild;
+
+    protected override async Task LoadAsync()
+    {
+        if (Services.State.Apps.Count == 0) await Services.State.RefreshAsync();
+        Rebuild();
+    }
+
+    [RelayCommand]
+    private async Task Refresh()
+    {
+        IsLoading = true;
+        try
+        {
+            await Services.State.RefreshAsync();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void Rebuild()
+    {
+        var library = Services.Library;
+        var updates = Services.State.Updates.Where(u => !Services.State.IsIgnored(u)).Select(u => u.Installed.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _all = Services.State.Apps.Select(app =>
+        {
+            string? productId = null;
+            if (app.PackageFamilyName is { } family && library.TryGetProductForFamily(family, out var id) && id.Length > 0) productId = id;
+            productId ??= library.Apps.FirstOrDefault(e => e.IsWin32 && UpdateChecker.MatchProgram(e, [app]) is not null)?.ProductId;
+            var icon = app.PackageFamilyName is { } f ? library.IconForFamily(f) : null;
+            icon ??= productId is not null ? library.Find(productId)?.IconUrl : null;
+            return new InstalledItemViewModel(app, productId, icon) { HasUpdate = updates.Contains(app.Id) };
+        }).ToList();
+        Apply();
+    }
+
+    private void Apply()
+    {
+        IEnumerable<InstalledItemViewModel> items = _all;
+        if (!ShowFrameworks) items = items.Where(i => !i.App.IsFramework && !i.App.IsSystem);
+        items = Filter switch
+        {
+            LibraryFilter.StoreApps => items.Where(i => i.App.Kind == InstalledKind.Package),
+            LibraryFilter.Programs => items.Where(i => i.App.Kind == InstalledKind.Program),
+            _ => items,
+        };
+        var q = Query.Trim();
+        if (q.Length > 0)
+        {
+            items = items.Where(i => i.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+                || (i.Publisher?.Contains(q, StringComparison.CurrentCultureIgnoreCase) ?? false));
+        }
+        items = Sort switch
+        {
+            LibrarySort.Recent => items.OrderByDescending(i => i.App.InstalledUtc ?? DateTime.MinValue),
+            LibrarySort.Size => items.OrderByDescending(i => i.App.Size ?? 0),
+            LibrarySort.Publisher => items.OrderBy(i => i.Publisher ?? "￿", StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => items.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase),
+        };
+        var list = items.ToList();
+        Items.Clear();
+        foreach (var item in list) Items.Add(item);
+
+        var visible = _all.Where(i => ShowFrameworks || (!i.App.IsFramework && !i.App.IsSystem)).ToList();
+        var packages = visible.Count(i => i.App.Kind == InstalledKind.Package);
+        var programs = visible.Count - packages;
+        Summary = $"{Fmt.Plural(packages, "app")} and {Fmt.Plural(programs, "program")} on this PC";
+        IsEmpty = !IsLoading && list.Count == 0;
+    }
+
+    [RelayCommand]
+    private async Task Launch(InstalledItemViewModel item) => await Main.LaunchAsync(item.App);
+
+    [RelayCommand]
+    private void OpenFolder(InstalledItemViewModel item)
+    {
+        if (item.App.InstallLocation is { } path) Services.Platform.OpenFolder(path);
+    }
+
+    [RelayCommand]
+    private void OpenStorePage(InstalledItemViewModel item)
+    {
+        if (item.ProductId is { } id) Main.OpenApp(id);
+    }
+
+    [RelayCommand]
+    private async Task Uninstall(InstalledItemViewModel item)
+    {
+        var app = item.App;
+        var message = app.Kind == InstalledKind.Program
+            ? "Its own uninstaller will run. It may ask you to confirm."
+            : "The app and its data on this PC will be removed.";
+        if (!await Main.ConfirmAsync($"Uninstall {app.Name}?", message, "Uninstall", danger: true)) return;
+        item.IsBusy = true;
+        try
+        {
+            await Services.Platform.UninstallAsync(app, CancellationToken.None);
+            if (item.ProductId is { } id) Services.Library.Forget(id);
+            Main.Toast(ToastKind.Success, $"{app.Name} was uninstalled");
+        }
+        catch (Exception ex)
+        {
+            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", ex.Message);
+        }
+        finally
+        {
+            item.IsBusy = false;
+            await Services.State.RefreshAsync();
+        }
+    }
+
+    /// <summary>The Store apps on this PC, as a list another PC can install in one go.</summary>
+    public string ExportList()
+    {
+        var list = new AppListExport
+        {
+            Exported = DateTime.UtcNow,
+            Computer = Environment.MachineName,
+            Apps = _all.Where(i => i.ProductId is not null && !i.App.IsFramework)
+                .GroupBy(i => i.ProductId!, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new ExportedApp { ProductId = g.Key, Title = g.First().Name, Publisher = g.First().Publisher })
+                .OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ToList(),
+        };
+        return AppListExport.Serialize(list);
+    }
+
+    public int ExportableCount => _all.Where(i => i.ProductId is not null && !i.App.IsFramework).Select(i => i.ProductId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    public async Task ImportListAsync(string json)
+    {
+        var list = AppListExport.Parse(json);
+        if (list is null || list.Apps.Count == 0)
+        {
+            Main.Toast(ToastKind.Error, "That file isn't a DanStore app list");
+            return;
+        }
+        var missing = list.Apps.Where(a => !Services.State.IsInstalled(a.ProductId)).ToList();
+        if (missing.Count == 0)
+        {
+            Main.Toast(ToastKind.Success, "Everything on that list is already installed");
+            return;
+        }
+        var from = string.IsNullOrWhiteSpace(list.Computer) ? "" : $" from {list.Computer}";
+        var names = string.Join(", ", missing.Take(6).Select(a => a.Title)) + (missing.Count > 6 ? $" and {missing.Count - 6} more" : "");
+        if (!await Main.ConfirmAsync($"Install {Fmt.Plural(missing.Count, "app")}{from}?", names, "Install all")) return;
+        foreach (var app in missing) Main.Install(app.ProductId, string.IsNullOrWhiteSpace(app.Title) ? app.ProductId : app.Title, app.Publisher, null);
+        Main.Navigate(NavItem.Downloads);
+    }
+}

@@ -8,6 +8,7 @@ import {
   Heart,
   Keyboard,
   Monitor,
+  MonitorDown,
   Moon,
   Package,
   Search,
@@ -158,6 +159,10 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
               <Command.Item value="guides help" onSelect={() => run(() => navigate('/guides'))} className={itemClass}>
                 <BookOpen className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 Guides
+              </Command.Item>
+              <Command.Item value="windows app desktop download" onSelect={() => run(() => navigate('/windows'))} className={itemClass}>
+                <MonitorDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                DanStore for Windows
               </Command.Item>
             </Command.Group>
 

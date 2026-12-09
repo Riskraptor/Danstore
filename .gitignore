@@ -76,3 +76,6 @@ obj/
 
 # Vite PWA dev output
 dev-dist/
+
+# DanStore for Windows packaging output
+Desktop/artifacts/

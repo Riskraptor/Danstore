@@ -1,0 +1,398 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DanStore.App.Services;
+using DanStore.Core;
+using DanStore.Core.Jobs;
+using DanStore.Core.Platform;
+using DanStore.Core.Store;
+
+namespace DanStore.App.ViewModels;
+
+/// <summary>The window: navigation, search, the install queue badge, toasts and dialogs.</summary>
+public sealed partial class MainViewModel : ObservableObject
+{
+    private static readonly string[] PackageExtensions = [".msix", ".msixbundle", ".appx", ".appxbundle"];
+    private readonly Stack<PageViewModel> _back = new();
+    private readonly DispatcherTimer _updateTimer;
+
+    public MainViewModel(AppServices services)
+    {
+        Services = services;
+        AppCardViewModel.Host = this;
+        Home = new HomeViewModel(this);
+        Apps = new BrowseViewModel(this, ProductKind.App);
+        Games = new BrowseViewModel(this, ProductKind.Game);
+        Library = new LibraryViewModel(this);
+        Updates = new UpdatesViewModel(this);
+        Downloads = new DownloadsViewModel(this);
+        Settings = new SettingsViewModel(this);
+
+        services.Installs.JobFinished += OnJobFinished;
+        services.Installs.Jobs.CollectionChanged += OnJobsChanged;
+        services.State.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(InstalledState.UpdateCount)) OnPropertyChanged(nameof(UpdateCount));
+        };
+
+        _currentPage = Home;
+        _updateTimer = new DispatcherTimer(TimeSpan.FromHours(6), DispatcherPriority.Background, async (_, _) => await CheckUpdatesInBackgroundAsync());
+    }
+
+    public AppServices Services { get; }
+    public HomeViewModel Home { get; }
+    public BrowseViewModel Apps { get; }
+    public BrowseViewModel Games { get; }
+    public LibraryViewModel Library { get; }
+    public UpdatesViewModel Updates { get; }
+    public DownloadsViewModel Downloads { get; }
+    public SettingsViewModel Settings { get; }
+
+    /// <summary>True away from Windows: everything is real except the final install step.</summary>
+    public bool IsPreview => !Services.Platform.CanInstall;
+
+    public ObservableCollection<ToastViewModel> Toasts { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack))]
+    private PageViewModel _currentPage;
+
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private DialogViewModel? _dialog;
+    [ObservableProperty] private LightboxViewModel? _lightbox;
+    [ObservableProperty] private int _activeDownloads;
+
+    public int UpdateCount => Services.State.UpdateCount;
+    public bool CanGoBack => _back.Count > 0;
+
+    public bool IsHome => CurrentPage.Nav == NavItem.Home;
+    public bool IsApps => CurrentPage.Nav == NavItem.Apps;
+    public bool IsGames => CurrentPage.Nav == NavItem.Games;
+    public bool IsLibrary => CurrentPage.Nav == NavItem.Library;
+    public bool IsUpdates => CurrentPage.Nav == NavItem.Updates;
+    public bool IsDownloads => CurrentPage.Nav == NavItem.Downloads;
+    public bool IsSettings => CurrentPage.Nav == NavItem.Settings;
+
+    /// <summary>Asks the window to come to the front (a second launch).</summary>
+    public event Action? ActivateRequested;
+
+    /// <summary>Asks the window to focus the search box.</summary>
+    public event Action? FocusSearchRequested;
+
+    // ── Start-up ────────────────────────────────────────────────────────
+
+    public async Task StartAsync(string[] args)
+    {
+        CurrentPage.OnActivated();
+        if (args.Length > 0) HandleActivation(args);
+        await Services.State.RefreshAsync();
+        _updateTimer.Start();
+        await CheckUpdatesInBackgroundAsync();
+        await Settings.CheckAppUpdateAsync(quiet: true);
+    }
+
+    private async Task CheckUpdatesInBackgroundAsync()
+    {
+        if (!Services.Settings.CheckUpdatesAutomatically) return;
+        await Services.State.CheckUpdatesAsync();
+        var count = Services.State.UpdateCount;
+        if (count == 0) return;
+        if (Services.Settings.InstallUpdatesAutomatically)
+        {
+            Updates.UpdateAll();
+            Toast(ToastKind.Info, $"Updating {Fmt.Plural(count, "app")}", "You can keep using your PC.", "View", () => Navigate(NavItem.Downloads));
+        }
+        else
+        {
+            Toast(ToastKind.Info, $"{Fmt.Plural(count, "update")} available", null, "View", () => Navigate(NavItem.Updates));
+        }
+    }
+
+    // ── Navigation ──────────────────────────────────────────────────────
+
+    [RelayCommand]
+    public void Navigate(NavItem item)
+    {
+        PageViewModel page = item switch
+        {
+            NavItem.Apps => Apps,
+            NavItem.Games => Games,
+            NavItem.Library => Library,
+            NavItem.Updates => Updates,
+            NavItem.Downloads => Downloads,
+            NavItem.Settings => Settings,
+            _ => Home,
+        };
+        // Leaving for a rail page ends the search, so the box shouldn't keep the old query.
+        SearchText = "";
+        NavigateTo(page);
+    }
+
+    public void NavigateTo(PageViewModel page)
+    {
+        if (ReferenceEquals(page, CurrentPage)) return;
+        CurrentPage.OnDeactivated();
+        _back.Push(CurrentPage);
+        // A long trail of pages is never useful and only holds memory.
+        if (_back.Count > 30)
+        {
+            var keep = _back.Take(20).Reverse().ToList();
+            _back.Clear();
+            foreach (var p in keep) _back.Push(p);
+        }
+        CurrentPage = page;
+        page.OnActivated();
+    }
+
+    [RelayCommand]
+    public void GoBack()
+    {
+        if (Lightbox is not null)
+        {
+            Lightbox = null;
+            return;
+        }
+        if (_back.Count == 0) return;
+        CurrentPage.OnDeactivated();
+        CurrentPage = _back.Pop();
+        CurrentPage.OnActivated();
+    }
+
+    public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
+
+    public void ShowScreenshots(IReadOnlyList<string> images, int index) => Lightbox = new LightboxViewModel(this, images, index);
+
+    [RelayCommand]
+    private void FocusSearch() => FocusSearchRequested?.Invoke();
+
+    [RelayCommand]
+    private void Search()
+    {
+        var text = SearchText.Trim();
+        if (text.Length == 0) return;
+        if (StoreIds.AsDirectProductId(text) is { } id)
+        {
+            SearchText = "";
+            OpenApp(id);
+            return;
+        }
+        RememberSearch(text);
+        if (CurrentPage is SearchViewModel current && current.Query == text) return;
+        NavigateTo(new SearchViewModel(this, text));
+    }
+
+    private void RememberSearch(string text)
+    {
+        var recent = Services.Settings.RecentSearches;
+        recent.RemoveAll(s => s.Equals(text, StringComparison.OrdinalIgnoreCase));
+        recent.Insert(0, text);
+        if (recent.Count > 8) recent.RemoveRange(8, recent.Count - 8);
+        Services.SaveSettings();
+    }
+
+    // ── Installing and launching ────────────────────────────────────────
+
+    /// <summary>What a card's button does: Get, Open or Update.</summary>
+    [RelayCommand]
+    public async Task CardAction(AppCardViewModel card)
+    {
+        if (card.IsBusy) return;
+        if (card.HasUpdate) card.Job = Install(card.Card, JobKind.Update);
+        else if (card.IsInstalled) await LaunchProductAsync(card.ProductId, card.Title);
+        else if (!card.Card.IsFree) OpenApp(card.ProductId, card.Card);
+        else card.Job = Install(card.Card);
+    }
+
+    [RelayCommand]
+    public void OpenCard(AppCardViewModel card) => OpenApp(card.ProductId, card.Card);
+
+    public InstallJob Install(AppCard card, JobKind kind = JobKind.Install) =>
+        Install(card.ProductId, card.Title, card.Publisher, card.IconUrl, kind);
+
+    public InstallJob Install(string productId, string title, string? publisher, string? iconUrl, JobKind kind = JobKind.Install)
+    {
+        var job = Services.Installs.Enqueue(new JobRequest
+        {
+            ProductId = productId,
+            Title = title,
+            Publisher = publisher,
+            IconUrl = iconUrl,
+            Kind = kind,
+        });
+        return job;
+    }
+
+    public void InstallPackageFile(string path)
+    {
+        Services.Installs.Enqueue(new JobRequest
+        {
+            Title = Path.GetFileNameWithoutExtension(path).Split('_')[0],
+            Kind = JobKind.LocalPackage,
+            LocalPath = path,
+        });
+        Navigate(NavItem.Downloads);
+    }
+
+    public static bool IsPackageFile(string path) =>
+        PackageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    public async Task LaunchProductAsync(string productId, string title)
+    {
+        if (Services.State.FindProduct(productId) is { } app) await LaunchAsync(app);
+        else Toast(ToastKind.Error, $"Couldn't find {title} on this PC", "It may have been removed. Refresh your library and try again.");
+    }
+
+    public async Task LaunchAsync(InstalledApp app)
+    {
+        try
+        {
+            await Services.Platform.LaunchAsync(app);
+            if (IsPreview) Toast(ToastKind.Info, $"Opening {app.Name}", "Preview mode: apps open only on Windows.");
+        }
+        catch (Exception ex)
+        {
+            Toast(ToastKind.Error, $"Couldn't open {app.Name}", ex.Message);
+        }
+    }
+
+    private void OnJobFinished(InstallJob job)
+    {
+        _ = Services.State.RefreshAsync();
+        UpdateActiveCount();
+        if (job.State == JobState.Completed)
+        {
+            switch (job.Kind)
+            {
+                case JobKind.Download:
+                    Toast(ToastKind.Success, $"{job.Title} downloaded", job.OutputFolder, "Show files",
+                        () => { if (job.OutputFolder is { } f) Services.Platform.OpenFolder(f); });
+                    break;
+                default:
+                    var verb = job.Kind == JobKind.Update ? "updated" : "installed";
+                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.Version is { } v ? $"Version {v}" : null,
+                        job.ProductId is null ? null : "Open",
+                        job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
+                    break;
+            }
+        }
+        else if (job.State == JobState.Failed)
+        {
+            if (job.CanFix)
+                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job));
+            else
+                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads));
+        }
+    }
+
+    private void OnJobsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems is not null)
+        {
+            foreach (InstallJob job in e.NewItems) job.PropertyChanged += OnJobPropertyChanged;
+        }
+        if (e.OldItems is not null)
+        {
+            foreach (InstallJob job in e.OldItems) job.PropertyChanged -= OnJobPropertyChanged;
+        }
+        UpdateActiveCount();
+    }
+
+    private void OnJobPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(InstallJob.State)) UpdateActiveCount();
+    }
+
+    private void UpdateActiveCount() => ActiveDownloads = Services.Installs.ActiveCount;
+
+    // ── Messages ────────────────────────────────────────────────────────
+
+    public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null)
+    {
+        if (!Services.Settings.ShowNotifications && kind != ToastKind.Error && actionText is null) return;
+        var toast = new ToastViewModel(this, kind, title, message, actionText, action);
+        Toasts.Add(toast);
+        while (Toasts.Count > 3) Toasts.RemoveAt(0);
+        DispatcherTimer.RunOnce(() => Toasts.Remove(toast), TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6));
+    }
+
+    public async Task<bool> ConfirmAsync(string title, string message, string primary, string? secondary = "Cancel", bool danger = false)
+    {
+        var dialog = new DialogViewModel(title, message, primary, secondary, danger);
+        Dialog = dialog;
+        try
+        {
+            return await dialog.Result;
+        }
+        finally
+        {
+            if (ReferenceEquals(Dialog, dialog)) Dialog = null;
+        }
+    }
+
+    [RelayCommand]
+    private void Escape()
+    {
+        if (Lightbox is not null) Lightbox = null;
+        else Dialog?.SecondaryCommand.Execute(null);
+    }
+
+    // ── Links and files from outside ────────────────────────────────────
+
+    /// <summary>
+    /// Handles what Windows passes in: package files ("Open with DanStore"),
+    /// danstore:// links, Store links and product IDs.
+    /// </summary>
+    public void HandleActivation(IReadOnlyList<string> args)
+    {
+        ActivateRequested?.Invoke();
+        foreach (var raw in args)
+        {
+            var arg = raw.Trim().Trim('"');
+            if (arg.Length == 0 || arg == "--show") continue;
+            if (IsPackageFile(arg) && File.Exists(arg))
+            {
+                InstallPackageFile(arg);
+                continue;
+            }
+            if (arg.StartsWith("danstore:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(arg, UriKind.Absolute, out var uri))
+            {
+                HandleLink(uri);
+                continue;
+            }
+            if (StoreIds.FindProductId(arg) is { } id) OpenApp(id);
+        }
+    }
+
+    private void HandleLink(Uri uri)
+    {
+        // danstore://app/9NKSQGP7F2NH, danstore://install/<id>, danstore://search/<words>, danstore://updates
+        var target = uri.Host.ToLowerInvariant();
+        var value = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'));
+        switch (target)
+        {
+            case "app" when StoreIds.FindProductId(value) is { } id:
+                OpenApp(id);
+                break;
+            case "install" when StoreIds.FindProductId(value) is { } id:
+                // Open the page first so the job gets the app's real name and icon.
+                NavigateTo(new AppDetailsViewModel(this, id, null, installWhenLoaded: true));
+                break;
+            case "search" when value.Length > 0:
+                SearchText = value;
+                Search();
+                break;
+            case "updates":
+                Navigate(NavItem.Updates);
+                break;
+            case "library":
+                Navigate(NavItem.Library);
+                break;
+            default:
+                Log.Warn($"Unknown link {uri}");
+                break;
+        }
+    }
+}

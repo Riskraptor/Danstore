@@ -23,11 +23,12 @@ clientsClaim();
 // navigations (deep links, refreshes) so the app shell loads instantly
 // and keeps working offline. /api/* must hit the server, /share/* must
 // reach the OG-preview function, the app sitemap is generated on the
-// server, and the download page and its sandboxed download frame are pages
-// of their own, so those are excluded.
+// server, the download page and its sandboxed download frame are pages of
+// their own, and /downloads/ holds files (the Windows app's installers),
+// so those are excluded.
 registerRoute(
     new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-        denylist: [/^\/api\//, /^\/share\//, /^\/sitemap-apps\.xml$/, /^\/download\.html/, /^\/download-frame\.html$/],
+        denylist: [/^\/api\//, /^\/share\//, /^\/sitemap-apps\.xml$/, /^\/download\.html/, /^\/download-frame\.html$/, /^\/downloads\//],
     })
 );
 

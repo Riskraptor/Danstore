@@ -99,6 +99,13 @@ itself; the full setup (Ko-fi account, webhook, env vars) is in
 - The visitor pays inside the popup: Ko-fi's checkout is embedded (`frame-src https://ko-fi.com` in `vercel.json`), with a small "checkout not loading?" link to ko-fi.com as the only fallback.
 - `VITE_KOFI_USERNAME` (optional) lets the page still link to Ko-fi if the backend is unreachable. The backend's `DANSTORE_KOFI_USERNAME` is the source of truth.
 
+## DanStore for Windows (`/windows`)
+
+- The download page for the desktop app. Its download box fetches `/downloads/windows/latest.json` in the browser (`cache: 'no-store'`); CI copies the release files and that manifest into `public/downloads/windows/` before deploying. Nothing under `public/downloads/` is committed.
+- Parsing, the x64/ARM64 choice and formatting live in `src/lib/windowsRelease.ts` (tested in `windowsRelease.test.ts`). Download links must be https on the site's own host, or a path on it.
+- Until the manifest exists (and always in local dev) the box shows "Coming soon". The prerendered `dist/windows.html` shows a loading skeleton, never a version.
+- Screenshots are in `public/screenshots/windows/` (WebP, 1280 and 640 px wide).
+
 ## Route refresh strategy
 
 - Vercel SPA fallback is handled in `vercel.json` rewrites.

@@ -11,6 +11,7 @@ export const STATIC_PAGES = [
   '/query',
   '/convert',
   '/donate',
+  '/windows',
   '/about',
   '/contact',
   '/privacy',
