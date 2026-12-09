@@ -282,7 +282,11 @@ public sealed class Downloader : IDisposable
             };
             await OnDiskAsync(() =>
             {
-                if (File.Exists(part)) File.Delete(part);
+                if (!File.Exists(part)) return;
+                // Windows won't delete a file another program has open. Elsewhere it
+                // would, so a lock that program holds on it is asked about first.
+                if (!OperatingSystem.IsWindows()) File.OpenHandle(part, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
+                File.Delete(part);
             }, request.Path, ct).ConfigureAwait(false);
             claimed = total;
         }

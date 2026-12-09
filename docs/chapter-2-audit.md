@@ -61,6 +61,155 @@ Everyday download speed was the same in both stores: 2–3.5 MB/s, limited by th
 line. DanStore's speed sagged in the last 10% of a file, falling from
 3.4 MB/s to 0.25 MB/s while its last few pieces finished.
 
+## After: DanStore 1.1.0
+
+Measured on 9 December 2026, in the afternoon, on the same PC with the same
+method: `vtimer`, plus the times DanStore writes to its log. The copy measured
+was the native release build of `c2-polish` at `c3a4fc3`, which is `chapter-2`
+(#50–#57) plus #58's first two commits. It ran with its own data folder. The
+later commits change words and layout, not timings.
+
+The line was slower and flakier than in the morning. Downloads ran at
+1.3–1.6 MB/s instead of 2–3.5 MB/s, and some answers from Microsoft's search
+server took up to 7.9 s. So the Microsoft Store was timed again on the same
+line, back to back with DanStore, for the To Do install, search and
+suggestions; those rows say "today". Its other numbers are from the morning.
+
+| What | Microsoft Store | DanStore 1.0.0 | DanStore 1.1.0 | Target |
+|---|---|---|---|---|
+| Cold start: window on screen | 0.85–1.0 s (splash) | 0.8–1.0 s | 0.63–0.73 s (5 runs) | ≤ 0.6 s |
+| Cold start: search box usable | 2.1–2.5 s | 1.2–1.8 s | 0.63–0.73 s, as the window appears | ≤ 1.0 s |
+| Home: first real content | 2.3–3.0 s | 2.0 s (skeleton at 1.2 s) | 0.63–0.73 s: the window opens with the starter packs (from disk) | ≤ 0.3 s from cache, ≤ 1.5 s fresh |
+| Home: fully drawn | not finished at 10–16 s | 6.7 s | 1.06–1.32 s, banner and rows included | ≤ 2.5 s fresh |
+| Apps (charts) page | titles 2.1–2.5 s, most icons blank at 8.5 s | full grid with icons 1.5 s | full grid with icons 0.48 s (from disk, refreshed behind it) | ≤ 0.3 s from cache, ≤ 1 s fresh |
+| Search: suggestions while typing | 0.46 s after the last key; today recent searches at 0.2 s, suggestions at 0.6 s, their icons still blank at 4 s | none | 0.6 s after the last key, with icons | ≤ 0.3 s |
+| Search: results after Enter | skeleton 0.43 s, text 2.4 s, images 4.4–5.6 s; today still placeholders at 8 s for "netflix" | skeleton 0.27 s, results 0.24–2.2 s, icons 4.1 s | results 0.2 s (words the server had seen) and 1.0 s (new words), medians of 15 searches each; icons settled 1.8–3.5 s | ≤ 0.8 s, icons ≤ 1.5 s |
+| App page, first visit | skeleton 1.4 s, content 1.8 s, settled 2.2 s (Netflix) | header 0.26 s, details 1.5 s, screenshots 3.4 s with a layout jump | details 0.5–0.7 s (Netflix, Spotify, WhatsApp), screenshots 0.7 s (Spotify, WhatsApp) to 3.3 s (Netflix), no layout jump; once 3.1 s when the server was slow | details ≤ 0.8 s, no layout jump |
+| App page, revisit | 0.8–1.1 s | not measured | 0.2–0.3 s | ≤ 0.3 s |
+| Install click → first byte (To Do) | 18.6 s; 64.6 s; today 7.4 s (its status first showed bytes) | 13.7 s; 28.9 s | **0.26 s** | ≤ 2 s |
+| "Finding the right files" | hidden inside "Preparing" | 4.7–11.9 s | 0 s at the click: found while the page was open (7.4 s, in the background) | < 1 s; 0 s when found ahead |
+| Install total (To Do) | 66.8 s / 84.8 s (92 MB); today **107.3 s** (86.8 MB) | 60.3 s / 62.1 s (87 MB) | **24.5 s** (27.9 MB at 1.3 MB/s) | download time + ≤ 5 s |
+| Data for a fresh To Do install | 92 MB; today 86.8 MB | 87 MB | **27.9 MB**: 3 of the bundle's 138 packages | 28 MB |
+| "Update all" → first byte | still checking at 60 s | 14.1 s for 2 updates | **1.04 s** (Feedback Hub; the update check had found its files 2.9 min earlier) | ≤ 1 s |
+| "Update all" → done (Feedback Hub) | not measured | not measured | 33.6 s (44.2 MB at 1.55 MB/s) | — |
+| Data for one update (App Installer 1.29 → 1.30) | 36 MB (changed blocks only) | 209 MB | 209 MB: unchanged, see below | only this PC's parts |
+
+**Met:** every speed target but two. The window appears in 0.63–0.73 s
+against a target of 0.6 s. Suggestions come 0.6 s after the last key, against
+0.3 s; that is as fast as the Microsoft Store's, which today showed recent
+searches at once and real suggestions at the same 0.6 s.
+
+### What each part of the plan delivered
+
+| Plan item | Pull request | Status |
+|---|---|---|
+| 1. Store reliability and the CI failure | #50 | done |
+| 2. Updates you can trust | #52 | done, except myHP (see below) |
+| 3. Installs that start at once | #53 | done |
+| 4. Smaller downloads | #54 | done for apps installed from parts; apps Windows installed from a whole bundle still update as a whole bundle |
+| 5. Keeps working in the background | #51 | done |
+| 6. Fast, smooth browsing | #56 | done |
+| 7. Accessibility and keyboard | #57 | done |
+| 8. The website | #55 | done |
+| Small details, side by side with the Microsoft Store | #58 | done: a short hover card, plain words, long names that fit, search results ready when Enter is pressed, the version an update really installs |
+| Microsoft Store links open in DanStore | #59 | done: choose DanStore once in Windows' Default apps |
+| Search results as tiles, with a switch to a list | #60 | done |
+| Code signing for the app, setup and uninstaller | #61 | ready; signs once the certificate's secrets are added (docs/code-signing.md) |
+| Downloads: one line per app, a queue you can reorder, honest installer words | #62 | done |
+| Visual Studio Code installs, and every desktop installer runs as its maker intends: no surprise restarts, no needless administrator prompt, never in a language you don't read | #63 | done |
+| App pages and browsing: requirements checked against this PC, trailers, ratings and reviews, "only the Microsoft Store" said before the click, categories and charts that keep going | #64 | done |
+| Apps kept up to date while DanStore is closed; downloads wait out a lost connection | #65 | done |
+| Every failure said plainly: open apps aren't closed for an update, a needed restart is said, a running installer isn't "cancelled", a locked file isn't a network problem, a Wi-Fi sign-in page isn't a "damaged" download, space for every download, leftovers cleaned, uninstalls in their own words, a failed self-update says so | #66 | done |
+| Found while checking the release on this PC (below): a dropped request said "check your internet connection" while the PC was online, one lost request left a picture blank, Visual Studio Code's line showed the Store listing's version, a "Release date 30 Dec 9998", a test copy with its own data folder re-pointed the update task | the release pull request | done |
+| 9. Release 1.1.0 | this document, then the release pull request | in review |
+
+### Still behind the Microsoft Store
+
+- **Update size for apps Windows installed from a whole bundle.** 25 of this
+  PC's 39 Store apps, App Installer among them. Windows refuses their parts
+  (0x80073CF3), so DanStore downloads the whole bundle: 209 MB for App
+  Installer, where the Microsoft Store downloads only the changed blocks
+  (36 MB). Block-level updates are the next step.
+- **myHP.** The newer version is still offered only under this PC's own identity.
+- **Requests to the Store's servers that get no answer.** Twice today a page
+  failed with "net_http_client_execution_error" (three tries inside two
+  seconds) while the same server answered PowerShell in about a second.
+  1.1.0 now rides over it: the page keeps its spinner and asks again after
+  2 s and 6 s, pictures are asked for again after 1 s and 4 s, and only then
+  does it say the Store didn't answer (without blaming the internet
+  connection when Windows says the PC is online). Why the requests drop is
+  not known yet; the log now names the cause (the connection, the TLS
+  handshake or the server) so the next one can be traced.
+- **No version or processor choice** (the Microsoft Store has none either).
+
+### Checked on this PC for the release
+
+On the evening of 9 December 2026 the release build (native, version 1.1.0,
+with its own data folder) was run on this PC beside the installed 1.0.0.
+
+- **Visual Studio Code**, which 1.0.0 failed with "installer cancelled", was
+  installed from a Store link (`danstore://install/XP9KHM4BK9FZ7Q`). The
+  Store's installer for it only downloads VS Code's real setup, so DanStore
+  downloaded that itself: 248 MB in 323 s (786 KB/s on the evening's slow
+  line), checked against its SHA-256. The setup ran silently for 66 s and
+  exited with 0; the line ends "Installed", version 1.150.0, 411.8 s after
+  the click, and `Code.exe` is in place. The first bytes came 23.7 s after
+  the click, because that evening every TLS handshake took 1.4–8.7 s.
+- **Updates.** The AMD Radeon Software update that failed in 1.0.0 is no
+  longer offered. Its page says why: version 10.26.20224.0 needs AMD graphics
+  driver 32.2620 and this PC has 32.2520, so the driver comes first. Feedback
+  Hub's newer listing is not offered either: Windows Update has nothing newer
+  for this PC. The Updates page says "You're up to date".
+- **Store links and a second launch.** `danstore://downloads`,
+  `danstore://updates` and `danstore://app/<id>`, passed to a second launch,
+  went to the copy already running.
+- **Cold start**, from DanStore's own log on the final build, 5 runs each
+  (a different method from the frame captures above, so about 0.1 s apart
+  from them):
+
+  | | Window opens | Home drawn (first frame) | Search box usable | Home complete |
+  |---|---|---|---|---|
+  | Empty data folder | 0.67–0.71 s | 0.75–0.92 s | 0.76–0.97 s | 2.3–5.3 s |
+  | Data folder from earlier runs | 0.67–0.68 s | 0.84–0.88 s | 0.79–0.89 s | 1.5–4.9 s |
+
+  "Home complete" waits for the Store's banner and rows; it was slow on
+  that evening's line.
+
+Found and fixed while checking (in the release pull request):
+
+- A page whose requests got no answer said "Couldn't reach the Store. Check
+  your internet connection" while the internet worked: three quick tries
+  failed within two seconds and the page gave up. It now keeps its spinner
+  and asks again after 2 s and 6 s, and if the Store still doesn't answer
+  it says so without blaming the connection.
+- Pictures are asked for again after a dropped request (1 s, then 4 s), so
+  one lost request no longer leaves a screenshot blank.
+- Visual Studio Code's line showed the Store listing's version (1.113.0)
+  while its setup installs 1.150.0; it now shows the setup's own.
+- App pages showed the Store's "no date", 30 December 9998, as the release
+  date.
+- A copy started with its own data folder (`DANSTORE_DATA`, as these checks
+  use) re-pointed the everyday copy's update task and sign-in start to
+  itself; such copies now leave both alone.
+
+### After screenshots
+
+In [`chapter-2/after/`](chapter-2/after/), all from the runs above:
+
+| File | What it shows |
+|---|---|
+| `01-cold-start-1.2s.jpg` | home fully drawn 1.2 s after launch (before: `01-cold-start-2s.jpg`) |
+| `02-search-real-icons.jpg` | search results with real icons, no letter tiles |
+| `03-app-page-0.7s.jpg` | Spotify's page complete, screenshots included, 0.71 s after Enter |
+| `04-install-28mb.jpg` | installing To Do: 27.9 MB for this PC, with speed and time left (the page's pictures failed to load on this run, see above) |
+| `05-downloads.jpg` | the finished installs and updates, one line each |
+| `06-apps-page-0.5s.jpg` | the top apps page, icons and all, 0.48 s after opening it |
+| `07-updates-up-to-date.jpg` | Updates after Feedback Hub's update: nothing offered that can't install (before: the AMD update and a 209 MB App Installer) |
+| `08-vscode-installed-1.150.jpg` | Visual Studio Code installed from a Store link, version 1.150.0 (the release check above) |
+| `09-amd-update-needs-newer-driver.jpg` | AMD Radeon Software's page saying why its newer version isn't offered |
+| `hover-card-and-pack-text.jpg` | the short hover card and the starter packs' full text (#58) |
+| `app-page-narrow-window.jpg` | an app page in the narrowest window (#58) |
+
 ## Area by area
 
 ### Cold start

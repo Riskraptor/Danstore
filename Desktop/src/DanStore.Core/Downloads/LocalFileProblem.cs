@@ -43,6 +43,8 @@ public static class LocalFileProblem
     private const int NotReady = unchecked((int)0x80070015);
     private const int DiskFull = unchecked((int)0x80070070);
     private const int HandleDiskFull = unchecked((int)0x80070027);
+    /// <summary>Elsewhere than Windows, a file another program has locked comes back as the error number EWOULDBLOCK.</summary>
+    private static readonly int WouldBlock = OperatingSystem.IsMacOS() ? 35 : 11;
 
     public const string Locked = "Another program is using the downloaded file, often antivirus checking it. Wait a moment, then select Retry.";
 
@@ -65,9 +67,12 @@ public static class LocalFileProblem
     public static string InstallerWontStart(string fileName, int error) => error switch
     {
         225 => InstallerBlocked,
-        2 or 3 => $"Windows couldn't find {Path.GetFileName(fileName)} to start it.",
-        _ => $"Windows wouldn't start {Path.GetFileName(fileName)} (error {error}). Select Retry.",
+        2 or 3 => $"Windows couldn't find {NameOf(fileName)} to start it.",
+        _ => $"Windows wouldn't start {NameOf(fileName)} (error {error}). Select Retry.",
     };
+
+    /// <summary>The file's own name, whichever way its folders are written.</summary>
+    private static string NameOf(string path) => path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
 
     /// <summary>Which local file problem stopped it, looking through the errors it was wrapped in.</summary>
     public static LocalFileKind Classify(Exception? ex)
@@ -81,6 +86,7 @@ public static class LocalFileProblem
                 IOException io => io.HResult switch
                 {
                     SharingViolation or LockViolation => LocalFileKind.Locked,
+                    var other when other == WouldBlock && !OperatingSystem.IsWindows() => LocalFileKind.Locked,
                     AccessDenied => LocalFileKind.AccessDenied,
                     PathNotFound or InvalidDrive or NotReady => LocalFileKind.FolderMissing,
                     DiskFull or HandleDiskFull => LocalFileKind.DiskFull,

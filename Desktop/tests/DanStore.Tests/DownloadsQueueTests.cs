@@ -64,8 +64,15 @@ public sealed class DownloadsQueueTests : IDisposable
         public string DeviceFamily => PcProfile.Desktop;
         public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => [];
 
+        /// <summary>
+        /// Called each time DanStore reads Installed apps. It does so just
+        /// before it starts an app's own installer, once that is downloaded.
+        /// </summary>
+        public Action? ReadingInstalledApps { get; set; }
+
         public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct)
         {
+            ReadingInstalledApps?.Invoke();
             lock (_programs) return Task.FromResult<IReadOnlyList<InstalledApp>>(_programs.ToList());
         }
 
@@ -426,19 +433,23 @@ public sealed class DownloadsQueueTests : IDisposable
     public async Task An_installer_antivirus_took_away_before_it_ran_is_not_run_and_retry_downloads_it_again()
     {
         var settings = new AppSettings();
-        var platform = new FakePlatform();
+        var removed = 0;
+        // Antivirus removes the downloaded installer just as it's about to run. Set up before
+        // the job starts, so a fast PC can't reach the installer before it is in place.
+        var platform = new FakePlatform
+        {
+            ReadingInstalledApps = () =>
+            {
+                foreach (var file in Directory.GetFiles(_dir, "vscode-winsta11er-x64.exe", SearchOption.AllDirectories))
+                    if (Interlocked.Exchange(ref removed, 1) == 0) File.Delete(file);
+            },
+        };
         var manager = Manager(platform, settings);
         var job = await StartVsCode(manager, settings);
-        var removed = 0;
-        // Antivirus removes the downloaded installer just as it's about to run.
-        job.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(InstallJob.StatusText) && job.StatusText == ProgressText.OwnInstaller(false, TimeSpan.Zero) && Interlocked.Exchange(ref removed, 1) == 0)
-                foreach (var file in Directory.GetFiles(_dir, "vscode-winsta11er-x64.exe", SearchOption.AllDirectories)) File.Delete(file);
-        };
 
         await Until(() => job.IsFinished);
 
+        Assert.Equal(1, removed);
         Assert.Equal(JobState.Failed, job.State);
         Assert.Equal("The downloaded installer isn't there any more, often because antivirus removed it. Select Retry to download it again.", job.Error);
         Assert.Empty(platform.Installers);

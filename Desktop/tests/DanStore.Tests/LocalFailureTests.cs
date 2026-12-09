@@ -91,6 +91,17 @@ public sealed class LocalFailureTests : IDisposable
         Assert.Equal("Windows Security blocked this installer as unsafe, so DanStore didn't run it.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 225));
         Assert.Equal("Windows couldn't find setup.exe to start it.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 2));
         Assert.Equal("Windows wouldn't start setup.exe (error 193). Select Retry.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 193));
+        Assert.Equal("Windows couldn't find setup.exe to start it.", LocalFileProblem.InstallerWontStart("/x/setup.exe", 2));
+        Assert.Equal("Windows couldn't find setup.exe to start it.", LocalFileProblem.InstallerWontStart("setup.exe", 2));
+    }
+
+    [Fact]
+    public void A_file_another_program_has_locked_is_known_by_this_systems_own_error()
+    {
+        // Outside Windows, the same "being used by another process" comes back as EWOULDBLOCK.
+        var elsewhere = new IOException("The process cannot access the file because it is being used by another process.", OperatingSystem.IsMacOS() ? 35 : 11);
+        Assert.Equal(OperatingSystem.IsWindows() ? LocalFileKind.None : LocalFileKind.Locked, LocalFileProblem.Classify(elsewhere));
+        Assert.Equal(LocalFileKind.Locked, LocalFileProblem.Classify(new IOException("held", unchecked((int)0x80070020))));
     }
 
     // ---- A file another program holds ----
@@ -278,8 +289,9 @@ public sealed class LocalFailureTests : IDisposable
 
         Assert.True(ex.OtherDownloads);
         Assert.Equal(1024, ex.Shortfall);
-        var drive = Path.GetPathRoot(_dir)!.TrimEnd('\\');
-        Assert.Equal($"There isn't enough free space on drive {drive} for VLC and the other downloads. Free up {DanStore.Core.Store.PackageNames.FormatSize(1024)}, then select Retry.", ex.For("VLC"));
+        var drive = LocalFileProblem.DriveOf(_dir);
+        if (OperatingSystem.IsWindows()) Assert.Matches("^drive [A-Z]:$", drive);
+        Assert.Equal($"There isn't enough free space on {drive} for VLC and the other downloads. Free up {DanStore.Core.Store.PackageNames.FormatSize(1024)}, then select Retry.", ex.For("VLC"));
 
         hold.SetResult();
         await running.WaitAsync(TimeSpan.FromSeconds(30));
@@ -296,8 +308,7 @@ public sealed class LocalFailureTests : IDisposable
                 Sha256 = Sha256(data), ExpectedSize = data.Length, Group = "vlc",
             }, null, CancellationToken.None));
         Assert.False(ex.OtherDownloads);
-        Assert.StartsWith("There isn't enough free space on drive", ex.For("VLC"));
-        Assert.Contains(" for VLC. Free up ", ex.For("VLC"));
+        Assert.StartsWith($"There isn't enough free space on {LocalFileProblem.DriveOf(_dir)} for VLC. Free up ", ex.For("VLC"));
     }
 
     // ---- What's left behind ----

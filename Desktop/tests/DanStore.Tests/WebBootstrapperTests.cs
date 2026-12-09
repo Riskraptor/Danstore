@@ -103,9 +103,20 @@ public class WebBootstrapperTests
 
         Assert.EndsWith("/VSCodeUserSetup-x64-1.150.0.exe", source.Choice.Installer.Url);
         Assert.Equal("1161ab3a843639b8551f28cd0b2c054dbb8da76efcb19dc313f01aa6485fc105", source.Choice.Installer.Sha256);
+        // The version it really installs, not the listing's 1.113.0.
+        Assert.Equal("1.150.0", source.Version);
         Assert.Equal(1, server.Count("update.code.visualstudio.com"));
         Assert.Equal(0, server.Count("github.com"));
     }
+
+    [Theory]
+    [InlineData("{\"productVersion\":\"1.150.0\"}", "1.150.0")]
+    [InlineData("{\"productVersion\":\"next\"}", null)]
+    [InlineData("{\"name\":\"1.150.0\"}", null)]
+    [InlineData("not json", null)]
+    [InlineData("", null)]
+    public void The_version_shown_is_the_setups_own_when_it_reads_as_one(string answer, string? expected) =>
+        Assert.Equal(expected, WebBootstrappers.ProductVersion(answer));
 
     [Fact]
     public async Task When_the_setups_server_cant_be_reached_it_says_so_in_plain_words()

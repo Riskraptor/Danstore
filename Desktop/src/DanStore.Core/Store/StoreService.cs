@@ -368,7 +368,9 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
             return source;
         }
         Log.Info($"{source.Title}: the Store's installer only downloads {real.FileName}, so DanStore downloads it itself (found in {watch.ElapsedMilliseconds} ms)");
-        return source with { Choice = real };
+        // The version it really installs, shown while it downloads (the listing's is often older).
+        var version = WebBootstrappers.ProductVersion(answer);
+        return source with { Choice = real, Manifest = version is null ? source.Manifest : source.Manifest with { Version = version } };
     }
 
     private Win32Source Win32(string productId, string title, Win32Manifest manifest, bool preferUserScope)

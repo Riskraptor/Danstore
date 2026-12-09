@@ -27,5 +27,6 @@ so the page never looks broken while screenshots are missing.
 
 Use real screenshots of the released app only, never mock-ups.
 
-The files here now are DanStore 1.0.0. Replace them with the new
-version's when it ships.
+The files here now are DanStore 1.1.0 on Windows 11, captured from the
+app's own window (PrintWindow, so nothing else on the screen gets in) and
+scaled from 1600×1025 to 1280×820.

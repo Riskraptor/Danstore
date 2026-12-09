@@ -67,18 +67,60 @@ public abstract partial class PageViewModel(MainViewModel main) : ObservableObje
         Error = null;
         try
         {
-            await LoadAsync();
+            await LoadQuietlyRetryingAsync();
         }
         catch (Exception ex)
         {
-            Error = Describe(ex);
-            Core.Log.Warn($"{GetType().Name}: {ex.Message}");
+            Error = IsDropped(ex) && Services.Internet.IsOnline ? NoAnswerError : Describe(ex);
+            Core.Log.Warn($"{GetType().Name}: {Core.Log.Causes(ex)}");
         }
         finally
         {
             IsLoading = false;
         }
     }
+
+    /// <summary>
+    /// Loads the page, asking again by itself (see <see cref="Connectivity.QuietRetries"/>)
+    /// when a request was dropped on the way while Windows says the PC is
+    /// online: such a blip is usually gone seconds later.
+    /// </summary>
+    private async Task LoadQuietlyRetryingAsync()
+    {
+        var waits = Services.Connectivity.QuietRetries;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await LoadAsync();
+                return;
+            }
+            catch (Exception ex) when (attempt < waits.Count && IsDropped(ex) && Services.Internet.IsOnline)
+            {
+                Core.Log.Info($"{GetType().Name}: {Core.Log.Causes(ex)}; asking again in {waits[attempt].TotalSeconds:0.#} s");
+                await Task.Delay(waits[attempt]);
+                ForgetFailure();
+            }
+        }
+    }
+
+    /// <summary>Before the page asks again by itself: drop whatever it kept from the failed try.</summary>
+    protected virtual void ForgetFailure() { }
+
+    /// <summary>
+    /// A request that got no answer at all: the connection dropped, or the
+    /// Store's server took too long. Not one the Store answered with an
+    /// error, and not one DanStore called off itself.
+    /// </summary>
+    public static bool IsDropped(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: null } => true,
+        TaskCanceledException { InnerException: TimeoutException } => true,
+        _ => ex.InnerException is HttpRequestException { StatusCode: null },
+    };
+
+    /// <summary>The error when the PC is online but the Store's server didn't answer, even after asking again.</summary>
+    public const string NoAnswerError = "The Store didn't answer. Your internet connection looks fine, so try again in a moment.";
 
     /// <summary>The note for showing a saved copy after <paramref name="ex"/>.</summary>
     public static string StaleNoteFor(Exception ex) => IsOffline(ex) ? OfflineNote : NoAnswerNote;

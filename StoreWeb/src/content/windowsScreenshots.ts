@@ -25,13 +25,14 @@ export interface ScreenshotFile {
 }
 
 /**
- * The screenshots that exist today: DanStore 1.0.0, at 1280×820 with
- * 640 px copies. Replace them with the new version's when it ships.
+ * The screenshots that exist today: DanStore 1.1.0 on Windows 11, captured
+ * from the app's own window at 1280×820, with 640 px copies.
  */
 export const SCREENSHOTS: Partial<Record<ScreenshotSlot, ScreenshotFile>> = {
   'home-dark': { format: 'webp', width: 1280, height: 820, small: true },
   'home-light': { format: 'webp', width: 1280, height: 820, small: true },
   'app-page': { format: 'webp', width: 1280, height: 820, small: true },
+  'downloads-progress': { format: 'webp', width: 1280, height: 820, small: true },
   updates: { format: 'webp', width: 1280, height: 820, small: true },
 };
 

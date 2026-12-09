@@ -39,6 +39,25 @@ public static class WebBootstrappers
     }
 
     /// <summary>
+    /// The version the real installer sets up ("productVersion" in the answer
+    /// to <see cref="LookupUrl"/>): the Store's listing often names an older
+    /// one. Null when the answer doesn't give one that reads as a version.
+    /// </summary>
+    public static string? ProductVersion(string? answer)
+    {
+        if (string.IsNullOrWhiteSpace(answer)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(answer);
+            return doc.RootElement.Str("productVersion") is { } text && Version.TryParse(text, out _) ? text : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// The installer to run in place of the bootstrapper, from the answer to
     /// <see cref="LookupUrl"/>: {"url": ".../VSCodeUserSetup-x64-1.150.0.exe",
     /// "productVersion": "1.150.0", "sha256hash": "..."}. Null when the answer

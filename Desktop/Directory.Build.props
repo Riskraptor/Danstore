@@ -6,7 +6,7 @@
     <!-- The Windows-only parts compile on any OS, so Linux machines (and CI)
          check them too. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Authors>DanStore</Authors>
     <Company>DanStore</Company>
     <Product>DanStore</Product>
