@@ -154,7 +154,12 @@ public sealed partial class SettingsViewModel : PageViewModel
     public double ParallelDownloads
     {
         get => S.ParallelDownloads;
-        set => Save(() => S.ParallelDownloads = (int)Math.Round(value), nameof(ParallelText));
+        set => Save(() =>
+        {
+            S.ParallelDownloads = (int)Math.Round(value);
+            // Straight away: a higher number starts waiting downloads now.
+            Services.Installs.ParallelDownloads = S.ParallelDownloads;
+        }, nameof(ParallelText));
     }
     public string ParallelText => $"{S.ParallelDownloads} at a time";
 
@@ -175,6 +180,30 @@ public sealed partial class SettingsViewModel : PageViewModel
     public bool CheckUpdatesAutomatically { get => S.CheckUpdatesAutomatically; set => Save(() => S.CheckUpdatesAutomatically = value); }
     public bool InstallUpdatesAutomatically { get => S.InstallUpdatesAutomatically; set => Save(() => S.InstallUpdatesAutomatically = value); }
     public bool ShowNotifications { get => S.ShowNotifications; set => Save(() => S.ShowNotifications = value); }
+
+    // Running in the background
+    public bool KeepRunningInTray { get => S.KeepRunningInTray; set => Save(() => S.KeepRunningInTray = value); }
+
+    public bool FinishAtSignIn
+    {
+        get => S.FinishAtSignIn;
+        set => Save(() =>
+        {
+            S.FinishAtSignIn = value;
+            // Turned off: no sign-in start left behind. Turned on: added when DanStore closes with work left.
+            if (!value) Services.UpdateSignInStart();
+        });
+    }
+
+    public bool PauseOnMeteredConnections
+    {
+        get => S.PauseOnMeteredConnections;
+        set => Save(() =>
+        {
+            S.PauseOnMeteredConnections = value;
+            Services.Installs.NetworkRulesChanged();
+        });
+    }
 
     // Region
     public IReadOnlyList<MarketChoice> Markets { get; }

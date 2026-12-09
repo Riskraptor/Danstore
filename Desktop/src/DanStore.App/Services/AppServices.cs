@@ -17,11 +17,13 @@ public sealed class AppServices : IDisposable
 
     public static AppServices Current => _current ?? throw new InvalidOperationException("Services aren't ready yet.");
 
-    public AppServices(AppPaths paths, IPlatform? platform = null)
+    /// <param name="desktop">The desktop integration; a given (test) platform gets the simulated one, so tests never touch the real system.</param>
+    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null)
     {
         Paths = paths;
         Log.Initialize(paths.LogFile);
         Settings = JsonFile.LoadSettings(paths);
+        Desktop = desktop ?? (platform is null ? CreateDesktop() : new SimulatedDesktop());
         Platform = platform ?? CreatePlatform(paths);
         Http = new StoreHttp();
         Store = new StoreService(Http, Platform, () => string.IsNullOrWhiteSpace(Settings.Market)
@@ -42,6 +44,10 @@ public sealed class AppServices : IDisposable
     public AppPaths Paths { get; }
     public AppSettings Settings { get; }
     public IPlatform Platform { get; }
+    public IDesktop Desktop { get; }
+
+    /// <summary>Windows is shutting down or signing out: close quickly and never hold it up.</summary>
+    public bool WindowsIsShuttingDown { get; set; }
     public StoreHttp Http { get; }
     public StoreService Store { get; }
     public Downloader Downloader { get; }
@@ -67,6 +73,25 @@ public sealed class AppServices : IDisposable
         return new SimulatedPlatform();
     }
 
+    private static IDesktop CreateDesktop()
+    {
+#if WINDOWS
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsDesktop();
+#endif
+        return new SimulatedDesktop();
+    }
+
+    /// <summary>
+    /// With "Finish unfinished downloads when I sign in" on and work left
+    /// that carries on at the next start, DanStore starts (hidden) at sign-in;
+    /// otherwise the entry is removed.
+    /// </summary>
+    public void UpdateSignInStart()
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        SignInStart.Update(Desktop.SignIn, Settings.FinishAtSignIn, Installs.Jobs.Any(BackgroundWork.ResumesOnStart), exe);
+    }
+
     /// <summary>Runs on the UI thread (now, if already there).</summary>
     public static void Post(Action action)
     {
@@ -78,12 +103,22 @@ public sealed class AppServices : IDisposable
     {
         try
         {
-            Installs.Shutdown(TimeSpan.FromSeconds(3));
+            // Windows gives a closing app only a few seconds; pausing keeps the bytes either way.
+            Installs.Shutdown(WindowsIsShuttingDown ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(3));
         }
         catch (Exception ex)
         {
             Log.Error("Couldn't stop the downloads cleanly", ex);
         }
+        try
+        {
+            UpdateSignInStart();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't update the sign-in start", ex);
+        }
+        Desktop.Dispose();
         Downloader.Dispose();
         Http.Dispose();
     }

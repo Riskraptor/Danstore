@@ -107,6 +107,12 @@ public sealed class LibraryStore(AppPaths paths)
         }
     }
 
+    /// <summary>The Store's icon for a product, when an update check has seen it.</summary>
+    public string? StoreIconFor(string productId)
+    {
+        lock (_gate) return Data.ProductIcons.GetValueOrDefault(productId);
+    }
+
     public void SetIcons(IEnumerable<KeyValuePair<string, string>> icons)
     {
         lock (_gate)

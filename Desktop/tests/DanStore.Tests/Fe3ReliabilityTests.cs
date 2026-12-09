@@ -42,13 +42,16 @@ public sealed class Fe3ReliabilityTests : IDisposable
     private sealed class FakeFe3 : HttpMessageHandler
     {
         private readonly ConcurrentDictionary<string, int> _counts = new();
-        private readonly ConcurrentQueue<(string Call, string Body)> _requests = new();
+        private readonly ConcurrentQueue<(string Call, string Body, Version Version)> _requests = new();
 
         public Responder? Cookie { get; init; }
         public Responder? Sync { get; init; }
         public Responder? FileUrl { get; init; }
 
         public int Count(string call) => _requests.Count(r => r.Call == call);
+
+        /// <summary>The HTTP version each request of this call asked for, in order.</summary>
+        public IReadOnlyList<Version> Versions(string call) => _requests.Where(r => r.Call == call).Select(r => r.Version).ToList();
 
         public IReadOnlyList<string> Bodies(string call) => _requests.Where(r => r.Call == call).Select(r => r.Body).ToList();
 
@@ -59,7 +62,7 @@ public sealed class Fe3ReliabilityTests : IDisposable
                 : body.Contains("ClientWebService/SyncUpdates<", StringComparison.Ordinal) ? Fe3Client.SyncUpdatesCall
                 : body.Contains("ClientWebService/GetExtendedUpdateInfo2<", StringComparison.Ordinal) ? Fe3Client.FileUrlCall
                 : throw new InvalidOperationException("Not an FE3 request.");
-            _requests.Enqueue((call, body));
+            _requests.Enqueue((call, body, request.Version));
             var n = _counts.AddOrUpdate(call, 1, (_, c) => c + 1);
             var responder = call switch
             {
@@ -143,13 +146,15 @@ public sealed class Fe3ReliabilityTests : IDisposable
     };
 
     /// <summary>A client on the fake server with quick pauses, logging into <see cref="_log"/>.</summary>
+    /// <param name="hedgeAfter">When a request with no answer gets a copy over a new connection; by default never.</param>
     private Fe3Client Client(FakeFe3 server, TimeSpan? attemptTimeout = null, TimeSpan? budget = null,
-        TimeSpan[]? delays = null, string? sessionFile = null, Func<DateTime>? clock = null)
+        TimeSpan[]? delays = null, string? sessionFile = null, Func<DateTime>? clock = null, TimeSpan? hedgeAfter = null)
     {
         var http = new StoreHttp(server);
         _disposables.Add(http);
         return new Fe3Client(http, sessionFile, clock ?? (() => DateTime.UtcNow))
         {
+            HedgeAfter = hedgeAfter ?? TimeSpan.FromHours(1),
             AttemptTimeout = attemptTimeout ?? TimeSpan.FromSeconds(10),
             CallBudget = budget ?? TimeSpan.FromSeconds(30),
             RetryDelays = delays ?? [TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20)],
@@ -465,16 +470,110 @@ public sealed class Fe3ReliabilityTests : IDisposable
     }
 
     [Fact]
-    public void The_default_limits_keep_one_call_well_under_45_seconds()
+    public void The_default_limits_wait_for_a_slow_answer_but_not_for_a_stuck_connection()
     {
         using var http = new StoreHttp(new FakeFe3());
         var fe3 = new Fe3Client(http);
-        // The budget bounds every try and pause together.
-        Assert.True(fe3.CallBudget < TimeSpan.FromSeconds(45));
+        // On the service's slow days the file list took 22 to 27 s and still came back right:
+        // a try waits for that, inside the shared client's own 45 s limit.
+        Assert.True(fe3.AttemptTimeout >= TimeSpan.FromSeconds(30));
+        Assert.True(fe3.AttemptTimeout < TimeSpan.FromSeconds(45));
+        // A stuck connection gets a second copy of the request well before that.
+        Assert.True(fe3.HedgeAfter <= TimeSpan.FromSeconds(10));
+        Assert.True(fe3.HedgeAfter >= ConnectionRace.Stagger[^1] + TimeSpan.FromSeconds(3), "every raced connect has started and had a moment");
+        // The budget bounds every try and pause together, and leaves room for a second try.
         Assert.True(fe3.AttemptTimeout * (fe3.RetryDelays.Count + 1) > fe3.CallBudget, "the budget, not the tries, is the limit");
+        Assert.True(fe3.CallBudget >= fe3.AttemptTimeout * 2);
         Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1500)], fe3.RetryDelays);
-        // A try lasts long enough for every raced connect attempt to start and have a few seconds.
-        Assert.True(fe3.AttemptTimeout >= ConnectionRace.Stagger[^1] + TimeSpan.FromSeconds(10));
+    }
+
+    // ---- A second copy over a new connection ----
+
+    [Fact]
+    public async Task A_request_with_no_answer_gets_a_copy_over_a_new_connection_and_the_first_answer_wins()
+    {
+        var server = new FakeFe3 { Sync = async (n, _, ct) => n == 1 ? await Hang(ct) : Reply(HttpStatusCode.OK, SyncReply()) };
+        var clock = Stopwatch.StartNew();
+        var files = await Client(server, attemptTimeout: TimeSpan.FromSeconds(20), hedgeAfter: TimeSpan.FromMilliseconds(200))
+            .GetFilesAsync("cat", CancellationToken.None);
+
+        Assert.Single(files);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}");
+        // One try, no failure to report, one session.
+        Assert.Empty(_log);
+        Assert.Equal(1, server.Count(Fe3Client.GetCookieCall));
+        // The copy asked for HTTP/1.1, which never shares the first request's connection.
+        Assert.Equal([HttpVersion.Version20, HttpVersion.Version11], server.Versions(Fe3Client.SyncUpdatesCall));
+    }
+
+    [Fact]
+    public async Task A_slow_first_answer_still_wins_and_its_copy_is_called_off()
+    {
+        var copyCalledOff = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new FakeFe3
+        {
+            Sync = async (n, _, ct) =>
+            {
+                if (n == 1)
+                {
+                    await Task.Delay(600, ct);
+                    return Reply(HttpStatusCode.OK, SyncReply(newCookie: "sync-1"));
+                }
+                using (ct.Register(() => copyCalledOff.TrySetResult())) return await Hang(ct);
+            },
+        };
+        var files = await Client(server, attemptTimeout: TimeSpan.FromSeconds(20), hedgeAfter: TimeSpan.FromMilliseconds(150))
+            .GetFilesAsync("cat", CancellationToken.None);
+
+        Assert.Single(files);
+        Assert.Equal(2, server.Count(Fe3Client.SyncUpdatesCall));
+        await copyCalledOff.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Empty(_log);
+    }
+
+    [Fact]
+    public async Task When_both_copies_fail_the_try_fails_once_and_the_next_one_gets_through()
+    {
+        var server = new FakeFe3
+        {
+            Sync = async (n, _, ct) =>
+            {
+                if (n == 3) return Reply(HttpStatusCode.OK, SyncReply());
+                // The connection is dropped after a while, as the real service did on a slow day.
+                await Task.Delay(n == 1 ? 400 : 300, ct);
+                throw new HttpRequestException("An existing connection was forcibly closed by the remote host.");
+            },
+        };
+        var files = await Client(server, attemptTimeout: TimeSpan.FromSeconds(20), hedgeAfter: TimeSpan.FromMilliseconds(150))
+            .GetFilesAsync("cat", CancellationToken.None);
+
+        Assert.Single(files);
+        Assert.Equal(3, server.Count(Fe3Client.SyncUpdatesCall));
+        var line = Assert.Single(_log);
+        Assert.Contains("SyncUpdates failed on try 1 of 3", line);
+        Assert.Contains("forcibly closed", line);
+    }
+
+    [Fact]
+    public async Task A_refusal_from_the_first_copy_is_the_answer()
+    {
+        // An answer, even a refusal that won't change, isn't a stuck connection: no need to wait for the copy.
+        var server = new FakeFe3
+        {
+            Sync = async (n, _, ct) =>
+            {
+                if (n == 1)
+                {
+                    await Task.Delay(400, ct);
+                    return Reply(HttpStatusCode.Forbidden, "");
+                }
+                return await Hang(ct);
+            },
+        };
+        var clock = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<StoreServiceException>(() =>
+            Client(server, attemptTimeout: TimeSpan.FromSeconds(20), hedgeAfter: TimeSpan.FromMilliseconds(150)).GetFilesAsync("cat", CancellationToken.None));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}");
     }
 
     // ---- Cancelling ----
