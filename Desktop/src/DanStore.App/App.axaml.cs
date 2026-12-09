@@ -36,6 +36,8 @@ public partial class App : Application
             var services = EarlyServices?.GetAwaiter().GetResult() ?? new AppServices(new AppPaths());
             StartupTimer.Mark("services ready");
             ApplyTheme(services.Settings.Theme);
+            // Windows' accent colour, and its colours while high contrast is on.
+            SystemTheme.Follow(this);
             var main = new MainViewModel(services);
             StartupTimer.Mark("view models ready");
             CatchUnexpectedErrors(main);
@@ -112,8 +114,9 @@ public partial class App : Application
             Log.Error("DanStore is closing after an unexpected error", e.ExceptionObject as Exception);
     }
 
+    /// <summary>The theme chosen in Settings (Windows high contrast, when on, comes first: see SystemTheme).</summary>
     public static void ApplyTheme(ThemeChoice theme)
     {
-        if (Current is { } app) app.RequestedThemeVariant = SettingsViewModel.VariantFor(theme);
+        if (Current is { } app) SystemTheme.UseTheme(app, theme);
     }
 }
