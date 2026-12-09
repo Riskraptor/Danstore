@@ -81,17 +81,18 @@ public sealed partial class InstallJob : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
-        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix), nameof(ShowStatus))]
+        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix), nameof(ShowStatus),
+        nameof(SpokenProgress), nameof(ResumeName))]
     private JobState _state;
 
     /// <summary>0..1 over the whole job.</summary>
-    [ObservableProperty] private double _progress;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private double _progress;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string _statusText = "Waiting…";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _received;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _total;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText), nameof(SpokenProgress))] private long _received;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText), nameof(SpokenProgress))] private long _total;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private double _bytesPerSecond;
     /// <summary>How long the download should still take, once that is known well enough to show.</summary>
-    [ObservableProperty] private TimeSpan? _timeLeft;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private TimeSpan? _timeLeft;
     [ObservableProperty] private string? _version;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string? _error;
     /// <summary>Windows settings that, put back, would let a failed job succeed.</summary>
@@ -102,8 +103,14 @@ public sealed partial class InstallJob : ObservableObject
     /// <summary>Package family name once installed (to launch it).</summary>
     [ObservableProperty] private string? _installedFamilyName;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsIndeterminate))]
+    [NotifyPropertyChangedFor(nameof(IsIndeterminate), nameof(SpokenProgress))]
     private bool _progressKnown;
+
+    /// <summary>The progress in words, for screen readers: "Downloading, 48 percent, 12.1 MB of 25.3 MB".</summary>
+    public string SpokenProgress => SpokenText.Progress(this);
+
+    /// <summary>The button that starts it again, by what it does now: "Resume Spotify" or "Try Spotify again".</summary>
+    public string ResumeName => State == JobState.Paused ? $"Resume {Title}" : $"Try {Title} again";
 
     public bool IsActive => State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying or JobState.Installing;
     public bool IsFinished => State is JobState.Completed or JobState.Failed or JobState.Cancelled;

@@ -9,9 +9,12 @@
     <Panel>
       <Button Classes="pill" Classes.accent="{Binding IsActionAccent}"
               Content="{Binding ActionText}" Command="{Binding ActCommand}"
-              IsVisible="{Binding ShowAction}" ToolTip.Tip="{Binding Title}" />
+              IsVisible="{Binding ShowAction}" ToolTip.Tip="{Binding ActionName}"
+              AutomationProperties.Name="{Binding ActionName}" />
       <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding IsBusy}"
-              Command="{Binding CancelCommand}" ToolTip.Tip="Cancel">
+              Command="{Binding CancelCommand}" ToolTip.Tip="{Binding CancelName}"
+              AutomationProperties.Name="{Binding CancelName}"
+              AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}">
         <Panel>
           <ctl:ProgressRing Width="24" Height="24" Value="{Binding Job.Progress, FallbackValue=0}"
                             IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
@@ -24,7 +27,7 @@
   <!-- A tile in rows and grids. -->
   <DataTemplate x:Key="AppTile" x:DataType="vm:AppCardViewModel">
     <Button Classes="card tile" Height="226" Command="{Binding OpenCommand}"
-            svc:Prefetch.ProductId="{Binding ProductId}"
+            svc:Prefetch.ProductId="{Binding ProductId}" AutomationProperties.Name="{Binding AccessibleName}"
             ToolTip.Tip="{Binding Description}" ToolTip.ShowDelay="900">
       <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,16,14,14">
         <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="60" HorizontalAlignment="Left"
@@ -47,7 +50,8 @@
   <!-- A wide row in search results and packs. -->
   <DataTemplate x:Key="AppListItem" x:DataType="vm:AppCardViewModel">
     <Button Classes="card" Margin="0,0,0,8" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}"
-            svc:Prefetch.ProductId="{Binding ProductId}">
+            svc:Prefetch.ProductId="{Binding ProductId}" AutomationProperties.Name="{Binding AccessibleName}"
+            ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="900">
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14">
         <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56" VerticalAlignment="Center"
                      Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding Title}" />

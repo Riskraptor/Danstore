@@ -13,7 +13,7 @@
           <TextBlock Text="Installs, updates and saved installer files. Paused downloads resume where they stopped." Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-          <Button Click="InstallFile">
+          <Button Click="InstallFile" AutomationProperties.Name="Install a package file">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource Icon.Box}" Width="14" Height="14" />
               <TextBlock Text="Install a package file" />
@@ -27,12 +27,13 @@
       <Border Classes="card" Padding="18,14">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <PathIcon Data="{StaticResource Icon.Link}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or product ID — e.g. apps.microsoft.com/detail/9NKSQGP7F2NH">
+          <TextBox Grid.Column="1" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or product ID — e.g. apps.microsoft.com/detail/9NKSQGP7F2NH"
+                   AutomationProperties.Name="Store link or product ID" AutomationProperties.HelpText="Paste a link to an app in the Microsoft Store, or its product ID, then press Enter to install it">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding InstallFromLinkCommand}" />
             </TextBox.KeyBindings>
           </TextBox>
-          <Button Grid.Column="2" Classes="accent" Content="Install" Command="{Binding InstallFromLinkCommand}" />
+          <Button Grid.Column="2" Classes="accent" Content="Install" Command="{Binding InstallFromLinkCommand}" AutomationProperties.Name="Install from the link" />
         </Grid>
       </Border>
 
@@ -65,31 +66,34 @@
                     <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}" />
                     <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
-                  <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0" />
+                  <!-- 0 to 100, so screen readers say "48" rather than "0.48"; the help text says it in full. -->
+                  <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0"
+                               AutomationProperties.Name="{Binding Title, StringFormat='{}{0} progress'}" AutomationProperties.HelpText="{Binding SpokenProgress}" />
                   <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" ToolTip.Tip="{Binding SizeNote}" />
                   <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
                   <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsFailed}">
                     <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
-                    <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" />
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
+                                         AutomationProperties.LiveSetting="Assertive" />
                   </Grid>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <Button Content="Download anyway" IsVisible="{Binding CanDownloadAnyway}" ToolTip.Tip="Download this app now, even on a metered connection"
                           Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).DownloadAnywayCommand}" CommandParameter="{Binding}" />
-                  <Button Content="Open" IsVisible="{Binding CanOpen}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" />
-                  <Button Content="Show files" IsVisible="{Binding CanShowFiles}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Open" IsVisible="{Binding CanOpen}" AutomationProperties.Name="{Binding Title, StringFormat='Open {0}'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Show files" IsVisible="{Binding CanShowFiles}" AutomationProperties.Name="{Binding Title, StringFormat='Show the files for {0}'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}" />
                   <Button Classes="accent" Content="Fix and retry" IsVisible="{Binding CanFix}" ToolTip.Tip="Turn back on what Windows needs to install apps (asks for administrator permission), then try again"
                           Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).FixAndRetryCommand}" CommandParameter="{Binding}" />
-                  <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).PauseCommand}" CommandParameter="{Binding}">
+                  <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" AutomationProperties.Name="{Binding Title, StringFormat='Pause {0}'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).PauseCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.Pause}" />
                   </Button>
-                  <Button Classes="subtle icon" ToolTip.Tip="Resume / try again" IsVisible="{Binding CanResume}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ResumeCommand}" CommandParameter="{Binding}">
+                  <Button Classes="subtle icon" ToolTip.Tip="{Binding ResumeName}" IsVisible="{Binding CanResume}" AutomationProperties.Name="{Binding ResumeName}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ResumeCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.ArrowClockwise}" />
                   </Button>
-                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding CanCancel}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).CancelCommand}" CommandParameter="{Binding}">
+                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding CanCancel}" AutomationProperties.Name="{Binding Title, StringFormat='Cancel {0}'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).CancelCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.Dismiss}" />
                   </Button>
-                  <Button Classes="subtle icon" ToolTip.Tip="Remove from list" IsVisible="{Binding CanRemove}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}">
+                  <Button Classes="subtle icon" ToolTip.Tip="Remove from list" IsVisible="{Binding CanRemove}" AutomationProperties.Name="{Binding Title, StringFormat='Remove {0} from the list'}" Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.DismissSmall}" Width="11" Height="11" />
                   </Button>
                 </StackPanel>

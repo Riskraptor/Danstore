@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
+using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
 
@@ -32,8 +33,27 @@ public sealed partial class InstalledItemViewModel(InstalledApp app, string? pro
     public bool HasStorePage => ProductId is not null;
     public string UninstallText => App.UninstallNeedsAdmin ? "Uninstall (needs admin)" : "Uninstall";
 
-    [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _hasUpdate;
+    /// <summary>
+    /// The row for screen readers: "Spotify, Spotify AB. Store app. Update
+    /// available. Version 1.2, 120 MB, installed 3 Mar 2026".
+    /// </summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string> { string.IsNullOrWhiteSpace(Publisher) ? Name : $"{Name}, {Publisher}", KindText };
+            if (IsBusy) parts.Add("Working on it");
+            if (HasUpdate) parts.Add("Update available");
+            var details = new[] { App.Version is { } v ? $"Version {v}" : null, SizeText, DateText.Length > 0 ? $"installed {DateText}" : null }
+                .Where(s => !string.IsNullOrEmpty(s));
+            var line = string.Join(", ", details);
+            if (line.Length > 0) parts.Add(line);
+            return SpokenText.Sentences([.. parts]);
+        }
+    }
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AccessibleName))] private bool _isBusy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AccessibleName))] private bool _hasUpdate;
 }
 
 public sealed partial class LibraryViewModel : PageViewModel

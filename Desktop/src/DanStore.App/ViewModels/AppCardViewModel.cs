@@ -44,15 +44,15 @@ public sealed partial class AppCardViewModel : ObservableObject
     public string Subtitle => string.Join(" · ", new[] { Card.Publisher, Card.Category }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ActionText), nameof(ShowAction))]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ActionText), nameof(ShowAction), nameof(AccessibleName), nameof(ActionName), nameof(CancelName))]
     private InstallJob? _job;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
     private bool _isInstalled;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
     private bool _hasUpdate;
 
     public bool IsBusy => Job is { CanCancel: true };
@@ -60,6 +60,44 @@ public sealed partial class AppCardViewModel : ObservableObject
     public bool IsActionAccent => !IsInstalled || HasUpdate;
 
     public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : Card.IsFree ? "Get" : PriceText;
+
+    /// <summary>
+    /// What a screen reader says for the card: "Spotify, Spotify AB. 4.4 stars.
+    /// Free. Installed". It follows the app's state (installing, installed,
+    /// update available) but not every bit of progress.
+    /// </summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(4)
+            {
+                string.IsNullOrWhiteSpace(Publisher) ? Title : $"{Title}, {Publisher}",
+            };
+            if (HasRating) parts.Add($"{RatingText} stars");
+            parts.Add(PriceText);
+            var state = Job is { CanCancel: true } job ? SpokenText.Brief(job.State, job.Kind)
+                : HasUpdate ? "Update available"
+                : IsInstalled ? "Installed"
+                : null;
+            if (state is not null) parts.Add(state);
+            return SpokenText.Sentences([.. parts]);
+        }
+    }
+
+    /// <summary>The card's button, named for what it does: "Get Spotify", "Open Spotify", "Buy Spotify, $9.99".</summary>
+    public string ActionName => HasUpdate ? $"Update {Title}"
+        : IsInstalled ? $"Open {Title}"
+        : Card.IsFree ? $"Get {Title}"
+        : Card.DisplayPrice is { } price ? $"Buy {Title}, {price}" : $"Buy {Title}";
+
+    /// <summary>The stop button shown while it installs: "Cancel installing Spotify".</summary>
+    public string CancelName => Job?.Kind switch
+    {
+        JobKind.Update => $"Cancel updating {Title}",
+        JobKind.Download => $"Cancel downloading {Title}",
+        _ => $"Cancel installing {Title}",
+    };
 
     public void Sync(AppServices services)
     {
@@ -80,6 +118,7 @@ public sealed partial class AppCardViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(IsBusy));
             OnPropertyChanged(nameof(ShowAction));
+            OnPropertyChanged(nameof(AccessibleName));
         }
     }
 

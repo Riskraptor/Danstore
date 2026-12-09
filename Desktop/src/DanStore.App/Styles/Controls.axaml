@@ -11,9 +11,15 @@
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LineHeight" Value="42" />
   </Style>
+  <!-- A page's title is its heading. The focus moves to it after going to the page
+       (MainWindow.axaml.cs), so a screen reader says where you are and Tab goes on
+       from there; it isn't a Tab stop itself. -->
   <Style Selector="TextBlock.title">
     <Setter Property="FontSize" Value="28" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="1" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="KeyboardNavigation.IsTabStop" Value="False" />
   </Style>
   <Style Selector="TextBlock.subtitle">
     <Setter Property="FontSize" Value="20" />
@@ -22,6 +28,7 @@
   <Style Selector="TextBlock.section">
     <Setter Property="FontSize" Value="17" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="2" />
   </Style>
   <Style Selector="TextBlock.strong">
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -38,6 +45,17 @@
   </Style>
   <Style Selector="TextBlock.accent">
     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+  <!-- In the accessibility tree, but not seen: live regions, and a heading for a page
+       whose look doesn't need one (Home). -->
+  <Style Selector="TextBlock.announcer, TextBlock.unseen">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Top" />
   </Style>
 
   <!-- Surfaces -->
@@ -397,21 +415,20 @@
     <Setter Property="Background" Value="White" />
   </Style>
 
-  <!-- Destructive confirmation -->
+  <!-- Destructive confirmation. Solid colours in every state (no fading), so the
+       label keeps at least 4.5:1: white on red in light mode, dark on pink in dark mode. -->
   <Style Selector="Button.danger /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
   <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="Opacity" Value="0.9" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
   </Style>
   <Style Selector="Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="Opacity" Value="0.8" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
   </Style>
   <Style Selector="Button.danger">
     <Setter Property="FontWeight" Value="SemiBold" />

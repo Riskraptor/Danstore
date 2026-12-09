@@ -49,13 +49,14 @@
           </Border>
 
           <StackPanel Grid.Column="1" Margin="26,4,24,0" Spacing="6">
-            <TextBlock Text="{Binding DisplayTitle}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding !ShowHeaderSkeleton}" />
+            <TextBlock x:Name="Heading" Text="{Binding DisplayTitle}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding !ShowHeaderSkeleton}" />
             <!-- Opened from a link: nothing is known until the page arrives. -->
             <StackPanel Spacing="10" IsVisible="{Binding ShowHeaderSkeleton}" Margin="0,4,0,8">
               <ctl:Skeleton Width="300" Height="30" HorizontalAlignment="Left" />
               <ctl:Skeleton Width="140" Height="12" HorizontalAlignment="Left" />
             </StackPanel>
-            <Button Classes="link" Command="{Binding SearchPublisherCommand}" HorizontalAlignment="Left" ToolTip.Tip="More from this publisher">
+            <Button Classes="link" Command="{Binding SearchPublisherCommand}" HorizontalAlignment="Left" ToolTip.Tip="More from this publisher"
+                    AutomationProperties.Name="{Binding Publisher, StringFormat='More from {0}'}">
               <TextBlock Text="{Binding Publisher}" />
             </Button>
             <WrapPanel Margin="0,6,0,0">
@@ -97,7 +98,8 @@
             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowPrimary}">
               <Button Classes="accent" Height="42" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="15"
                       Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsEnabled="{Binding CanInstall}" />
-              <Button Grid.Column="1" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="More">
+              <Button Grid.Column="1" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="More options"
+                      AutomationProperties.Name="{Binding DisplayTitle, StringFormat='More options for {0}'}">
                 <PathIcon Data="{StaticResource Icon.MoreHorizontal}" />
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -132,18 +134,23 @@
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="strong" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding PauseCommand}" IsVisible="{Binding Job.CanPause, FallbackValue=False}" ToolTip.Tip="Pause">
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding PauseCommand}" IsVisible="{Binding Job.CanPause, FallbackValue=False}" ToolTip.Tip="Pause"
+                            AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Pause {0}'}">
                       <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
                     </Button>
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}" ToolTip.Tip="Resume">
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}" ToolTip.Tip="Resume"
+                            AutomationProperties.Name="{Binding Job.ResumeName, FallbackValue=Resume}">
                       <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" />
                     </Button>
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel">
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel"
+                            AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Cancel {0}'}">
                       <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
                     </Button>
                   </StackPanel>
                 </Grid>
-                <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}"
+                             AutomationProperties.Name="{Binding AppTitle, StringFormat='{}{0} progress'}"
+                             AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}" />
                 <TextBlock Text="{Binding Job.TransferText, FallbackValue=''}" Classes="caption" />
               </StackPanel>
             </Border>
@@ -159,7 +166,8 @@
         <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
           <Grid ColumnDefinitions="Auto,*,Auto">
             <PathIcon Data="{StaticResource Icon.Warning}" Width="20" Height="20" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Assertive" />
             <Button Grid.Column="2" Content="Try again" Command="{Binding RetryCommand}" />
           </Grid>
         </Border>
@@ -200,10 +208,12 @@
         <StackPanel Spacing="12" IsVisible="{Binding HasScreenshots}">
           <Grid ColumnDefinitions="*,Auto,Auto">
             <TextBlock Text="Screenshots" Classes="section" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left">
+            <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left"
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll the screenshots left">
               <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
             </Button>
-            <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right">
+            <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right"
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll the screenshots right">
               <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
             </Button>
           </Grid>
@@ -216,7 +226,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ScreenshotItem">
                   <!-- Each box takes the picture's own shape from the Store's listing, before it arrives. -->
-                  <Button Classes="card" Width="{Binding ButtonWidth}" Height="220" Padding="0" Margin="0,0,12,0" Cursor="Hand"
+                  <Button Classes="card" Width="{Binding ButtonWidth}" Height="220" Padding="0" Margin="0,0,12,0" Cursor="Hand" AutomationProperties.Name="{Binding AccessibleName}"
                           Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).ShowScreenshotCommand}" CommandParameter="{Binding Url}">
                     <Border CornerRadius="9" ClipToBounds="True">
                       <ctl:Picture Source="{Binding Url}" DecodeWidth="{Binding DecodeWidth}" Stretch="Uniform" Height="218" />
@@ -235,7 +245,7 @@
               <StackPanel Spacing="10">
                 <TextBlock Text="Description" Classes="section" />
                 <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" LineHeight="22" MaxLines="10" x:Name="DescriptionText" />
-                <Button Classes="link" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left">
+                <Button Classes="link" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DescriptionToggleName}">
                   <Panel>
                     <TextBlock Text="Show more" IsVisible="{Binding !DescriptionExpanded}" FontWeight="SemiBold" />
                     <TextBlock Text="Show less" IsVisible="{Binding DescriptionExpanded}" FontWeight="SemiBold" />
