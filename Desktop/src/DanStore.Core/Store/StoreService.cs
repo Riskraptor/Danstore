@@ -32,11 +32,12 @@ public sealed record Win32Source(string ProductId, string Title, Win32Manifest M
 /// The one place the app talks to the Store: home rows, search, app pages,
 /// and turning a product into something installable.
 /// </summary>
-public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreMarket> market)
+/// <param name="fe3SessionFile">Where the Windows Update session is kept between runs (<see cref="Settings.AppPaths.Fe3SessionFile"/>); null keeps it in memory.</param>
+public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreMarket> market, string? fe3SessionFile = null)
 {
     public StorefrontClient Storefront { get; } = new(http);
     public CatalogClient Catalog { get; } = new(http);
-    public Fe3Client Fe3 { get; } = new(http);
+    public Fe3Client Fe3 { get; } = new(http, fe3SessionFile);
     public StoreHttp Http => http;
 
     public StoreMarket Market => market();
@@ -173,7 +174,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         var step = Stopwatch.StartNew();
         var files = await Fe3.GetFilesAsync(product.WuCategoryId, ct).ConfigureAwait(false);
         var filesMs = step.ElapsedMilliseconds;
-        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks);
+        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks, PcProfile.Of(platform));
 
         step.Restart();
         var urls = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);

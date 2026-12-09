@@ -37,6 +37,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (e.PropertyName == nameof(InstalledState.UpdateCount)) OnPropertyChanged(nameof(UpdateCount));
         };
+        services.State.Changed += RefreshJobIcons;
 
         _currentPage = Home;
         _updateTimer = new DispatcherTimer(TimeSpan.FromHours(6), DispatcherPriority.Background, async (_, _) => await CheckUpdatesInBackgroundAsync());
@@ -309,6 +310,19 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateActiveCount() => ActiveDownloads = Services.Installs.ActiveCount;
 
+    /// <summary>
+    /// A job's icon can be a logo file inside the app's old version folder,
+    /// gone once the app updates: use the logo of the version installed now.
+    /// </summary>
+    private void RefreshJobIcons()
+    {
+        foreach (var job in Services.Installs.Jobs)
+        {
+            if (job.ProductId is not { } id || (job.IconUrl is not null && !InstallManager.IsMissingFile(job.IconUrl))) continue;
+            if (Services.State.FindProduct(id)?.LogoPath is { } logo && logo != job.IconUrl && File.Exists(logo)) job.IconUrl = logo;
+        }
+    }
+
     // ── Messages ────────────────────────────────────────────────────────
 
     public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null)
@@ -317,7 +331,20 @@ public sealed partial class MainViewModel : ObservableObject
         var toast = new ToastViewModel(this, kind, title, message, actionText, action);
         Toasts.Add(toast);
         while (Toasts.Count > 3) Toasts.RemoveAt(0);
-        DispatcherTimer.RunOnce(() => Toasts.Remove(toast), TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6));
+        toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
+    }
+
+    private bool _windowAway;
+
+    /// <summary>
+    /// The window is hidden or another app has the focus: notes stay until
+    /// someone can read them, then count down again.
+    /// </summary>
+    public void SetWindowAway(bool away)
+    {
+        if (_windowAway == away) return;
+        _windowAway = away;
+        foreach (var toast in Toasts) toast.SetAway(away);
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, string primary, string? secondary = "Cancel", bool danger = false)
@@ -349,11 +376,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public void HandleActivation(IReadOnlyList<string> args)
     {
+        // The sign-in start runs hidden; it brings nothing to the front.
+        if (args.Count > 0 && args.All(a => a.Trim().Trim('"').Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase))) return;
         ActivateRequested?.Invoke();
         foreach (var raw in args)
         {
             var arg = raw.Trim().Trim('"');
-            if (arg.Length == 0 || arg == "--show") continue;
+            if (arg.Length == 0 || arg == "--show" || arg.Equals(Core.Platform.SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase)) continue;
             if (IsPackageFile(arg) && File.Exists(arg))
             {
                 InstallPackageFile(arg);
@@ -388,6 +417,9 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case "updates":
                 Navigate(NavItem.Updates);
+                break;
+            case "downloads":
+                Navigate(NavItem.Downloads);
                 break;
             case "library":
                 Navigate(NavItem.Library);

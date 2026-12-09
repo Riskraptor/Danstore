@@ -54,6 +54,11 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(HasUpdate), nameof(ShowOpenSecondary), nameof(UpdateText))]
     private Core.Library.AppUpdate? _update;
 
+    /// <summary>Why a newer version isn't offered on this PC ("needs a newer AMD graphics driver…").</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdateNote))]
+    private string? _updateNote;
+
     [ObservableProperty] private bool _descriptionExpanded;
     [ObservableProperty] private bool _isUninstalling;
 
@@ -98,6 +103,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public bool CanUninstall => Installed is { CanUninstall: true };
     public string? InstalledVersionText => Installed?.Version is { } v ? $"Installed · version {v}" : IsInstalled ? "Installed" : null;
     public string? UpdateText => Update is { } u ? $"Version {u.NewVersion} is available" : null;
+    public bool HasUpdateNote => !string.IsNullOrEmpty(UpdateNote);
 
     public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree ? "Install" : "Get in Microsoft Store";
 
@@ -178,6 +184,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Job = Services.Installs.FindActive(ProductId);
         Installed = Services.State.FindProduct(ProductId, Details?.PackageFamilyNames);
         Update = Services.State.UpdateFor(ProductId);
+        UpdateNote = Installed is null ? null : Services.State.NoteFor(ProductId);
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)

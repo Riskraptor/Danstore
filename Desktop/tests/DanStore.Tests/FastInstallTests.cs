@@ -238,6 +238,8 @@ public sealed class FastInstallTests : IDisposable
         public string OsDescription => "Test";
         public bool IsElevated => false;
         public bool CanInstall => true;
+        public string DeviceFamily => PcProfile.Desktop;
+        public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => [];
         public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
         public Version? GetPackageVersion(string packageFamilyName) => null;

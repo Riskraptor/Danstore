@@ -84,7 +84,23 @@ public sealed class Downloader : IDisposable
     {
         _client = new HttpClient(handler ?? Store.StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.Version}");
+        _warmer = new Store.ConnectionWarmer(async (origin, ct) =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, origin);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Store.StoreHttp.ConnectTimeout);
+            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        });
     }
+
+    private readonly Store.ConnectionWarmer _warmer;
+
+    /// <summary>
+    /// Opens connections to the servers these links point at, once an app's
+    /// files are known and before its download starts, so the first request
+    /// doesn't also wait for a connect. Never throws.
+    /// </summary>
+    public Task PrewarmAsync(IEnumerable<Uri> links, CancellationToken ct) => _warmer.WarmAsync(links, ct);
 
     /// <summary>Parallel connections per file (1..16).</summary>
     public int Connections { get; set; } = 6;
