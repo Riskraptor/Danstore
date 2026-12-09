@@ -57,7 +57,7 @@
       <ctl:EmptyState x:Name="Empty" IsVisible="{Binding IsEmpty}" Margin="0,40,0,0" Icon="{StaticResource Icon.Filter}"
                       Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}" ActionText="{Binding EmptyActionText}" Command="{Binding EmptyActionCommand}" />
 
-      <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource AppTile}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="{Binding Title}">
+      <ItemsControl Classes="tiles" ItemsSource="{Binding Items}" ItemTemplate="{StaticResource AppTile}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="{Binding Title}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>

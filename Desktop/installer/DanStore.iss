@@ -27,6 +27,9 @@
 ; Must match WindowsDesktop.AppUserModelId in the app: Windows shows an
 ; unpackaged app's notifications only when a Start menu shortcut carries it.
 #define AppUserModelId "DanStore.DanStore"
+; Must match WindowsDesktop.StoreLinkProgId: the app reads whether the user
+; chose it for Microsoft Store links.
+#define StoreLinkProgId "DanStore.StoreLink"
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise an existing install.
@@ -106,6 +109,22 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appxbundle"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+
+; Microsoft Store links (ms-windows-store:) can open in DanStore: it is offered
+; in Default apps, without taking over. The choice itself (UserChoice) is the
+; user's and Windows guards it, so it is never written here.
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}"; ValueType: string; ValueName: ""; ValueData: "URL:Microsoft Store link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\{#AppName}"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Get apps from the Microsoft Store"
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\{#AppExe}"",0"
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities\URLAssociations"; ValueType: string; ValueName: "ms-windows-store"; ValueData: "{#StoreLinkProgId}"
+; The value's name is the page the app's Settings button asks Windows for
+; (ms-settings:defaultapps?registeredAppUser=DanStore).
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\{#AppName}\Capabilities"; Flags: uninsdeletevalue
 
 ; The app adds this itself ("Finish unfinished downloads when I sign in") and
 ; removes it when nothing is left; never created here, only cleaned up.

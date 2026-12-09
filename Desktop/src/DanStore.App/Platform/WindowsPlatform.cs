@@ -7,6 +7,7 @@ using System.Security.Principal;
 using DanStore.Core;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
+using DanStore.Core.Store;
 using Windows.ApplicationModel;
 using Windows.Foundation;
 using Windows.Management.Deployment;
@@ -448,7 +449,44 @@ public sealed partial class WindowsPlatform : IPlatform
 
     public void OpenFolder(string path) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
 
-    public void OpenUri(string uri) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    public void OpenUri(string uri)
+    {
+        // DanStore can be the app Windows opens Store links with, so a link
+        // meant for the Microsoft Store itself is handed to its package by
+        // name: through the shell it would come straight back here.
+        if (StoreLinks.IsStoreLink(uri))
+        {
+            _ = OpenInMicrosoftStoreAsync(uri);
+            return;
+        }
+        Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    }
+
+    private const string MicrosoftStoreFamily = "Microsoft.WindowsStore_8wekyb3d8bbwe";
+
+    private static async Task OpenInMicrosoftStoreAsync(string link)
+    {
+        var web = StoreLinks.WebPage(link);
+        try
+        {
+            // Without the Microsoft Store, Windows opens the same listing on the web.
+            var options = new Windows.System.LauncherOptions { TargetApplicationPackageFamilyName = MicrosoftStoreFamily, FallbackUri = new Uri(web) };
+            if (await Windows.System.Launcher.LaunchUriAsync(new Uri(link), options)) return;
+            Log.Warn($"The Microsoft Store didn't open {link}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Couldn't open the Microsoft Store: {ex.Message}");
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(web) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Log.Warn($"Couldn't open {web}: {ex.Message}");
+        }
+    }
 
     public Task<IReadOnlyList<SystemCheckItem>> CheckAsync(CancellationToken ct) =>
         Task.Run(() => WindowsRepair.Check(IsElevated), ct);

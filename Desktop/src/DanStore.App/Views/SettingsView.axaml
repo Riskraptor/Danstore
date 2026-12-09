@@ -278,6 +278,17 @@
       </Border>
       <Border Classes="setting">
         <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Link}" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock Text="Microsoft Store links" />
+            <TextBlock Text="{Binding StoreLinksText}" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="2" Content="Choose in Windows Settings" Command="{Binding ChooseStoreLinkAppCommand}" IsVisible="{Binding !OpensStoreLinks}"
+                  AutomationProperties.Name="Choose DanStore for Microsoft Store links in Windows Settings" />
+        </Grid>
+      </Border>
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*,Auto">
           <PathIcon Data="{StaticResource Icon.Delete}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Image cache" />
