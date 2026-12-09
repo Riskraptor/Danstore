@@ -20,9 +20,15 @@ internal static class Program
         using var instance = SingleInstance.TryAcquire();
         if (instance is null)
         {
-            SingleInstance.Forward(args);
+            // "--background" (the sign-in start) only finishes the download
+            // queue; a DanStore already running is doing that.
+            if (!args.Contains(Core.Platform.SignInStart.BackgroundArgument, StringComparer.OrdinalIgnoreCase)) SingleInstance.Forward(args);
             return 0;
         }
+#if WINDOWS
+        // The same identity as the Start menu shortcut, for notifications and taskbar grouping.
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) Platform.WindowsDesktop.UseAppUserModelId();
+#endif
         App.StartupArgs = args;
         App.Instance = instance;
         StartupTimer.Mark("single instance");

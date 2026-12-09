@@ -33,7 +33,8 @@ public enum Remedy
     AlreadyNewer,
 }
 
-public sealed record DeploymentDiagnosis(string Message, Remedy Remedy = Remedy.None, WindowsFix? Fix = null);
+/// <param name="NotForThisPc">The package needs a driver, Windows version or processor this PC doesn't have.</param>
+public sealed record DeploymentDiagnosis(string Message, Remedy Remedy = Remedy.None, WindowsFix? Fix = null, bool NotForThisPc = false);
 
 public enum CheckStatus { Ok, Warning, Problem }
 
@@ -71,6 +72,12 @@ public static class DeploymentErrors
         0x80073CF9 => new(Explain(errorText, "Windows couldn't install the app."), Remedy.CheckWindows),
         0x80073CFA => new(Explain(errorText, "Windows couldn't remove the app.")),
         0x80073CFC => new("Windows has to repair this app before it can change it. Uninstall it, then install it again."),
+        // "A prerequisite for an install could not be satisfied": a driver or
+        // Windows version (no amount of frameworks helps), or a framework.
+        0x80073CFD when Mentions(errorText, "driver") =>
+            new("This app needs a device driver this PC doesn't have, or a newer one. Update your graphics, audio or other device drivers, then try again.", NotForThisPc: true),
+        0x80073CFD when Mentions(errorText, "operating system", "OS version", "version of Windows", "Windows version", "TargetDeviceFamily") =>
+            new("This app needs a newer version of Windows. Update Windows, then try again.", NotForThisPc: true),
         0x80073CFD => new("Something this app needs isn't on this PC, or this version of Windows is too old for it.", Remedy.AllFrameworks),
         0x80073CFE or 0x80073D07 => new("Windows' app database is damaged. Run \"DISM /Online /Cleanup-Image /RestoreHealth\" as administrator, restart, then try again."),
         0x80073CFF => new("Windows is set to install only apps that come through the Microsoft Store app.", Remedy.Repair, WindowsFix.AppInstallPolicy),
@@ -83,7 +90,7 @@ public static class DeploymentErrors
         0x80073D0B => new("Windows couldn't move the app to its install folder.", Remedy.WaitAndRetry),
         0x80073D0D => new("The drive Windows installs apps to is offline. Reconnect it, or change where new apps are saved in Settings › System › Storage."),
         0x80073D0E => new("The drive Windows installs apps to has errors. Run \"chkdsk /f\" on it, then try again."),
-        0x80073D10 => new("This app doesn't support this PC's processor."),
+        0x80073D10 => new("This app doesn't support this PC's processor.", NotForThisPc: true),
         0x80073D11 => new("This PC has reached Windows' limit of apps installed from outside the Store. Remove one, then try again."),
         0x80073D13 => new("Windows can install apps only to an NTFS drive. Change where new apps are saved in Settings › System › Storage."),
         0x80073D19 => new("Windows is signing someone out, which pauses installs.", Remedy.WaitAndRetry),
@@ -101,6 +108,9 @@ public static class DeploymentErrors
             ? $"Windows couldn't install the app (error 0x{hresult:X8})."
             : $"{FirstSentence(errorText)} (0x{hresult:X8})"),
     };
+
+    private static bool Mentions(string? text, params string[] words) =>
+        text is not null && words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Windows' own text when it says more than the generic message.</summary>
     private static string Explain(string? errorText, string fallback) =>

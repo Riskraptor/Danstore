@@ -68,7 +68,7 @@ public sealed class BrowsingUiTests
     private static string TempRoot() => Path.Combine(Path.GetTempPath(), "danstore-ui-" + Guid.NewGuid().ToString("N")[..8]);
 
     private static AppServices Services(string root, FakeStore store) =>
-        new(new AppPaths(root), new SimulatedPlatform(), new StoreHttp(store));
+        new(new AppPaths(root), new SimulatedPlatform(), http: new StoreHttp(store));
 
     private static (MainWindow Window, MainViewModel Vm) Open(AppServices services)
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -234,8 +235,14 @@ public sealed class DownloaderTests : IDisposable
         var path = Path.Combine(_dir, "resume.msix");
         var request = new DownloadRequest(new Uri("https://cdn.test/r"), path) { Sha256 = Sha256(data), ExpectedSize = data.Length };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1000));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => downloader.DownloadAsync(request, null, cts.Token));
+        // Pause once part of the file has arrived, not after a fixed time: a
+        // busy CI machine may not have served a byte within a second.
+        using var cts = new CancellationTokenSource();
+        var first = downloader.DownloadAsync(request, null, cts.Token);
+        var waited = Stopwatch.StartNew();
+        while (server.BytesServed < 1024 * 1024 && !first.IsCompleted && waited.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(20);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         Assert.True(File.Exists(path + ".dstate"));
         var servedBefore = server.BytesServed;
         Assert.True(servedBefore > 0 && servedBefore < data.Length, $"served {servedBefore}");
@@ -246,6 +253,89 @@ public sealed class DownloaderTests : IDisposable
         // The second run only fetched what was missing (plus at most a few in-flight chunks).
         Assert.True(server.BytesServed - servedBefore < data.Length - servedBefore + 4 * 256 * 1024,
             $"refetched {server.BytesServed - servedBefore} of {data.Length - servedBefore} missing");
+    }
+
+    [Fact]
+    public async Task Slice_downloads_only_its_bytes_in_parallel()
+    {
+        var data = Payload(20 * 1024 * 1024);
+        const int offset = 3 * 1024 * 1024 + 5;
+        const int size = 9 * 1024 * 1024 + 3;
+        var server = new FakeServer(data);
+        using var downloader = new Downloader(server) { Connections = 4 };
+        var path = Path.Combine(_dir, "part.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = offset, ExpectedSize = size }, null, CancellationToken.None);
+
+        Assert.Equal(data.AsSpan(offset, size).ToArray(), await File.ReadAllBytesAsync(path));
+        Assert.True(server.RangeRequests >= 2, $"only {server.RangeRequests} range requests");
+        // No probe of the whole file, and nothing outside the slice was asked for.
+        Assert.All(server.RangesAsked, r => Assert.True(r.From >= offset && r.To <= offset + size - 1, $"asked {r.From}-{r.To}"));
+        Assert.True(server.BytesServed <= size, $"served {server.BytesServed} for {size}");
+        Assert.False(File.Exists(path + ".part"));
+        Assert.False(File.Exists(path + ".dstate"));
+    }
+
+    [Fact]
+    public async Task Paused_slice_resumes_where_it_stopped()
+    {
+        var data = Payload(24 * 1024 * 1024);
+        const int offset = 5 * 1024 * 1024;
+        const int size = 16 * 1024 * 1024;
+        var server = new FakeServer(data) { DelayPerChunk = TimeSpan.FromMilliseconds(40) };
+        using var downloader = new Downloader(server) { Connections = 4 };
+        var path = Path.Combine(_dir, "part-resume.msix");
+        var request = new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = offset, ExpectedSize = size };
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1000));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => downloader.DownloadAsync(request, null, cts.Token));
+        Assert.True(File.Exists(path + ".dstate"));
+        var servedBefore = server.BytesServed;
+
+        server.DelayPerChunk = TimeSpan.Zero;
+        await downloader.DownloadAsync(request, null, CancellationToken.None);
+        Assert.Equal(data.AsSpan(offset, size).ToArray(), await File.ReadAllBytesAsync(path));
+        Assert.True(server.BytesServed - servedBefore < size - servedBefore + 4 * 256 * 1024,
+            $"refetched {server.BytesServed - servedBefore} of {size - servedBefore} missing");
+    }
+
+    [Fact]
+    public async Task A_slice_never_resumes_another_offset()
+    {
+        var data = Payload(12 * 1024 * 1024);
+        var server = new FakeServer(data) { DelayPerChunk = TimeSpan.FromMilliseconds(40) };
+        using var downloader = new Downloader(server) { Connections = 2 };
+        var path = Path.Combine(_dir, "part-moved.msix");
+        using (var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(600)))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => downloader.DownloadAsync(
+                new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = 0, ExpectedSize = 6 * 1024 * 1024 }, null, cts.Token));
+        }
+        server.DelayPerChunk = TimeSpan.Zero;
+        const int offset = 6 * 1024 * 1024;
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = offset, ExpectedSize = 6 * 1024 * 1024 }, null, CancellationToken.None);
+        Assert.Equal(data.AsSpan(offset, 6 * 1024 * 1024).ToArray(), await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task A_slice_fails_when_the_server_ignores_ranges()
+    {
+        var data = Payload(3 * 1024 * 1024);
+        using var downloader = new Downloader(new FakeServer(data) { SupportsRanges = false });
+        var path = Path.Combine(_dir, "part-norange.msix");
+        await Assert.ThrowsAsync<DownloadFailedException>(() => downloader.DownloadAsync(
+            new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = 1000, ExpectedSize = 500_000 }, null, CancellationToken.None));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task A_slice_fails_when_the_server_sends_other_bytes()
+    {
+        var data = Payload(3 * 1024 * 1024);
+        using var downloader = new Downloader(new FakeServer(data) { MisplaceRanges = 7 });
+        var path = Path.Combine(_dir, "part-misplaced.msix");
+        await Assert.ThrowsAsync<DownloadFailedException>(() => downloader.DownloadAsync(
+            new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = 1000, ExpectedSize = 500_000 }, null, CancellationToken.None));
+        Assert.False(File.Exists(path));
     }
 
     [Fact]
@@ -293,6 +383,9 @@ public sealed class DownloaderTests : IDisposable
         public int BusyRequests { get; init; }
         public int CorruptRequests { get; init; }
         public int RangeNotSatisfiableOn { get; init; }
+        /// <summary>Serves (and reports) every range this many bytes later than asked.</summary>
+        public int MisplaceRanges { get; init; }
+        public System.Collections.Concurrent.ConcurrentQueue<(long From, long To)> RangesAsked { get; } = new();
         public int Requests => _requests;
         public int RangeRequests => _rangeRequests;
         public long BytesServed => Interlocked.Read(ref _served);
@@ -312,6 +405,9 @@ public sealed class DownloaderTests : IDisposable
             {
                 from = range.From ?? 0;
                 to = Math.Min(range.To ?? data.Length - 1, data.Length - 1);
+                RangesAsked.Enqueue((from, to));
+                from = Math.Min(from + MisplaceRanges, data.Length - 1);
+                to = Math.Min(to + MisplaceRanges, data.Length - 1);
                 partial = true;
                 Interlocked.Increment(ref _rangeRequests);
             }

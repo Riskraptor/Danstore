@@ -66,6 +66,23 @@ public sealed class SimulatedPlatform : IPlatform
     public string OsDescription => "Windows 11 (build 26100) · x64 · preview";
     public bool IsElevated => false;
     public bool CanInstall => false;
+    public string DeviceFamily { get; set; } = PcProfile.Desktop;
+
+    /// <summary>
+    /// The pretend PC's drivers (an AMD graphics card and Realtek audio);
+    /// replace them to preview what DanStore says about driver-bound apps.
+    /// Null means "couldn't read the drivers".
+    /// </summary>
+    public List<InstalledDriver>? Drivers { get; set; } =
+    [
+        new(InstalledDriver.ConstraintNameFor("Advanced Micro Devices, Inc.", "UWPPair.inf"), "Advanced Micro Devices, Inc.", "UWPPair.inf", new Version(32, 2520, 0, 0), new DateTime(2025, 3, 5), "AMD-UWP Version Control"),
+        new(InstalledDriver.ConstraintNameFor("Realtek", "RealtekRS5HSA.inf"), "Realtek", "RealtekRS5HSA.inf", new Version(12, 0, 6000, 399), new DateTime(2026, 11, 3), "Realtek Hardware Support Application"),
+    ];
+
+    public IReadOnlyList<InstalledDriver>? GetInstalledDrivers()
+    {
+        lock (_gate) return Drivers?.ToList();
+    }
 
     public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct)
     {

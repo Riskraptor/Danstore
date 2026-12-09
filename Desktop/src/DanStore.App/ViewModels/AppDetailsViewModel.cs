@@ -71,6 +71,11 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(HasUpdate), nameof(ShowOpenSecondary), nameof(UpdateText))]
     private Core.Library.AppUpdate? _update;
 
+    /// <summary>Why a newer version isn't offered on this PC ("needs a newer AMD graphics driver…").</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdateNote))]
+    private string? _updateNote;
+
     [ObservableProperty] private bool _descriptionExpanded;
     [ObservableProperty] private bool _isUninstalling;
 
@@ -118,7 +123,15 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string KindText => IsWin32
         ? $"Desktop app{(Details?.InstallerType is { } t ? $" · {t.ToUpperInvariant()} installer" : "")}"
         : "Store app";
-    public string SizeText => Details?.ApproximateSize is > 0 ? Fmt.Size(Details.ApproximateSize) : "";
+    /// <summary>What installing downloads on this PC, once worked out (see <see cref="MeasureSizeAsync"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(InfoLine), nameof(Rows))]
+    private DownloadSizes? _sizes;
+
+    public string SizeText => Sizes is { Smaller: true } s ? Fmt.Size(s.ThisPc)
+        : Details?.ApproximateSize is > 0 ? Fmt.Size(Details.ApproximateSize) : "";
+    /// <summary>"27.9 MB for this PC (full package 86.8 MB)" when only part of the package is downloaded.</summary>
+    public string? SizeTip => Sizes is { Smaller: true } s ? $"{Fmt.Size(s.ThisPc)} for this PC (full package {Fmt.Size(s.Full)})" : null;
     public string InfoLine => string.Join("  ·  ", new[] { PriceText, KindText, SizeText }.Where(s => !string.IsNullOrEmpty(s)));
 
     public bool IsInstalled => Installed is not null;
@@ -131,6 +144,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public bool CanUninstall => Installed is { CanUninstall: true };
     public string? InstalledVersionText => Installed?.Version is { } v ? $"Installed · version {v}" : IsInstalled ? "Installed" : null;
     public string? UpdateText => Update is { } u ? $"Version {u.NewVersion} is available" : null;
+    public bool HasUpdateNote => !string.IsNullOrEmpty(UpdateNote);
 
     public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree ? "Install" : "Get in Microsoft Store";
 
@@ -150,7 +164,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             Add("Version", d.Version);
             Add("Last updated", d.LastUpdatedUtc is { } u ? Fmt.Date(u) : null);
             Add("Release date", d.ReleasedUtc is { } r ? Fmt.Date(r) : null);
-            Add("Size", SizeText);
+            Add("Size", SizeTip ?? SizeText);
             Add("Category", string.Join(", ", d.Categories));
             Add("Age rating", d.AgeRating);
             Add("Installs as", KindText);
@@ -168,10 +182,12 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     public override void OnActivated()
     {
+        _active = true;
         base.OnActivated();
         Sync();
         Services.State.Changed += Sync;
         Services.Installs.JobFinished += OnJobFinished;
+        Prefetch();
         // Left before the page arrived: pick it up again (the fetch carried on meanwhile).
         if (_interrupted && !IsLoading)
         {
@@ -182,16 +198,36 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     public override void OnDeactivated()
     {
+        _active = false;
         Services.State.Changed -= Sync;
         Services.Installs.JobFinished -= OnJobFinished;
         _cts.Cancel();
         _cts.Dispose();
         _cts = new CancellationTokenSource();
+        // Leaving the page calls off a background search that hasn't started yet.
+        _prefetch?.Cancel();
+        _prefetch = null;
     }
 
     public override void OnNetworkRestored()
     {
         if (NeedsRetry) _ = Retry();
+    }
+
+    private CancellationTokenSource? _prefetch;
+    private bool _active;
+    private bool _measuring;
+
+    /// <summary>
+    /// Finds this app's files for this PC in the background while the page is
+    /// read, so Install (or Update) starts downloading the moment it's clicked.
+    /// </summary>
+    private void Prefetch()
+    {
+        if (_prefetch is not null || Job is not null) return;
+        if (!(HasUpdate || !IsInstalled && IsFree)) return;
+        _prefetch = new CancellationTokenSource();
+        Services.Installs.Prefetch(ProductId, _prefetch.Token);
     }
 
     private void OnJobFinished(InstallJob job)
@@ -204,6 +240,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Job = Services.Installs.FindActive(ProductId);
         Installed = Services.State.FindProduct(ProductId, Details?.PackageFamilyNames);
         Update = Services.State.UpdateFor(ProductId);
+        UpdateNote = Installed is null ? null : Services.State.NoteFor(ProductId);
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
@@ -257,6 +294,30 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         OnPropertyChanged(nameof(ShowSkeleton));
         OnPropertyChanged(nameof(ShowHeaderSkeleton));
         Sync();
+        // An update or free app found out only now (no card to go by).
+        if (_active) Prefetch();
+        if (!_measuring && !IsWin32 && IsFree && (!IsInstalled || HasUpdate))
+        {
+            _measuring = true;
+            _ = MeasureSizeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Works out, in the background, how much installing downloads on this
+    /// PC: often only part of the package (see InstallManager.MeasureAsync).
+    /// The listing's size stays until then, and if it can't be worked out.
+    /// </summary>
+    private async Task MeasureSizeAsync()
+    {
+        try
+        {
+            Sizes = await Services.Installs.MeasureAsync(ProductId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Core.Log.Info($"{ProductId}: no download size for this PC ({ex.GetType().Name}: {ex.Message})");
+        }
     }
 
     private AppCard Card => Details is { } d ? AppCardViewModel.FromDetails(d)

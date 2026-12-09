@@ -20,6 +20,8 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
     [ObservableProperty] private bool _isCheckingUpdates;
     [ObservableProperty] private DateTime? _lastChecked;
     [ObservableProperty] private string? _updateError;
+    /// <summary>Newer versions not offered, and why, by product ID.</summary>
+    [ObservableProperty] private IReadOnlyDictionary<string, BlockedUpdate> _blocked = new Dictionary<string, BlockedUpdate>();
 
     /// <summary>Raised on the UI thread after each rescan.</summary>
     public event Action? Changed;
@@ -37,8 +39,11 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             }
             _byFamily = map;
             Apps = apps;
-            // Updates for apps that are gone, or already updated, drop out.
-            Updates = Updates.Where(u => Find(u) is { } now && now.Version == u.InstalledVersion).ToList();
+            // Updates for apps that are gone, or already updated, drop out;
+            // so does one Windows just refused for this PC (it's held now).
+            var refused = new Dictionary<string, BlockedUpdate>(Blocked, StringComparer.OrdinalIgnoreCase);
+            Updates = Updates.Where(u => Find(u) is { } now && now.Version == u.InstalledVersion && !IsHeld(u, refused)).ToList();
+            Blocked = refused;
             UpdateCount = Updates.Count(u => !IsIgnored(u));
             Changed?.Invoke();
         }
@@ -62,9 +67,13 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             if (Apps.Count == 0) await RefreshAsync();
             var updates = await Task.Run(() => services.Updates.CheckAsync(Apps, CancellationToken.None));
             Updates = updates;
+            Blocked = services.Updates.Blocked;
             UpdateCount = updates.Count(u => !IsIgnored(u));
             LastChecked = DateTime.Now;
             Changed?.Invoke();
+            // Find each update's files in the background (in the order Update all takes them), so updating starts at once.
+            foreach (var update in Core.Jobs.UpdateOrder.Order(updates.Where(u => !IsIgnored(u))))
+                services.Installs.Prefetch(update.ProductId);
         }
         catch (Exception ex)
         {
@@ -77,6 +86,46 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
         {
             IsCheckingUpdates = false;
         }
+    }
+
+    private bool IsHeld(AppUpdate update, Dictionary<string, BlockedUpdate> blocked)
+    {
+        if (services.Library.HeldUpdateDetails(update.ProductId) is not { } held
+            || !Version.TryParse(update.NewVersion, out var version) || version > held.Version) return false;
+        if (held.Reason is { } reason)
+        {
+            blocked[update.ProductId] = new BlockedUpdate(update.ProductId, update.Title, update.InstalledVersion, update.NewVersion,
+                $"The update to {update.NewVersion} didn't install: {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
+        }
+        return true;
+    }
+
+    /// <summary>Why a newer version of an installed app isn't offered, or null.</summary>
+    public string? NoteFor(string productId) => Blocked.TryGetValue(productId, out var b) ? b.Note : null;
+
+    /// <summary>
+    /// Counts an app as installed the moment its job finishes, before the next
+    /// rescan confirms it, so its button says Open at once (and an update it
+    /// just got stops being offered). The rescan replaces this stand-in.
+    /// </summary>
+    public void MarkInstalled(Core.Jobs.InstallJob job)
+    {
+        if (job.InstalledFamilyName is not { } family) return;
+        var app = new InstalledApp
+        {
+            Id = family,
+            Name = job.Title,
+            Publisher = job.Publisher,
+            Version = job.Version,
+            Kind = InstalledKind.Package,
+            CanLaunch = true,
+            FromStore = true,
+        };
+        _byFamily = new Dictionary<string, InstalledApp>(_byFamily, StringComparer.OrdinalIgnoreCase) { [family] = app };
+        Apps = Apps.Where(a => !string.Equals(a.PackageFamilyName, family, StringComparison.OrdinalIgnoreCase)).Append(app).ToList();
+        Updates = Updates.Where(u => !string.Equals(u.ProductId, job.ProductId, StringComparison.OrdinalIgnoreCase)).ToList();
+        UpdateCount = Updates.Count(u => !IsIgnored(u));
+        Changed?.Invoke();
     }
 
     public bool IsIgnored(AppUpdate update) =>
