@@ -304,7 +304,7 @@ public sealed class AccessibilityTests
     // ── Headings and the keyboard ──────────────────────────────────────
 
     /// <summary>The view of the page being shown (the old one can still be fading out).</summary>
-    private static UserControl ViewOf(Session s) =>
+    internal static UserControl ViewOf(Session s) =>
         s.Window.GetVisualDescendants().OfType<UserControl>().First(v => ReferenceEquals(v.DataContext, s.Vm.CurrentPage));
 
     private static List<(int Level, string Text)> Headings(Control view) =>
@@ -314,9 +314,51 @@ public sealed class AccessibilityTests
             .Where(h => h.Item1 > 0)
             .ToList();
 
-    private static Avalonia.Input.IInputElement? Focused(Session s) => s.Window.FocusManager?.GetFocusedElement();
+    internal static Avalonia.Input.IInputElement? Focused(Session s) => s.Window.FocusManager?.GetFocusedElement();
 
-    private static async Task Press(Session s, Avalonia.Input.Key key)
+    [AvaloniaFact]
+    public async Task In_a_narrow_window_the_Library_filters_wrap_and_Tab_still_reaches_them()
+    {
+        using var s = Open(width: 780);
+        s.Vm.Navigate(NavItem.Library);
+        await Until(() => Focused(s) is TextBlock { Text: "Library" } && !s.Vm.Library.IsLoading);
+        await Settle(300);
+        var view = ViewOf(s);
+        var row = view.GetVisualDescendants().OfType<WrapPanel>().First(p => p.Name == "FilterRow");
+        var parts = row.Children.ToList();
+        Assert.Equal(4, parts.Count);
+
+        // Nothing is cut off at the right edge: what doesn't fit goes on a second line.
+        foreach (var part in parts)
+        {
+            var left = part.TranslatePoint(default, view)!.Value.X;
+            Assert.True(left >= 0 && left + part.Bounds.Width <= view.Bounds.Width + 0.5,
+                $"{part.GetType().Name} runs from {left:0} to {left + part.Bounds.Width:0} in a view {view.Bounds.Width:0} wide");
+        }
+        Assert.True(parts[^1].Bounds.Top >= parts[0].Bounds.Bottom, "the filters should take a second line in a narrow window");
+
+        // Every filter is still a Tab stop, in reading order.
+        var all = view.GetVisualDescendants().OfType<RadioButton>().First(r => r.IsChecked == true);
+        var name = view.GetVisualDescendants().OfType<TextBox>().First(t => NameOf(t) == "Filter by name or publisher");
+        var sort = view.GetVisualDescendants().OfType<ComboBox>().First(c => NameOf(c) == "Sort by");
+        var frameworks = view.GetVisualDescendants().OfType<ToggleSwitch>().First(t => NameOf(t) == "Show frameworks");
+        var reached = new List<object>();
+        for (var i = 0; i < 12 && !reached.Contains(frameworks); i++)
+        {
+            await Press(s, Avalonia.Input.Key.Tab);
+            if (Focused(s) is { } focused) reached.Add(focused);
+        }
+        var order = new object[] { all, name, sort, frameworks }.Select(c => reached.IndexOf(c)).ToList();
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.Order(), order);
+
+        // In a wide window they share one line again.
+        s.Window.Width = 1280;
+        await Settle(300);
+        Assert.True(parts[^1].Bounds.Top < parts[0].Bounds.Bottom, "the filters should fit on one line in a wide window");
+    }
+
+    internal static async Task Press(Session s, Avalonia.Input.Key key)
     {
         var physical = key switch
         {

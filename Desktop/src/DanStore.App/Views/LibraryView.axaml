@@ -29,22 +29,23 @@
       </StackPanel>
     </Grid>
 
-    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,22,0,14">
+    <!-- Wraps onto a second line in a narrow window rather than cutting anything off. -->
+    <WrapPanel Grid.Row="1" x:Name="FilterRow" ItemSpacing="16" LineSpacing="10" Margin="0,22,0,14">
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <RadioButton Classes="segment" GroupName="libfilter" Content="All" IsChecked="{Binding IsAll}" />
         <RadioButton Classes="segment" GroupName="libfilter" Content="Store apps" IsChecked="{Binding IsStoreApps}" />
         <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop programs" IsChecked="{Binding IsPrograms}" />
       </StackPanel>
-      <Panel Grid.Column="1" MaxWidth="320" HorizontalAlignment="Right" Margin="16,0,12,0" MinWidth="180">
+      <Panel Width="280" VerticalAlignment="Center">
         <TextBox Classes="search" Text="{Binding Query}" Watermark="Filter by name or publisher" MinHeight="32" AutomationProperties.Name="Filter by name or publisher" />
         <PathIcon Data="{StaticResource Icon.Filter}" Width="13" Height="13" Margin="14,0,0,0" HorizontalAlignment="Left" Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False" />
       </Panel>
-      <ComboBox Grid.Column="2" ItemsSource="{Binding SortChoices}" SelectedIndex="{Binding SortIndex}" MinWidth="170" VerticalAlignment="Center" ToolTip.Tip="Sort" AutomationProperties.Name="Sort by" />
-      <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Frameworks and runtimes apps depend on">
+      <ComboBox ItemsSource="{Binding SortChoices}" SelectedIndex="{Binding SortIndex}" MinWidth="170" VerticalAlignment="Center" ToolTip.Tip="Sort" AutomationProperties.Name="Sort by" />
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip.Tip="Frameworks and runtimes apps depend on">
         <ToggleSwitch IsChecked="{Binding ShowFrameworks}" AutomationProperties.Name="Show frameworks" AutomationProperties.HelpText="Frameworks and runtimes apps depend on" />
         <TextBlock Text="Frameworks" VerticalAlignment="Center" />
       </StackPanel>
-    </Grid>
+    </WrapPanel>
 
     <Panel Grid.Row="2">
       <ListBox Classes="plain" ItemsSource="{Binding Items}" Padding="0,0,14,24" AutomationProperties.Name="Installed apps">
