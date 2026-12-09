@@ -8,6 +8,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        StartupTimer.Start();
 #if WINDOWS
         // Elevated helper runs (all-users provisioning) never show a window.
         if (args.Length > 0 && args[0] == "--worker") return Platform.WindowsPlatform.RunWorker(args);

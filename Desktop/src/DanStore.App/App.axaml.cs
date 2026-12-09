@@ -15,19 +15,26 @@ public partial class App : Application
     internal static string[] StartupArgs { get; set; } = [];
     internal static SingleInstance? Instance { get; set; }
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        StartupTimer.Mark("styles loaded");
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var services = new AppServices(new AppPaths());
+            StartupTimer.Mark("services ready");
             ApplyTheme(services.Settings.Theme);
             var main = new MainViewModel(services);
+            StartupTimer.Mark("view models ready");
             CatchUnexpectedErrors(main);
             // After the view models subscribe, so restored jobs count in badges and toasts.
             services.Installs.EnablePersistence(services.Paths.QueueFile);
             var window = new MainWindow { DataContext = main };
+            StartupTimer.Watch(window);
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => services.Dispose();
 

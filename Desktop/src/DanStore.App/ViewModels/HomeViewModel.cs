@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DanStore.App.Services;
 using DanStore.Core;
 using DanStore.Core.Store;
 
@@ -156,6 +157,7 @@ public sealed partial class HomeViewModel : PageViewModel
                 var cards = collection.Apps.Select(a => new AppCardViewModel(a)).ToList();
                 foreach (var card in cards) card.Sync(Services);
                 if (cards.Count > 0) Rows.Add(new AppRow(rows[i].Title, rows[i].Id, rows[i].Kind, cards));
+                if (Rows.Count == 1) StartupTimer.MarkAfterRender("home content");
                 OnPropertyChanged(nameof(ShowRowsSkeleton));
             }
             catch (Exception ex)
@@ -167,6 +169,7 @@ public sealed partial class HomeViewModel : PageViewModel
         }
         await heroTask;
         await packTask;
+        StartupTimer.HomeComplete();
     }
 
     private async Task LoadHeroesAsync()
