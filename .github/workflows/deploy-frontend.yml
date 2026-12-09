@@ -76,7 +76,14 @@ jobs:
             echo "Live release is $LIVE: building $VERSION."
             echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          # Every file the manifest lists must come back intact, or rebuild.
+          # Signed with the release key (installed copies refuse it otherwise)...
+          if ! curl -fsS -m 30 "$SITE_URL/downloads/windows/latest.json.sig" -o release/latest.json.sig \
+            || ! base64 -d release/latest.json.sig > latest.der \
+            || ! openssl dgst -sha256 -verify Desktop/installer/danstore-release-public.pem -signature latest.der release/latest.json; then
+            echo "The live release isn't signed with the release key: building $VERSION."
+            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # ...and every file the manifest lists must come back intact, or rebuild.
           if ! jq -r '[.setup, .portable] | map(to_entries[]?.value) | .[] | "\(.url) \(.sha256) \(.size)"' release/latest.json | while read -r URL SHA SIZE; do
             FILE="release/$(basename "$URL")"
             curl -fsS -m 600 "$URL" -o "$FILE" || exit 1
@@ -103,6 +110,8 @@ jobs:
     needs: desktop-plan
     if: needs.desktop-plan.outputs.reuse != 'true'
     uses: ./.github/workflows/desktop.yml
+    secrets:
+      DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
 
   deploy:
     needs: [verify, desktop-plan, desktop-build]
@@ -130,6 +139,9 @@ jobs:
           ls -la
           jq -e '.version and .setup.x64.url' latest.json > /dev/null
           jq -r '[.setup, .portable] | map(to_entries[]?.value) | .[] | "\(.sha256)  \(.url | split("/") | last)"' latest.json | sha256sum -c -
+          # DanStore only updates itself to a latest.json signed with its release key.
+          base64 -d latest.json.sig > "$RUNNER_TEMP/latest.der"
+          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem" -signature "$RUNNER_TEMP/latest.der" latest.json
 
       - name: Remove Git Metadata (Bypass Vercel Author Check)
         run: rm -rf .git
@@ -178,7 +190,7 @@ jobs:
           # This is the regression guard for the "Vercel 404 on refresh"
           # bug: a broken rewrite pattern silently 404s all deep links.
           FAILED_ROUTES=""
-          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /product/9WZDNCRFJ3TJ; do
+          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /downloads/windows/latest.json.sig /product/9WZDNCRFJ3TJ; do
             ROUTE_STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")
             echo "$SITE_URL$ROUTE -> HTTP $ROUTE_STATUS"
             [ "$ROUTE_STATUS" != "200" ] && FAILED_ROUTES="$FAILED_ROUTES $ROUTE"

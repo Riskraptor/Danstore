@@ -12,12 +12,17 @@
     DanStore-<version>-<arch>-setup.exe
     DanStore-<version>-<arch>-portable.zip
     latest.json
+    latest.json.sig   with the release key in $env:DANSTORE_RELEASE_KEY (a PEM
+                      private key): installed copies only update themselves
+                      to a latest.json that carries it
 #>
 param(
     [string[]] $Architectures = @('x64', 'arm64'),
     [string] $Version,
     [string] $BaseUrl = 'https://danstore.kavangi.co.ke/downloads/windows',
-    [string] $Configuration = 'Release'
+    [string] $Configuration = 'Release',
+    # Fail rather than leave latest.json unsigned.
+    [switch] $RequireSignature
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +49,16 @@ function Find-InnoSetup {
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
     ) | Where-Object { $_ -and (Test-Path $_) }
     if (-not $candidates) { throw 'Inno Setup 6 is needed: choco install innosetup (or winget install JRSoftware.InnoSetup)' }
+    return @($candidates)[0]
+}
+
+function Find-OpenSsl {
+    $candidates = @(
+        (Get-Command openssl -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+        "$env:ProgramFiles\Git\usr\bin\openssl.exe",
+        "$env:ProgramFiles\OpenSSL\bin\openssl.exe"
+    ) | Where-Object { $_ -and (Test-Path $_) }
+    if (-not $candidates) { throw 'OpenSSL is needed to sign the release (it comes with Git for Windows)' }
     return @($candidates)[0]
 }
 
@@ -96,5 +111,29 @@ $manifest = [ordered] @{
     setup    = $setup
     portable = $portable
 }
-$manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $release 'latest.json') -Encoding utf8NoBOM
+$manifestPath = Join-Path $release 'latest.json'
+$manifest | ConvertTo-Json -Depth 5 | Set-Content $manifestPath -Encoding utf8NoBOM
+
+# The signature covers latest.json byte for byte, and with it every file's SHA-256.
+if ($env:DANSTORE_RELEASE_KEY) {
+    $openssl = Find-OpenSsl
+    $key = Join-Path ([IO.Path]::GetTempPath()) "danstore-release-$PID.pem"
+    $der = "$manifestPath.der"
+    try {
+        Set-Content $key $env:DANSTORE_RELEASE_KEY.Trim() -Encoding ascii
+        & $openssl dgst -sha256 -sign $key -out $der $manifestPath
+        if ($LASTEXITCODE -ne 0) { throw 'Signing latest.json failed: is DANSTORE_RELEASE_KEY a PEM private key?' }
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($der)) | Set-Content "$manifestPath.sig" -Encoding ascii -NoNewline
+        Write-Host 'latest.json signed with the release key'
+    }
+    finally {
+        Remove-Item $key, $der -Force -ErrorAction SilentlyContinue
+    }
+}
+elseif ($RequireSignature) {
+    throw 'DANSTORE_RELEASE_KEY is needed: installed copies of DanStore refuse an unsigned latest.json'
+}
+else {
+    Write-Warning 'latest.json is not signed (no DANSTORE_RELEASE_KEY), so installed copies would not update to this build'
+}
 Get-ChildItem $release | Format-Table Name, @{ n = 'MB'; e = { '{0:N1}' -f ($_.Length / 1MB) } } -AutoSize

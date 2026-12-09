@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DanStore.Core.Serialization;
 using DanStore.Core.Store;
@@ -27,8 +29,42 @@ public static class SelfUpdate
 {
     public static async Task<AvailableRelease?> CheckAsync(StoreHttp http, string architecture, CancellationToken ct)
     {
-        var json = await http.GetStringAsync(AppInfo.UpdateManifestUrl + "?v=" + AppInfo.VersionText, ct).ConfigureAwait(false);
-        return Evaluate(json, AppInfo.Version, architecture);
+        var stamp = "?v=" + AppInfo.VersionText;
+        var manifest = await http.GetBytesAsync(AppInfo.UpdateManifestUrl + stamp, ct).ConfigureAwait(false);
+        if (manifest is null) return null;
+        // Only a release signed with DanStore's own key: whoever gets into the
+        // website, its hosting or the network can't hand out a fake update.
+        var signature = await http.GetStringAsync(AppInfo.UpdateManifestUrl + ".sig" + stamp, ct, "text/plain").ConfigureAwait(false);
+        if (!IsSigned(manifest, signature, AppInfo.ReleaseKeys))
+            throw new StoreServiceException("The update on the website isn't signed with DanStore's release key, so DanStore won't install it.");
+        return Evaluate(Encoding.UTF8.GetString(manifest), AppInfo.Version, architecture);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="signature"/> (base64, DER as openssl makes it)
+    /// is one of <paramref name="publicKeys"/>' ECDSA P-256 / SHA-256
+    /// signature of exactly <paramref name="data"/>.
+    /// </summary>
+    public static bool IsSigned(byte[] data, string? signature, IEnumerable<string> publicKeys)
+    {
+        if (string.IsNullOrWhiteSpace(signature)) return false;
+        byte[] der;
+        try { der = Convert.FromBase64String(signature.Trim()); }
+        catch (FormatException) { return false; }
+        foreach (var key in publicKeys)
+        {
+            using var ecdsa = ECDsa.Create();
+            try
+            {
+                ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
+                if (ecdsa.VerifyData(data, der, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)) return true;
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                Log.Warn($"Release key check: {ex.Message}");
+            }
+        }
+        return false;
     }
 
     public static AvailableRelease? Evaluate(string? json, Version current, string architecture)

@@ -101,6 +101,37 @@ public class CoreLogicTests
     }
 
     [Fact]
+    public void Self_update_takes_only_a_release_signed_with_the_release_key()
+    {
+        // Made with: openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out k.pem
+        //            openssl dgst -sha256 -sign k.pem -out m.der m.json   (what package.ps1 does)
+        const string opensslKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMgamViBoY9B2tIBS0d5yF6UsjTSugHsYGNeAXl0cpWlkj2AbymEhNlGY6bd4oo+v1PlApGG76SPeDMUtSSS+cg==";
+        const string opensslSignature = "MEYCIQDH3elvzIYvfasuIQltHYZsZ6uyhQa0FfKa4NRyll83tAIhAKfO8gxpehz57wfVHLJw+FOvfzfg4sl6b0McAsVr5Ugk";
+        var manifest = System.Text.Encoding.UTF8.GetBytes("""{"version":"9.9.9"}""");
+        Assert.True(SelfUpdate.IsSigned(manifest, opensslSignature + "\n", [opensslKey]));
+        Assert.True(SelfUpdate.IsSigned(manifest, opensslSignature, [AppInfo.ReleaseKeys[0], opensslKey]));
+
+        // Changed by one character, or signed with another key, or not signed at all: refused.
+        var tampered = System.Text.Encoding.UTF8.GetBytes("""{"version":"9.9.8"}""");
+        Assert.False(SelfUpdate.IsSigned(tampered, opensslSignature, [opensslKey]));
+        Assert.False(SelfUpdate.IsSigned(manifest, opensslSignature, AppInfo.ReleaseKeys));
+        Assert.False(SelfUpdate.IsSigned(manifest, null, [opensslKey]));
+        Assert.False(SelfUpdate.IsSigned(manifest, "not base64!", [opensslKey]));
+        Assert.False(SelfUpdate.IsSigned(manifest, opensslSignature, ["not a key"]));
+    }
+
+    [Fact]
+    public void The_release_key_built_in_is_the_one_in_the_installer_folder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Directory.Build.props"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var pem = File.ReadAllText(Path.Combine(dir.FullName, "installer", "danstore-release-public.pem"));
+        var body = string.Concat(pem.Split('\n').Where(l => !l.StartsWith("-----", StringComparison.Ordinal)).Select(l => l.Trim()));
+        Assert.Contains(body, AppInfo.ReleaseKeys);
+    }
+
+    [Fact]
     public void App_list_round_trips_and_drops_junk()
     {
         var list = new AppListExport

@@ -91,6 +91,16 @@ public sealed class StoreHttp : IDisposable
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>The exact bytes at <paramref name="url"/> (for checking a signature), or null when it isn't there.</summary>
+    public async Task<byte[]?> GetBytesAsync(string url, CancellationToken ct)
+    {
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!response.IsSuccessStatusCode)
+            throw new StoreServiceException($"{new Uri(url).Host} answered HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
     private static bool IsTransient(HttpStatusCode code) =>
         code is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway
             or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout or HttpStatusCode.InternalServerError;

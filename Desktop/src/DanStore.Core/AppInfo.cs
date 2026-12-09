@@ -9,6 +9,19 @@ public static class AppInfo
     /// <summary>Where the published build describes itself (version, download, checksum).</summary>
     public const string UpdateManifestUrl = Website + "/downloads/windows/latest.json";
 
+    /// <summary>
+    /// The public halves (SubjectPublicKeyInfo, base64) of the keys a release
+    /// is signed with: DanStore only updates itself to a latest.json whose
+    /// latest.json.sig one of them verifies. The private key is the
+    /// DANSTORE_RELEASE_KEY secret the release build signs with; its public
+    /// half is also installer/danstore-release-public.pem. To change keys,
+    /// add the new one here for a release before signing with it.
+    /// </summary>
+    public static IReadOnlyList<string> ReleaseKeys { get; } =
+    [
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjAnjU6F5nRQ2OQf/uMrEk/zGBfaPLPSPZckV9QLzW0Dnu0fcAv93yXK48iiWmtCp9tZtIbwlHbzzW/wfOXxoHg==",
+    ];
+
     public static Version Version { get; } = ReadVersion();
 
     public static string VersionText => $"{Version.Major}.{Version.Minor}.{Version.Build}";

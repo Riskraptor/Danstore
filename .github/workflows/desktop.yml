@@ -13,6 +13,9 @@ on:
   workflow_dispatch:
   # The site deploy calls this to build the downloads it publishes.
   workflow_call:
+    secrets:
+      DANSTORE_RELEASE_KEY:
+        required: false
 
 concurrency:
   group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -86,7 +89,22 @@ jobs:
 
       - name: Build the app, setup programs and portable zips
         working-directory: Desktop
-        run: ./scripts/package.ps1 -Architectures x64, arm64
+        env:
+          DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
+          # Pull requests from forks get no secrets; everything else must be signed.
+          REQUIRE_SIGNATURE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: ./scripts/package.ps1 -Architectures x64, arm64 -RequireSignature:($env:REQUIRE_SIGNATURE -eq 'true')
+
+      - name: latest.json is signed with the key DanStore checks updates against
+        working-directory: Desktop
+        run: |
+          $sig = 'artifacts/release/latest.json.sig'
+          if (-not (Test-Path $sig)) { Write-Host '::notice::No release key on this run (a fork): latest.json is unsigned'; exit 0 }
+          $openssl = (Get-Command openssl -ErrorAction SilentlyContinue)?.Source ?? "$env:ProgramFiles\Git\usr\bin\openssl.exe"
+          $der = Join-Path $env:RUNNER_TEMP 'latest.json.der'
+          [IO.File]::WriteAllBytes($der, [Convert]::FromBase64String((Get-Content $sig -Raw)))
+          & $openssl dgst -sha256 -verify installer/danstore-release-public.pem -signature $der artifacts/release/latest.json
+          if ($LASTEXITCODE -ne 0) { throw "latest.json.sig doesn't match installer/danstore-release-public.pem, so installed copies would refuse this release" }
 
       - name: Install DanStore with its setup program
         working-directory: Desktop/artifacts/release
