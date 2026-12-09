@@ -26,6 +26,14 @@ public sealed class AppSettings
     /// <summary>When Windows refuses an install because a service or policy is turned off, put it back (one admin prompt) and retry.</summary>
     public bool RepairWindowsAutomatically { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;
+    /// <summary>Closing the window while apps download or install hides DanStore in the tray until they finish.</summary>
+    public bool KeepRunningInTray { get; set; } = true;
+    /// <summary>Downloads left unfinished when DanStore closes carry on, quietly, at the next sign-in.</summary>
+    public bool FinishAtSignIn { get; set; }
+    /// <summary>On a metered connection, new downloads wait (each can still be started by hand).</summary>
+    public bool PauseOnMeteredConnections { get; set; } = true;
+    /// <summary>The one-time "still finishing in the background" note has been shown.</summary>
+    public bool ShownTrayNote { get; set; }
     public bool ShowFrameworksInLibrary { get; set; }
     /// <summary>Store market override ("US"); empty follows Windows.</summary>
     public string? Market { get; set; }
