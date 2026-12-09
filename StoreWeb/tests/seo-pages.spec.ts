@@ -55,4 +55,15 @@ test.describe('Home page HTML and the app shell', () => {
     const sw = await (await request.get('/sw.js')).text();
     expect(sw).toContain('app-shell.html');
   });
+
+  test('pages carry their stylesheet inline and their scripts as files', async ({ request }) => {
+    for (const path of ['/', '/windows', '/guides/what-is-msix', '/app-shell.html']) {
+      const html = await (await request.get(path)).text();
+      expect(html, path).toMatch(/<style>[^<]*\.fluent-card/);
+      expect(html, path).not.toContain('rel="stylesheet"');
+      // The CSP allows no inline scripts: every <script> has a src (JSON-LD data aside).
+      const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="application\/ld\+json")[^>]*>/g)];
+      expect(inline, path).toEqual([]);
+    }
+  });
 });

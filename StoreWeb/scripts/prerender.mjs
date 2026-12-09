@@ -8,10 +8,12 @@
 // pages (api/app/[id].js).
 import { build } from 'vite';
 import react from '@vitejs/plugin-react-swc';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { injectIntoTemplate } from '../api/_appPage.js';
+import { inlineStylesheets } from '../src/lib/inlineStyles.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
@@ -30,7 +32,11 @@ await build({
 });
 
 const { render, renderSitemap, STATIC_PAGES, NOT_FOUND_PATH } = await import(pathToFileURL(join(outDir, 'prerender.js')).href);
-const template = await readFile(join(dist, 'app-shell.html'), 'utf8');
+// The stylesheet goes into the shell itself, so every page (and the app
+// pages api/app/[id].js builds from the shell) paints without a second
+// request; the CSP allows inline styles, not inline scripts.
+const template = inlineStylesheets(await readFile(join(dist, 'app-shell.html'), 'utf8'), (href) => readFileSync(join(dist, href), 'utf8'));
+await writeFile(join(dist, 'app-shell.html'), template);
 
 // #root names the address it was rendered for, so the browser hydrates the
 // HTML only there (src/lib/hydration.ts).

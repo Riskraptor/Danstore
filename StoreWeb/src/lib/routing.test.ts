@@ -40,3 +40,23 @@ describe('vercel.json routing', () => {
     expect(destinationFor('/product/9NKSQGP7F2NH')).toBe('/api/app/9NKSQGP7F2NH');
   });
 });
+
+describe('vercel.json content security policy', () => {
+  const { headers } = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')) as {
+    headers: { source: string; headers: { key: string; value: string }[] }[];
+  };
+  const csp = headers[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? '';
+  const directive = (name: string) =>
+    csp
+      .split(';')
+      .map((d) => d.trim())
+      .find((d) => d.startsWith(`${name} `)) ?? '';
+
+  it('runs scripts only from the site’s own files', () => {
+    expect(directive('script-src')).toBe("script-src 'self'");
+  });
+
+  it('allows the inline stylesheet the prerendered pages carry', () => {
+    expect(directive('style-src')).toContain("'unsafe-inline'");
+  });
+});
