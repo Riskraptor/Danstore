@@ -124,12 +124,16 @@ public sealed partial class MainViewModel : ObservableObject
     {
         CurrentPage.OnActivated();
         if (args.Length > 0) HandleActivation(args);
-        var updateFailed = ExplainFailedUpdate();
+        // DanStore's setup may still be finishing: what it did is said once it's done.
+        var setupRunning = AppUpdater.SetupIsRunning();
+        var updateFailed = !setupRunning && ExplainFailedUpdate();
+        if (setupRunning) _ = ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(15));
         await Services.State.RefreshAsync();
         _updateTimer.Start();
         await CheckUpdatesInBackgroundAsync();
         // After a failed update its note offers Update; no second note saying it's available.
-        await Settings.CheckAppUpdateAsync(quiet: !updateFailed);
+        // Nor while the setup is installing it.
+        await Settings.CheckAppUpdateAsync(quiet: !updateFailed && !setupRunning);
     }
 
     /// <summary>
@@ -139,9 +143,24 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public bool ExplainFailedUpdate()
     {
+        // Still running: its note waits (see ExplainFailedUpdateOnceSetupEndsAsync).
+        if (AppUpdater.SetupIsRunning()) return false;
         if (UpdateAttempt.TakeFailed(Services.Paths.UpdateAttemptFile, AppInfo.Version, DateTime.UtcNow) is not { } version) return false;
         Toast(ToastKind.Error, $"DanStore couldn't update to {version.ToString(3)}", "Nothing changed. Select Update to try again.", "Update", () => _ = Settings.UpdateAgainAsync());
         return true;
+    }
+
+    /// <summary>
+    /// DanStore opened while its setup was still running: looks again every
+    /// <paramref name="every"/> until the setup is done, then says if it didn't
+    /// update DanStore. After <paramref name="upTo"/> it stops looking, and the
+    /// note waits for the next start. True when it said so.
+    /// </summary>
+    public async Task<bool> ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan every, TimeSpan upTo)
+    {
+        for (var waited = TimeSpan.Zero; AppUpdater.SetupIsRunning() && waited < upTo; waited += every)
+            await Task.Delay(every);
+        return ExplainFailedUpdate();
     }
 
     private async Task CheckUpdatesInBackgroundAsync()

@@ -76,4 +76,34 @@ public sealed class SelfUpdateUiTests
         Assert.False(s.Vm.ExplainFailedUpdate());
         Assert.Single(s.Vm.Toasts, t => t.Title.StartsWith("DanStore couldn't update", StringComparison.Ordinal));
     }
+
+    [AvaloniaFact]
+    public async Task While_danstores_setup_is_still_running_nothing_is_said_until_it_is_done()
+    {
+        using var s = Open();
+        var next = Next.Version;
+        UpdateAttempt.Record(s.Services.Paths.UpdateAttemptFile, AppInfo.Version, next, DateTime.UtcNow.AddMinutes(-1));
+        // What DanStore's setup holds while it runs (SetupMutex in DanStore.iss).
+        var setup = new Mutex(false, AppUpdater.SetupMutexName);
+        try
+        {
+            Assert.True(AppUpdater.SetupIsRunning());
+            Assert.False(s.Vm.ExplainFailedUpdate());
+            Assert.True(File.Exists(s.Services.Paths.UpdateAttemptFile), "the note waits for the setup");
+
+            var later = s.Vm.ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan.FromMilliseconds(20), TimeSpan.FromMinutes(1));
+            await Task.Delay(150);
+            Assert.False(later.IsCompleted, "still waiting while the setup runs");
+            Assert.DoesNotContain(s.Vm.Toasts, t => t.Title.StartsWith("DanStore couldn't update", StringComparison.Ordinal));
+
+            setup.Dispose();
+            Assert.True(await later);
+        }
+        finally
+        {
+            setup.Dispose();
+        }
+        Assert.False(AppUpdater.SetupIsRunning());
+        Assert.Equal($"DanStore couldn't update to {next.ToString(3)}", s.Vm.Toasts.Last().Title);
+    }
 }

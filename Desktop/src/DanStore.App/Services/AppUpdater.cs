@@ -105,6 +105,34 @@ public sealed class AppUpdater(AppServices services)
         }
     }
 
+    /// <summary>
+    /// What DanStore's setup holds while it runs (SetupMutex in
+    /// installer/DanStore.iss). The setup opens DanStore again just before it
+    /// closes, and someone may open it by hand halfway: either way, what the
+    /// update did is only known once the setup is done.
+    /// </summary>
+    public const string SetupMutexName = "DanStoreSetup";
+
+    /// <summary>Whether DanStore's setup is running now.</summary>
+    public static bool SetupIsRunning()
+    {
+        try
+        {
+            if (!Mutex.TryOpenExisting(SetupMutexName, out var mutex)) return false;
+            mutex.Dispose();
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // There, just not ours to open.
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or WaitHandleCannotBeOpenedException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Setups of earlier updates: gone at start-up (one still running stays).</summary>
     public static void CleanOldSetups() => DownloadLeftovers.CleanOldFiles(SetupFolder, DateTime.UtcNow, TimeSpan.FromHours(1));
 }

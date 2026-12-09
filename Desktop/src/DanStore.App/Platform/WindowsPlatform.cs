@@ -488,10 +488,22 @@ public sealed partial class WindowsPlatform : IPlatform
             return;
         }
 
-        var (file, args) = WindowsPrograms.UninstallCommand(app) ?? throw new InstallFailedException("This program has no uninstaller.");
-        var code = await RunInstallerAsync(file, args, app.UninstallNeedsAdmin, ct).ConfigureAwait(false);
-        if (code is not (0 or 3010 or 1641))
-            throw new InstallFailedException(code == 1602 ? "The uninstall was cancelled." : $"The uninstaller finished with error code {code}.", code);
+        var (file, args) = WindowsPrograms.UninstallCommand(app) ?? throw new InstallFailedException(UninstallText.NoUninstaller(app.Name));
+        int code;
+        try
+        {
+            code = await RunInstallerAsync(file, args, app.UninstallNeedsAdmin, ct).ConfigureAwait(false);
+        }
+        catch (InstallFailedException ex)
+        {
+            // Its words are an installer's ("nothing was installed", "Select Retry"): an uninstall says its own.
+            throw new InstallFailedException(UninstallText.WontStart(app.Name, ex.Code), ex.Code, ex);
+        }
+        if (UninstallText.FromExit(app.Name, code) is { } failure)
+        {
+            Log.Warn($"{app.Name}: its uninstaller ({Path.GetFileName(file)}) exited with code {code}");
+            throw new InstallFailedException(failure, code);
+        }
     }
 
     public async Task LaunchAsync(InstalledApp app)
