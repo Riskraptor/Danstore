@@ -584,4 +584,60 @@ public sealed partial class LayoutPolishTests
         Assert.False(EndsInEllipsis(hint), $"\"{hint.Text}\" doesn't fit in {hint.Bounds.Width:0} px");
         Assert.True(hint.TextLayout.WidthIncludingTrailingWhitespace <= hint.Bounds.Width + 0.5);
     }
+
+    // ── Progress and versions say it all ───────────────────────────────
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_app_pages_progress_line_shows_its_size_speed_and_time_left_in_full(bool narrowest)
+    {
+        // It once read "Downloading 14.4 MB of 27.…" beside Pause.
+        using var s = narrowest ? OpenNarrowest() : Open();
+        UseWindowsFont(s);
+        var view = await OpenPage(s, Details("9NBLGGH5R558", "Microsoft To Do: Lists, Tasks & Reminders", "Lists."));
+        var page = (AppDetailsViewModel)view.DataContext!;
+        // A paused job, so nothing moves its words on while the test reads them,
+        // paused at once, while it waits behind the first.
+        s.Services.Installs.Enqueue(LocalPackage(s, "Something else"));
+        var job = s.Services.Installs.Enqueue(LocalPackage(s, "Microsoft To Do"));
+        s.Services.Installs.Pause(job);
+        await Until(() => job.State == JobState.Paused);
+        var status = ProgressText.Downloading(15_099_494, 29_255_270, 1_363_149, TimeSpan.FromSeconds(10));
+        page.Job = job;
+        job.StatusText = status;
+
+        TextBlock? line = null;
+        await Until(() => (line = view.FindControl<TextBlock>("JobStatus")) is { IsEffectivelyVisible: true, Bounds.Width: > 0 } && line.Text?.Replace('\u00A0', ' ') == status);
+        await Settle(200);
+        Assert.EndsWith("10 s left", status);
+        Assert.False(line!.TextLayout.TextLines.Any(l => l.HasCollapsed), $"cut short: {status}");
+        Assert.InRange(line.TextLayout.TextLines.Count, 1, line.MaxLines);
+        // No line starts with a unit torn from its number.
+        var text = line.Text!;
+        foreach (var l in line.TextLayout.TextLines.Skip(1))
+            Assert.DoesNotMatch(@"^(B|KB|MB|GB|s|min|h)\b", text[l.FirstTextSourceIndex..]);
+    }
+
+    [AvaloniaFact]
+    public async Task An_update_row_names_the_version_Windows_Update_installs_once_it_is_known()
+    {
+        using var s = Open();
+        var installed = new InstalledApp { Id = "Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe", Name = "Feedback Hub", Version = "1.2603.26301.0", Kind = InstalledKind.Package, FromStore = true };
+        s.Services.State.Apps = [installed];
+        s.Services.State.Updates = [new AppUpdate("9NBLGGH4R32N", "Feedback Hub", "Microsoft Corporation", null, "1.2603.26301.0", "2.2609.102.0", 0, false, installed)];
+        s.Services.State.LastChecked = DateTime.Now;
+        s.Vm.Navigate(NavItem.Updates);
+        await Until(() => s.Vm.Updates.Items.Count == 1);
+        var row = s.Vm.Updates.Items[0];
+        // Before its plan is found, only the Store listing's version is known.
+        Assert.Equal("1.2603.26301.0 → 2.2609.102.0", row.VersionText);
+
+        var job = s.Services.Installs.Enqueue(LocalPackage(s, "Feedback Hub"));
+        row.Job = job;
+        job.Version = "1.2608.17301.0"; // what Windows Update offers this PC
+
+        Assert.Equal("1.2603.26301.0 → 1.2608.17301.0", row.VersionText);
+        await Until(() => ViewOf(s).GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "1.2603.26301.0 → 1.2608.17301.0" && t.IsEffectivelyVisible));
+    }
 }

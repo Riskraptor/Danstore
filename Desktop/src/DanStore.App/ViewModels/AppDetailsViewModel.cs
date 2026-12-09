@@ -149,7 +149,11 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public bool ShowOpenSecondary => IsInstalled && HasUpdate;
     public bool CanUninstall => Installed is { CanUninstall: true };
     public string? InstalledVersionText => Installed?.Version is { } v ? $"Installed · version {v}" : IsInstalled ? "Installed" : null;
-    public string? UpdateText => Update is { } u ? $"Version {u.NewVersion} is available" : null;
+    public string? UpdateText => Update is { } u ? $"Version {u.VersionWith(PlannedVersion)} is available" : null;
+
+    /// <summary>The version Windows Update offers this PC, once the plan found ahead of time is ready (see <see cref="Core.Library.AppUpdate.VersionWith"/>).</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(UpdateText))]
+    private string? _plannedVersion;
     public bool HasUpdateNote => !string.IsNullOrEmpty(UpdateNote);
 
     public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree ? "Get" : "Get in Microsoft Store";
@@ -234,6 +238,12 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         if (!(HasUpdate || !IsInstalled && IsFree)) return;
         _prefetch = new CancellationTokenSource();
         Services.Installs.Prefetch(ProductId, _prefetch.Token);
+        if (HasUpdate) _ = ShowPlannedVersionAsync(_prefetch.Token);
+    }
+
+    private async Task ShowPlannedVersionAsync(CancellationToken ct)
+    {
+        if (await Services.Installs.PlannedVersionAsync(ProductId, ct) is { } version) PlannedVersion = version;
     }
 
     private void OnJobFinished(InstallJob job)
