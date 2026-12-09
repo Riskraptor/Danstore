@@ -179,8 +179,10 @@ export default defineConfig(({ mode }) => {
           if (!id.includes('node_modules')) return undefined;
           // Sentry is imported on demand (only with a DSN): leave it to its own lazy chunk.
           if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
-          // The command palette loads on first use; its library goes with it.
-          if (/[\\/]node_modules[\\/]cmdk[\\/]/.test(id)) return undefined;
+          // Libraries only lazy chunks use go with those chunks, not into
+          // vendor (which every page loads): the command palette (cmdk), the
+          // toaster (sonner) and the package results table (checkbox, switch).
+          if (/[\\/]node_modules[\\/](cmdk|sonner|@radix-ui[\\/]react-(checkbox|switch))[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },

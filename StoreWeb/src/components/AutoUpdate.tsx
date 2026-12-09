@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useToast } from "@/hooks/use-toast";
+import { notify } from '@/lib/notify';
 
 /** Never ask more often than this, however often the tab regains focus. */
 const MIN_CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -11,7 +11,6 @@ const MIN_CHECK_INTERVAL_MS = 5 * 60 * 1000;
  * recent searches) across the reload.
  */
 export const AutoUpdate = () => {
-    const { toast } = useToast();
     const lastVersionRef = useRef<number | null>(null);
 
     useEffect(() => {
@@ -31,10 +30,7 @@ export const AutoUpdate = () => {
                 const currentVersion = data.version;
 
                 if (lastVersionRef.current !== null && lastVersionRef.current !== currentVersion) {
-                    toast({
-                        title: "Updating DanStore",
-                        description: "A new version is out. Reloading…",
-                    });
+                    notify.info('Updating DanStore', 'A new version is out. Reloading…');
 
                     // Drop the service worker so the reload fetches the new release.
                     if ('serviceWorker' in navigator) {
@@ -61,7 +57,7 @@ export const AutoUpdate = () => {
             document.removeEventListener('visibilitychange', onReturn);
             window.removeEventListener('focus', onReturn);
         };
-    }, [toast]);
+    }, []);
 
     return null;
 };

@@ -1,11 +1,8 @@
-import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { SessionProvider } from "@/contexts/SessionContext";
-import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import { RegionProvider } from "@/contexts/RegionContext";
 import { SiteSchema } from "@/components/SEO";
 import { AppShell } from "@/components/AppShell";
@@ -15,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import { AutoUpdate } from "@/components/AutoUpdate";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { ScrollToTop } from "@/components/ScrollToTop";
+import { onNotice } from "@/lib/notify";
 
 // Every page ships in the main bundle on purpose. Code-split chunks were a
 // second download each page depended on: when one failed (flaky mobile data,
@@ -51,10 +49,20 @@ const queryClient = new QueryClient({
   },
 });
 
-// Copy confirmations and other notices, in the page's own theme and type.
+// The toaster loads with the first notice ("Link copied"), not with the page.
+// If its chunk cannot be fetched the notice is skipped; the page carries on.
+const Toasts = lazy(() =>
+  import("@/components/Toasts").catch(() => ({ default: (): JSX.Element | null => null }))
+);
+
 const Notices = () => {
-  const { resolvedTheme } = useTheme();
-  return <Sonner theme={resolvedTheme} toastOptions={{ className: "font-sans" }} />;
+  const [wanted, setWanted] = useState(false);
+  useEffect(() => onNotice(() => setWanted(true)), []);
+  return wanted ? (
+    <Suspense fallback={null}>
+      <Toasts />
+    </Suspense>
+  ) : null;
 };
 
 /**
@@ -108,14 +116,11 @@ export const AppProviders = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
       <RegionProvider>
         <SessionProvider>
-          <TooltipProvider>
-            <SiteSchema />
-            <AutoUpdate />
-            <InstallPrompt />
-            <Toaster />
-            <Notices />
-            {children}
-          </TooltipProvider>
+          <SiteSchema />
+          <AutoUpdate />
+          <InstallPrompt />
+          <Notices />
+          {children}
         </SessionProvider>
       </RegionProvider>
     </QueryClientProvider>

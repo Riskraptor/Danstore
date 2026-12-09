@@ -111,6 +111,22 @@ test.describe('Packages for this PC', () => {
     await page.getByRole('button', { name: 'Clear selection' }).click();
     await expect(page.getByText('3 selected')).toHaveCount(0);
   });
+
+  test('loads the toaster with the first notice, then shows it', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const toaster: string[] = [];
+    page.on('request', (request) => {
+      if (/\/Toasts[-.][^/]*$/.test(new URL(request.url()).pathname)) toaster.push(request.url());
+    });
+    await stubPackages(page, terminal(inMinutes(12)));
+    await page.goto('/packages?id=9N0DX20HK701&type=ProductId');
+    await page.getByRole('button', { name: 'Select these' }).click({ timeout: 15000 });
+    expect(toaster).toEqual([]);
+
+    await page.getByRole('button', { name: 'Copy links' }).click();
+    await expect(page.getByText('3 links copied')).toBeVisible();
+    expect(toaster).toHaveLength(1);
+  });
 });
 
 test.describe('Packages from a phone', () => {
