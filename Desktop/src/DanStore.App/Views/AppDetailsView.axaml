@@ -207,6 +207,7 @@
                       </Panel>
                     </Button>
                     <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel"
+                            IsVisible="{Binding Job.CanCancel, FallbackValue=False}"
                             AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Cancel {0}'}">
                       <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
                     </Button>
@@ -216,6 +217,8 @@
                              AutomationProperties.Name="{Binding AppTitle, StringFormat='{}{0} progress'}"
                              AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}" />
                 <TextBlock Text="{Binding Job.TransferText, FallbackValue=''}" Classes="caption" />
+                <!-- In place of Cancel while the app's own installer runs. -->
+                <TextBlock Text="{Binding Job.StopHint, FallbackValue=''}" Classes="caption tertiary" TextWrapping="Wrap" IsVisible="{Binding Job.HasStopHint, FallbackValue=False}" />
               </StackPanel>
             </Border>
 

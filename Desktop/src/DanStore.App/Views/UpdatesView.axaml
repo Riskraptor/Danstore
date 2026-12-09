@@ -76,8 +76,10 @@
                 <TextBlock Grid.Column="2" Text="{Binding SizeText}" Classes="caption" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding ShowUpdate}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <StackPanel Width="260" Spacing="6" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
-                    <!-- Two lines, so "Its own installer is running… finish there." is read in full; the row is taller than that while busy anyway. -->
+                    <!-- Two lines, so "Installing… If the installer opens a window, finish setup there." is read in full; the row is taller than that while busy anyway. -->
                     <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Job.StatusText, FallbackValue=''}" />
+                    <!-- In place of Cancel while the app's own installer runs. -->
+                    <TextBlock Text="{Binding Job.StopHint, FallbackValue=''}" Classes="caption tertiary" TextWrapping="Wrap" MaxLines="2" IsVisible="{Binding Job.HasStopHint, FallbackValue=False}" />
                     <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}"
                                  AutomationProperties.Name="{Binding Title, StringFormat='{}{0} progress'}"
                                  AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}" />
@@ -94,7 +96,7 @@
                       <PathIcon Data="{StaticResource Icon.ArrowClockwise}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsNotPaused}, FallbackValue=False}" />
                     </Panel>
                   </Button>
-                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding IsBusy}" AutomationProperties.Name="{Binding Title, StringFormat='Cancel updating {0}'}"
+                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding Job.CanCancel, FallbackValue=False}" AutomationProperties.Name="{Binding Title, StringFormat='Cancel updating {0}'}"
                           Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).CancelOneCommand}" CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
                   </Button>

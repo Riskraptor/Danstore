@@ -1,15 +1,20 @@
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using DanStore.App.Platform;
+using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.App.Views;
 using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
+using DanStore.Core.Store;
 using static DanStore.UiTests.AccessibilityTests;
 using static DanStore.UiTests.LayoutPolishTests;
 
@@ -257,5 +262,76 @@ public sealed class DownloadsUiTests
         await Settle(200);
         Assert.All(s.Vm.Updates.Items, i => Assert.False(i.IsBusy));
         Assert.DoesNotContain(ViewOf(s).GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text is "Paused" or "Waiting…");
+    }
+
+    /// <summary>
+    /// A desktop app's installer, already downloaded (its checksum matches, so
+    /// nothing is fetched) and planned, started on the simulated PC.
+    /// </summary>
+    internal static async Task<InstallJob> StartDesktopApp(Session s, string id, string title, string version, string file)
+    {
+        var bytes = Encoding.UTF8.GetBytes($"{title} {version} installer");
+        var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var installer = new Win32Installer($"https://publisher.test/{file}", "x64", "exe", "user", null, sha, null, null, null, [], new Dictionary<int, string>(), [], []);
+        var manifest = new Win32Manifest(id, title, "Publisher", version, [installer], 0, "https://publisher.test/");
+        var source = new Win32Source(id, title, manifest, new Win32InstallChoice(installer, file, null, false, false));
+        var folder = Path.Combine(s.Services.Paths.DownloadsFor(s.Services.Settings), id);
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, file), bytes);
+        var key = ResolvedPlanCache.Key(id, s.Services.Store.Market, s.Services.Platform.SystemArchitecture, s.Services.Settings.PreferUserScope);
+        await s.Services.Installs.Plans.GetAsync(key, _ => Task.FromResult<InstallSource>(source), CancellationToken.None);
+        return s.Services.Installs.Enqueue(new JobRequest { Title = title, ProductId = id, Publisher = "Publisher" });
+    }
+
+    private static List<string?> Shown(Border row) =>
+        row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+
+    [AvaloniaFact]
+    public async Task A_running_desktop_installer_has_no_Cancel_and_says_how_to_stop_it()
+    {
+        using var s = Open();
+        var pc = (SimulatedPlatform)s.Services.Platform;
+        pc.InstallerGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Vm.Navigate(NavItem.Downloads);
+        var job = await StartDesktopApp(s, "XPDESKTOP0001", "Zoom Workplace", "6.2.5", "ZoomInstallerFull.exe");
+        try
+        {
+            await Until(() => job.State == JobState.Installing && job.StopHint is not null && Rows(s).Any(r => r.DataContext == job));
+            await Settle(200);
+            var row = Rows(s).Single(r => r.DataContext == job);
+            var shown = Shown(row);
+            Assert.Contains("Installing… If the installer opens a window, finish setup there.", shown);
+            Assert.Contains("The installer is running. Close its window to stop it.", shown);
+            Assert.DoesNotContain(row.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && NameOf(b) == "Cancel Zoom Workplace");
+            // The app's card says why there's nothing to stop, rather than offering it.
+            var card = new AppCardViewModel(new AppCard("XPDESKTOP0001", "Zoom Workplace", "Publisher", null, null, null, null, 0, ProductKind.App, null, null, true)) { Job = job };
+            Assert.True(card.IsBusy);
+            Assert.False(card.CanStop);
+            Assert.Equal("The installer is running. Close its window to stop it.", card.CancelName);
+        }
+        finally
+        {
+            pc.InstallerGate.TrySetResult();
+        }
+        await Until(() => job.IsCompleted);
+        await Settle(150);
+        Assert.DoesNotContain("The installer is running. Close its window to stop it.", Shown(Rows(s).Single(r => r.DataContext == job)));
+    }
+
+    [AvaloniaFact]
+    public async Task A_desktop_app_that_needs_a_restart_says_so_on_its_line_and_when_it_finishes()
+    {
+        using var s = Open();
+        ((SimulatedPlatform)s.Services.Platform).InstallerExitCode = 3010;
+        s.Vm.Navigate(NavItem.Downloads);
+        var job = await StartDesktopApp(s, "XPDESKTOP0002", "Brave", "1.73.97", "BraveBrowserSetup.exe");
+        await Until(() => job.IsCompleted && Rows(s).Any(r => r.DataContext == job));
+        await Settle(200);
+
+        const string restart = "Restart your PC to finish setting up Brave.";
+        Assert.Contains($"Installed. {restart}", Shown(Rows(s).Single(r => r.DataContext == job)));
+        Assert.Equal($"Version 1.73.97. {restart}", BackgroundMode.Notification(job)?.Message);
+        await Until(() => s.Vm.Toasts.Any(t => t.Title == "Brave is installed"));
+        Assert.Equal($"Version 1.73.97. {restart}", s.Vm.Toasts.Last(t => t.Title == "Brave is installed").Message);
     }
 }

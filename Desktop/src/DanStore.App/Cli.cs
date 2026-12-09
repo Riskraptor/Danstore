@@ -220,8 +220,9 @@ internal static partial class Cli
             {
                 var line = job.IsFinished
                     ? job.IsCompleted
-                        ? job.WasUpToDate ? $"{job.Title}: already up to date ({job.Version} is the newest for this PC)" : $"{job.Title}: installed {job.Version}".TrimEnd()
-                        : $"{job.Title}: {job.Error ?? job.StatusText}"
+                        ? job.WasUpToDate ? $"{job.Title}: already up to date ({job.Version} is the newest for this PC)"
+                            : $"{job.Title}: installed {job.Version}".TrimEnd() + (job.FollowUp is { } next ? $". {next}" : "")
+                        : $"{job.Title}: {job.Error ?? job.StatusText}{(job.ErrorDetails is { } details ? $" ({details})" : "")}"
                     : $"{job.Title}: {job.StatusText}";
                 if (!last.TryGetValue(job, out var previous) || previous != line)
                 {

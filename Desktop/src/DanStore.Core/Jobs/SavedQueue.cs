@@ -16,6 +16,10 @@ public sealed class SavedJob
     public string? Version { get; init; }
     public string? StatusText { get; init; }
     public string? Error { get; init; }
+    /// <summary>A failure's code, for whoever looks into it (see <see cref="InstallJob.ErrorDetails"/>).</summary>
+    public string? ErrorDetails { get; init; }
+    /// <summary>The publisher's website a failed desktop app offers (see <see cref="InstallJob.Website"/>).</summary>
+    public string? Website { get; init; }
     public DateTime? FinishedAt { get; init; }
     public long Received { get; init; }
     public long Total { get; init; }
