@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<Bundle SchemaVersion="5.0" IgnorableNamespaces="b4 b5" xmlns="http://schemas.microsoft.com/appx/2013/bundle" xmlns:b4="http://schemas.microsoft.com/appx/2018/bundle" xmlns:b5="http://schemas.microsoft.com/appx/2019/bundle">
+  <Identity Name="Microsoft.DesktopAppInstaller" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" Version="2026.1205.334.0" />
+  <Packages>
+    <b5:Package Type="application" Version="1.30.319.0" Architecture="arm64" FileName="AppxMetadata\Stub\AppInstaller_arm64_stub.msix" Offset="190415015" Size="10158301" IsStub="true">
+      <b5:Resources>
+        <b5:Resource Language="EN-US" />
+        <b5:Resource Language="EN-GB" />
+        <b5:Resource Scale="200" />
+      </b5:Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </b5:Package>
+    <b5:Package Type="application" Version="1.30.319.0" Architecture="x64" FileName="AppxMetadata\Stub\AppInstaller_x64_stub.msix" Offset="200573414" Size="9823555" IsStub="true">
+      <b5:Resources>
+        <b5:Resource Language="EN-US" />
+        <b5:Resource Language="EN-GB" />
+        <b5:Resource Scale="200" />
+      </b5:Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </b5:Package>
+    <b5:Package Type="application" Version="1.30.319.0" Architecture="x86" FileName="AppxMetadata\Stub\AppInstaller_x86_stub.msix" Offset="210397067" Size="8721084" IsStub="true">
+      <b5:Resources>
+        <b5:Resource Language="EN-US" />
+        <b5:Resource Language="EN-GB" />
+        <b5:Resource Scale="200" />
+      </b5:Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </b5:Package>
+    <Package Type="application" Version="1.30.320.0" Architecture="x64" FileName="AppInstaller_x64.msix" Offset="68189050" Size="63054435">
+      <Resources>
+        <Resource Language="EN-US" />
+        <Resource Language="EN-GB" />
+        <Resource Scale="200" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="application" Version="1.30.320.0" Architecture="x86" FileName="AppInstaller_x86.msix" Offset="131243560" Size="59171355">
+      <Resources>
+        <Resource Language="EN-US" />
+        <Resource Language="EN-GB" />
+        <Resource Scale="200" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="application" Version="1.30.320.0" Architecture="arm64" FileName="AppInstaller_arm64.msix" Offset="53" Size="62415079">
+      <Resources>
+        <Resource Language="EN-US" />
+        <Resource Language="EN-GB" />
+        <Resource Scale="200" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.language-ca" FileName="AppInstaller_language-ca.msix" Offset="62759987" Size="46958">
+      <Resources>
+        <Resource Language="ca-es" />
+        <Resource Language="ca-es-valencia" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.language-pt" FileName="AppInstaller_language-pt.msix" Offset="65029199" Size="74562">
+      <Resources>
+        <Resource Language="pt-br" />
+        <Resource Language="pt-pt" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.language-zh-hans" FileName="AppInstaller_language-zh-hans.msix" Offset="65953710" Size="65437">
+      <Resources>
+        <Resource Language="zh-cn" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.language-zh-hant" FileName="AppInstaller_language-zh-hant.msix" Offset="66019235" Size="66186">
+      <Resources>
+        <Resource Language="zh-tw" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.language-de" FileName="AppInstaller_language-de.msix" Offset="62934143" Size="71185">
+      <Resources>
+        <Resource Language="de-de" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.language-fr" FileName="AppInstaller_language-fr.msix" Offset="63331586" Size="75175">
+      <Resources>
+        <Resource Language="fr-ca" />
+        <Resource Language="fr-fr" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.scale-100" FileName="AppInstaller_scale-100.msix" Offset="66085502" Size="176325">
+      <Resources>
+        <Resource Scale="100" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.scale-125" FileName="AppInstaller_scale-125.msix" Offset="66261908" Size="244322">
+      <Resources>
+        <Resource Scale="125" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.scale-150" FileName="AppInstaller_scale-150.msix" Offset="66506311" Size="299828">
+      <Resources>
+        <Resource Scale="150" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="1.30.320.0" ResourceId="split.scale-400" FileName="AppInstaller_scale-400.msix" Offset="66806220" Size="1382755">
+      <Resources>
+        <Resource Scale="400" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+      </b4:Dependencies>
+    </Package>
+  </Packages>
+</Bundle>
