@@ -32,7 +32,11 @@ public sealed partial class MainViewModel : ObservableObject
         Settings = new SettingsViewModel(this);
 
         Suggestions = new SuggestionsViewModel(
-            services.Store.SuggestAsync,
+            (text, ct) =>
+            {
+                if (!services.Desktop.IsMetered) _ = FetchResultsAheadAsync(text);
+                return services.Store.SuggestAsync(text, ct);
+            },
             app => OpenApp(app.ProductId, new AppCard(app.ProductId, app.Title, null, app.IconUrl, null, null, null, null, app.Kind, null, null, StoreIds.IsWin32ProductId(app.ProductId))),
             term =>
             {
@@ -205,6 +209,26 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand]
     private void FocusSearch() => FocusSearchRequested?.Invoke();
+
+    /// <summary>
+    /// While the suggestions are up, the results and their first icons are fetched
+    /// too, so Enter shows them at once. Not on a metered connection: they may
+    /// never be looked at.
+    /// </summary>
+    private async Task FetchResultsAheadAsync(string text)
+    {
+        if (Services.Store.SearchAhead(text) is not { } ahead) return;
+        SearchPage page;
+        try
+        {
+            page = await ahead;
+        }
+        catch (Exception ex) when (ex is StoreServiceException or HttpRequestException or OperationCanceledException)
+        {
+            return; // The search itself asks again.
+        }
+        foreach (var icon in SearchViewModel.IconsToFetchAhead(page)) _ = Services.Images.LoadAsync(icon, SearchViewModel.IconWidth);
+    }
 
     [RelayCommand]
     private void Search()

@@ -72,7 +72,7 @@
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AppHoverCard}" />
       </ToolTip.Tip>
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14">
-        <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56" VerticalAlignment="Center"
+        <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="{x:Static vm:SearchViewModel.IconWidth}" VerticalAlignment="Center"
                      Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding Title}" />
         <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="{Binding Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />

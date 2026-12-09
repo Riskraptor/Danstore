@@ -14,6 +14,16 @@ public sealed partial class SearchViewModel : PageViewModel
     /// <summary>How many of the first results get their pages fetched ahead, for a quick open.</summary>
     public const int PrefetchCount = 3;
 
+    /// <summary>The size of the icons in the results (the AppListItem template uses it).</summary>
+    public const int IconWidth = 56;
+
+    /// <summary>How many of the first results get their icons fetched ahead: about a window's worth.</summary>
+    public const int IconsAhead = 8;
+
+    /// <summary>The icons of the first results, fetched while the person is still typing.</summary>
+    public static IEnumerable<string> IconsToFetchAhead(SearchPage page) =>
+        page.Results.Select(r => r.IconUrl).OfType<string>().Where(url => url.Length > 0).Take(IconsAhead);
+
     private readonly List<AppCardViewModel> _all = [];
     private CancellationTokenSource _cts = new();
     private string? _cursor;
