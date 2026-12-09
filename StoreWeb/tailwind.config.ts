@@ -13,12 +13,16 @@ export default {
       },
     },
     extend: {
-      // The desktop app's type: Segoe UI Variable on Windows 11, Segoe UI on
-      // Windows 10, and each other system's own UI font elsewhere. Nothing
-      // to download, so text never waits or reflows.
+      // The desktop app's type, from the system: nothing to download, so text
+      // never waits or reflows. On Windows this is the static Segoe UI (with
+      // real Semibold and Bold files), not Segoe UI Variable: every weight of
+      // the variable font other than Regular is built on the fly, and that
+      // added 50-100 ms to the first layout of every page in our tests.
+      // Elsewhere, each system's own UI font. `display` (h1, h2) is kept
+      // separate so headings can get their own face later.
       fontFamily: {
-        sans: ['"Segoe UI Variable Text"', '"Segoe UI Variable"', '"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-        display: ['"Segoe UI Variable Display"', '"Segoe UI Variable"', '"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+        sans: ['"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+        display: ['"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
         mono: ['"Cascadia Mono"', '"Cascadia Code"', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'Menlo', '"Liberation Mono"', 'monospace'],
       },
       colors: {

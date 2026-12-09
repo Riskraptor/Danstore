@@ -55,6 +55,7 @@
     --destructive-foreground: 0 0% 100%;
 
     --border: 216 19% 89.4%;              /* CardStroke over the window */
+    --card-edge: 216 15% 80%;             /* the darker bottom stroke of an elevated card */
     --input: 217 14% 81.4%;               /* ControlStroke */
     --ring: 216 88% 43.9%;
 
@@ -100,6 +101,7 @@
       --destructive: 354 100% 80%;
       --destructive-foreground: 352 68% 13.5%;
       --border: 225 7% 22%;
+      --card-edge: 225 10% 9%;
       --input: 222 6% 31%;
       --ring: 214 100% 68.4%;
       --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.2);
@@ -136,6 +138,7 @@
     --destructive: 354 100% 80%;            /* #FF99A4, with dark text (8:1) */
     --destructive-foreground: 352 68% 13.5%;
     --border: 225 7% 22%;
+    --card-edge: 225 10% 9%;
     --input: 222 6% 31%;
     --ring: 214 100% 68.4%;
     --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.2);
@@ -174,7 +177,7 @@
     text-wrap: balance;
   }
 
-  /* Large headings use the display cut of Segoe UI Variable. */
+  /* Large headings use the display stack (tailwind.config.ts). */
   h1, h2 {
     @apply font-display;
   }
@@ -196,10 +199,14 @@
 }
 
 @layer components {
-  /* A Windows 11 card: white (or softly lifted in dark), a hairline stroke
-     and a hairline shadow. */
+  /* A Windows 11 card: white (or softly lifted in dark) with a hairline
+     stroke whose bottom edge is a shade darker, the way WinUI shows
+     elevation (ControlElevationBorder). No blurred shadow: on a page with
+     thirty cards those cost about a second of GPU and compositor time on a
+     phone-class test machine, which Lighthouse counts as blocking time. */
   .fluent-card {
-    @apply rounded-lg border border-border bg-card text-card-foreground shadow-card;
+    @apply rounded-lg border border-border bg-card text-card-foreground;
+    border-bottom-color: hsl(var(--card-edge));
   }
 
   /* A clickable card lifts 2px and casts a softer, wider shadow on hover,

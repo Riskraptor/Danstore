@@ -110,8 +110,8 @@ itself; the full setup (Ko-fi account, webhook, env vars) is in
 ## Look and feel
 
 - The site follows the desktop app's Windows 11 style: the colours, corner radii and motion come from `../Desktop/src/DanStore.App/App.axaml` and `Styles/Controls.axaml` beside it. Theme colours are CSS variables in `src/index.css`, light and dark. In dark mode the accent is `#5EA4FF`, a touch lighter than the app's `#4C9AFF`, so links pass WCAG AA contrast on tinted surfaces.
-- Text uses the system fonts (Segoe UI Variable on Windows 11, then the platform's own UI font). No web fonts are downloaded.
-- Shared pieces: `.fluent-card` (a card with a soft shadow), `.lift` (a small rise on hover for clickable cards) and `.acrylic` (the frosted header). Fades and lifts take 140–200 ms, and all of them are turned off when the visitor asks for reduced motion.
+- Text uses the system fonts: Segoe UI on Windows and each other platform's own UI font. No web fonts are downloaded. Windows 11 also has Segoe UI Variable, but we don't use it: every weight other than Regular is built on the fly, which added 50-100 ms of layout to each cold page load in our tests.
+- Shared pieces: `.fluent-card` (a card with a hairline border, a shade darker along the bottom edge, the way Windows 11 shows elevation), `.lift` (a small rise and soft shadow on hover, for clickable cards) and `.acrylic` (the frosted header). Cards deliberately have no resting shadow: blurred shadows on thirty-odd cards cost about a second of drawing time in Lighthouse's phone test. Shadows are kept for hover, menus, dialogs and the screenshot frames. Fades and lifts take 140–200 ms, and all of them are turned off when the visitor asks for reduced motion.
 
 ## Route refresh strategy
 

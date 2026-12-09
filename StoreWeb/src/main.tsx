@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { HelmetProvider } from "react-helmet-async";
 import App from "./App.tsx";
-// Text uses the system's own fonts (Segoe UI Variable on Windows 11, as in
+// Text uses the system's own fonts (Segoe UI on Windows, as in
 // the desktop app), so there is no font to download and nothing shifts when
 // one arrives. tailwind.config.ts lists the stacks.
 import "./index.css";
