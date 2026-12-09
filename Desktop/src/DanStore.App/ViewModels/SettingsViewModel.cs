@@ -268,7 +268,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         S.IgnoredUpdates.Clear();
         Services.SaveSettings();
         Services.State.RecountUpdates();
-        Main.Toast(ToastKind.Success, "Ignored updates cleared");
+        Main.Toast(ToastKind.Success, "Skipped versions cleared");
     }
 
     [RelayCommand]

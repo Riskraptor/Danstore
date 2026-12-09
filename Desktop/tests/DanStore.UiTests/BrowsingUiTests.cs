@@ -228,6 +228,76 @@ public sealed class BrowsingUiTests
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Results_are_fetched_while_the_suggestions_show_but_not_on_a_metered_connection(bool metered)
+    {
+        var store = ChartsStore();
+        store.Routes["/autosuggest?"] = _ => Task.FromResult(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sf-autosuggest.json")));
+        store.Routes["/search?"] = _ => Task.FromResult(TopFree.Replace("\"Cards\"", "\"SearchResults\""));
+        var desktop = new SimulatedDesktop { IsMetered = metered };
+        var (window, vm) = Open(new AppServices(new AppPaths(TempRoot()), new SimulatedPlatform(), desktop, new StoreHttp(store)));
+        int Searches() => store.Requests.Count(r => r.Contains("/search?", StringComparison.Ordinal));
+        try
+        {
+            vm.SearchText = "netflix";
+            vm.Suggestions.TextChanged("netflix");
+            await Until(() => vm.Suggestions.IsOpen);
+            if (!metered) await Until(() => Searches() == 1);
+            else
+            {
+                await Settle(TimeSpan.FromMilliseconds(200));
+                Assert.Equal(0, Searches());
+            }
+
+            vm.SearchCommand.Execute(null);
+            var search = Assert.IsType<SearchViewModel>(vm.CurrentPage);
+            await Until(() => search.Results.Count > 0);
+            // Asked once either way: Enter used the answer already on its way.
+            Assert.Equal(1, Searches());
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void The_first_results_icons_are_fetched_ahead_at_the_size_the_list_shows()
+    {
+        AppCard Card(int i, string? icon) => new($"9N{i:D10}", $"App {i}", null, icon, null, null, "Free", 0, ProductKind.App, null, null, false);
+        var page = new SearchPage(
+            [Card(0, "https://x/0.png"), Card(1, null), Card(2, ""), .. Enumerable.Range(3, 20).Select(i => Card(i, $"https://x/{i}.png"))],
+            null);
+
+        var icons = SearchViewModel.IconsToFetchAhead(page).ToList();
+
+        Assert.Equal(SearchViewModel.IconsAhead, icons.Count);
+        Assert.Equal("https://x/0.png", icons[0]);
+        Assert.Equal("https://x/3.png", icons[1]);
+    }
+
+    [AvaloniaFact]
+    public void Result_rows_ask_for_icons_at_the_size_fetched_ahead()
+    {
+        var card = new AppCardViewModel(new AppCard("9NBLGGH5L9XT", "Instagram", null, "https://x/i.png", null, null, "Free", 0, ProductKind.App, null, null, false));
+        Assert.True(Avalonia.Application.Current!.TryFindResource("AppListItem", out var found));
+        var row = ((Avalonia.Controls.Templates.IDataTemplate)found!).Build(card)!;
+        row.DataContext = card;
+        var window = new Window { Content = row, Width = 800, Height = 200 };
+        window.Show();
+        try
+        {
+            var icon = row.GetVisualDescendants().OfType<AppIcon>().Single();
+            Assert.Equal(SearchViewModel.IconWidth, icon.DecodeWidth);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async Task Resting_on_a_tile_fetches_its_page_ahead_but_passing_over_does_not()
     {

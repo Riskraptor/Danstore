@@ -22,16 +22,16 @@ public sealed partial class InstalledItemViewModel(InstalledApp app, string? pro
     public string? Version => App.Version;
     public string IconSource => App.LogoPath ?? storeIcon ?? "";
     public string KindText => App.Kind == InstalledKind.Package
-        ? (App.IsFramework ? "Framework" : App.FromStore || ProductId is not null ? "Store app" : "App package")
-        : "Desktop program";
+        ? (App.IsFramework ? "Shared component" : App.FromStore || ProductId is not null ? "Store app" : "App from a file")
+        : "Desktop app";
     public string SizeText => App.Size is > 0 ? Fmt.Size(App.Size) : "";
     public string DateText => App.InstalledUtc is { } d ? Fmt.Date(d) : "";
-    public string Meta => string.Join("  ·  ", new[] { App.Version is { } v ? $"v{v}" : null, SizeText, DateText }.Where(s => !string.IsNullOrEmpty(s)));
+    public string Meta => string.Join(" · ", new[] { App.Version is { } v ? $"v{v}" : null, SizeText, DateText }.Where(s => !string.IsNullOrEmpty(s)));
     public bool CanLaunch => App.CanLaunch;
     public bool CanUninstall => App.CanUninstall;
     public bool HasFolder => !string.IsNullOrEmpty(App.InstallLocation);
     public bool HasStorePage => ProductId is not null;
-    public string UninstallText => App.UninstallNeedsAdmin ? "Uninstall (needs admin)" : "Uninstall";
+    public string UninstallText => App.UninstallNeedsAdmin ? "Uninstall (asks for permission)" : "Uninstall";
 
     /// <summary>
     /// The row for screen readers: "Spotify, Spotify AB. Store app. Update
@@ -178,7 +178,7 @@ public sealed partial class LibraryViewModel : PageViewModel
         var visible = _all.Where(i => ShowFrameworks || (!i.App.IsFramework && !i.App.IsSystem)).ToList();
         var packages = visible.Count(i => i.App.Kind == InstalledKind.Package);
         var programs = visible.Count - packages;
-        Summary = $"{Fmt.Plural(packages, "app")} and {Fmt.Plural(programs, "program")} on this PC";
+        Summary = $"{Fmt.Plural(packages + programs, "app")} on this PC" + (programs > 0 ? $", {Fmt.Plural(programs, "desktop app")} among them" : "");
         IsEmpty = !IsLoading && list.Count == 0;
     }
 

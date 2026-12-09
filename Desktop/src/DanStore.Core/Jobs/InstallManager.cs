@@ -238,6 +238,25 @@ public sealed partial class InstallManager
         Plans.Prefetch(PlanKey(productId, settings), c => ResolveLimitedAsync(productId, settings.PreferUserScope, c), ct);
     }
 
+    /// <summary>
+    /// The version installing or updating <paramref name="productId"/> gets on
+    /// this PC, once the plan being found ahead of time is ready; null when no
+    /// plan is ready or on its way. Only for showing: it never starts a search.
+    /// </summary>
+    public async Task<string?> PlannedVersionAsync(string productId, CancellationToken ct = default)
+    {
+        if (Plans.WhenFound(PlanKey(productId, _settings())) is not { } found) return null;
+        try
+        {
+            return (await found.WaitAsync(ct).ConfigureAwait(false)).Source.Version;
+        }
+        catch (Exception)
+        {
+            // Called off, or not found: Install finds it again and says why if it fails.
+            return null;
+        }
+    }
+
     private string PlanKey(string productId, AppSettings settings) =>
         ResolvedPlanCache.Key(productId, _store.Market, _platform.SystemArchitecture, settings.PreferUserScope);
 
@@ -1210,7 +1229,7 @@ public sealed partial class InstallManager
     private async Task InstallLocalAsync(InstallJob job, AppSettings settings, CancellationToken ct)
     {
         var path = job.Request.LocalPath!;
-        if (!File.Exists(path)) throw new InstallFailedException($"The package file isn't there anymore: {path}");
+        if (!File.Exists(path)) throw new InstallFailedException($"The app file isn't there anymore: {path}");
         await _installSlot.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -1255,7 +1274,8 @@ public sealed partial class InstallManager
                 "systemNotSupported" => "This installer doesn't support this version of Windows.",
                 "missingDependency" => "This installer needs something that isn't installed on this PC.",
                 "invalidParameter" => "The installer didn't accept its options. Try again with the installer window.",
-                _ => $"The installer stopped: {meaning} (code {code}).",
+                "contactSupport" => "The installer stopped and asks you to contact the app's maker for help.",
+                _ => $"The installer stopped (error code {code}).",
             };
         }
         return code switch

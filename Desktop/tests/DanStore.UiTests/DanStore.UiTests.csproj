@@ -26,6 +26,7 @@
   <!-- A real chart answer, for tests that play the Store offline. -->
   <ItemGroup>
     <None Include="..\DanStore.Tests\Fixtures\sf-topfree.json" Link="Fixtures\sf-topfree.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\DanStore.Tests\Fixtures\sf-autosuggest.json" Link="Fixtures\sf-autosuggest.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -18,13 +18,16 @@ public sealed partial class BrowseViewModel : PageViewModel
 {
     private const int ChartSize = 60;
     private readonly ProductKind _kind;
+    private readonly string _noun;
     private readonly Dictionary<string, IReadOnlyList<AppCardViewModel>> _cache = new(StringComparer.OrdinalIgnoreCase);
     private int _version;
+    private bool _answered;
+    private bool _hiddenByFreeOnly;
 
     public BrowseViewModel(MainViewModel main, ProductKind kind) : base(main)
     {
         _kind = kind;
-        var noun = kind == ProductKind.Game ? "games" : "apps";
+        var noun = _noun = kind == ProductKind.Game ? "games" : "apps";
         Charts =
         [
             new("TopFree", $"Top free"),
@@ -55,7 +58,34 @@ public sealed partial class BrowseViewModel : PageViewModel
     /// <summary>Placeholders only when there is nothing to show yet (a saved copy shows at once instead).</summary>
     public bool ShowSkeleton => IsLoading && Items.Count == 0;
 
-    protected override void OnLoadingChanged() => OnPropertyChanged(nameof(ShowSkeleton));
+    protected override void OnLoadingChanged()
+    {
+        OnPropertyChanged(nameof(ShowSkeleton));
+        OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    /// <summary>
+    /// The chart came back with nothing to show: never a blank page, but a
+    /// line saying why and the button that helps.
+    /// </summary>
+    public bool IsEmpty => _answered && !IsLoading && Error is null && Items.Count == 0;
+
+    public string EmptyTitle => _hiddenByFreeOnly ? $"No free {_noun} in this chart" : "Nothing in this chart right now";
+
+    public string EmptyMessage => _hiddenByFreeOnly
+        ? "Nothing to show here with Free only turned on."
+        : $"The Store isn't listing any {_noun} here at the moment. Try again later, or pick another chart.";
+
+    public string EmptyActionText => _hiddenByFreeOnly ? "Turn off Free only" : "Try again";
+
+    /// <summary>What the empty page's button does: turn off Free only, or ask the Store again.</summary>
+    [RelayCommand]
+    private Task EmptyAction()
+    {
+        if (!_hiddenByFreeOnly) return Refresh();
+        FreeOnly = false;
+        return Task.CompletedTask;
+    }
 
     public void Select(string chartId)
     {
@@ -136,7 +166,10 @@ public sealed partial class BrowseViewModel : PageViewModel
         var visible = cards.Where(c => !FreeOnly || c.Card.IsFree).ToList();
         foreach (var card in visible) card.Sync(Services);
         Items.SyncTo(visible, ReferenceEquals, c => c);
-        OnPropertyChanged(nameof(ShowSkeleton));
+        _answered = true;
+        _hiddenByFreeOnly = visible.Count == 0 && cards.Count > 0;
+        foreach (var name in new[] { nameof(ShowSkeleton), nameof(IsEmpty), nameof(EmptyTitle), nameof(EmptyMessage), nameof(EmptyActionText) })
+            OnPropertyChanged(name);
     }
 
     [RelayCommand]

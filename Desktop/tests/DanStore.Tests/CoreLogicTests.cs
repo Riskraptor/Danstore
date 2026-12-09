@@ -75,6 +75,15 @@ public class CoreLogicTests
         Assert.Contains("Close it", InstallManager.InterpretExitCode(7, installer));
     }
 
+    [Fact]
+    public void Installer_codes_are_never_shown_as_raw_words()
+    {
+        // "The installer stopped: contactSupport (code 1)." used to reach the screen.
+        var installer = Installer(codes: new() { [1] = "contactSupport", [3] = "someNewReason" });
+        Assert.Equal("The installer stopped and asks you to contact the app's maker for help.", InstallManager.InterpretExitCode(1, installer));
+        Assert.Equal("The installer stopped (error code 3).", InstallManager.InterpretExitCode(3, installer));
+    }
+
     [Theory]
     [InlineData("1.113.0", "1.112.9", true)]
     [InlineData("1.113.0", "1.113.0.0", false)]

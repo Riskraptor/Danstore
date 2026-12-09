@@ -13,7 +13,20 @@ public sealed record AppUpdate(
     string NewVersion,
     long DownloadSize,
     bool IsWin32,
-    InstalledApp Installed);
+    InstalledApp Installed)
+{
+    /// <summary>
+    /// The version this update installs: <paramref name="planned"/>, the one
+    /// Windows Update offers this PC (from the plan found ahead of time), when
+    /// it is newer than what's installed; else the Store listing's. The
+    /// listing can be ahead of what this PC is offered: Feedback Hub was
+    /// listed at 2.2609.102.0 while this PC was given 1.2608.17301.0.
+    /// </summary>
+    public string VersionWith(string? planned) =>
+        System.Version.TryParse(planned, out var plan) && (!System.Version.TryParse(InstalledVersion, out var installed) || plan > installed)
+            ? planned!
+            : NewVersion;
+}
 
 /// <summary>
 /// An installed app with a newer version in the Store that DanStore doesn't

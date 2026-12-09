@@ -116,6 +116,20 @@ public sealed class ResolvedPlanCache
         _ = QueueAsync(key, entry, ct);
     }
 
+    /// <summary>
+    /// The plan for <paramref name="key"/> once it is found, without starting
+    /// or hurrying a search: null when none is ready or on its way.
+    /// </summary>
+    public Task<ResolvedPlan>? WhenFound(string key)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(key, out var entry) || entry.State == CalledOff) return null;
+            if (entry.Plan is { } ready) return IsFresh(ready.ResolvedUtc) ? Task.FromResult(ready) : null;
+            return entry.Done.Task;
+        }
+    }
+
     /// <summary>Forgets a plan (its links stopped working, or installing with it failed), so the next install finds it again.</summary>
     public void Invalidate(string key)
     {

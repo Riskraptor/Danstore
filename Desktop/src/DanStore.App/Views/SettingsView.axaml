@@ -47,7 +47,7 @@
           <PathIcon Data="{StaticResource Icon.People}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Install desktop apps just for me when possible" />
-            <TextBlock Text="Picks per-user installers, so most apps install without an admin prompt" Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="Installs them for your account only, so Windows rarely needs to ask for permission" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="2" IsChecked="{Binding PreferUserScope}" AutomationProperties.Name="Install desktop apps just for me when possible" />
         </Grid>
@@ -57,7 +57,7 @@
           <PathIcon Data="{StaticResource Icon.Desktop}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Make Store apps available to everyone on this PC" />
-            <TextBlock Text="Also provisions each app for other and new user accounts (asks for admin once per install)" Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="Also sets up each app for everyone else who uses this PC, and for new accounts (Windows asks for permission each time)" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallForAllUsers}" AutomationProperties.Name="Make Store apps available to everyone on this PC" />
         </Grid>
@@ -77,7 +77,7 @@
           <PathIcon Data="{StaticResource Icon.Box}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Keep installer files" />
-            <TextBlock Text="Leaves the downloaded packages in the download folder after installing" Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="Leaves the downloaded files in the download folder after installing" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepInstallers}" AutomationProperties.Name="Keep installer files" />
         </Grid>
@@ -102,7 +102,7 @@
           <PathIcon Data="{StaticResource Icon.Wrench}" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Fix Windows settings that block installs" />
-            <TextBlock Text="When a tweak turned off something Windows needs to install apps (the firewall service, app services, an install policy), turn it back on and try again. Asks for administrator permission." Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="When a tweak turned off something Windows needs to install apps, like the firewall, turn it back on and try again. Windows asks for permission first." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="2" IsChecked="{Binding RepairWindowsAutomatically}" AutomationProperties.Name="Fix Windows settings that block installs" />
         </Grid>

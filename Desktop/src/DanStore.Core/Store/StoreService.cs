@@ -45,8 +45,75 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
 
     public StoreMarket Market => market();
 
-    public Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct) =>
-        Storefront.SearchAsync(query, Market, cursor, ct);
+    /// <summary>
+    /// A page of search results. The first page comes from
+    /// <see cref="SearchAhead"/> when it already asked for the same words.
+    /// </summary>
+    public async Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct)
+    {
+        var market = Market;
+        if (cursor is null && FindAhead(query, market) is { } ahead)
+        {
+            try
+            {
+                return await ahead.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Log.Info($"Searching ahead for \"{query.Trim()}\" didn't work ({ex.Message}); asking again.");
+            }
+        }
+        return await Storefront.SearchAsync(query, market, cursor, ct).ConfigureAwait(false);
+    }
+
+    private const int AheadKept = 4;
+    private static readonly TimeSpan AheadLifetime = TimeSpan.FromMinutes(2);
+    private readonly List<(string Key, Task<SearchPage> Page, long Started)> _ahead = [];
+
+    /// <summary>
+    /// Starts asking for the first page of results while the person is still
+    /// looking at the suggestions, so pressing Enter shows them at once: the
+    /// Store's search often takes a second or more to answer. The last few are
+    /// kept for two minutes. Returns the page on its way (null for no words).
+    /// </summary>
+    public Task<SearchPage>? SearchAhead(string query)
+    {
+        var market = Market;
+        if (AheadKey(query, market) is not { } key) return null;
+        lock (_ahead)
+        {
+            PruneAhead();
+            var known = _ahead.Find(a => a.Key == key).Page;
+            if (known is not null) return known;
+            var text = query.Trim();
+            var page = Task.Run(() => Storefront.SearchAsync(text, market, null, CancellationToken.None));
+            // Seen here, so a failure nobody waits for isn't reported as an error: the search asks again.
+            _ = page.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _ahead.Add((key, page, Stopwatch.GetTimestamp()));
+            if (_ahead.Count > AheadKept) _ahead.RemoveAt(0);
+            return page;
+        }
+    }
+
+    private Task<SearchPage>? FindAhead(string query, StoreMarket market)
+    {
+        if (AheadKey(query, market) is not { } key) return null;
+        lock (_ahead)
+        {
+            PruneAhead();
+            return _ahead.Find(a => a.Key == key).Page;
+        }
+    }
+
+    private void PruneAhead() =>
+        _ahead.RemoveAll(a => a.Page.IsFaulted || a.Page.IsCanceled || Stopwatch.GetElapsedTime(a.Started) > AheadLifetime);
+
+    private static string? AheadKey(string query, StoreMarket market)
+    {
+        var text = query.Trim();
+        return text.Length == 0 ? null : $"{market.Market}|{market.Locale}|{text.ToLowerInvariant()}";
+    }
 
     /// <summary>A chart, fresh from the Store; saved in <see cref="Cache"/> for the next start.</summary>
     public async Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct)
@@ -327,7 +394,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         {
             Log.Warn($"Suggestions for \"{prefix}\": {ex.Message}");
         }
-        var page = await Storefront.SearchAsync(prefix, Market, null, ct).ConfigureAwait(false);
+        var page = await SearchAsync(prefix, null, ct).ConfigureAwait(false);
         var apps = page.Results.Take(5)
             .Select(c => new SuggestedApp(c.ProductId, c.Title, c.IconUrl, c.Kind == ProductKind.Game ? "Game" : "App", c.Kind))
             .ToList();

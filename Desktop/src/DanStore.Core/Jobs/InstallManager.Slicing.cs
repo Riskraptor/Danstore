@@ -54,7 +54,7 @@ public sealed partial class InstallManager
                 RefreshUrl = refresh,
             }));
             var others = msix.Plan.Dependencies.Sum(d => d.Size);
-            var note = $"Only the parts this PC needs: {PackageNames.FormatSize(slice.Size + others)} (full package {PackageNames.FormatSize(main.Size + others)})";
+            var note = $"Only the parts this PC needs: {PackageNames.FormatSize(slice.Size + others)} (the whole app is {PackageNames.FormatSize(main.Size + others)})";
             Set(job, j => j.SizeNote = note);
             return requests;
         }

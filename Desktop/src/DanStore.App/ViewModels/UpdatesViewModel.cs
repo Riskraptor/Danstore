@@ -14,7 +14,20 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     public string Title => Update.Title;
     public string? Publisher => Update.Publisher;
     public string? IconUrl => iconOverride ?? Update.IconUrl;
-    public string VersionText => Update.InstalledVersion is { } from ? $"{from}  →  {Update.NewVersion}" : $"Version {Update.NewVersion}";
+    public string VersionText => Update.InstalledVersion is { } from ? $"{from} → {NewVersion}" : $"Version {NewVersion}";
+
+    /// <summary>The version this update installs (see <see cref="AppUpdate.VersionWith"/>).</summary>
+    public string NewVersion => Update.VersionWith(PlannedVersion);
+
+    /// <summary>The version Windows Update offers this PC, from the plan found ahead of time or the update's own.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionText), nameof(NewVersion))]
+    private string? _plannedVersion;
+
+    /// <summary>Shows the version the plan being found ahead of time installs, once it is ready.</summary>
+    public async Task ShowPlannedVersionAsync(InstallManager installs)
+    {
+        if (await installs.PlannedVersionAsync(Update.ProductId) is { } version) PlannedVersion = version;
+    }
     public string SizeText => Update.DownloadSize > 0 ? Fmt.Size(Update.DownloadSize) : "";
     public string KindText => Update.IsWin32 ? "Desktop app" : "Store app";
 
@@ -29,10 +42,12 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     {
         if (oldValue is not null) oldValue.PropertyChanged -= OnJob;
         if (newValue is not null) newValue.PropertyChanged += OnJob;
+        if (newValue?.Version is { } version) PlannedVersion = version;
     }
 
     private void OnJob(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(InstallJob.Version) && Job?.Version is { } version) PlannedVersion = version;
         if (e.PropertyName != nameof(InstallJob.State)) return;
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(ShowUpdate));
@@ -97,7 +112,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public bool HasItems => Items.Count > 0;
     public bool HasIgnored => Ignored.Count > 0;
     public bool IsUpToDate => Items.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null;
-    public string IgnoredText => $"Ignored ({Ignored.Count})";
+    public string IgnoredText => $"Skipped ({Ignored.Count})";
     public string UpdateAllText => Items.Count(i => !i.IsBusy) is var n and > 0 ? $"Update all ({n})" : "Update all";
     public bool CanUpdateAll => Items.Any(i => !i.IsBusy);
 
@@ -184,6 +199,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
         {
             var icon = update.Installed.LogoPath;
             var item = new UpdateItemViewModel(update, icon) { Job = Services.Installs.FindActive(update.ProductId) };
+            _ = item.ShowPlannedVersionAsync(Services.Installs);
             if (Services.State.IsIgnored(update)) Ignored.Add(item);
             else Items.Add(item);
         }
@@ -229,7 +245,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     {
         Services.State.Ignore(item.Update);
         Rebuild();
-        Main.Toast(ToastKind.Info, $"Ignoring {item.Title} {item.Update.NewVersion}", "You'll hear about the next version.");
+        Main.Toast(ToastKind.Info, $"Skipping {item.Title} {item.Update.NewVersion}", "You'll hear about the next version.");
     }
 
     [RelayCommand]

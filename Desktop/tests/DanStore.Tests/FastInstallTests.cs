@@ -86,6 +86,33 @@ public sealed class FastInstallTests : IDisposable
     private static JobRequest Install => new() { Title = "Contoso App", ProductId = Id };
 
     [Fact]
+    public async Task The_version_a_plan_found_ahead_installs_is_known_before_the_click()
+    {
+        var s = Create();
+        Assert.Null(await s.Manager.PlannedVersionAsync(Id));
+
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        Assert.Equal("1.2.3.0", await s.Manager.PlannedVersionAsync(Id));
+        Assert.Empty(s.Store.Hosts);
+    }
+
+    [Fact]
+    public async Task A_plan_that_could_not_be_found_names_no_version()
+    {
+        var s = Create();
+        var search = new TaskCompletionSource<InstallSource>();
+        var installing = s.Manager.Plans.GetAsync(s.Key, _ => search.Task, CancellationToken.None);
+        var version = s.Manager.PlannedVersionAsync(Id);
+        Assert.False(version.IsCompleted);
+
+        search.SetException(new HttpRequestException("gone"));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => installing);
+        Assert.Null(await version);
+    }
+
+    [Fact]
     public async Task A_plan_found_ahead_of_time_downloads_without_asking_the_store()
     {
         var s = Create();

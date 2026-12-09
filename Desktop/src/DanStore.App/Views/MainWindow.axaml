@@ -222,7 +222,7 @@
         <StackPanel Spacing="10" HorizontalAlignment="Center">
           <PathIcon Data="{StaticResource Icon.ArrowDownload}" Width="36" Height="36" Foreground="{DynamicResource AccentBrush}" />
           <TextBlock Text="Drop to install" Classes="subtitle" HorizontalAlignment="Center" />
-          <TextBlock Text=".msix, .msixbundle, .appx, .appxbundle — or a DanStore app list" Classes="caption" HorizontalAlignment="Center" />
+          <TextBlock Text="An app file (.msix or .appx) or a DanStore app list" Classes="caption" HorizontalAlignment="Center" />
         </StackPanel>
       </Border>
     </Border>

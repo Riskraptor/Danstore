@@ -58,7 +58,7 @@ public static class PackagePlanner
             if (named.Count > 0) apps = named;
         }
         if (apps.Count == 0)
-            throw new InstallBlockedException("Windows Update has no installable package for this app right now.");
+            throw new InstallBlockedException("There's no download of this app for this PC right now.");
 
         var plain = apps.Where(f => !f.IsEncrypted).ToList();
         if (plain.Count == 0)

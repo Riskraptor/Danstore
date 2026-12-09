@@ -118,7 +118,7 @@ public sealed class BackgroundTests : IDisposable
     }
 
     [Theory]
-    [InlineData(JobState.Failed, JobKind.Install, "Installing… 40%", null, "Didn't finish. Select Retry to try again.")]
+    [InlineData(JobState.Failed, JobKind.Install, "Installing… 40%", null, "Didn't finish. You can try again.")]
     [InlineData(JobState.Completed, JobKind.Install, "Installed. Close Spotify to finish: it was open", null, "Installed. Close Spotify to finish: it was open")]
     [InlineData(JobState.Completed, JobKind.LocalPackage, null, null, "Installed")]
     [InlineData(JobState.Cancelled, JobKind.Download, "Downloading…", null, "Cancelled")]

@@ -29,14 +29,36 @@ public sealed class AppRow(string title, string collectionId, ProductKind kind, 
 
     public ObservableCollection<AppCardViewModel> Apps { get; } = [];
 
+    /// <summary>The row's apps in the Store's order, before <see cref="LeadWithNew"/>.</summary>
+    public IReadOnlyList<AppCard> Source { get; private set; } = [];
+
+    /// <summary>How many tiles of a row count as "already seen" for the rows below it.</summary>
+    public const int Lead = 8;
+
     /// <summary>Brings the row up to date in place: unchanged tiles stay as they are.</summary>
-    public void Update(IReadOnlyList<AppCard> cards, AppServices services) =>
-        Apps.SyncTo(cards, (vm, card) => vm.Card == card, card =>
+    public void Update(IReadOnlyList<AppCard> cards, AppServices services, IReadOnlySet<string>? shownAbove = null)
+    {
+        Source = cards;
+        Apps.SyncTo(LeadWithNew(cards, shownAbove), (vm, card) => vm.Card == card, card =>
         {
             var vm = new AppCardViewModel(card);
             vm.Sync(services);
             return vm;
         });
+    }
+
+    /// <summary>
+    /// The Store's lists overlap ("Must-have free apps" and "Trending apps" both
+    /// start with WhatsApp, ChatGPT, Instagram…), so apps a row above already
+    /// shows move to the end of this one: each row opens with something new.
+    /// </summary>
+    public static IReadOnlyList<AppCard> LeadWithNew(IReadOnlyList<AppCard> cards, IReadOnlySet<string>? shownAbove)
+    {
+        if (shownAbove is not { Count: > 0 }) return cards;
+        return cards.Where(c => !shownAbove.Contains(c.ProductId))
+            .Concat(cards.Where(c => shownAbove.Contains(c.ProductId)))
+            .ToList();
+    }
 }
 
 /// <summary>A curated set of apps that installs in one click.</summary>
@@ -246,15 +268,23 @@ public sealed partial class HomeViewModel : PageViewModel
         {
             var (title, id, kind) = HomeFeed.Rows[order];
             row = new AppRow(title, id, kind, order);
-            row.Update(cards, Services);
+            row.Update(cards, Services, ShownAbove(order));
             Rows.Insert(Rows.Count(r => r.Order < order), row);
             OnPropertyChanged(nameof(ShowRowsSkeleton));
         }
         else
         {
-            row.Update(cards, Services);
+            row.Update(cards, Services, ShownAbove(order));
         }
+        // The rows below lead with what this one doesn't already show.
+        foreach (var below in Rows.Where(r => r.Order > order).ToList())
+            below.Update(below.Source, Services, ShownAbove(below.Order));
     }
+
+    /// <summary>The apps at the start of every row above this one.</summary>
+    private HashSet<string> ShownAbove(int order) =>
+        Rows.Where(r => r.Order < order).SelectMany(r => r.Apps.Take(AppRow.Lead).Select(a => a.ProductId))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private void ShowHeroes(IReadOnlyList<ProductSummary> products)
     {
