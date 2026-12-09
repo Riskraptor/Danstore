@@ -242,7 +242,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         {
             // A few listings deliver a classic installer under a Store ID.
             var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false);
-            if (manifest is { Installers.Count: > 0 }) return Win32(productId, product.Title, manifest, preferUserScope);
+            if (manifest is { Installers.Count: > 0 }) return await WithRealInstallerAsync(Win32(productId, product.Title, manifest, preferUserScope), ct).ConfigureAwait(false);
             throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).");
         }
 
@@ -286,7 +286,37 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false)
                        ?? throw new InstallBlockedException("This app's installer isn't available right now.");
         Log.Info($"Found the installer for {manifest.Name ?? productId} ({productId}) in {watch.ElapsedMilliseconds} ms");
-        return Win32(productId, manifest.Name ?? productId, manifest, preferUserScope);
+        return await WithRealInstallerAsync(Win32(productId, manifest.Name ?? productId, manifest, preferUserScope), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// When the listing's installer only downloads the real one (see
+    /// <see cref="WebBootstrappers"/>), the real one in its place, found the
+    /// way the bootstrapper finds it, so DanStore's own downloader fetches it.
+    /// </summary>
+    private async Task<Win32Source> WithRealInstallerAsync(Win32Source source, CancellationToken ct)
+    {
+        if (WebBootstrappers.LookupUrl(source.Choice.Installer) is not { } lookup) return source;
+        var watch = Stopwatch.StartNew();
+        string? answer;
+        try
+        {
+            answer = await http.GetStringAsync(lookup, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is StoreServiceException or HttpRequestException or TimeoutException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // The bootstrapper would ask the same server with no retries, and fail the same way.
+            Log.Warn($"{source.Title}: couldn't ask {new Uri(lookup).Host} for its installer: {ex.Message}");
+            throw new StoreServiceException($"Couldn't reach {source.Title}'s download server. Check your internet connection, then select Retry.", inner: ex);
+        }
+        if (WebBootstrappers.RealInstaller(source.Choice, answer) is not { } real)
+        {
+            Log.Warn($"{source.Title}: {new Uri(lookup).Host} didn't name an installer DanStore can check; running the Store's own installer");
+            return source;
+        }
+        Log.Info($"{source.Title}: the Store's installer only downloads {real.FileName}, so DanStore downloads it itself (found in {watch.ElapsedMilliseconds} ms)");
+        return source with { Choice = real };
     }
 
     private Win32Source Win32(string productId, string title, Win32Manifest manifest, bool preferUserScope)
