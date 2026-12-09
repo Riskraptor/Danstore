@@ -299,6 +299,33 @@ public sealed class DownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_slice_range_taken_over_while_its_reply_is_on_the_way_is_still_accepted()
+    {
+        // Two connections: the second finishes its half first and takes over the back of the
+        // first half while the first half's reply is still on its way. That reply covers the
+        // bytes asked for, not the shorter range left, and is right.
+        var data = Payload(12 * 1024 * 1024);
+        const int offset = 1024 * 1024 + 7;
+        const int size = 8 * 1024 * 1024;
+        var takenOver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new FakeServer(data)
+        {
+            BeforeRangeReply = async (from, _) =>
+            {
+                if (from > offset && from < offset + size / 2) takenOver.TrySetResult();
+                else if (from == offset) await Task.WhenAny(takenOver.Task, Task.Delay(TimeSpan.FromSeconds(15)));
+            },
+        };
+        using var downloader = new Downloader(server) { Connections = 2 };
+        var path = Path.Combine(_dir, "part-taken-over.msix");
+        await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/bundle"), path) { Offset = offset, ExpectedSize = size }, null, CancellationToken.None);
+
+        Assert.True(takenOver.Task.IsCompleted, "the second connection never took over part of the first range");
+        Assert.Equal(data.AsSpan(offset, size).ToArray(), await File.ReadAllBytesAsync(path));
+        Assert.True(server.BytesServed <= size + size / 2, $"served {server.BytesServed} for {size}");
+    }
+
+    [Fact]
     public async Task A_slice_never_resumes_another_offset()
     {
         var data = Payload(12 * 1024 * 1024);
@@ -386,18 +413,27 @@ public sealed class DownloaderTests : IDisposable
         /// <summary>Serves (and reports) every range this many bytes later than asked.</summary>
         public int MisplaceRanges { get; init; }
         public System.Collections.Concurrent.ConcurrentQueue<(long From, long To)> RangesAsked { get; } = new();
+        /// <summary>Awaited, with the range asked for, before a range request is answered.</summary>
+        public Func<long, long, Task>? BeforeRangeReply { get; init; }
         public int Requests => _requests;
         public int RangeRequests => _rangeRequests;
         public long BytesServed => Interlocked.Read(ref _served);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (BeforeRangeReply is { } hold && request.Headers.Range?.Ranges.FirstOrDefault() is { From: { } askedFrom } asked)
+                await hold(askedFrom, asked.To ?? -1).ConfigureAwait(false);
+            return Answer(request);
+        }
+
+        private HttpResponseMessage Answer(HttpRequestMessage request)
         {
             var n = Interlocked.Increment(ref _requests);
             if (n >= FailFrom && n < FailFrom + (long)FailCount) throw new HttpRequestException("No such host is known. (cdn.test:443)");
             if (n <= TimeoutRequests) throw new TaskCanceledException("The request was canceled due to the configured timeout.");
-            if (n <= BusyRequests) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-            if (n == RangeNotSatisfiableOn) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
-            if (request.RequestUri!.Host == ExpiredHost || ExpiredHosts.Contains(request.RequestUri.Host)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            if (n <= BusyRequests) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (n == RangeNotSatisfiableOn) return new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable);
+            if (request.RequestUri!.Host == ExpiredHost || ExpiredHosts.Contains(request.RequestUri.Host)) return new HttpResponseMessage(HttpStatusCode.Forbidden);
             var corrupt = n <= CorruptRequests;
             long from = 0, to = data.Length - 1;
             var partial = false;
@@ -417,7 +453,7 @@ public sealed class DownloaderTests : IDisposable
             var response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK) { Content = new StreamContent(stream) };
             response.Content.Headers.ContentLength = to - from + 1;
             if (partial) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, data.Length);
-            return Task.FromResult(response);
+            return response;
         }
 
         private sealed class SlowStream(FakeServer server, byte[] data, long from, long to, int dropAfter, bool corrupt) : Stream
