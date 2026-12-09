@@ -61,7 +61,7 @@
                     <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}" />
                     <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
-                  <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0" />
+                  <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0" />
                   <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" />
                   <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
                   <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsFailed}">

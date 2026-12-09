@@ -120,6 +120,18 @@ public sealed class Fe3Client
                    ?? throw Fe3CallException.BadReply(FileUrlCall, $"no download link for {file.PackageFullName}", reply.Body, reply.Ids);
         }, null, ct);
 
+    /// <summary>
+    /// Opens the session (or keeps the current one) ahead of the file list, so
+    /// the two needn't run one after the other. One try, no longer than any
+    /// other: if it fails, the file list opens the session itself, with retries.
+    /// </summary>
+    public async Task WarmUpAsync(CancellationToken ct)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(AttemptTimeout);
+        await GetCookieAsync(attempt.Token).ConfigureAwait(false);
+    }
+
     internal static IReadOnlyList<(Uri Url, string? Digest)> ParseFileLocations(string xml)
     {
         var doc = Fe3UpdateParser.LoadXml(xml);

@@ -37,6 +37,16 @@ public sealed class DownloadFailedException(string message, Exception? inner = n
 /// is handed to Windows. A file that is already complete and verified is
 /// reused, so reinstalling is instant.
 /// <para>
+/// When the size is known up front (Windows Update says it), the ranges are
+/// asked for straight away, without first asking the server how big the
+/// file is. A request that gets no first byte within <see cref="HedgeDelay"/>
+/// gets a second one racing it, and whichever answers first is kept; one
+/// that gets no answer at all within <see cref="HeaderTimeout"/> is dropped
+/// and tried again. A connection that finishes its range takes over the back
+/// half of the biggest range still left, so the end of a file never crawls
+/// along on one slow connection.
+/// </para>
+/// <para>
 /// When the network goes away the download waits for it, retrying with
 /// growing pauses, for as long as <see cref="Patience"/> allows without a
 /// single byte arriving. A file that arrives damaged is fetched once more
@@ -46,6 +56,8 @@ public sealed class DownloadFailedException(string message, Exception? inner = n
 public sealed class Downloader : IDisposable
 {
     private const long MinSegment = 4L * 1024 * 1024;
+    /// <summary>The smallest piece a finished connection takes over from another.</summary>
+    internal const long MinSteal = 1024 * 1024;
     private const int BufferSize = 128 * 1024;
     private const int MaxRefreshesInARow = 4;
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(30);
@@ -59,6 +71,12 @@ public sealed class Downloader : IDisposable
     /// <summary>The longest pause between two retries.</summary>
     public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a request may go without its first byte before it is dropped and tried again.</summary>
+    internal TimeSpan HeaderTimeout { get; set; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>How long a request may go without its first byte before a second one races it.</summary>
+    internal TimeSpan HedgeDelay { get; set; } = TimeSpan.FromSeconds(2.5);
+
     /// <summary>Free bytes on the drive that holds a path, or null when unknown. Replaceable for tests.</summary>
     internal Func<string, long?> FreeSpace { get; set; } = DiskSpace.FreeBytes;
 
@@ -66,7 +84,23 @@ public sealed class Downloader : IDisposable
     {
         _client = new HttpClient(handler ?? Store.StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.Version}");
+        _warmer = new Store.ConnectionWarmer(async (origin, ct) =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, origin);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Store.StoreHttp.ConnectTimeout);
+            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        });
     }
+
+    private readonly Store.ConnectionWarmer _warmer;
+
+    /// <summary>
+    /// Opens connections to the servers these links point at, once an app's
+    /// files are known and before its download starts, so the first request
+    /// doesn't also wait for a connect. Never throws.
+    /// </summary>
+    public Task PrewarmAsync(IEnumerable<Uri> links, CancellationToken ct) => _warmer.WarmAsync(links, ct);
 
     /// <summary>Parallel connections per file (1..16).</summary>
     public int Connections { get; set; } = 6;
@@ -92,13 +126,26 @@ public sealed class Downloader : IDisposable
             File.Delete(request.Path);
         }
 
+        // Windows Update gives each file's size, so the ranges can be asked for
+        // without first asking the server how big the file is.
+        var sizeKnown = request.ExpectedSize is > 0;
+        var onePiece = false;
         for (var attempt = 1; ; attempt++)
         {
-            var outcome = await DownloadOnceAsync(request, progress, ct).ConfigureAwait(false);
+            var outcome = await DownloadOnceAsync(request, progress, sizeKnown, onePiece, ct).ConfigureAwait(false);
             if (outcome == Outcome.Done) return;
+            DiscardPartial(request.Path);
+            if (outcome == Outcome.NoRanges && !onePiece)
+            {
+                // The server sends the whole file whatever range is asked for: one connection, from the start.
+                Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: the server ignores byte ranges, downloading it in one piece");
+                sizeKnown = false;
+                onePiece = true;
+                attempt--;
+                continue;
+            }
             // Damaged on the way, or the server's copy changed under a resumed
             // download: start over from nothing, once.
-            DiscardPartial(request.Path);
             if (attempt >= 2)
             {
                 throw new DownloadFailedException(outcome == Outcome.Damaged
@@ -109,29 +156,44 @@ public sealed class Downloader : IDisposable
         }
     }
 
-    private enum Outcome { Done, Damaged, Restart }
+    private enum Outcome { Done, Damaged, Restart, NoRanges }
 
     private sealed class RestartException : Exception;
 
-    private async Task<Outcome> DownloadOnceAsync(DownloadRequest request, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    /// <summary>A part of the file was asked for and the whole file came back.</summary>
+    private sealed class RangesIgnoredException : Exception;
+
+    private async Task<Outcome> DownloadOnceAsync(DownloadRequest request, IProgress<DownloadProgress>? progress, bool sizeKnown, bool onePiece, CancellationToken ct)
     {
+        var name = System.IO.Path.GetFileName(request.Path);
         var part = request.Path + ".part";
         var stateFile = request.Path + ".dstate";
         var url = request.Url;
+        var started = Stopwatch.GetTimestamp();
         var state = LoadState(stateFile, part, request);
         if (state is not null)
-            Log.Info($"{System.IO.Path.GetFileName(request.Path)}: resuming at {state.Received:N0} of {state.Total:N0} bytes");
+            Log.Info($"{name}: resuming at {state.Received:N0} of {state.Total:N0} bytes");
 
         if (state is null)
         {
-            (var total, var ranges, url) = await ProbeAsync(url, request, progress, ct).ConfigureAwait(false);
-            if (total <= 0 && request.ExpectedSize is > 0) total = request.ExpectedSize.Value;
+            long total;
+            bool ranges;
+            if (sizeKnown)
+            {
+                total = request.ExpectedSize!.Value;
+                ranges = true;
+            }
+            else
+            {
+                (total, ranges, url) = await ProbeAsync(url, request, progress, ct).ConfigureAwait(false);
+                if (total <= 0 && request.ExpectedSize is > 0) total = request.ExpectedSize.Value;
+            }
             state = new DownloadState
             {
                 Total = total,
                 Sha256 = request.Sha256,
                 Digest = request.Digest,
-                Segments = ranges && total > 0 ? Split(total, Math.Clamp(Connections, 1, 16)) : [new SegmentState { Start = 0, End = total > 0 ? total - 1 : -1 }],
+                Segments = ranges && total > 0 && !onePiece ? Split(total, Math.Clamp(Connections, 1, 16)) : [new SegmentState { Start = 0, End = total > 0 ? total - 1 : -1 }],
             };
             if (File.Exists(part)) File.Delete(part);
             EnsureSpace(request.Path, total);
@@ -164,15 +226,19 @@ public sealed class Downloader : IDisposable
             using (var handle = File.OpenHandle(part, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, FileOptions.Asynchronous))
             {
                 if (state.Total > 0 && RandomAccess.GetLength(handle) != state.Total) RandomAccess.SetLength(handle, state.Total);
-                var urlLock = new SemaphoreSlim(1, 1);
-                var urlBox = new StrongBox<Uri>(url);
-                await Task.WhenAll(state.Segments.Where(s => !s.IsComplete).Select(s => RunSegmentAsync(s, handle, urlBox, urlLock, request, waiting, ct))).ConfigureAwait(false);
+                var transfer = new Transfer(name, handle, new StrongBox<Uri>(url), new SemaphoreSlim(1, 1), request, waiting, state, started, sizeKnown);
+                using var workers = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                await Task.WhenAll(Enumerable.Range(0, WorkerCount(state, onePiece)).Select(_ => WorkerAsync(transfer, workers))).ConfigureAwait(false);
                 if (state.Total <= 0) state.Total = state.Segments.Sum(s => s.Done);
             }
         }
         catch (RestartException)
         {
             return Outcome.Restart;
+        }
+        catch (RangesIgnoredException)
+        {
+            return Outcome.NoRanges;
         }
         catch (Exception ex)
         {
@@ -206,35 +272,87 @@ public sealed class Downloader : IDisposable
             $"There isn't enough free space on {(string.IsNullOrEmpty(drive) ? "the drive" : drive)}: this download needs {Store.PackageNames.FormatSize(needed)} and {Store.PackageNames.FormatSize(free)} is free. Free up some space or choose another download folder in Settings.");
     }
 
-    private async Task RunSegmentAsync(SegmentState segment, SafeFileHandle handle, StrongBox<Uri> url, SemaphoreSlim urlLock, DownloadRequest request, StrongBox<int> waiting, CancellationToken ct)
+    /// <summary>One download in progress: what every connection working on it shares.</summary>
+    private sealed class Transfer(string name, SafeFileHandle handle, StrongBox<Uri> url, SemaphoreSlim urlLock, DownloadRequest request,
+        StrongBox<int> waiting, DownloadState state, long started, bool sizeKnown)
     {
+        private int _firstBytes;
+        public string Name { get; } = name;
+        public SafeFileHandle Handle { get; } = handle;
+        public StrongBox<Uri> Url { get; } = url;
+        public SemaphoreSlim UrlLock { get; } = urlLock;
+        public DownloadRequest Request { get; } = request;
+        public StrongBox<int> Waiting { get; } = waiting;
+        public DownloadState State { get; } = state;
+
+        public void NoteFirstBytes()
+        {
+            if (Interlocked.Exchange(ref _firstBytes, 1) != 0) return;
+            Log.Info($"{Name}: first bytes after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms{(sizeKnown ? " (size known, no size check first)" : "")}");
+        }
+    }
+
+    /// <summary>
+    /// How many connections to open: one per range still to fetch, or more
+    /// when a few big ranges are left (after a resume), up to <see cref="Connections"/>.
+    /// The extra ones take over half of a big range straight away.
+    /// </summary>
+    private int WorkerCount(DownloadState state, bool onePiece)
+    {
+        var pending = state.Segments.Where(s => !s.IsComplete).ToList();
+        if (pending.Count == 0) return 0;
+        if (onePiece || pending.Any(s => s.End < 0)) return 1;
+        var left = pending.Sum(s => s.End - (s.Start + s.Done) + 1);
+        var wanted = Math.Max(pending.Count, (int)Math.Min(int.MaxValue, left / MinSegment));
+        return Math.Clamp(wanted, 1, Math.Max(pending.Count, Math.Clamp(Connections, 1, 16)));
+    }
+
+    /// <summary>One connection: fetches ranges until none is left, then takes over the back half of the biggest one still running.</summary>
+    private async Task WorkerAsync(Transfer transfer, CancellationTokenSource workers)
+    {
+        try
+        {
+            while ((transfer.State.TakeNext() ?? transfer.State.Steal(MinSteal)) is { } segment)
+            {
+                await RunSegmentAsync(segment, transfer, workers.Token).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // One connection failing for good stops the others; what they fetched is kept.
+            try { await workers.CancelAsync().ConfigureAwait(false); }
+            catch (ObjectDisposedException) { }
+            throw;
+        }
+    }
+
+    private async Task RunSegmentAsync(SegmentState segment, Transfer transfer, CancellationToken ct)
+    {
+        var request = transfer.Request;
         var failures = 0;
         var refreshes = 0;
         var lastProgress = Stopwatch.GetTimestamp();
-        var buffer = new byte[BufferSize];
         while (!segment.IsComplete)
         {
             ct.ThrowIfCancellationRequested();
-            var current = url.Value;
+            var current = transfer.Url.Value;
             try
             {
-                using var message = new HttpRequestMessage(HttpMethod.Get, current);
                 var from = segment.Start + segment.Done;
-                if (segment.End >= 0) message.Headers.Range = new RangeHeaderValue(from, segment.End);
-                else if (from > 0) message.Headers.Range = new RangeHeaderValue(from, null);
-                using var response = await _client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                using var connection = await ConnectHedgedAsync(current, from, segment.End, transfer.Name, ct).ConfigureAwait(false);
+                var response = connection.Response;
 
                 if (IsExpiredLink(response.StatusCode) && request.RefreshUrl is not null && refreshes < MaxRefreshesInARow)
                 {
                     // Signed links expire, on long downloads more than once; get one new link for everyone.
-                    await urlLock.WaitAsync(ct).ConfigureAwait(false);
+                    await transfer.UrlLock.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
-                        if (url.Value == current) url.Value = await request.RefreshUrl(ct).ConfigureAwait(false);
+                        if (transfer.Url.Value == current) transfer.Url.Value = await request.RefreshUrl(ct).ConfigureAwait(false);
                     }
                     finally
                     {
-                        urlLock.Release();
+                        transfer.UrlLock.Release();
                     }
                     refreshes++;
                     continue;
@@ -244,18 +362,39 @@ public sealed class Downloader : IDisposable
                     throw new HttpRequestException($"The download server answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
                 if (from > 0 && response.StatusCode != HttpStatusCode.PartialContent)
                 {
-                    // The server ignored the range: start this part over.
+                    // The server ignored the range and sent the file from its first byte:
+                    // fine for the first part (start it over), not for any other.
+                    if (segment.Start > 0) throw new RangesIgnoredException();
                     segment.Done = 0;
-                    from = segment.Start;
                 }
 
-                await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                while (!segment.IsComplete)
+                var stream = connection.Stream!;
+                var buffer = connection.Buffer;
+                var read = connection.FirstRead;
+                while (true)
                 {
+                    if (read == 0)
+                    {
+                        if (segment.End < 0) segment.End = segment.Start + segment.Done - 1;
+                        break;
+                    }
+                    // Another connection may have taken over the end of this range meanwhile:
+                    // only what is still this range's is written.
+                    var position = segment.Start + segment.Done;
+                    var keep = transfer.State.Claim(segment, position, read);
+                    if (keep <= 0) break;
+                    await _limiter.WaitAsync(keep, ct).ConfigureAwait(false);
+                    await RandomAccess.WriteAsync(transfer.Handle, buffer.AsMemory(0, keep), position, ct).ConfigureAwait(false);
+                    segment.Done += keep;
+                    transfer.NoteFirstBytes();
+                    failures = 0;
+                    refreshes = 0;
+                    lastProgress = Stopwatch.GetTimestamp();
+                    if (segment.IsComplete) break;
+
                     var want = segment.End >= 0 ? (int)Math.Min(buffer.Length, segment.End - (segment.Start + segment.Done) + 1) : buffer.Length;
                     using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     stall.CancelAfter(StallTimeout);
-                    int read;
                     try
                     {
                         read = await stream.ReadAsync(buffer.AsMemory(0, want), stall.Token).ConfigureAwait(false);
@@ -264,17 +403,6 @@ public sealed class Downloader : IDisposable
                     {
                         throw new IOException("The connection stalled.");
                     }
-                    if (read == 0)
-                    {
-                        if (segment.End < 0) segment.End = segment.Start + segment.Done - 1;
-                        break;
-                    }
-                    await _limiter.WaitAsync(read, ct).ConfigureAwait(false);
-                    await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), segment.Start + segment.Done, ct).ConfigureAwait(false);
-                    segment.Done += read;
-                    failures = 0;
-                    refreshes = 0;
-                    lastProgress = Stopwatch.GetTimestamp();
                 }
                 if (!segment.IsComplete) throw new IOException("The connection closed early.");
             }
@@ -285,16 +413,145 @@ public sealed class Downloader : IDisposable
                     if (ex is OperationCanceledException) throw new IOException("The connection timed out.", ex);
                     throw;
                 }
-                Interlocked.Increment(ref waiting.Value);
+                Interlocked.Increment(ref transfer.Waiting.Value);
                 try
                 {
                     await Task.Delay(RetryDelay(++failures), ct).ConfigureAwait(false);
                 }
                 finally
                 {
-                    Interlocked.Decrement(ref waiting.Value);
+                    Interlocked.Decrement(ref transfer.Waiting.Value);
                 }
             }
+        }
+    }
+
+    /// <summary>An answered request: its response and, when it succeeded, the first bytes of the body.</summary>
+    private sealed class Connection(HttpResponseMessage response, Stream? stream = null, byte[]? buffer = null, int firstRead = 0) : IDisposable
+    {
+        public HttpResponseMessage Response { get; } = response;
+        public Stream? Stream { get; } = stream;
+        public byte[] Buffer { get; } = buffer ?? [];
+        /// <summary>How many bytes of <see cref="Buffer"/> already hold the start of the range.</summary>
+        public int FirstRead { get; } = firstRead;
+
+        public void Dispose()
+        {
+            Stream?.Dispose();
+            Response.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Asks for a range and waits for its first bytes. When they haven't come
+    /// after <see cref="HedgeDelay"/> (a lost connection attempt, a slow
+    /// server), a second request races the first and whichever answers first
+    /// is kept; the other is called off.
+    /// </summary>
+    private async Task<Connection> ConnectHedgedAsync(Uri url, long from, long end, string name, CancellationToken ct)
+    {
+        var firstCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = ConnectAsync(url, from, end, firstCts.Token);
+        Task<Connection>? second = null;
+        CancellationTokenSource? secondCts = null;
+        Task<Connection>? kept = null;
+        try
+        {
+            using (var delay = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                if (await Task.WhenAny(first, Task.Delay(HedgeDelay, delay.Token)).ConfigureAwait(false) == first)
+                {
+                    await delay.CancelAsync().ConfigureAwait(false);
+                    kept = first;
+                    return await first.ConfigureAwait(false);
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            Log.Info($"{name}: no answer after {HedgeDelay.TotalSeconds:0.#} s, racing a second request for the same bytes");
+            secondCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            second = ConnectAsync(url, from, end, secondCts.Token);
+
+            var winner = await Task.WhenAny(first, second).ConfigureAwait(false);
+            if (!winner.IsCompletedSuccessfully)
+            {
+                // The quicker one failed: the other may still come through.
+                winner = winner == first ? second : first;
+            }
+            kept = winner;
+            var connection = await winner.ConfigureAwait(false);
+            if (winner == second) Log.Info($"{name}: the second request answered first");
+            return connection;
+        }
+        finally
+        {
+            // Whichever lost is called off, and its answer, if one comes, thrown away.
+            CallOff(first, firstCts, first == kept);
+            if (second is not null) CallOff(second, secondCts!, second == kept);
+        }
+
+        static void CallOff(Task<Connection> attempt, CancellationTokenSource cts, bool kept)
+        {
+            if (kept && attempt.IsCompletedSuccessfully)
+            {
+                cts.Dispose();
+                return;
+            }
+            cts.Cancel();
+            _ = attempt.ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) t.Result.Dispose();
+                else _ = t.Exception;
+                cts.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>
+    /// One request for a range, up to its first bytes. No answer within
+    /// <see cref="HeaderTimeout"/> counts as a dropped connection, so it is
+    /// retried instead of waiting on a connection that will never answer.
+    /// </summary>
+    private async Task<Connection> ConnectAsync(Uri url, long from, long end, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(HeaderTimeout);
+        HttpResponseMessage response;
+        using (var message = new HttpRequestMessage(HttpMethod.Get, url))
+        {
+            if (end >= 0) message.Headers.Range = new RangeHeaderValue(from, end);
+            else if (from > 0) message.Headers.Range = new RangeHeaderValue(from, null);
+            try
+            {
+                response = await _client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                throw new IOException("The download server didn't answer in time.", ex);
+            }
+        }
+        if (!response.IsSuccessStatusCode) return new Connection(response);
+        Stream? stream = null;
+        try
+        {
+            stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            var buffer = new byte[BufferSize];
+            var want = end >= 0 ? (int)Math.Min(buffer.Length, end - from + 1) : buffer.Length;
+            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Max(1, want)), timeout.Token).ConfigureAwait(false);
+            // From here on, only the stall timeout applies.
+            timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+            return new Connection(response, stream, buffer, read);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            stream?.Dispose();
+            response.Dispose();
+            throw new IOException("The download server stopped answering.", ex);
+        }
+        catch
+        {
+            stream?.Dispose();
+            response.Dispose();
+            throw;
         }
     }
 
@@ -306,9 +563,8 @@ public sealed class Downloader : IDisposable
         {
             try
             {
-                using var message = new HttpRequestMessage(HttpMethod.Get, url);
-                message.Headers.Range = new RangeHeaderValue(0, 0);
-                using var response = await _client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                using var connection = await ConnectHedgedAsync(url, 0, 0, System.IO.Path.GetFileName(request.Path), ct).ConfigureAwait(false);
+                var response = connection.Response;
                 if (response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.Length is { } length)
                     return (length, true, url);
                 if (response.IsSuccessStatusCode) return (response.Content.Headers.ContentLength ?? 0, false, url);
@@ -425,7 +681,7 @@ public sealed class Downloader : IDisposable
         try
         {
             var tmp = stateFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(state, CoreJson.Default.DownloadState));
+            File.WriteAllText(tmp, state.ToJson());
             File.Move(tmp, stateFile, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -438,6 +694,26 @@ public sealed class Downloader : IDisposable
     {
         try { File.Delete(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// How much of a file an earlier attempt already left on disk (a finished
+    /// file of the right size counts whole), so a resumed download's progress
+    /// starts where it stopped instead of at zero. Nothing here is trusted: the
+    /// download still checks it as strictly as ever.
+    /// </summary>
+    public static long ReceivedSoFar(DownloadRequest request)
+    {
+        try
+        {
+            if (File.Exists(request.Path))
+                return request.ExpectedSize is > 0 && new FileInfo(request.Path).Length == request.ExpectedSize ? request.ExpectedSize.Value : 0;
+            return LoadState(request.Path + ".dstate", request.Path + ".part", request)?.Received ?? 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>Removes the partial-download leftovers of a file.</summary>
@@ -483,12 +759,84 @@ public sealed class Downloader : IDisposable
 
 public sealed class DownloadState
 {
+    /// <summary>Guards <see cref="Segments"/> (connections add ranges to it) and every range's end.</summary>
+    internal readonly object Gate = new();
+
     public long Total { get; set; }
     public string? Sha256 { get; set; }
     public string? Digest { get; set; }
     public List<SegmentState> Segments { get; set; } = [];
 
-    public long Received => Segments.Sum(s => Interlocked.Read(ref s.DoneField));
+    public long Received
+    {
+        get
+        {
+            lock (Gate) return Segments.Sum(s => Interlocked.Read(ref s.DoneField));
+        }
+    }
+
+    /// <summary>A range nobody is fetching yet, now this caller's.</summary>
+    internal SegmentState? TakeNext()
+    {
+        lock (Gate)
+        {
+            var next = Segments.FirstOrDefault(s => !s.Taken && !s.IsComplete);
+            if (next is not null) next.Taken = true;
+            return next;
+        }
+    }
+
+    /// <summary>
+    /// Takes over the back half of the range with the most left to fetch, when
+    /// both halves would be at least <paramref name="minPiece"/> bytes: the
+    /// connection fetching it stops where its half ends.
+    /// </summary>
+    internal SegmentState? Steal(long minPiece)
+    {
+        lock (Gate)
+        {
+            SegmentState? victim = null;
+            long best = 0;
+            foreach (var s in Segments)
+            {
+                if (s.End < 0 || s.IsComplete) continue;
+                var left = s.End - s.NextByte + 1;
+                if (left > best)
+                {
+                    best = left;
+                    victim = s;
+                }
+            }
+            if (victim is null || best < 2 * minPiece) return null;
+            var split = victim.NextByte + best / 2;
+            var stolen = new SegmentState { Start = split, End = victim.End, Taken = true };
+            victim.End = split - 1;
+            Segments.Add(stolen);
+            return stolen;
+        }
+    }
+
+    /// <summary>
+    /// How many of <paramref name="read"/> bytes arriving at <paramref name="position"/>
+    /// still belong to <paramref name="segment"/> (another connection may have
+    /// taken over its end); those are kept out of reach of <see cref="Steal"/> until written.
+    /// </summary>
+    internal int Claim(SegmentState segment, long position, int read)
+    {
+        lock (Gate)
+        {
+            if (segment.End < 0) return read;
+            var keep = (int)Math.Max(0, Math.Min(read, segment.End - position + 1));
+            segment.Writing = position + keep;
+            return keep;
+        }
+    }
+
+    /// <summary>Serializes a consistent copy while connections keep working.</summary>
+    internal string ToJson()
+    {
+        lock (Gate) return JsonSerializer.Serialize(this, CoreJson.Default.DownloadState);
+    }
 }
 
 public sealed class SegmentState
@@ -502,6 +850,15 @@ public sealed class SegmentState
         get => Interlocked.Read(ref DoneField);
         set => Interlocked.Exchange(ref DoneField, value);
     }
+
+    /// <summary>A connection is fetching this range (not saved: after a restart nobody is).</summary>
+    internal bool Taken { get; set; }
+
+    /// <summary>Where the bytes being written right now end (exclusive).</summary>
+    internal long Writing { get; set; }
+
+    /// <summary>The first byte nobody has fetched or is writing yet.</summary>
+    internal long NextByte => Math.Max(Start + Done, Writing);
 
     public bool IsComplete => End >= 0 && Start + Done > End;
 }

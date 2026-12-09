@@ -1,0 +1,263 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using DanStore.Core.Downloads;
+using DanStore.Core.Jobs;
+using DanStore.Core.Library;
+using DanStore.Core.Platform;
+using DanStore.Core.Settings;
+using DanStore.Core.Store;
+
+namespace DanStore.Tests;
+
+/// <summary>Installs that start at once: a plan found ahead of time, kept over a pause, saved over a restart.</summary>
+public sealed class FastInstallTests : IDisposable
+{
+    private const string Id = "9NCONTOSO001";
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "danstore-tests", Guid.NewGuid().ToString("N"));
+    private readonly byte[] _data;
+    private readonly MsixSource _source;
+
+    public FastInstallTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _data = new byte[2 * 1024 * 1024 + 123];
+        new Random(11).NextBytes(_data);
+        var file = new Fe3File
+        {
+            UpdateId = "6f3c0a7e-0000-0000-0000-000000000001",
+            RevisionNumber = "1",
+            PackageFullName = "Contoso.App_1.2.3.0_x64__8wekyb3d8bbwe",
+            Extension = "msix",
+            Size = _data.Length,
+            Digest = Convert.ToBase64String(SHA256.HashData(_data)),
+            DigestAlgorithm = "SHA256",
+        };
+        var product = new CatalogProduct
+        {
+            ProductId = Id,
+            Title = "Contoso App",
+            PackageFamilyName = "Contoso.App_8wekyb3d8bbwe",
+            Packages = [new CatalogPackage(file.PackageFullName, "msix", ["x64"], [], [], null, null, _data.Length, _data.Length, null, 0, [])],
+        };
+        _source = new MsixSource(Id, "Contoso App", product, new InstallPlan(file, [], [], "x64", null),
+            new Dictionary<string, Uri> { [file.PackageFullName] = new("https://cdn.test/contoso.msix") }, "1.2.3.0");
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private sealed class Setup(InstallManager manager, AppSettings settings, StoreRequests store, FastDownloadTests.ScriptedServer cdn, FakePlatform platform)
+    {
+        public InstallManager Manager { get; } = manager;
+        public AppSettings Settings { get; } = settings;
+        public StoreRequests Store { get; } = store;
+        public FastDownloadTests.ScriptedServer Cdn { get; } = cdn;
+        public FakePlatform Platform { get; } = platform;
+        public string Key => ResolvedPlanCache.Key(Id, StoreMarket.UnitedStates, "x64", Settings.PreferUserScope);
+    }
+
+    private Setup Create(TimeSpan? chunkDelay = null, bool cdnMissing = false)
+    {
+        var paths = new AppPaths(_dir);
+        var settings = new AppSettings();
+        var platform = new FakePlatform();
+        var store = new StoreRequests();
+        var cdn = new FastDownloadTests.ScriptedServer(_data)
+        {
+            ChunkDelay = (_, _) => chunkDelay ?? TimeSpan.Zero,
+            Status = cdnMissing ? _ => HttpStatusCode.NotFound : null,
+        };
+        var service = new StoreService(new StoreHttp(store), platform, () => StoreMarket.UnitedStates);
+        var manager = new InstallManager(service, platform, new Downloader(cdn), new LibraryStore(paths), () => settings, paths, a => a());
+        return new Setup(manager, settings, store, cdn, platform);
+    }
+
+    private static async Task<InstallJob> Finished(InstallManager manager, Func<InstallManager, InstallJob> start)
+    {
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.JobFinished += j => done.TrySetResult(j);
+        start(manager);
+        return await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    private static JobRequest Install => new() { Title = "Contoso App", ProductId = Id };
+
+    [Fact]
+    public async Task A_plan_found_ahead_of_time_downloads_without_asking_the_store()
+    {
+        var s = Create();
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Empty(s.Store.Hosts);
+        Assert.Equal(1, s.Platform.Installs);
+        Assert.Equal("1.2.3.0", job.Version);
+        // Installed: the plan is out of date now.
+        Assert.False(s.Manager.Plans.Contains(s.Key));
+    }
+
+    [Fact]
+    public async Task Resuming_carries_on_with_the_same_plan_and_the_bar_where_it_was()
+    {
+        var s = Create(chunkDelay: TimeSpan.FromMilliseconds(25));
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        var job = s.Manager.Enqueue(Install);
+        await WaitUntil(() => job.State == JobState.Downloading && job.Received > 256 * 1024);
+
+        s.Manager.Pause(job);
+        await WaitUntil(() => job.State == JobState.Paused);
+        var kept = job.Progress;
+        Assert.InRange(kept, 0.01, 0.99);
+        // Even with nothing found ahead of time any more, the job has its own plan.
+        s.Manager.Plans.Invalidate(s.Key);
+        var requestsBefore = s.Cdn.Requests;
+
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Manager.JobFinished += j => done.TrySetResult(j);
+        s.Manager.Resume(job);
+        // No "finding the files" and no empty bar: straight on from where it stopped.
+        Assert.True(job.ProgressKnown);
+        Assert.True(job.Progress >= kept - 0.001, $"bar went back from {kept} to {job.Progress}");
+        Assert.True(job.StatusText == ProgressText.GettingReady || job.StatusText.StartsWith("Downloading", StringComparison.Ordinal), job.StatusText);
+
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Empty(s.Store.Hosts);
+        // Carried on from the bytes kept, not from the start.
+        var resumed = s.Cdn.Log.Where(r => r.N > requestsBefore).ToList();
+        Assert.NotEmpty(resumed);
+        Assert.All(resumed, r => Assert.True(r.From > 0, $"asked from {r.From}"));
+    }
+
+    [Fact]
+    public async Task A_job_saved_with_its_plan_carries_on_after_a_restart_without_finding_files_again()
+    {
+        var queue = Path.Combine(_dir, "jobs.json");
+        JsonFile.Save(queue, new SavedQueue
+        {
+            Jobs = [new SavedJob { Request = Install, State = JobState.Downloading, QueuedAt = DateTime.Now, Plan = SavedPlan.From(_source, DateTime.UtcNow) }],
+        }, DanStore.Core.Serialization.CoreJson.Default.SavedQueue);
+        var s = Create();
+
+        var job = await Finished(s.Manager, m =>
+        {
+            m.EnablePersistence(queue);
+            return m.Jobs[0];
+        });
+
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Equal(1, s.Platform.Installs);
+        // At most the catalog entry was asked for again; never Windows Update.
+        Assert.DoesNotContain(s.Store.Hosts, h => h.Contains("fe3", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void A_saved_plan_round_trips_through_the_queue_file()
+    {
+        var saved = SavedPlan.From(_source, new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc));
+        var path = Path.Combine(_dir, "plan.json");
+        JsonFile.Save(path, new SavedQueue { Jobs = [new SavedJob { Request = Install, Plan = saved }] }, DanStore.Core.Serialization.CoreJson.Default.SavedQueue);
+        var loaded = JsonFile.Load(path, DanStore.Core.Serialization.CoreJson.Default.SavedQueue, () => new SavedQueue()).Jobs[0].Plan!;
+
+        var source = loaded.ToSource()!;
+        Assert.Equivalent(_source.Plan.Main, source.Plan.Main, strict: true);
+        Assert.Equal(_source.Urls[_source.Plan.Main.PackageFullName], source.Urls[source.Plan.Main.PackageFullName]);
+        Assert.Equal("1.2.3.0", source.Version);
+        Assert.Equal(_source.Product.PackageFamilyName, source.Product.PackageFamilyName);
+        Assert.Equal(saved.ResolvedUtc, loaded.ResolvedUtc);
+    }
+
+    [Fact]
+    public async Task Links_found_earlier_that_stopped_working_are_found_again_once()
+    {
+        var s = Create(cdnMissing: true);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        // The store (a fake that knows nothing) was asked again, and the job then failed instead of looping.
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Contains(s.Store.Hosts, h => h.Contains("displaycatalog", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(0, s.Platform.Installs);
+        Assert.False(s.Manager.Plans.Contains(s.Key));
+    }
+
+    [Fact]
+    public async Task The_overall_bar_counts_a_finished_job_until_the_batch_is_done()
+    {
+        var s = Create();
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        var fractions = new ConcurrentQueue<double>();
+        s.Manager.Overall.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(OverallProgress.Fraction)) fractions.Enqueue(s.Manager.Overall.Fraction);
+        };
+
+        await Finished(s.Manager, m => m.Enqueue(Install));
+        await WaitUntil(() => !s.Manager.Overall.IsActive);
+
+        Assert.Equal(1, s.Manager.Overall.Count);
+        Assert.Equal(1, s.Manager.Overall.Fraction, 3);
+        Assert.StartsWith("Installing 1 app", s.Manager.Overall.Text);
+        var seen = fractions.ToList();
+        for (var i = 1; i < seen.Count; i++) Assert.True(seen[i] >= seen[i - 1], $"went back from {seen[i - 1]} to {seen[i]}");
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (watch.Elapsed > TimeSpan.FromSeconds(30)) Assert.Fail("timed out waiting");
+            await Task.Delay(5);
+        }
+    }
+
+    /// <summary>The Store's servers, knowing nothing: every request is answered 404 and noted.</summary>
+    private sealed class StoreRequests : HttpMessageHandler
+    {
+        public ConcurrentQueue<string> Hosts { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Hosts.Enqueue(request.RequestUri!.Host);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("") });
+        }
+    }
+
+    private sealed class FakePlatform : IPlatform
+    {
+        public int Installs;
+        public string SystemArchitecture => "x64";
+        public Version OsVersion { get; } = new(10, 0, 22631, 0);
+        public string OsDescription => "Test";
+        public bool IsElevated => false;
+        public bool CanInstall => true;
+        public string DeviceFamily => PcProfile.Desktop;
+        public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => [];
+        public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
+        public Version? GetFrameworkVersion(string identityName, string architecture) => null;
+        public Version? GetPackageVersion(string packageFamilyName) => null;
+
+        public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Installs);
+            progress(0.5);
+            progress(1);
+            return Task.CompletedTask;
+        }
+
+        public Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct) => Task.FromResult(0);
+        public Task UninstallAsync(InstalledApp app, CancellationToken ct) => Task.CompletedTask;
+        public Task LaunchAsync(InstalledApp app) => Task.CompletedTask;
+        public void OpenFolder(string path) { }
+        public void OpenUri(string uri) { }
+        public Task<IReadOnlyList<SystemCheckItem>> CheckAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SystemCheckItem>>([]);
+        public Task<RepairResult> RepairAsync(IReadOnlyCollection<WindowsFix> fixes, CancellationToken ct) => Task.FromResult(new RepairResult(true, false, "Fixed."));
+    }
+}

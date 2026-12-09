@@ -30,6 +30,17 @@ internal sealed class SlotGate(int limit)
         get { lock (_lock) return _inUse; }
     }
 
+    /// <summary>Takes a slot if one is free and nobody is waiting for it; never waits.</summary>
+    public bool TryTake()
+    {
+        lock (_lock)
+        {
+            if (_inUse >= _limit || _waiting.Count > 0) return false;
+            _inUse++;
+            return true;
+        }
+    }
+
     public async Task WaitAsync(CancellationToken ct)
     {
         TaskCompletionSource ticket;

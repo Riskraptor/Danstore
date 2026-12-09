@@ -141,16 +141,37 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     public override void OnActivated()
     {
+        _active = true;
         base.OnActivated();
         Sync();
         Services.State.Changed += Sync;
         Services.Installs.JobFinished += OnJobFinished;
+        Prefetch();
     }
 
     public override void OnDeactivated()
     {
+        _active = false;
         Services.State.Changed -= Sync;
         Services.Installs.JobFinished -= OnJobFinished;
+        // Leaving the page calls off a background search that hasn't started yet.
+        _prefetch?.Cancel();
+        _prefetch = null;
+    }
+
+    private CancellationTokenSource? _prefetch;
+    private bool _active;
+
+    /// <summary>
+    /// Finds this app's files for this PC in the background while the page is
+    /// read, so Install (or Update) starts downloading the moment it's clicked.
+    /// </summary>
+    private void Prefetch()
+    {
+        if (_prefetch is not null || Job is not null) return;
+        if (!(HasUpdate || !IsInstalled && IsFree)) return;
+        _prefetch = new CancellationTokenSource();
+        Services.Installs.Prefetch(ProductId, _prefetch.Token);
     }
 
     private void OnJobFinished(InstallJob job)
@@ -191,6 +212,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Details = details;
         OnPropertyChanged(nameof(DisplayTitle));
         Sync();
+        // An update or free app found out only now (no card to go by).
+        if (_active) Prefetch();
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;

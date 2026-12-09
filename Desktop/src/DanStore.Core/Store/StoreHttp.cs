@@ -73,27 +73,26 @@ public sealed class StoreHttp : IDisposable
 
     public HttpClient Client => _client;
 
+    private ConnectionWarmer? _warmer;
+
     /// <summary>
     /// Opens connections to these hosts ahead of time, so the first real
     /// request doesn't wait for a connect and a handshake. Each gets one
     /// small HEAD request; whatever it answers, the connection stays in the
-    /// pool. Never throws: a failure here only means no head start.
+    /// pool. A host opened in the last couple of minutes isn't asked again.
+    /// Never throws: a failure here only means no head start.
     /// </summary>
     public Task PrewarmAsync(params Uri[] hosts) => PrewarmAsync(hosts, CancellationToken.None);
 
     /// <inheritdoc cref="PrewarmAsync(Uri[])"/>
-    public Task PrewarmAsync(IEnumerable<Uri> hosts, CancellationToken ct) =>
-        Task.WhenAll(hosts.Where(h => h.IsAbsoluteUri).Select(h => new Uri(h.GetLeftPart(UriPartial.Authority) + "/")).Distinct().Select(async origin =>
+    public Task PrewarmAsync(IEnumerable<Uri> hosts, CancellationToken ct)
+    {
+        var warmer = LazyInitializer.EnsureInitialized(ref _warmer, () => new ConnectionWarmer(async (origin, token) =>
         {
-            try
-            {
-                using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Head, origin), ct, attempts: 1).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Log.Info($"Couldn't open a connection to {origin.Host} ahead of time: {ex.Message}");
-            }
+            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Head, origin), token, attempts: 1).ConfigureAwait(false);
         }));
+        return warmer.WarmAsync(hosts, ct);
+    }
 
     /// <param name="attempts">
     /// How many tries a dropped connection or a busy server gets. A caller

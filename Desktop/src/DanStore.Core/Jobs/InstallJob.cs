@@ -59,6 +59,12 @@ public sealed partial class InstallJob : ObservableObject
 
     /// <summary>Held back because the connection is metered; "Download anyway" starts it.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanDownloadAnyway))] private bool _waitingForUnmetered;
+    /// <summary>When <see cref="Source"/> was found: its download links are trusted for <see cref="ResolvedPlanCache.Lifetime"/>.</summary>
+    internal DateTime SourceResolvedUtc { get; set; }
+    /// <summary>The plan saved with the queue last time, until this job has one again.</summary>
+    internal SavedPlan? SavedPlan { get; set; }
+    /// <summary>When Install (or Resume) was clicked, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
+    internal long StartedTimestamp { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
@@ -71,6 +77,8 @@ public sealed partial class InstallJob : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _received;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _total;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private double _bytesPerSecond;
+    /// <summary>How long the download should still take, once that is known well enough to show.</summary>
+    [ObservableProperty] private TimeSpan? _timeLeft;
     [ObservableProperty] private string? _version;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string? _error;
     /// <summary>Windows settings that, put back, would let a failed job succeed.</summary>
@@ -86,7 +94,7 @@ public sealed partial class InstallJob : ObservableObject
 
     public bool IsActive => State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying or JobState.Installing;
     public bool IsFinished => State is JobState.Completed or JobState.Failed or JobState.Cancelled;
-    public bool CanPause => State is JobState.Downloading;
+    public bool CanPause => State is JobState.Queued or JobState.Preparing or JobState.Downloading;
     public bool CanResume => State is JobState.Paused or JobState.Failed or JobState.Cancelled;
     public bool CanCancel => IsActive || State == JobState.Paused;
     public bool IsIndeterminate => IsActive && !ProgressKnown;
@@ -131,20 +139,9 @@ public sealed partial class InstallJob : ObservableObject
         }
     }
 
-    /// <summary>"12.4 MB of 80 MB · 5.1 MB/s · 13 s left" while downloading.</summary>
-    public string TransferText
-    {
-        get
-        {
-            if (Total <= 0 || State is not (JobState.Downloading or JobState.Paused)) return "";
-            var text = $"{Store.PackageNames.FormatSize(Received)} of {Store.PackageNames.FormatSize(Total)}";
-            if (State == JobState.Downloading && BytesPerSecond > 1)
-            {
-                text += $"  ·  {Store.PackageNames.FormatSize((long)BytesPerSecond)}/s";
-                var seconds = (Total - Received) / BytesPerSecond;
-                if (seconds >= 1) text += seconds < 60 ? $"  ·  {(int)seconds} s left" : seconds < 3600 ? $"  ·  {(int)(seconds / 60)} min left" : $"  ·  {seconds / 3600:0.#} h left";
-            }
-            return text;
-        }
-    }
+    /// <summary>
+    /// "12.4 MB of 80 MB" kept while paused. While downloading, <see cref="StatusText"/>
+    /// already says "Downloading 12.4 MB of 80 MB · 5.1 MB/s · 13 s left".
+    /// </summary>
+    public string TransferText => State == JobState.Paused ? ProgressText.Kept(Received, Total) : "";
 }

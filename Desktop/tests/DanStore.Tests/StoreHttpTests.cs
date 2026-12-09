@@ -327,9 +327,9 @@ public sealed class StoreHttpTests : IDisposable
         await downloader.DownloadAsync(request, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(data));
-        // A probe, then four parts at once, each on its own HTTP/1.1 connection.
+        // The size is known, so no probe: four parts at once, each on its own HTTP/1.1 connection.
         Assert.True(server.MaxConcurrent >= 2, $"at most {server.MaxConcurrent} at once");
-        Assert.True(server.RequestLines.Count >= 5, $"{server.RequestLines.Count} requests");
+        Assert.True(server.RequestLines.Count >= 4, $"{server.RequestLines.Count} requests");
         Assert.All(server.RequestLines, l => Assert.EndsWith("HTTP/1.1", l));
     }
 }
