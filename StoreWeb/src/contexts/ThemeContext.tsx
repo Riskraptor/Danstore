@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { useBrowserState } from '@/lib/hydration';
 
 type Theme = 'dark' | 'light' | 'system';
 
@@ -10,13 +11,22 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-    const [theme, setThemeState] = useState<Theme>(() => {
-        if (typeof window !== 'undefined') {
-            return (localStorage.getItem('danstore-theme') as Theme) || 'system';
-        }
+const STORAGE_KEY = 'danstore-theme';
+
+/** The theme the visitor picked; storage can be unavailable (private mode). */
+const readSavedTheme = (): Theme => {
+    try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        return saved === 'dark' || saved === 'light' ? saved : 'system';
+    } catch {
         return 'system';
-    });
+    }
+};
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+    // Pages rendered at build time follow the system theme (CSS does that
+    // before any script runs); a saved choice applies once React has started.
+    const [theme, setThemeState] = useBrowserState<Theme>(readSavedTheme, 'system');
 
     const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>('dark');
 
@@ -50,7 +60,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }, [theme]);
 
     const setTheme = (newTheme: Theme) => {
-        localStorage.setItem('danstore-theme', newTheme);
+        try {
+            localStorage.setItem(STORAGE_KEY, newTheme);
+        } catch {
+            // Not saved; the choice still applies until the page is closed.
+        }
         setThemeState(newTheme);
     };
 

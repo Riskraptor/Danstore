@@ -63,6 +63,9 @@ test.describe('Home and search', () => {
   test('the command palette offers a Store search instead of “no matching commands”', async ({ page }) => {
     await stubSearch(page);
     await page.goto('/');
+    // The prerendered page shows before React has started; shortcuts work
+    // once it has (ThemeProvider, outermost, sets the class last).
+    await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
     await page.keyboard.press('Control+k');
     await page.getByPlaceholder(/type a command/i).fill('whatsapp');
     await expect(page.getByRole('option', { name: /Search the Store for “whatsapp”/ })).toBeVisible();

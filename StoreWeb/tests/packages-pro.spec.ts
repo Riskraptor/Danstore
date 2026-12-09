@@ -367,6 +367,9 @@ test.describe('Shortcuts into an app', () => {
 
   test('the command palette opens an app from a pasted ID', async ({ page }) => {
     await page.goto('/');
+    // The prerendered page shows before React has started; shortcuts work
+    // once it has (ThemeProvider, outermost, sets the class last).
+    await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
     await page.keyboard.press('Control+k');
     await page.getByPlaceholder(/type a command/i).fill('XP9KHM4BK9FZ7Q');
     await page.getByRole('option', { name: /get packages for XP9KHM4BK9FZ7Q/i }).click();

@@ -1,4 +1,4 @@
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { HelmetProvider } from "react-helmet-async";
 import App from "./App.tsx";
 // Text uses the system's own fonts (Segoe UI on Windows, as in
@@ -7,6 +7,7 @@ import App from "./App.tsx";
 import "./index.css";
 import { initErrorTracking } from "./lib/sentry";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PRERENDERED_ATTR, canHydrate } from "./lib/hydration";
 
 // Initialize error tracking
 initErrorTracking();
@@ -20,10 +21,20 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     });
 }
 
-createRoot(document.getElementById("root")!).render(
+const container = document.getElementById("root")!;
+const app = (
     <ErrorBoundary>
         <HelmetProvider>
             <App />
         </HelmetProvider>
     </ErrorBoundary>
 );
+
+// Pages rendered at build time keep their HTML: React attaches to it instead
+// of drawing the page again. Everything else (the app shell, server-rendered
+// app pages, another page's HTML) is drawn from scratch, replacing #root.
+if (canHydrate(container.getAttribute(PRERENDERED_ATTR), window.location.pathname, window.location.search)) {
+    hydrateRoot(container, app);
+} else {
+    createRoot(container).render(app);
+}

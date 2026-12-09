@@ -32,16 +32,18 @@ await build({
 const { render, renderSitemap, STATIC_PAGES, NOT_FOUND_PATH } = await import(pathToFileURL(join(outDir, 'prerender.js')).href);
 const template = await readFile(join(dist, 'app-shell.html'), 'utf8');
 
-const write = async (file, page) => {
-  const html = injectIntoTemplate(template, page.head, page.body);
+// #root names the address it was rendered for, so the browser hydrates the
+// HTML only there (src/lib/hydration.ts).
+const write = async (file, path, page) => {
+  const html = injectIntoTemplate(template, page.head, page.body)?.replace('<div id="root">', `<div id="root" data-prerendered="${path}">`);
   if (!html) throw new Error('dist/app-shell.html is not the app template');
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, html);
 };
 
-await write(join(dist, 'index.html'), render('/'));
-for (const path of STATIC_PAGES) await write(join(dist, `${path}.html`), render(path));
-await write(join(dist, '404.html'), render(NOT_FOUND_PATH));
+await write(join(dist, 'index.html'), '/', render('/'));
+for (const path of STATIC_PAGES) await write(join(dist, `${path}.html`), path, render(path));
+await write(join(dist, '404.html'), NOT_FOUND_PATH, render(NOT_FOUND_PATH));
 await writeFile(join(dist, 'sitemap.xml'), renderSitemap(new Date().toISOString().slice(0, 10)));
 await rm(outDir, { recursive: true, force: true });
 console.log(`Prerendered the home page, ${STATIC_PAGES.length} other pages and 404.html`);

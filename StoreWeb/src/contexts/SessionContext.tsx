@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
+import { useStartedHydrating } from '@/lib/hydration';
 
 // Define the shape of our global session state
 interface SessionState {
@@ -37,6 +38,12 @@ const defaultState: SessionState = {
 
 interface SessionContextType {
     session: SessionState;
+    /**
+     * Changes when a page rendered at build time restores what was typed
+     * before a reload. The tools read the session once, when they mount, so
+     * they are keyed on this to pick it up.
+     */
+    restoreKey: number;
     updateTab: <K extends keyof SessionState>(tab: K, data: Partial<SessionState[K]>) => void;
     clearTab: <K extends keyof SessionState>(tab: K) => void;
     clearAll: () => void;
@@ -44,18 +51,32 @@ interface SessionContextType {
 
 const SessionContext = createContext<SessionContextType | undefined>(undefined);
 
+/** What was typed before the page reloaded, or `defaultState` itself if nothing was. */
+const readSavedSession = (): SessionState => {
+    try {
+        const stored = sessionStorage.getItem(STORAGE_KEY);
+        if (!stored) return defaultState;
+        const parsed = JSON.parse(stored);
+        // Merge in case the shape evolved between deploys.
+        return { ...defaultState, ...parsed };
+    } catch {
+        return defaultState;
+    }
+};
+
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
-    const [session, setSession] = useState<SessionState>(() => {
-        try {
-            const stored = sessionStorage.getItem(STORAGE_KEY);
-            if (!stored) return defaultState;
-            const parsed = JSON.parse(stored);
-            // Merge in case the shape evolved between deploys.
-            return { ...defaultState, ...parsed };
-        } catch {
-            return defaultState;
-        }
-    });
+    // Pages rendered at build time start empty, as their HTML does, and
+    // restore the saved session once React has started.
+    const startedHydrating = useStartedHydrating();
+    const [session, setSession] = useState<SessionState>(() => (startedHydrating ? defaultState : readSavedSession()));
+    const [restoreKey, setRestoreKey] = useState(0);
+    useEffect(() => {
+        if (!startedHydrating) return;
+        const saved = readSavedSession();
+        if (saved === defaultState) return;
+        setSession(saved);
+        setRestoreKey(1);
+    }, [startedHydrating]);
 
     // Debounce sessionStorage writes: fast typing in the search box otherwise
     // triggers a setItem on every keystroke.
@@ -103,7 +124,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     }, []);
 
     return (
-        <SessionContext.Provider value={{ session, updateTab, clearTab, clearAll }}>
+        <SessionContext.Provider value={{ session, restoreKey, updateTab, clearTab, clearAll }}>
             {children}
         </SessionContext.Provider>
     );

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -7,6 +8,7 @@ import PackagesTab from '@/components/PackagesTab';
 import QueryTab from '@/components/QueryTab';
 import ConvertTab from '@/components/ConvertTab';
 import { PRODUCT_ID_RE, appPath } from '@/lib/appSeo';
+import { useSession } from '@/contexts/SessionContext';
 
 // Per-tool page metadata: gives each tool route a distinct, crawlable H1 and
 // unique SEO title/description/canonical (instead of every route sharing one).
@@ -70,6 +72,7 @@ const HowItWorks = () => (
 const Index = () => {
   const location = useLocation();
   const { id } = useParams();
+  const { restoreKey } = useSession();
 
   // Determine active tab based on path
   const path = location.pathname;
@@ -126,7 +129,8 @@ const Index = () => {
             </div>
           </>
         )}
-        {renderContent()}
+        {/* The tools read the saved session when they mount. */}
+        <Fragment key={restoreKey}>{renderContent()}</Fragment>
       </main>
 
       <Footer />

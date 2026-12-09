@@ -17,6 +17,7 @@ import { findProductId, isWin32ProductId } from '@/lib/storeIds';
 import { POPULAR_APPS, clearRecentSearches, forgetSearch, readRecentSearches, rememberSearch } from '@/lib/discover';
 import { appPath } from '@/lib/appSeo';
 import { ChartSection, ListPanel, ListRow } from './ChartSection';
+import { useBrowserState } from '@/lib/hydration';
 import { LogoMark } from './Logo';
 
 const isEnvironment = (v: string | null): v is Environment => !!v && ENVIRONMENTS.some((e) => e.id === v);
@@ -167,7 +168,8 @@ const SearchTab = () => {
     setSelectedFamily(urlPackageFamily);
   }, [urlQuery, urlEnvironment, urlPackageFamily]);
   const [showFilters, setShowFilters] = useState(selectedEnv !== 'Production' || selectedFamily !== 'Desktop');
-  const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
+  // Kept in this browser, so the home page's build-time HTML has none.
+  const [recent, setRecent] = useBrowserState<string[]>(readRecentSearches, []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const debouncedQuery = useDebounce(query.trim(), 400);
@@ -212,7 +214,7 @@ const SearchTab = () => {
   // Remember searches that found something.
   useEffect(() => {
     if (searchable && results.length > 0) setRecent(rememberSearch(searchable));
-  }, [searchable, results.length]);
+  }, [searchable, results.length, setRecent]);
 
   const apiErr = error ? getApiError(error) : null;
 

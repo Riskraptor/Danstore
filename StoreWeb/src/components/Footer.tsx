@@ -2,7 +2,13 @@ import { Link } from 'react-router-dom';
 import { useDonation } from '@/contexts/DonationContext';
 import { SITE } from '@/lib/site';
 import { GUIDES } from '@/content/guides';
+import { PAGE_UPDATED } from '@/content/pageDates';
+import { useHydrated } from '@/lib/hydration';
 import { LogoMark } from './Logo';
+
+// Pages rendered at build time can't know the year they are read in: they
+// show the year of the newest page, and the current year once React starts.
+const CONTENT_YEAR = Math.max(...[...Object.values(PAGE_UPDATED), ...GUIDES.map((g) => g.updated)].map((d) => Number(d.slice(0, 4))));
 
 // The guides most visitors need; the rest are a click away.
 const FOOTER_GUIDES = ['what-is-msix', 'install-msix-powershell', 'fix-app-package-install-errors', 'find-microsoft-store-product-id', 'x64-vs-arm64'];
@@ -47,6 +53,7 @@ const linkClass = 'text-muted-foreground transition-colors hover:text-foreground
 
 const Footer = () => {
   const { openDonation } = useDonation();
+  const year = useHydrated() ? new Date().getFullYear() : CONTENT_YEAR;
 
   return (
     <footer className="mt-auto border-t border-border bg-card/60">
@@ -101,7 +108,7 @@ const Footer = () => {
               could be implied. */}
           <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">{SITE.independence}</p>
           <div className="mt-4 flex flex-col gap-2 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <span>© {new Date().getFullYear()} {SITE.name}</span>
+            <span>© {year} {SITE.name}</span>
             <a href={SITE.whatsappUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
               Contact on WhatsApp
             </a>
