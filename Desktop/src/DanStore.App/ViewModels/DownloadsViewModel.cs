@@ -1,6 +1,9 @@
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DanStore.Core;
 using DanStore.Core.Jobs;
 using DanStore.Core.Store;
 
@@ -12,12 +15,20 @@ public sealed partial class DownloadsViewModel : PageViewModel
     public DownloadsViewModel(MainViewModel main) : base(main)
     {
         main.Services.Installs.Jobs.CollectionChanged += OnJobsChanged;
+        foreach (var job in Jobs) job.PropertyChanged += OnJobChanged;
+        Arrange();
     }
 
     public override string Title => "Downloads";
     public override NavItem Nav => NavItem.Downloads;
 
-    public System.Collections.ObjectModel.ObservableCollection<InstallJob> Jobs => Services.Installs.Jobs;
+    public ObservableCollection<InstallJob> Jobs => Services.Installs.Jobs;
+
+    /// <summary>
+    /// The jobs as the page lists them: the line first (running and waiting,
+    /// the next to start at the top), then the finished ones, the latest first.
+    /// </summary>
+    public ObservableCollection<InstallJob> Lines { get; } = [];
 
     [ObservableProperty] private string _linkText = "";
 
@@ -31,15 +42,45 @@ public sealed partial class DownloadsViewModel : PageViewModel
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(HasFinished));
         if (e.NewItems is not null)
+            foreach (InstallJob job in e.NewItems) job.PropertyChanged += OnJobChanged;
+        if (e.OldItems is not null)
+            foreach (InstallJob job in e.OldItems) job.PropertyChanged -= OnJobChanged;
+        Arrange();
+    }
+
+    private void OnJobChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(InstallJob.State)) OnPropertyChanged(nameof(HasFinished));
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.QueuePosition) or nameof(InstallJob.FinishedAt)) Arrange();
+    }
+
+    /// <summary>Puts the list in order with as few moves as it takes (a move shows at once; rows that stay aren't rebuilt).</summary>
+    private void Arrange() => Lines.SyncTo(InstallManager.ListOrder(Jobs), ReferenceEquals, j => j);
+
+    [RelayCommand] private void MoveToTop(InstallJob job) => Move(job, QueueMove.ToTop);
+    [RelayCommand] private void MoveUp(InstallJob job) => Move(job, QueueMove.Up);
+    [RelayCommand] private void MoveDown(InstallJob job) => Move(job, QueueMove.Down);
+
+    /// <summary>
+    /// Moves a waiting download in the line, and tells screen readers where it
+    /// is now ("Spotify moved up, 2 of 4"), or that it can't go further.
+    /// </summary>
+    public bool Move(InstallJob job, QueueMove move)
+    {
+        if (!Services.Installs.Move(job, move))
         {
-            foreach (InstallJob job in e.NewItems)
-            {
-                job.PropertyChanged += (_, args) =>
-                {
-                    if (args.PropertyName == nameof(InstallJob.State)) OnPropertyChanged(nameof(HasFinished));
-                };
-            }
+            if (job.IsWaiting) Main.Announce(move == QueueMove.Down ? $"{job.Title} is already last" : $"{job.Title} is already first");
+            return false;
         }
+        var line = Services.Installs.Waiting();
+        var place = $"{line.ToList().IndexOf(job) + 1} of {line.Count}";
+        Main.Announce(move switch
+        {
+            QueueMove.ToTop => $"{job.Title} moved to the top, {place}",
+            QueueMove.Up => $"{job.Title} moved up, {place}",
+            _ => $"{job.Title} moved down, {place}",
+        });
+        return true;
     }
 
     [RelayCommand] private void DownloadAnyway(InstallJob job) => Services.Installs.DownloadAnyway(job);

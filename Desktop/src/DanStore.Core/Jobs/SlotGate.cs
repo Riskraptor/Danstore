@@ -4,11 +4,16 @@ namespace DanStore.Core.Jobs;
 /// Lets a set number of downloads run at once, like a semaphore whose size
 /// can change while it's in use: a bigger limit starts waiting jobs straight
 /// away, a smaller one lets running jobs finish and holds back the next.
+/// A free slot goes to the waiter with the lowest place in the line (see
+/// <see cref="InstallJob.QueuePosition"/>), so moving a download up the
+/// Downloads page decides what starts next; equal places, first come first.
 /// </summary>
 internal sealed class SlotGate(int limit)
 {
+    private sealed record Waiter(TaskCompletionSource Ticket, Func<int>? Place);
+
     private readonly object _lock = new();
-    private readonly LinkedList<TaskCompletionSource> _waiting = new();
+    private readonly LinkedList<Waiter> _waiting = new();
     private int _limit = Math.Max(1, limit);
     private int _inUse;
 
@@ -41,10 +46,11 @@ internal sealed class SlotGate(int limit)
         }
     }
 
-    public async Task WaitAsync(CancellationToken ct)
+    /// <param name="place">The waiter's place in the line, read each time a slot frees up (it can change while waiting); none goes last.</param>
+    public async Task WaitAsync(CancellationToken ct, Func<int>? place = null)
     {
         TaskCompletionSource ticket;
-        LinkedListNode<TaskCompletionSource> node;
+        LinkedListNode<Waiter> node;
         lock (_lock)
         {
             ct.ThrowIfCancellationRequested();
@@ -54,7 +60,7 @@ internal sealed class SlotGate(int limit)
                 return;
             }
             ticket = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            node = _waiting.AddLast(ticket);
+            node = _waiting.AddLast(new Waiter(ticket, place));
         }
         using (ct.Register(() =>
                {
@@ -80,14 +86,27 @@ internal sealed class SlotGate(int limit)
         }
     }
 
-    /// <summary>Hands free slots to the longest-waiting jobs (call holding the lock).</summary>
+    /// <summary>Hands free slots to the waiters first in line (call holding the lock).</summary>
     private void Grant()
     {
-        while (_inUse < _limit && _waiting.First is { } first)
+        while (_inUse < _limit && Next() is { } next)
         {
-            _waiting.RemoveFirst();
+            _waiting.Remove(next);
             _inUse++;
-            first.Value.TrySetResult();
+            next.Value.Ticket.TrySetResult();
         }
     }
+
+    /// <summary>The waiter with the lowest place; of equal places, the one waiting longest.</summary>
+    private LinkedListNode<Waiter>? Next()
+    {
+        LinkedListNode<Waiter>? best = null;
+        for (var node = _waiting.First; node is not null; node = node.Next)
+        {
+            if (best is null || PlaceOf(node) < PlaceOf(best)) best = node;
+        }
+        return best;
+    }
+
+    private static int PlaceOf(LinkedListNode<Waiter> node) => node.Value.Place?.Invoke() ?? int.MaxValue;
 }
