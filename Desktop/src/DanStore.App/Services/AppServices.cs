@@ -28,7 +28,7 @@ public sealed class AppServices : IDisposable
         Http = new StoreHttp();
         Store = new StoreService(Http, Platform, () => string.IsNullOrWhiteSpace(Settings.Market)
             ? StoreMarket.FromSystem()
-            : StoreMarket.Parse(Settings.Market, StoreMarket.FromSystem().Language));
+            : StoreMarket.Parse(Settings.Market, StoreMarket.FromSystem().Language), paths.Fe3SessionFile);
         Downloader = new Downloader();
         ApplyDownloadSettings();
         Library = new LibraryStore(paths);

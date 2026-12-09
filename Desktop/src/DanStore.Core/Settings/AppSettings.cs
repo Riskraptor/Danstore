@@ -56,6 +56,8 @@ public sealed class AppPaths
     public string QueueFile => Path.Combine(Root, "jobs.json");
     public string DefaultDownloads => Path.Combine(Root, "Downloads");
     public string ImageCache => Path.Combine(Root, "Cache", "Images");
+    /// <summary>The Windows Update session cookie, kept so a fresh start can skip asking for one.</summary>
+    public string Fe3SessionFile => Path.Combine(Root, "Cache", "fe3-session.json");
     public string LogFile => Path.Combine(Root, "danstore.log");
 
     public string DownloadsFor(AppSettings settings) =>
