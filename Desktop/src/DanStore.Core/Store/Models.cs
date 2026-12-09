@@ -49,6 +49,8 @@ public sealed record AppDetails
     public string? IconUrl { get; init; }
     public string? HeroUrl { get; init; }
     public IReadOnlyList<string> Screenshots { get; init; } = [];
+    /// <summary>The screenshots with their sizes (0 when the Store didn't say).</summary>
+    public IReadOnlyList<StoreImage> ScreenshotImages { get; init; } = [];
     public DateTime? LastUpdatedUtc { get; init; }
     public DateTime? ReleasedUtc { get; init; }
     public string? Website { get; init; }
