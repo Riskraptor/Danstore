@@ -61,6 +61,92 @@ Everyday download speed was the same in both stores: 2–3.5 MB/s, limited by th
 line. DanStore's speed sagged in the last 10% of a file, falling from
 3.4 MB/s to 0.25 MB/s while its last few pieces finished.
 
+## After: DanStore 1.1.0
+
+Measured on 9 December 2026, in the afternoon, on the same PC with the same
+method: `vtimer`, plus the times DanStore writes to its log. The copy measured
+was the native release build of `c2-polish` at `c3a4fc3`, which is `chapter-2`
+(#50–#57) plus #58's first two commits. It ran with its own data folder. The
+later commits change words and layout, not timings.
+
+The line was slower and flakier than in the morning. Downloads ran at
+1.3–1.6 MB/s instead of 2–3.5 MB/s, and some answers from Microsoft's search
+server took up to 7.9 s. So the Microsoft Store was timed again on the same
+line, back to back with DanStore, for the To Do install, search and
+suggestions; those rows say "today". Its other numbers are from the morning.
+
+| What | Microsoft Store | DanStore 1.0.0 | DanStore 1.1.0 | Target |
+|---|---|---|---|---|
+| Cold start: window on screen | 0.85–1.0 s (splash) | 0.8–1.0 s | 0.63–0.73 s (5 runs) | ≤ 0.6 s |
+| Cold start: search box usable | 2.1–2.5 s | 1.2–1.8 s | 0.63–0.73 s, as the window appears | ≤ 1.0 s |
+| Home: first real content | 2.3–3.0 s | 2.0 s (skeleton at 1.2 s) | 0.63–0.73 s: the window opens with the starter packs (from disk) | ≤ 0.3 s from cache, ≤ 1.5 s fresh |
+| Home: fully drawn | not finished at 10–16 s | 6.7 s | 1.06–1.32 s, banner and rows included | ≤ 2.5 s fresh |
+| Apps (charts) page | titles 2.1–2.5 s, most icons blank at 8.5 s | full grid with icons 1.5 s | full grid with icons 0.48 s (from disk, refreshed behind it) | ≤ 0.3 s from cache, ≤ 1 s fresh |
+| Search: suggestions while typing | 0.46 s after the last key; today recent searches at 0.2 s, suggestions at 0.6 s, their icons still blank at 4 s | none | 0.6 s after the last key, with icons | ≤ 0.3 s |
+| Search: results after Enter | skeleton 0.43 s, text 2.4 s, images 4.4–5.6 s; today still placeholders at 8 s for "netflix" | skeleton 0.27 s, results 0.24–2.2 s, icons 4.1 s | results 0.2 s (words the server had seen) and 1.0 s (new words), medians of 15 searches each; icons settled 1.8–3.5 s | ≤ 0.8 s, icons ≤ 1.5 s |
+| App page, first visit | skeleton 1.4 s, content 1.8 s, settled 2.2 s (Netflix) | header 0.26 s, details 1.5 s, screenshots 3.4 s with a layout jump | details 0.5–0.7 s (Netflix, Spotify, WhatsApp), screenshots 0.7 s (Spotify, WhatsApp) to 3.3 s (Netflix), no layout jump; once 3.1 s when the server was slow | details ≤ 0.8 s, no layout jump |
+| App page, revisit | 0.8–1.1 s | not measured | 0.2–0.3 s | ≤ 0.3 s |
+| Install click → first byte (To Do) | 18.6 s; 64.6 s; today 7.4 s (its status first showed bytes) | 13.7 s; 28.9 s | **0.26 s** | ≤ 2 s |
+| "Finding the right files" | hidden inside "Preparing" | 4.7–11.9 s | 0 s at the click: found while the page was open (7.4 s, in the background) | < 1 s; 0 s when found ahead |
+| Install total (To Do) | 66.8 s / 84.8 s (92 MB); today **107.3 s** (86.8 MB) | 60.3 s / 62.1 s (87 MB) | **24.5 s** (27.9 MB at 1.3 MB/s) | download time + ≤ 5 s |
+| Data for a fresh To Do install | 92 MB; today 86.8 MB | 87 MB | **27.9 MB**: 3 of the bundle's 138 packages | 28 MB |
+| "Update all" → first byte | still checking at 60 s | 14.1 s for 2 updates | **1.04 s** (Feedback Hub; the update check had found its files 2.9 min earlier) | ≤ 1 s |
+| "Update all" → done (Feedback Hub) | not measured | not measured | 33.6 s (44.2 MB at 1.55 MB/s) | — |
+| Data for one update (App Installer 1.29 → 1.30) | 36 MB (changed blocks only) | 209 MB | 209 MB: unchanged, see below | only this PC's parts |
+
+**Met:** every speed target but two. The window appears in 0.63–0.73 s
+against a target of 0.6 s. Suggestions come 0.6 s after the last key, against
+0.3 s; that is as fast as the Microsoft Store's, which today showed recent
+searches at once and real suggestions at the same 0.6 s.
+
+### What each part of the plan delivered
+
+| Plan item | Pull request | Status |
+|---|---|---|
+| 1. Store reliability and the CI failure | #50 | done |
+| 2. Updates you can trust | #52 | done, except myHP (see below) |
+| 3. Installs that start at once | #53 | done |
+| 4. Smaller downloads | #54 | done for apps installed from parts; apps Windows installed from a whole bundle still update as a whole bundle |
+| 5. Keeps working in the background | #51 | done |
+| 6. Fast, smooth browsing | #56 | done |
+| 7. Accessibility and keyboard | #57 | done |
+| 8. The website | #55 | done |
+| Small details, side by side with the Microsoft Store | #58 | done: a short hover card, plain words, long names that fit, search results ready when Enter is pressed, the version an update really installs |
+| Microsoft Store links open in DanStore | #59 | done: choose DanStore once in Windows' Default apps |
+| 9. Release 1.1.0 | this document, then the release pull request | in progress |
+
+### Still behind the Microsoft Store
+
+- **Update size for apps Windows installed from a whole bundle.** 25 of this
+  PC's 39 Store apps, App Installer among them. Windows refuses their parts
+  (0x80073CF3), so DanStore downloads the whole bundle: 209 MB for App
+  Installer, where the Microsoft Store downloads only the changed blocks
+  (36 MB). Block-level updates are the next step.
+- **myHP.** The newer version is still offered only under this PC's own identity.
+- **Pictures that fail to load stay blank.** On the timed To Do install, the
+  page's icon and screenshots still hadn't appeared 19 s in. Minutes earlier
+  the page itself had failed to load twice ("net_http_client_execution_error")
+  while the same server answered PowerShell in 1.2 s. To look into: log the
+  inner error, try pictures again, and check for stuck connections.
+- **No version or processor choice**, and the download queue can't be
+  reordered (neither store has these).
+
+### After screenshots
+
+In [`chapter-2/after/`](chapter-2/after/), all from the timed runs above:
+
+| File | What it shows |
+|---|---|
+| `01-cold-start-1.2s.jpg` | home fully drawn 1.2 s after launch (before: `01-cold-start-2s.jpg`) |
+| `02-search-real-icons.jpg` | search results with real icons, no letter tiles |
+| `03-app-page-0.7s.jpg` | Spotify's page complete, screenshots included, 0.71 s after Enter |
+| `04-install-28mb.jpg` | installing To Do: 27.9 MB for this PC, with speed and time left (the page's pictures failed to load on this run, see above) |
+| `05-downloads.jpg` | the finished installs and updates, one line each |
+| `06-apps-page-0.5s.jpg` | the top apps page, icons and all, 0.48 s after opening it |
+| `07-updates-up-to-date.jpg` | Updates after Feedback Hub's update: nothing offered that can't install (before: the AMD update and a 209 MB App Installer) |
+| `hover-card-and-pack-text.jpg` | the short hover card and the starter packs' full text (#58) |
+| `app-page-narrow-window.jpg` | an app page in the narrowest window (#58) |
+
 ## Area by area
 
 ### Cold start
