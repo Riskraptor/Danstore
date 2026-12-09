@@ -337,7 +337,7 @@ public sealed partial class MainViewModel : ObservableObject
                     break;
                 default:
                     var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
-                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.Version is { } v ? job.WasUpToDate ? $"Version {v} is the newest for this PC" : $"Version {v}" : null,
+                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.WasUpToDate && job.Version is { } v ? $"Version {v} is the newest for this PC" : BackgroundMode.FinishedMessage(job),
                         job.ProductId is null ? null : "Open",
                         job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
                     break;

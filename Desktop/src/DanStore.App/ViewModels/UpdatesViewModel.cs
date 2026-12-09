@@ -35,7 +35,7 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ShowUpdate))]
     private InstallJob? _job;
 
-    public bool IsBusy => Job is { CanCancel: true };
+    public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowUpdate => !IsBusy;
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)

@@ -56,6 +56,9 @@ public class CoreLogicTests
     public void Market_codes_are_validated(string? market, string? language, string expectedMarket, string expectedLanguage) =>
         Assert.Equal(new StoreMarket(expectedMarket, expectedLanguage), StoreMarket.Parse(market, language));
 
+    private static InstallerOutcome Exit(int code, Win32Installer installer, bool silent = false) =>
+        InstallManager.InterpretExit(code, installer, "Sample", silent);
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(3010, true)]
@@ -63,26 +66,28 @@ public class CoreLogicTests
     [InlineData(1602, false)]
     [InlineData(5, false)]
     public void Exit_codes(int code, bool success) =>
-        Assert.Equal(success, InstallManager.InterpretExitCode(code, Installer()) is null);
+        Assert.Equal(success, Exit(code, Installer()).Succeeded);
 
     [Fact]
     public void Manifest_return_codes_explain_failures()
     {
         var installer = Installer([42], new() { [2] = "cancelledByUser", [7] = "packageInUse", [9] = "alreadyInstalled" });
-        Assert.Null(InstallManager.InterpretExitCode(42, installer));
-        Assert.Null(InstallManager.InterpretExitCode(9, installer));
-        // True whether or not a window appeared: some installers say "cancelled" when anything goes wrong.
-        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", InstallManager.InterpretExitCode(2, installer));
-        Assert.Contains("Close it", InstallManager.InterpretExitCode(7, installer));
+        Assert.Equal(InstallerEnding.Installed, Exit(42, installer).Ending);
+        Assert.Equal(InstallerEnding.Installed, Exit(9, installer).Ending);
+        // With a window: some installers say "cancelled" when anything goes wrong, so it's said both ways.
+        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", Exit(2, installer).Message);
+        Assert.Equal("Sample is running. Close it, then select Retry.", Exit(7, installer).Message);
     }
 
     [Fact]
     public void Installer_codes_are_never_shown_as_raw_words()
     {
-        // "The installer stopped: contactSupport (code 1)." used to reach the screen.
+        // "The installer stopped: contactSupport (code 1)." used to reach the screen, then "(error code 3)".
         var installer = Installer(codes: new() { [1] = "contactSupport", [3] = "someNewReason" });
-        Assert.Equal("The installer stopped and asks you to contact the app's maker for help.", InstallManager.InterpretExitCode(1, installer));
-        Assert.Equal("The installer stopped (error code 3).", InstallManager.InterpretExitCode(3, installer));
+        Assert.Equal("The installer stopped and asks you to contact the app's maker for help.", Exit(1, installer).Message);
+        Assert.Equal("Sample's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.", Exit(3, installer).Message);
+        Assert.True(Exit(3, installer).OffersWebsite);
+        Assert.DoesNotContain("3", Exit(3, installer).Message!);
     }
 
     [Theory]

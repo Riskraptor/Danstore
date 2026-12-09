@@ -48,7 +48,7 @@ public sealed partial class AppCardViewModel : ObservableObject
     public string Subtitle => string.Join(" · ", new[] { Card.Publisher, Card.Category }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ActionText), nameof(ShowAction), nameof(AccessibleName), nameof(ActionName), nameof(CancelName))]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ActionText), nameof(ShowAction), nameof(AccessibleName), nameof(ActionName), nameof(CancelName), nameof(CanStop), nameof(ShowRingOnly))]
     private InstallJob? _job;
 
     [ObservableProperty]
@@ -59,8 +59,12 @@ public sealed partial class AppCardViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
     private bool _hasUpdate;
 
-    public bool IsBusy => Job is { CanCancel: true };
+    public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowAction => !IsBusy;
+    /// <summary>Busy, and DanStore can stop it (not while an app's own installer runs).</summary>
+    public bool CanStop => Job is { CanCancel: true };
+    /// <summary>Busy with nothing DanStore can stop: the progress ring alone, saying why on hover.</summary>
+    public bool ShowRingOnly => IsBusy && !CanStop;
     public bool IsActionAccent => !IsInstalled || HasUpdate;
 
     public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : Card.IsFree ? "Get" : PriceText;
@@ -80,7 +84,7 @@ public sealed partial class AppCardViewModel : ObservableObject
             };
             if (HasRating) parts.Add($"{RatingText} stars");
             parts.Add(PriceText);
-            var state = Job is { CanCancel: true } job ? SpokenText.Brief(job.State, job.Kind)
+            var state = Job is { IsUnderway: true } job ? SpokenText.Brief(job.State, job.Kind)
                 : HasUpdate ? "Update available"
                 : IsInstalled ? "Installed"
                 : null;
@@ -95,8 +99,8 @@ public sealed partial class AppCardViewModel : ObservableObject
         : Card.IsFree ? $"Get {Title}"
         : Card.DisplayPrice is { } price ? $"Buy {Title}, {price}" : $"Buy {Title}";
 
-    /// <summary>The stop button shown while it installs: "Cancel installing Spotify".</summary>
-    public string CancelName => Job?.Kind switch
+    /// <summary>The stop button shown while it installs: "Cancel installing Spotify"; why there's none while its own installer runs.</summary>
+    public string CancelName => Job?.StopHint ?? Job?.Kind switch
     {
         JobKind.Update => $"Cancel updating {Title}",
         JobKind.Download => $"Cancel downloading {Title}",
@@ -123,6 +127,12 @@ public sealed partial class AppCardViewModel : ObservableObject
             OnPropertyChanged(nameof(IsBusy));
             OnPropertyChanged(nameof(ShowAction));
             OnPropertyChanged(nameof(AccessibleName));
+        }
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.StopHint))
+        {
+            OnPropertyChanged(nameof(CanStop));
+            OnPropertyChanged(nameof(ShowRingOnly));
+            OnPropertyChanged(nameof(CancelName));
         }
     }
 

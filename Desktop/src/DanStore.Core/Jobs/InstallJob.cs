@@ -62,6 +62,26 @@ public sealed partial class InstallJob : ObservableObject
     internal bool PausedByQuit { get; set; }
     /// <summary>The user chose to download this one even on a metered connection.</summary>
     public bool AllowMetered { get; internal set; }
+    /// <summary>
+    /// What's left to do after it finished ("Restart your PC to finish
+    /// setting up Zoom."), for the notification; null for nothing.
+    /// </summary>
+    public string? FollowUp { get; internal set; }
+    /// <summary>The words a finished install ends with when they're more than "Installed" ("Installed for you. …").</summary>
+    internal string? DoneText { get; set; }
+    /// <summary>DanStore stopped waiting for an app's own installer, which may still be using its file.</summary>
+    internal bool InstallerMayStillRun { get; set; }
+
+    /// <summary>Forgets how the last attempt ended, for the next one.</summary>
+    internal void ClearOutcome()
+    {
+        ErrorDetails = null;
+        Website = null;
+        StopHint = null;
+        FollowUp = null;
+        DoneText = null;
+        InstallerMayStillRun = false;
+    }
 
     /// <summary>The app's icon: a web address, or a logo file on this PC.</summary>
     [ObservableProperty] private string? _iconUrl;
@@ -85,7 +105,7 @@ public sealed partial class InstallJob : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
         nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix), nameof(ShowStatus),
-        nameof(SpokenProgress), nameof(ResumeName), nameof(IsWaiting))]
+        nameof(SpokenProgress), nameof(ResumeName), nameof(IsWaiting), nameof(IsUnderway), nameof(HasErrorDetails), nameof(CanVisitWebsite))]
     private JobState _state;
 
     /// <summary>
@@ -125,6 +145,16 @@ public sealed partial class InstallJob : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private TimeSpan? _timeLeft;
     [ObservableProperty] private string? _version;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string? _error;
+    /// <summary>A failure's code, for whoever looks into it ("Exit code 1603"); never part of <see cref="Error"/>.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrorDetails))] private string? _errorDetails;
+    /// <summary>The publisher's website, offered when only the publisher can help with a failed desktop app.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanVisitWebsite))] private string? _website;
+    /// <summary>
+    /// Why there's no Cancel: an app's own installer is running, and only it
+    /// can stop itself ("The installer is running. Close its window to stop
+    /// it."). Null when Cancel works.
+    /// </summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanCancel), nameof(HasStopHint))] private string? _stopHint;
     /// <summary>Windows settings that, put back, would let a failed job succeed.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanFix))] private IReadOnlyList<WindowsFix>? _fixes;
     [ObservableProperty] private DateTime? _finishedAt;
@@ -146,7 +176,13 @@ public sealed partial class InstallJob : ObservableObject
     public bool IsFinished => State is JobState.Completed or JobState.Failed or JobState.Cancelled;
     public bool CanPause => State is JobState.Queued or JobState.Preparing or JobState.Downloading;
     public bool CanResume => State is JobState.Paused or JobState.Failed or JobState.Cancelled;
-    public bool CanCancel => IsActive || State == JobState.Paused;
+    /// <summary>Started and not finished: running, waiting its turn, or paused.</summary>
+    public bool IsUnderway => IsActive || State == JobState.Paused;
+    /// <summary>Under way and DanStore can stop it (not while an app's own installer runs: see <see cref="StopHint"/>).</summary>
+    public bool CanCancel => IsUnderway && StopHint is null;
+    public bool HasStopHint => StopHint is not null;
+    public bool HasErrorDetails => IsFailed && !string.IsNullOrWhiteSpace(ErrorDetails);
+    public bool CanVisitWebsite => IsFailed && Website is not null;
     public bool IsIndeterminate => IsActive && !ProgressKnown;
     public bool IsCompleted => State == JobState.Completed;
     public bool IsFailed => State == JobState.Failed;

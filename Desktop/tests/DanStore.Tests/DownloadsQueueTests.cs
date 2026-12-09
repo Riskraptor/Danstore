@@ -16,8 +16,12 @@ namespace DanStore.Tests;
 /// a line of waiting downloads the user can reorder (which the Microsoft Store
 /// can't), and honest words while an app's own installer runs and after it stops.
 /// </summary>
+[Collection(LogCollection)]
 public sealed class DownloadsQueueTests : IDisposable
 {
+    /// <summary>Tests that read the log they point DanStore's log at: one at a time, so none points it elsewhere meanwhile.</summary>
+    internal const string LogCollection = "Installer log";
+
     private const string VsCode = "XP9KHM4BK9FZ7Q";
     private const string StickyNotes = "9NBLGGH4QGHW";
     private const string ToDo = "9NBLGGH5R558";
@@ -31,19 +35,26 @@ public sealed class DownloadsQueueTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    private sealed class FakePlatform : IPlatform
+    internal sealed class FakePlatform : IPlatform
     {
         /// <summary>The package files whose install started, in order (by name).</summary>
         public ConcurrentQueue<string> Entered { get; } = new();
+        /// <summary>What each package install was asked to do.</summary>
+        public ConcurrentQueue<PackageInstallOptions> Options { get; } = new();
         /// <summary>When set, each package install waits for one release.</summary>
         public SemaphoreSlim? Proceed { get; init; }
         public Queue<Exception> InstallFailures { get; } = new();
         public bool RepairThrows { get; set; }
+        /// <summary>The app is open: unless Windows may close it, its new version waits for it to close.</summary>
+        public bool AppInUse { get; set; }
 
         /// <summary>When set, an app's own installer runs until it completes (or DanStore cancels it).</summary>
         public TaskCompletionSource? InstallerGate { get; set; }
         public int ExitCode { get; set; }
         public ConcurrentQueue<(string File, string? Arguments)> Installers { get; } = new();
+        /// <summary>The program an app's own installer puts in Installed apps (none when null).</summary>
+        public string? InstallsProgram { get; set; } = "Visual Studio Code";
+        private readonly List<InstalledApp> _programs = [];
 
         public string SystemArchitecture => "x64";
         public Version OsVersion { get; } = new(10, 0, 22631, 0);
@@ -52,16 +63,23 @@ public sealed class DownloadsQueueTests : IDisposable
         public bool CanInstall => true;
         public string DeviceFamily => PcProfile.Desktop;
         public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => [];
-        public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
+
+        public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct)
+        {
+            lock (_programs) return Task.FromResult<IReadOnlyList<InstalledApp>>(_programs.ToList());
+        }
+
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
         public Version? GetPackageVersion(string packageFamilyName) => null;
 
         public async Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
         {
             Entered.Enqueue(Path.GetFileNameWithoutExtension(packagePath));
+            Options.Enqueue(options);
             if (Proceed is { } proceed) await proceed.WaitAsync(ct).ConfigureAwait(false);
             lock (InstallFailures)
                 if (InstallFailures.TryDequeue(out var failure)) throw failure;
+            if (AppInUse && !options.ForceAppShutdown) options.FinishesOnClose?.Invoke();
             progress(1);
         }
 
@@ -69,6 +87,11 @@ public sealed class DownloadsQueueTests : IDisposable
         {
             Installers.Enqueue((fileName, arguments));
             if (InstallerGate is { } gate) await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+            if (InstallsProgram is { } name)
+            {
+                lock (_programs)
+                    _programs.Add(new InstalledApp { Id = $"{name}_{_programs.Count}", Name = name, Version = "1.113.0", Kind = InstalledKind.Program });
+            }
             return ExitCode;
         }
 
@@ -345,12 +368,19 @@ public sealed class DownloadsQueueTests : IDisposable
     [Fact]
     public void The_installer_line_promises_no_window_and_from_a_minute_on_says_how_long_it_has_run()
     {
-        Assert.Equal("Its own installer is running. If a window opens, finish there.", ProgressText.OwnInstaller(TimeSpan.Zero));
-        Assert.Equal("Its own installer is running. If a window opens, finish there.", ProgressText.OwnInstaller(TimeSpan.FromSeconds(59)));
-        Assert.Equal("Its own installer is running · 1 min. If a window opens, finish there.", ProgressText.OwnInstaller(TimeSpan.FromSeconds(60)));
-        Assert.Equal("Its own installer is running · 3 min. If a window opens, finish there.", ProgressText.OwnInstaller(TimeSpan.FromSeconds(190)));
-        Assert.Equal("Its own installer is running · 1 h. If a window opens, finish there.", ProgressText.OwnInstaller(TimeSpan.FromMinutes(60)));
-        Assert.Equal("Its own installer is running · 1 h 15 min. If a window opens, finish there.", ProgressText.OwnInstaller(TimeSpan.FromMinutes(75.5)));
+        Assert.Equal("Installing… If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(false, TimeSpan.Zero));
+        Assert.Equal("Installing… If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(false, TimeSpan.FromSeconds(59)));
+        Assert.Equal("Installing · 1 min. If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(false, TimeSpan.FromSeconds(60)));
+        Assert.Equal("Installing · 3 min. If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(false, TimeSpan.FromSeconds(190)));
+        Assert.Equal("Installing · 1 h. If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(false, TimeSpan.FromMinutes(60)));
+        Assert.Equal("Installing · 1 h 15 min. If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(false, TimeSpan.FromMinutes(75.5)));
+    }
+
+    [Fact]
+    public void An_updates_installer_line_says_Updating()
+    {
+        Assert.Equal("Updating… If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(true, TimeSpan.Zero));
+        Assert.Equal("Updating · 3 min. If the installer opens a window, finish setup there.", ProgressText.OwnInstaller(true, TimeSpan.FromSeconds(190)));
     }
 
     [Fact]
@@ -369,14 +399,14 @@ public sealed class DownloadsQueueTests : IDisposable
         var job = await StartVsCode(manager, settings);
         job.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(InstallJob.StatusText)) said.Enqueue(job.StatusText); };
         // The line says so just before the installer starts.
-        await Until(() => job.State == JobState.Installing && job.StatusText == ProgressText.OwnInstaller(TimeSpan.Zero) && !platform.Installers.IsEmpty);
+        await Until(() => job.State == JobState.Installing && job.StatusText == ProgressText.OwnInstaller(false, TimeSpan.Zero) && !platform.Installers.IsEmpty);
         Assert.True(job.IsIndeterminate);
         var (file, arguments) = Assert.Single(platform.Installers);
         Assert.EndsWith("vscode-winsta11er-x64.exe", file);
         Assert.Null(arguments);
 
         clock.Advance(TimeSpan.FromSeconds(190));
-        await Until(() => job.StatusText == "Its own installer is running · 3 min. If a window opens, finish there.");
+        await Until(() => job.StatusText == "Installing · 3 min. If the installer opens a window, finish setup there.");
         Assert.True(job.IsIndeterminate);
 
         platform.InstallerGate.SetResult();
@@ -389,7 +419,7 @@ public sealed class DownloadsQueueTests : IDisposable
     }
 
     [Fact]
-    public async Task An_installer_that_says_cancelled_on_its_own_is_told_plainly_and_cancelling_in_DanStore_says_Cancelled()
+    public async Task An_installer_that_says_cancelled_on_its_own_is_told_plainly_and_while_one_runs_DanStore_offers_no_Cancel()
     {
         var settings = new AppSettings();
         var platform = new FakePlatform { ExitCode = 2 };
@@ -404,17 +434,28 @@ public sealed class DownloadsQueueTests : IDisposable
         Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", job.Error);
         Assert.Equal(job.Error, job.StatusText);
         Assert.False(job.ShowStatus);
+        Assert.Equal("Exit code 2", job.ErrorDetails);
         Assert.Contains("exited with code 2 (cancelledByUser)", ReadLog(log));
 
-        // Cancelled in DanStore: that is what it says (and its line replaces the failed one).
+        // Only the installer can stop itself, so there's no Cancel (and its line replaces the failed one).
         platform.InstallerGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var again = await StartVsCode(manager, settings);
         Assert.Equal([again], manager.Jobs);
-        await Until(() => again.State == JobState.Installing && platform.Installers.Count == 2);
+        await Until(() => again.State == JobState.Installing && platform.Installers.Count == 2 && again.StopHint is not null);
+        Assert.False(again.CanCancel);
+        Assert.True(again.IsUnderway);
+        Assert.Equal("The installer is running. Close its window to stop it.", again.StopHint);
+
+        // Stopped anyway (DanStore closing): the installer may still finish, so its file stays.
         manager.Cancel(again);
         await Until(() => again.IsFinished);
-        Assert.Equal(JobState.Cancelled, again.State);
-        Assert.Equal("Cancelled", again.StatusText);
+        Assert.Equal(JobState.Failed, again.State);
+        Assert.Equal("DanStore stopped watching the installer. It may still finish on its own.", again.Error);
+        Assert.Null(again.StopHint);
+        var file = platform.Installers.Last().File;
+        Assert.True(File.Exists(file));
+        manager.Remove(again);
+        Assert.True(File.Exists(file));
     }
 
     // ── 4. A failure is said once, and never with a step from before ───

@@ -252,7 +252,8 @@ public sealed class StorefrontClient(StoreHttp http)
             locale.Str("Publisher"),
             latest.Str("PackageVersion"),
             installers,
-            prohibited);
+            prohibited,
+            Json.AbsoluteUrl(locale.Str("PublisherUrl")));
     }
 
     // Images of the wanted kinds, best first; among one kind, the smallest
@@ -297,4 +298,6 @@ public sealed record Win32Manifest(
     string? Publisher,
     string? Version,
     IReadOnlyList<Win32Installer> Installers,
-    int ProhibitedCount);
+    int ProhibitedCount,
+    /// <summary>The publisher's website ("PublisherUrl"), offered when only the publisher can help with an install.</summary>
+    string? Website = null);

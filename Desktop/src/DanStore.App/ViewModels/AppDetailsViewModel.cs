@@ -142,7 +142,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     public bool IsInstalled => Installed is not null;
     public bool HasUpdate => Update is not null;
-    public bool IsBusy => Job is { CanCancel: true };
+    public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowPrimary => !IsBusy;
     public bool IsPaidOnly => !IsFree && !IsInstalled;
     public bool CanInstall => HasDetails || _seed is not null;

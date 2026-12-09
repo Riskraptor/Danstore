@@ -273,6 +273,15 @@ public sealed class WindowsPlatform : IPlatform
                 options.FinishesOnClose?.Invoke();
             }
         }
+        if (result.Error is { Code: DeploymentErrors.NeedsAdministrator } && options.AllUsers && !IsElevated)
+        {
+            // A package with a Windows service only installs as administrator. With
+            // "everyone on this PC" chosen, a helper copy of DanStore does that, and
+            // makes it available to every account, after one administrator prompt.
+            Log.Info($"{Path.GetFileName(packagePath)} has a Windows service; installing it as administrator.");
+            await InstallAsAdministratorAsync(packagePath, dependencyPaths, ct).ConfigureAwait(false);
+            return;
+        }
         if (result.Error is { } error) throw error;
 
         if (options.AllUsers && PackageFamilyOf(packagePath) is { } family)
@@ -280,6 +289,20 @@ public sealed class WindowsPlatform : IPlatform
             await ProvisionAsync(family, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Installs a package as administrator, for every account, in a helper copy of DanStore (one prompt).</summary>
+    private async Task InstallAsAdministratorAsync(string packagePath, IReadOnlyList<string> dependencyPaths, CancellationToken ct)
+    {
+        var exe = Environment.ProcessPath ?? throw new InstallFailedException("Couldn't find DanStore to ask for administrator rights.");
+        var arguments = "--worker install " + string.Join(' ', new[] { packagePath }.Concat(dependencyPaths).Select(p => $"\"{Path.GetFullPath(p)}\""));
+        // A declined prompt throws "…declined, so nothing was installed", which is so.
+        var code = await RunInstallerAsync(exe, arguments, elevate: true, ct).ConfigureAwait(false);
+        if (code == InstalledNotProvisioned) throw ForYouOnly(DanStore.Core.Jobs.OutcomeText.NotForOthers, null);
+        if (code != 0) throw InstallFailedException.FromDeployment(code, null);
+    }
+
+    /// <summary>The install worker's "installed, but not made available to every account".</summary>
+    private const int InstalledNotProvisioned = 0x44530001;
 
     private const int InUse = unchecked((int)0x80073D02);
 
@@ -304,21 +327,44 @@ public sealed class WindowsPlatform : IPlatform
         return DanStore.Core.Store.PackageNames.FamilyNameOf(name);
     }
 
+    /// <summary>
+    /// Makes an app installed for this account available to every account.
+    /// When that fails, the app is still installed for this account, and the
+    /// exception says so (<see cref="InstallFailedException.InstalledForYou"/>).
+    /// </summary>
     private async Task ProvisionAsync(string family, CancellationToken ct)
     {
+        int code;
         if (IsElevated)
         {
             var op = _packages.ProvisionPackageForAllUsersAsync(family);
             var result = await RunDeploymentAsync(op, _ => { }, ct).ConfigureAwait(false);
-            if (result.Error is { } error) throw error;
-            return;
+            code = result.Error is { } error ? error.Code ?? 1 : 0;
         }
-        // One admin prompt for just this step, in a helper copy of DanStore.
-        var exe = Environment.ProcessPath ?? throw new InstallFailedException("Couldn't find DanStore to ask for administrator rights.");
-        var code = await RunInstallerAsync(exe, $"--worker provision \"{family}\"", elevate: true, ct).ConfigureAwait(false);
+        else
+        {
+            // One admin prompt for just this step, in a helper copy of DanStore.
+            var exe = Environment.ProcessPath ?? throw ForYouOnly(DanStore.Core.Jobs.OutcomeText.NotForOthers, null);
+            try
+            {
+                code = await RunInstallerAsync(exe, $"--worker provision \"{family}\"", elevate: true, ct).ConfigureAwait(false);
+            }
+            catch (InstallFailedException ex) when (ex.Code == Declined)
+            {
+                throw ForYouOnly(DanStore.Core.Jobs.OutcomeText.NotForOthersDeclined, Declined);
+            }
+        }
         if (code != 0)
-            throw new InstallFailedException($"Installed for you, but making it available to every account failed: {DeploymentErrors.Describe(code).Message}", code);
+        {
+            Log.Warn($"Making {family} available to every account failed: 0x{code:X8} ({DeploymentErrors.Describe(code).Message})");
+            throw ForYouOnly(DanStore.Core.Jobs.OutcomeText.NotForOthers, code);
+        }
     }
+
+    private static InstallFailedException ForYouOnly(string message, int? code) => new(message, code) { InstalledForYou = true };
+
+    /// <summary>ERROR_CANCELLED: the administrator prompt was declined.</summary>
+    private const int Declined = 1223;
 
     /// <summary>Registered is false when Windows waits for the app to close before switching to the new version.</summary>
     internal readonly record struct DeploymentOutcome(InstallFailedException? Error, bool Registered = true);
@@ -495,6 +541,19 @@ public sealed class WindowsPlatform : IPlatform
                 var op = new PackageManager().ProvisionPackageForAllUsersAsync(args[2]);
                 var outcome = RunDeploymentAsync(op, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
                 return outcome.Error?.Code ?? 0;
+            }
+            if (args.Length >= 3 && args[1] == "install")
+            {
+                // A package with a Windows service, as administrator (see InstallAsAdministratorAsync).
+                var manager = new PackageManager();
+                var dependencies = args.Skip(3).Select(d => new Uri(Path.GetFullPath(d))).ToList();
+                var added = RunDeploymentAsync(manager.AddPackageAsync(new Uri(Path.GetFullPath(args[2])), dependencies, DeploymentOptions.None), _ => { }, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                if (added.Error is { } error) return error.Code ?? 1;
+                if (DanStore.Core.Store.PackageNames.FamilyNameOf(Path.GetFileNameWithoutExtension(args[2])) is not { } family) return InstalledNotProvisioned;
+                var provisioned = RunDeploymentAsync(manager.ProvisionPackageForAllUsersAsync(family), _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+                if (provisioned.Error is { } notProvisioned) Log.Warn($"Making {family} available to every account failed: {notProvisioned.Message} (0x{notProvisioned.Code ?? 0:X8})");
+                return provisioned.Error is null ? 0 : InstalledNotProvisioned;
             }
             if (args.Length >= 3 && args[1] == "repair")
             {
