@@ -77,10 +77,11 @@ public sealed partial class HomeViewModel : PageViewModel
     {
         _rotate = new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (_, _) => Advance());
         Motion.Changed += UpdateRotation;
-        // Start-up began reading the saved copy before the window existed;
-        // when it is in, Home is filled before its first frame.
+        // Start-up began reading the saved copy before the window existed.
+        // Home shows it as the window opens (LoadAsync), not before: building
+        // the rows then overlaps the first frame's set-up instead of holding
+        // up the window, and they are still in that first frame.
         _feed = Services.TakeHomeFeed();
-        if (_feed is { CacheRead: true } feed) ShowSaved(feed);
     }
 
     public override string Title => "Home";

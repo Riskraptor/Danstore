@@ -30,10 +30,14 @@ internal static class Program
         {
             // Home's saved copy and fresh data are asked for now, while Avalonia
             // sets up windowing and the GPU (about half a second), not after.
-            var services = new AppServices(new Core.Settings.AppPaths());
-            services.StartHomeFeed();
-            App.EarlyServices = services;
-            StartupTimer.Mark("services ready");
+            // The services are made on another thread, so that setup isn't held up.
+            App.EarlyServices = Task.Run(() =>
+            {
+                var services = new AppServices(new Core.Settings.AppPaths());
+                services.StartHomeFeed();
+                StartupTimer.Mark("services ready");
+                return services;
+            });
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)

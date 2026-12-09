@@ -53,7 +53,4 @@ public sealed class HomeFeed
     public Task<AppCollection>[] FreshRows { get; }
     public Task<IReadOnlyList<ProductSummary>> FreshHeroes { get; }
     public Task<IReadOnlyList<ProductSummary>> FreshPacks { get; }
-
-    /// <summary>True once the saved copy has been read (whether or not there was one).</summary>
-    public bool CacheRead => CachedRows.All(t => t.IsCompleted) && CachedHeroes.IsCompleted && CachedPacks.IsCompleted;
 }

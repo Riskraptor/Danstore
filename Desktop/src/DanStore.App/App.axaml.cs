@@ -16,7 +16,7 @@ public partial class App : Application
     internal static SingleInstance? Instance { get; set; }
 
     /// <summary>Services made in Main before Avalonia starts (see Program).</summary>
-    internal static AppServices? EarlyServices { get; set; }
+    internal static Task<AppServices>? EarlyServices { get; set; }
 
     public override void Initialize()
     {
@@ -29,7 +29,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var services = EarlyServices ?? new AppServices(new AppPaths());
+            // Ready long before now; a failure there surfaces here, as before.
+            var services = EarlyServices?.GetAwaiter().GetResult() ?? new AppServices(new AppPaths());
             StartupTimer.Mark("services ready");
             ApplyTheme(services.Settings.Theme);
             var main = new MainViewModel(services);
