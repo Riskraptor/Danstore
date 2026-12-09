@@ -38,6 +38,9 @@ public sealed record ProgressSummary(int Count, int Active, int Paused, int Fail
     /// <summary>"Updating 5 apps · 180 MB of 420 MB · 3 min left".</summary>
     public string Text(string verb) => ProgressText.Overall(verb, Count, Received, Total, Left);
 
+    /// <summary>The same for screen readers: "Updating 5 apps, 43 percent, 180 MB of 420 MB, 3 minutes left".</summary>
+    public string Spoken(string verb) => SpokenText.Overall(verb, Count, IsKnown ? Fraction : null, Received, Total, Left);
+
     public static ProgressSummary Of(IReadOnlyCollection<InstallJob> jobs)
     {
         if (jobs.Count == 0) return Empty;

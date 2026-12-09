@@ -102,7 +102,7 @@
           <PathIcon Data="{StaticResource Icon.Globe}" Width="28" Height="28" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
           <StackPanel Grid.Column="1" Margin="16,0" Spacing="2" VerticalAlignment="Center">
             <TextBlock Text="The Store didn't answer" Classes="section" />
-            <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
           </StackPanel>
           <Button Grid.Column="2" Classes="accent" Content="Try again" Command="{Binding RetryCommand}" VerticalAlignment="Center" />
         </Grid>

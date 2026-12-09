@@ -44,6 +44,8 @@ public sealed partial class UpdatesOverallViewModel : ObservableObject
 {
     [ObservableProperty] private bool _isVisible;
     [ObservableProperty] private string _text = "";
+    /// <summary>The line in words, for screen readers: "Updating 5 apps, 43 percent, 180 MB of 420 MB".</summary>
+    [ObservableProperty] private string _spoken = "";
     [ObservableProperty] private double _fraction;
     [ObservableProperty] private bool _isIndeterminate;
     [ObservableProperty] private bool _canPause;
@@ -57,6 +59,7 @@ public sealed partial class UpdatesOverallViewModel : ObservableObject
         IsVisible = summary.Active > 0 || summary.Paused > 0;
         if (!IsVisible) return;
         Text = summary.Active == 0 ? $"{summary.Text("Updating")} · paused" : summary.Text("Updating");
+        Spoken = summary.Active == 0 ? $"{summary.Spoken("Updating")}, paused" : summary.Spoken("Updating");
         // Only forward while the same updates are under way.
         Fraction = summary.Count == _count ? Math.Max(Fraction, summary.Fraction) : summary.Fraction;
         _count = summary.Count;

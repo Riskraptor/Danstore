@@ -98,6 +98,29 @@ public sealed class SpokenTextTests
     }
 
     [Fact]
+    public void All_the_updates_together_read_as_one_sentence()
+    {
+        Assert.Equal("Updating 5 apps, 43 percent, 180 MB of 420 MB, 3 minutes left",
+            InUsEnglish(() => SpokenText.Overall("Updating", 5, 0.43, 180 * MB, 420 * MB, TimeSpan.FromMinutes(3))));
+        Assert.Equal("Updating 1 app", SpokenText.Overall("Updating", 1, null, 0, 0, null));
+    }
+
+    [Fact]
+    public void Each_new_step_is_announced_once_in_plain_words()
+    {
+        Assert.Equal("Downloading Spotify", SpokenText.Step(JobState.Downloading, JobKind.Install, "Spotify"));
+        Assert.Equal("Installing Spotify", SpokenText.Step(JobState.Installing, JobKind.Install, "Spotify"));
+        Assert.Equal("Updating Spotify", SpokenText.Step(JobState.Installing, JobKind.Update, "Spotify"));
+        Assert.Equal("Spotify is paused", SpokenText.Step(JobState.Paused, JobKind.Install, "Spotify"));
+        Assert.Equal("Spotify was cancelled", SpokenText.Step(JobState.Cancelled, JobKind.Install, "Spotify"));
+        // The quick steps in between, and the end (a note says that), are not announced.
+        Assert.Null(SpokenText.Step(JobState.Preparing, JobKind.Install, "Spotify"));
+        Assert.Null(SpokenText.Step(JobState.Verifying, JobKind.Install, "Spotify"));
+        Assert.Null(SpokenText.Step(JobState.Completed, JobKind.Install, "Spotify"));
+        Assert.Null(SpokenText.Step(JobState.Failed, JobKind.Install, "Spotify"));
+    }
+
+    [Fact]
     public void A_job_tells_listeners_when_its_spoken_progress_changes()
     {
         var job = new InstallJob(new JobRequest { Title = "Spotify" });

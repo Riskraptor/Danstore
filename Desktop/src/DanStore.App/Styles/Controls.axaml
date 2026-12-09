@@ -39,6 +39,16 @@
   <Style Selector="TextBlock.accent">
     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
   </Style>
+  <!-- A live region for screen readers: in the accessibility tree, but not seen. -->
+  <Style Selector="TextBlock.announcer">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
 
   <!-- Surfaces -->
   <Style Selector="Border.card">

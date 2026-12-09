@@ -65,12 +65,15 @@
                     <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsCompleted}" />
                     <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
-                  <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0" />
+                  <!-- 0 to 100, so screen readers say "48" rather than "0.48"; the help text says it in full. -->
+                  <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0"
+                               AutomationProperties.Name="{Binding Title, StringFormat='{}{0} progress'}" AutomationProperties.HelpText="{Binding SpokenProgress}" />
                   <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" ToolTip.Tip="{Binding SizeNote}" />
                   <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
                   <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsFailed}">
                     <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
-                    <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" />
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
+                                         AutomationProperties.LiveSetting="Assertive" />
                   </Grid>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

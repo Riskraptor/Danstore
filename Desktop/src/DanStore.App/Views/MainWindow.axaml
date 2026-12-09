@@ -33,6 +33,11 @@
   <Panel x:Name="Root">
     <Border x:Name="Backdrop" Background="{DynamicResource WindowBrush}" IsVisible="False" />
 
+    <!-- Words for screen readers, said without moving the focus (MainViewModel.Announce):
+         install steps and notes as they pop up, errors at once. Not seen, but read out. -->
+    <TextBlock x:Name="PoliteAnnouncer" Classes="announcer" Text="{Binding PoliteAnnouncement}" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock x:Name="UrgentAnnouncer" Classes="announcer" Text="{Binding UrgentAnnouncement}" AutomationProperties.LiveSetting="Assertive" />
+
     <Grid RowDefinitions="48,*">
       <!-- Title bar: drag to move, double-click to maximise -->
       <Grid x:Name="TitleBar" ColumnDefinitions="Auto,Auto,*,Auto" Background="Transparent">

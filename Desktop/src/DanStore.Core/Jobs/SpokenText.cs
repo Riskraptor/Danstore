@@ -53,6 +53,16 @@ public static class SpokenText
         }
     }
 
+    /// <summary>"Updating 5 apps, 43 percent, 180 MB of 420 MB, 3 minutes left".</summary>
+    public static string Overall(string verb, int apps, double? fraction, long received, long total, TimeSpan? left)
+    {
+        var text = $"{verb} {apps.ToString(CultureInfo.CurrentCulture)} app{(apps == 1 ? "" : "s")}";
+        if (fraction is { } f) text += $", {Percent(f)}";
+        if (total > 0) text += $", {Size(Math.Min(received, total))} of {Size(total)}";
+        if (left is { } time && total > 0) text += $", {TimeLeft(time)}";
+        return text;
+    }
+
     /// <summary>"Installed", "Updated" or "Saved".</summary>
     public static string Done(JobKind kind) => kind switch
     {
@@ -88,6 +98,22 @@ public static class SpokenText
             _ => null,
         };
     }
+
+    /// <summary>
+    /// What to announce when a job moves on to a new step: "Downloading
+    /// Spotify", "Installing Spotify", "Spotify is paused". Nothing for the
+    /// quick steps in between, nor for the end (the note that pops up then
+    /// is announced instead).
+    /// </summary>
+    public static string? Step(JobState state, JobKind kind, string title) => state switch
+    {
+        JobState.Downloading => $"Downloading {title}",
+        JobState.Installing when kind == JobKind.Update => $"Updating {title}",
+        JobState.Installing when kind != JobKind.Download => $"Installing {title}",
+        JobState.Paused => $"{title} is paused",
+        JobState.Cancelled => $"{title} was cancelled",
+        _ => null,
+    };
 
     /// <summary>"6 seconds left", "3 minutes left", "1 hour 5 minutes left". Rounded up, like the visible text.</summary>
     public static string TimeLeft(TimeSpan left)

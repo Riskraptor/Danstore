@@ -9,7 +9,7 @@
     <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100" HorizontalAlignment="Stretch">
       <StackPanel Spacing="4">
         <TextBlock Text="{Binding Title}" Classes="title" TextTrimming="CharacterEllipsis" />
-        <TextBlock Text="{Binding CountText}" Classes="secondary" />
+        <TextBlock Text="{Binding CountText}" Classes="secondary" AutomationProperties.LiveSetting="Polite" />
       </StackPanel>
 
       <Grid ColumnDefinitions="*,Auto">
@@ -33,7 +33,7 @@
       </StackPanel>
 
       <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
       </Border>
 
       <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" Margin="0,60,0,0" Spacing="10">

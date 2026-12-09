@@ -327,7 +327,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnJobPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(InstallJob.State)) UpdateActiveCount();
+        if (e.PropertyName != nameof(InstallJob.State)) return;
+        UpdateActiveCount();
+        if (sender is InstallJob job && SpokenText.Step(job.State, job.Kind, job.Title) is { } words) Announce(words);
     }
 
     private void UpdateActiveCount() => ActiveDownloads = Services.Installs.ActiveCount;
@@ -354,6 +356,29 @@ public sealed partial class MainViewModel : ObservableObject
         Toasts.Add(toast);
         while (Toasts.Count > 3) Toasts.RemoveAt(0);
         toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
+        // Said as it appears; an error interrupts, anything else waits for a pause.
+        Announce(string.IsNullOrWhiteSpace(message) ? title : $"{title}. {message}", urgent: kind == ToastKind.Error);
+    }
+
+    /// <summary>The last words for screen readers to say when they get a moment (see <see cref="Announce"/>).</summary>
+    [ObservableProperty] private string _politeAnnouncement = "";
+
+    /// <summary>The last words for screen readers to say straight away: errors.</summary>
+    [ObservableProperty] private string _urgentAnnouncement = "";
+
+    /// <summary>
+    /// Has screen readers say <paramref name="text"/> without moving the focus:
+    /// a step of an install, a note that popped up, an error. The window keeps
+    /// each kind in an invisible live region, and Windows reads out its changes.
+    /// </summary>
+    public void Announce(string text, bool urgent = false)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        // The same words twice in a row wouldn't change the text, so nothing
+        // would be said: the second time carries an invisible space.
+        static string Fresh(string previous, string next) => previous == next ? next + "​" : next;
+        if (urgent) UrgentAnnouncement = Fresh(UrgentAnnouncement, text);
+        else PoliteAnnouncement = Fresh(PoliteAnnouncement, text);
     }
 
     private bool _windowAway;

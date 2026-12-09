@@ -34,7 +34,7 @@
 
       <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
           <Button Grid.Column="1" Classes="accent" Content="Try again" Command="{Binding RefreshCommand}" Margin="16,0,0,0" />
         </Grid>
       </Border>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -141,6 +142,69 @@ public sealed class AccessibilityTests
         Assert.DoesNotContain(names, n => n.Contains("percent"));
         Assert.False(string.IsNullOrWhiteSpace(job.SpokenProgress));
         Assert.DoesNotContain("0.", job.SpokenProgress);
+    }
+
+    [AvaloniaFact]
+    public async Task Progress_bars_count_to_100_and_say_their_progress_in_words()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Downloads);
+        var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
+
+        ProgressBar? bar = null;
+        await Until(() => (bar = s.Window.GetVisualDescendants().OfType<ProgressBar>().FirstOrDefault(b => b.IsEffectivelyVisible && b.DataContext == job)) is not null);
+        await Until(() => job.State == JobState.Installing && job.Progress is > 0.1 and < 0.9 && HelpOf(bar!) == job.SpokenProgress, 20);
+
+        var peer = ControlAutomationPeer.CreatePeerForElement(bar!);
+        var range = Assert.IsAssignableFrom<Avalonia.Automation.Provider.IRangeValueProvider>(peer);
+        Assert.Equal(0, range.Minimum);
+        Assert.Equal(100, range.Maximum);
+        // A percent, not a fraction: "45", not "0.45" (once the bar has glided there).
+        await Until(() => range.Value > 5, 10);
+        Assert.InRange(range.Value, 5, 100);
+        Assert.Equal("Sample app progress", NameOf(bar!));
+        Assert.Matches("^Installing, [0-9]+ percent$", HelpOf(bar!));
+    }
+
+    [AvaloniaFact]
+    public async Task Steps_notes_and_errors_are_announced_through_live_regions()
+    {
+        using var s = Open();
+        var polite = s.Window.FindControl<TextBlock>("PoliteAnnouncer")!;
+        var urgent = s.Window.FindControl<TextBlock>("UrgentAnnouncer")!;
+        var politePeer = ControlAutomationPeer.CreatePeerForElement(polite);
+        var urgentPeer = ControlAutomationPeer.CreatePeerForElement(urgent);
+        Assert.Equal(AutomationLiveSetting.Polite, politePeer.GetLiveSetting());
+        Assert.Equal(AutomationLiveSetting.Assertive, urgentPeer.GetLiveSetting());
+        // Windows reads out a live region when its name changes: collect what would be said.
+        var said = new List<string>();
+        politePeer.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == AutomationElementIdentifiers.NameProperty) said.Add(politePeer.GetName());
+        };
+        var interrupted = new List<string>();
+        urgentPeer.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == AutomationElementIdentifiers.NameProperty) interrupted.Add(urgentPeer.GetName());
+        };
+
+        var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
+        await Until(() => job.IsFinished, 60);
+        await Until(() => said.Any(t => t.StartsWith("Sample app is installed", StringComparison.Ordinal)));
+        Assert.Contains("Installing Sample app", said);
+        Assert.DoesNotContain(said, t => t.Contains("0.") || t.Contains('%'));
+
+        s.Vm.Toast(ToastKind.Error, "Couldn't install Sample app", "There isn't enough space on the drive.");
+        Assert.Equal("Couldn't install Sample app. There isn't enough space on the drive.", Assert.Single(interrupted));
+        // The same words a second time are said again.
+        s.Vm.Toast(ToastKind.Error, "Couldn't install Sample app", "There isn't enough space on the drive.");
+        Assert.Equal(2, interrupted.Count);
+
+        // Status lines on the pages are live regions too; errors there interrupt.
+        s.Vm.Navigate(NavItem.Updates);
+        TextBlock? status = null;
+        await Until(() => (status = s.Window.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "Status")) is not null);
+        Assert.Equal(AutomationLiveSetting.Polite, ControlAutomationPeer.CreatePeerForElement(status!).GetLiveSetting());
     }
 
     [AvaloniaFact]
