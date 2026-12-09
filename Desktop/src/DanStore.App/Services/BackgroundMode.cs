@@ -255,6 +255,7 @@ public sealed class BackgroundMode : IDisposable
         return job.State switch
         {
             JobState.Completed when job.Kind == JobKind.Download => ($"{job.Title} downloaded", job.OutputFolder, "danstore://downloads", false),
+            JobState.Completed when job.WasUpToDate => ($"{job.Title} is up to date", job.Version is { } v ? $"Version {v} is the newest for this PC" : null, page, false),
             JobState.Completed => ($"{job.Title} is {(job.Kind == JobKind.Update ? "updated" : "installed")}", job.Version is { } v ? $"Version {v}" : null, page, false),
             JobState.Failed => ($"Couldn't {(job.Kind == JobKind.Update ? "update" : job.Kind == JobKind.Download ? "download" : "install")} {job.Title}", job.Error, "danstore://downloads", true),
             _ => null,

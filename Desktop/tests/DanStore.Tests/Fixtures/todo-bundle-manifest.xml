@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<Bundle SchemaVersion="5.0" IgnorableNamespaces="b4 b5" xmlns="http://schemas.microsoft.com/appx/2013/bundle" xmlns:b4="http://schemas.microsoft.com/appx/2018/bundle" xmlns:b5="http://schemas.microsoft.com/appx/2019/bundle">
+  <Identity Name="Microsoft.Todos" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" Version="2.182.9283.0" />
+  <Packages>
+    <b5:Package Type="application" Version="0.182.9283.0" Architecture="arm64" FileName="AppxMetadata\Stub\ToDoStub_0.182.9283.0_ARM64.msix" Offset="80" Size="441767" IsStub="true">
+      <b5:Resources>
+        <b5:Resource Language="EN-US" />
+        <b5:Resource Language="EN" />
+        <b5:Resource Language="EN-GB" />
+        <b5:Resource Scale="200" />
+      </b5:Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+      </b4:Dependencies>
+    </b5:Package>
+    <b5:Package Type="resource" Version="0.182.9283.0" ResourceId="split.language-af" FileName="AppxMetadata\Stub\ToDoStub_0.182.9283.0_language-af.msix" Offset="441957" Size="11274" IsStub="true">
+      <b5:Resources>
+        <b5:Resource Language="af" />
+        <b5:Resource Language="af-za" />
+      </b5:Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+      </b4:Dependencies>
+    </b5:Package>
+    <Package Type="application" Version="2.182.9283.0" Architecture="arm64" FileName="Todos_2.182.9283.0_ARM64.msix" Offset="2636246" Size="26463417">
+      <Resources>
+        <Resource Language="EN" />
+        <Resource Language="EN-GB" />
+        <Resource Scale="200" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="application" Version="2.182.9283.0" Architecture="x64" FileName="Todos_2.182.9283.0_x64.msix" Offset="35263620" Size="29038568">
+      <Resources>
+        <Resource Language="EN" />
+        <Resource Language="EN-GB" />
+        <Resource Scale="200" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="application" Version="2.182.9283.0" Architecture="x86" FileName="Todos_2.182.9283.0_x86.msix" Offset="64302269" Size="26643617">
+      <Resources>
+        <Resource Language="EN" />
+        <Resource Language="EN-GB" />
+        <Resource Scale="200" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-bs" FileName="Todos_2.182.9283.0_language-bs.msix" Offset="29638829" Size="77223">
+      <Resources>
+        <Resource Language="bs" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-de" FileName="Todos_2.182.9283.0_language-de.msix" Offset="29987757" Size="79247">
+      <Resources>
+        <Resource Language="de" />
+        <Resource Language="de-de" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-es" FileName="Todos_2.182.9283.0_language-es.msix" Offset="30159810" Size="91028">
+      <Resources>
+        <Resource Language="es" />
+        <Resource Language="es-es" />
+        <Resource Language="es-mx" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-fr" FileName="Todos_2.182.9283.0_language-fr.msix" Offset="30636768" Size="84587">
+      <Resources>
+        <Resource Language="fr" />
+        <Resource Language="fr-ca" />
+        <Resource Language="fr-fr" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-nb" FileName="Todos_2.182.9283.0_language-nb.msix" Offset="32291384" Size="72287">
+      <Resources>
+        <Resource Language="nb-no" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-pt" FileName="Todos_2.182.9283.0_language-pt.msix" Offset="32588488" Size="128292">
+      <Resources>
+        <Resource Language="pt-br" />
+        <Resource Language="pt-pt" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-sr-cyrl" FileName="Todos_2.182.9283.0_language-sr-cyrl.msix" Offset="33115996" Size="141422">
+      <Resources>
+        <Resource Language="sr-cyrl-ba" />
+        <Resource Language="sr-cyrl-rs" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-sr-latn" FileName="Todos_2.182.9283.0_language-sr-latn.msix" Offset="33257512" Size="76271">
+      <Resources>
+        <Resource Language="sr-latn-rs" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-zh-hans" FileName="Todos_2.182.9283.0_language-zh-hans.msix" Offset="34037614" Size="69811">
+      <Resources>
+        <Resource Language="zh-cn" />
+        <Resource Language="zh-hans" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.language-zh-hant" FileName="Todos_2.182.9283.0_language-zh-hant.msix" Offset="34107519" Size="71199">
+      <Resources>
+        <Resource Language="zh-hant" />
+        <Resource Language="zh-tw" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.scale-100" FileName="Todos_2.182.9283.0_scale-100.msix" Offset="34178805" Size="161625">
+      <Resources>
+        <Resource Scale="100" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.scale-125" FileName="Todos_2.182.9283.0_scale-125.msix" Offset="34340517" Size="108152">
+      <Resources>
+        <Resource Scale="125" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.scale-150" FileName="Todos_2.182.9283.0_scale-150.msix" Offset="34448756" Size="122624">
+      <Resources>
+        <Resource Scale="150" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+    <Package Type="resource" Version="2.182.9283.0" ResourceId="split.scale-400" FileName="Todos_2.182.9283.0_scale-400.msix" Offset="34571467" Size="692072">
+      <Resources>
+        <Resource Scale="400" />
+      </Resources>
+      <b4:Dependencies>
+        <b4:TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19400.0" />
+      </b4:Dependencies>
+    </Package>
+  </Packages>
+</Bundle>

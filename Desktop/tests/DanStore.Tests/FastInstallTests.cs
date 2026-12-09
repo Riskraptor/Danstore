@@ -101,6 +101,40 @@ public sealed class FastInstallTests : IDisposable
         Assert.False(s.Manager.Plans.Contains(s.Key));
     }
 
+    private static JobRequest Update => new() { Title = "Contoso App", ProductId = Id, Kind = JobKind.Update };
+
+    [Fact]
+    public async Task An_update_whose_newest_version_for_this_pc_is_installed_downloads_nothing()
+    {
+        // The Store lists a newer version, but Windows Update's newest for this PC is installed already.
+        var s = Create();
+        s.Platform.Installed = new Version(1, 2, 3, 0);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Update));
+
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.True(job.WasUpToDate);
+        Assert.Equal("1.2.3.0", job.Version);
+        Assert.Equal(0, s.Cdn.Requests);
+        Assert.Equal(0, s.Platform.Installs);
+    }
+
+    [Fact]
+    public async Task An_update_to_a_newer_version_downloads_and_installs_it()
+    {
+        var s = Create();
+        s.Platform.Installed = new Version(1, 2, 2, 0);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Update));
+
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.False(job.WasUpToDate);
+        Assert.Equal(1, s.Platform.Installs);
+        Assert.True(s.Cdn.Requests > 0);
+    }
+
     [Fact]
     public async Task Resuming_carries_on_with_the_same_plan_and_the_bar_where_it_was()
     {
@@ -242,7 +276,9 @@ public sealed class FastInstallTests : IDisposable
         public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => [];
         public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
-        public Version? GetPackageVersion(string packageFamilyName) => null;
+        /// <summary>The version of Contoso App installed, or null.</summary>
+        public Version? Installed { get; set; }
+        public Version? GetPackageVersion(string packageFamilyName) => packageFamilyName == "Contoso.App_8wekyb3d8bbwe" ? Installed : null;
 
         public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
         {

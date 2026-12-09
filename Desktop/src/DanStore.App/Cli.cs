@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
 using DanStore.App.Platform;
+using DanStore.App.Services;
 using DanStore.Core;
 using DanStore.Core.Downloads;
 using DanStore.Core.Jobs;
 using DanStore.Core.Library;
+using DanStore.Core.Packages;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
@@ -87,10 +89,16 @@ internal static partial class Cli
         };
         var library = new LibraryStore(paths);
         var gate = new object();
+        var device = AppServices.DeviceFor(platform);
+        using var slicer = device is null ? null : new BundleSlicer();
         var installs = new InstallManager(store, platform, downloader, library, () => settings, paths, action =>
         {
             lock (gate) action();
-        });
+        })
+        {
+            Slicer = slicer,
+            Device = device,
+        };
 
         return command switch
         {
@@ -211,7 +219,9 @@ internal static partial class Cli
             foreach (var job in jobs)
             {
                 var line = job.IsFinished
-                    ? job.IsCompleted ? $"{job.Title}: installed {job.Version}".TrimEnd() : $"{job.Title}: {job.Error ?? job.StatusText}"
+                    ? job.IsCompleted
+                        ? job.WasUpToDate ? $"{job.Title}: already up to date ({job.Version} is the newest for this PC)" : $"{job.Title}: installed {job.Version}".TrimEnd()
+                        : $"{job.Title}: {job.Error ?? job.StatusText}"
                     : $"{job.Title}: {job.StatusText}";
                 if (!last.TryGetValue(job, out var previous) || previous != line)
                 {

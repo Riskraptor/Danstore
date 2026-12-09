@@ -16,7 +16,7 @@ namespace DanStore.Core.Jobs;
 /// at a time (Windows serialises them anyway), pause and resume without
 /// losing what was downloaded, and clear messages when something fails.
 /// </summary>
-public sealed class InstallManager
+public sealed partial class InstallManager
 {
     private readonly StoreService _store;
     private readonly IPlatform _platform;
@@ -200,6 +200,7 @@ public sealed class InstallManager
         job.Error = null;
         job.Fixes = null;
         job.FinishesOnClose = false;
+        job.WasUpToDate = false;
         job.StartedTimestamp = Stopwatch.GetTimestamp();
         job.State = JobState.Queued;
         job.StatusText = ProgressText.GettingReady;
@@ -246,8 +247,13 @@ public sealed class InstallManager
         try
         {
             var source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
-            // The download servers are known now: connect to them before Install is clicked.
-            if (source is MsixSource msix) _ = _downloader.PrewarmAsync(msix.Urls.Values, CancellationToken.None);
+            if (source is MsixSource msix)
+            {
+                // The download servers are known now: connect to them, and read the
+                // bundle's table of contents, before Install is clicked.
+                _ = _downloader.PrewarmAsync(msix.Urls.Values, CancellationToken.None);
+                _ = ReadBundleAheadAsync(msix);
+            }
             return source;
         }
         finally
@@ -647,6 +653,16 @@ public sealed class InstallManager
                 // Found before taking a download slot, so the next download is ready the moment one frees up.
                 var planned = await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false);
                 var source = planned.Source;
+                if (job.Kind == JobKind.Update && source is MsixSource offered && NewestAlreadyInstalled(job, offered) is { } current)
+                {
+                    Set(job, j =>
+                    {
+                        j.Version = current;
+                        j.WasUpToDate = true;
+                    });
+                    Finish(job, JobState.Completed, "Already up to date");
+                    return;
+                }
                 if (!_downloadSlots.TryTake())
                 {
                     Set(job, j =>
@@ -705,6 +721,16 @@ public sealed class InstallManager
                     });
                     var installFiles = files;
                     await WithRemediesAsync(job, settings, () => InstallAsync(job, source, installFiles, settings, ct), ct).ConfigureAwait(false);
+                }
+                // The parts first: Windows refuses some installs of parts that it takes as
+                // the whole bundle, and the whole bundle with the usual frameworks is what
+                // installs everywhere. Every framework is only tried after that.
+                catch (InstallFailedException ex) when (job.Slice is not null && SliceMayBeTheCause(ex))
+                {
+                    Log.Warn($"{job.Title}: {ex.Message} Installing from the whole package instead of the parts for this PC.");
+                    DeleteFiles(files);
+                    job.WholeBundle = true;
+                    continue;
                 }
                 catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !ex.NotForThisPc && !allFrameworks && source is MsixSource)
                 {
@@ -881,11 +907,11 @@ public sealed class InstallManager
         return result;
     }
 
-    private async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
+    internal async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
     {
         _downloader.Connections = _settings().ConnectionsPerDownload;
         _downloader.SpeedLimit = _settings().SpeedLimitKBps * 1024L;
-        var requests = DownloadRequestsFor(source, folder);
+        var requests = await DownloadRequestsForAsync(job, source, folder, ct).ConfigureAwait(false);
 
         // What earlier attempts left on disk counts from the start, so a resumed bar doesn't drop back to zero.
         var received = requests.Select(Downloader.ReceivedSoFar).ToArray();
@@ -926,7 +952,7 @@ public sealed class InstallManager
                 j.ProgressKnown = total > 0;
                 j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
                 j.StatusText = stalled
-                    ? (total > 0 ? $"Waiting for the network… ({PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} kept)" : "Waiting for the network…")
+                    ? (got > 0 && total > 0 ? $"Waiting for the network… {PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} downloaded so far" : "Waiting for the network…")
                     : ProgressText.Downloading(got, total, speed, left);
             });
         }
@@ -944,19 +970,28 @@ public sealed class InstallManager
         // When one file fails for good, stop the others too (their progress is kept for a resume)
         // instead of letting them run on for a job that has already failed.
         using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        await Task.WhenAll(requests.Select(async (r, i) =>
+        try
         {
-            try
+            await Task.WhenAll(requests.Select(async (r, i) =>
             {
-                await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                await siblings.CancelAsync().ConfigureAwait(false);
-                throw;
-            }
-        })).ConfigureAwait(false);
+                try
+                {
+                    await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await siblings.CancelAsync().ConfigureAwait(false);
+                    throw;
+                }
+            })).ConfigureAwait(false);
+        }
+        catch (DownloadFailedException ex) when (job.Slice is not null && ex.InnerException is NotSupportedException && !ct.IsCancellationRequested)
+        {
+            return await DownloadWholeBundleAsync(job, source, folder, ex.Message, ct).ConfigureAwait(false);
+        }
         ct.ThrowIfCancellationRequested();
+        if (job.Slice is { } slice && await CheckSliceAsync(job, slice, folder, ct).ConfigureAwait(false) is { } failure)
+            return await DownloadWholeBundleAsync(job, source, folder, failure, ct).ConfigureAwait(false);
         var bytes = totals.Sum() - startedWith;
         Log.Info($"{job.Title}: downloaded {PackageNames.FormatSize(Math.Max(0, bytes))} in {clock.Elapsed.TotalSeconds:0.0} s" +
                  (clock.Elapsed.TotalSeconds > 0.5 && bytes > 0 ? $" ({ProgressText.Speed(bytes / clock.Elapsed.TotalSeconds)})" : ""));
@@ -973,28 +1008,18 @@ public sealed class InstallManager
 
     /// <summary>
     /// The one place that decides which bytes of which link go to which file:
-    /// every file of an MSIX plan (frameworks first, the app last), or a
-    /// classic installer. Each request carries what the file is checked
-    /// against before Windows sees it.
+    /// every file of an MSIX plan (frameworks first, the app last; for a
+    /// bundle, only the parts this PC needs when they check out, see
+    /// <see cref="PlanDownloadsAsync"/>), or a classic installer. Each request
+    /// carries what the file is checked against before Windows sees it.
     /// </summary>
-    private List<DownloadRequest> DownloadRequestsFor(InstallSource source, string folder)
+    private async Task<List<DownloadRequest>> DownloadRequestsForAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
     {
         var requests = new List<DownloadRequest>();
         switch (source)
         {
             case MsixSource msix:
-                foreach (var file in msix.Plan.Files)
-                {
-                    var isMain = file == msix.Plan.Main;
-                    requests.Add(new DownloadRequest(msix.Urls[file.PackageFullName], Path.Combine(folder, file.FileName))
-                    {
-                        ExpectedSize = file.Size > 0 ? file.Size : null,
-                        Digest = file.Digest,
-                        DigestAlgorithm = file.DigestAlgorithm,
-                        Sha256 = isMain ? msix.Plan.ExpectedSha256 : null,
-                        RefreshUrl = c => _store.Fe3.GetDownloadUrlAsync(file, c),
-                    });
-                }
+                requests.AddRange(await PlanDownloadsAsync(job, msix, folder, ct).ConfigureAwait(false));
                 break;
             case Win32Source win32:
                 requests.Add(new DownloadRequest(new Uri(win32.Choice.Installer.Url), Path.Combine(folder, win32.Choice.FileName))
@@ -1012,6 +1037,22 @@ public sealed class InstallManager
     /// (the newest isn't for this PC), or the new version is waiting for the
     /// app to close.
     /// </summary>
+    /// <summary>
+    /// For an update: the installed version, when it's already the newest
+    /// Windows Update has for this PC; then there's nothing to download. (The
+    /// Store can list a newer version this PC isn't offered.) Null otherwise.
+    /// </summary>
+    private string? NewestAlreadyInstalled(InstallJob job, MsixSource msix)
+    {
+        if (PackageNames.FamilyNameOf(msix.Plan.Main.PackageFullName) is not { } family
+            || !Version.TryParse(msix.AppVersion, out var offered)
+            || _platform.GetPackageVersion(family) is not { } installed
+            || installed < offered) return null;
+        Log.Info($"{job.Title}: {installed} is installed and Windows Update has nothing newer for this PC ({offered}); nothing to download");
+        HoldSettledUpdate(job, msix, installed.ToString());
+        return installed.ToString();
+    }
+
     private void HoldSettledUpdate(InstallJob job, MsixSource msix, string? installedText)
     {
         var arch = msix.Plan.Architecture is "neutral" ? null : msix.Plan.Architecture;

@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- PKCS#7 (SignedCms) and RFC 3161 timestamps, to check package signatures (Packages\PackageSignature.cs). -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +23,8 @@
     <EmbeddedResource Include="..\..\..\StoreLib\Xml\*.xml" LogicalName="DanStore.Core.Xml.%(Filename)%(Extension)" />
     <!-- Microsoft's root certificates, which Windows trusts but Linux and macOS don't ship. -->
     <EmbeddedResource Include="Store\Roots\*.crt" LogicalName="DanStore.Core.Roots.%(Filename)%(Extension)" />
+    <!-- Roots that sign packages but not websites, kept apart from the TLS roots above. -->
+    <EmbeddedResource Include="Store\Roots\Signing\*.crt" LogicalName="DanStore.Core.SigningRoots.%(Filename)%(Extension)" />
     <!-- Mozilla's root store (Debian/Ubuntu ca-certificates 20260816), for RootTrust. -->
     <EmbeddedResource Include="Store\Roots\public-roots.pem.gz" LogicalName="DanStore.Core.PublicRoots.pem.gz" />
   </ItemGroup>

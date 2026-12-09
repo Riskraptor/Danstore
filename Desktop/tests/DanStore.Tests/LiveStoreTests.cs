@@ -97,6 +97,48 @@ public class LiveStoreTests
     }
 
     [Fact]
+    public async Task To_do_bundle_is_listed_checked_and_sliced_without_installing()
+    {
+        if (!Enabled) return;
+        using var http = new StoreHttp();
+        var product = await new CatalogClient(http).GetProductAsync("9NBLGGH5R558", Market, CancellationToken.None);
+        Assert.NotNull(product?.WuCategoryId);
+        var fe3 = new Fe3Client(http);
+        var plan = PackagePlanner.Plan(await fe3.GetFilesAsync(product.WuCategoryId, CancellationToken.None), product, "x64", new Version(10, 0, 22631, 0), (_, _) => null);
+        Assert.True(plan.Main.IsBundle);
+        var url = await fe3.GetDownloadUrlAsync(plan.Main, CancellationToken.None);
+
+        // Microsoft's real signature, checked against the pinned roots; one or two range requests.
+        using var slicer = new Core.Packages.BundleSlicer();
+        var bundle = await slicer.ReadAsync(url, plan.Main.Size, null, null, CancellationToken.None);
+        Assert.Equal("Microsoft.Todos", bundle.Manifest.Identity.Name);
+        Assert.True(bundle.Requests <= 2, $"{bundle.Requests} requests");
+
+        var slice = Core.Packages.BundleSlicer.Plan(bundle, new Core.Packages.DeviceProfile("x64", [125], ["en-US"], new Version(10, 0, 22631, 0)));
+        Assert.NotNull(slice);
+        Assert.Equal("x64", slice.Application.Package.Architecture);
+        Assert.Equal(["split.scale-125", "split.scale-150"], slice.Resources.Select(r => r.Package.ResourceId));
+        Assert.True(slice.Size < plan.Main.Size / 2, $"{slice.Size:N0} of {plan.Main.Size:N0}");
+
+        // Each part downloads by range and passes the complete check.
+        var dir = Path.Combine(Path.GetTempPath(), "danstore-live", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var downloader = new Core.Downloads.Downloader();
+            foreach (var part in slice.Parts)
+            {
+                var path = Path.Combine(dir, part.FileName);
+                await downloader.DownloadAsync(new Core.Downloads.DownloadRequest(url, path) { Offset = part.Package.Offset, ExpectedSize = part.Package.Size }, null, CancellationToken.None);
+                slicer.VerifyPackage(path, part.Package, bundle.Manifest.Identity);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task Installed_family_name_maps_back_to_listing()
     {
         if (!Enabled) return;

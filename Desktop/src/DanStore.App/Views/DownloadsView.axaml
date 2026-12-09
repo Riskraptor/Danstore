@@ -62,7 +62,7 @@
                     <TextBlock Text="{Binding StatusText}" Classes="caption" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
                   <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding ShowProgress}" Margin="0,2,0,0" />
-                  <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" />
+                  <TextBlock Text="{Binding TransferText}" Classes="caption tertiary" IsVisible="{Binding ShowProgress}" ToolTip.Tip="{Binding SizeNote}" />
                   <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
                   <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsFailed}">
                     <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />

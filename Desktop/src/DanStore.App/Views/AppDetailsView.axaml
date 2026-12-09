@@ -67,7 +67,7 @@
               </ItemsControl>
               <Border Classes="chip" Margin="6,0,0,6" IsVisible="{Binding HasAgeRating}"><TextBlock Text="{Binding AgeRating}" /></Border>
             </WrapPanel>
-            <TextBlock Text="{Binding InfoLine}" Classes="caption" />
+            <TextBlock Text="{Binding InfoLine}" Classes="caption" ToolTip.Tip="{Binding SizeTip}" />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsInstalled}" Margin="0,4,0,0">
               <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" />
               <TextBlock Text="{Binding InstalledVersionText}" Foreground="{DynamicResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />

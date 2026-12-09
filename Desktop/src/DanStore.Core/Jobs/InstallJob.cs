@@ -45,6 +45,12 @@ public sealed partial class InstallJob : ObservableObject
     internal CancellationTokenSource? Cancellation { get; set; }
     /// <summary>The app was open, so its new version takes over when it closes.</summary>
     internal bool FinishesOnClose { get; set; }
+    /// <summary>
+    /// An update that had nothing to do: the newest version Windows Update has
+    /// for this PC was already installed (the Store can list a newer one that
+    /// isn't for this PC).
+    /// </summary>
+    public bool WasUpToDate { get; internal set; }
 
     internal Task? RunTask { get; set; }
     internal bool PauseRequested { get; set; }
@@ -65,6 +71,13 @@ public sealed partial class InstallJob : ObservableObject
     internal SavedPlan? SavedPlan { get; set; }
     /// <summary>When Install (or Resume) was clicked, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
     internal long StartedTimestamp { get; set; }
+    /// <summary>The parts of a bundle this attempt downloads instead of all of it; null for whole files.</summary>
+    internal Packages.BundleSlice? Slice { get; set; }
+    /// <summary>Downloading parts of the bundle failed once; this job downloads whole bundles from now on.</summary>
+    internal bool WholeBundle { get; set; }
+
+    /// <summary>"Only the parts this PC needs: 27.9 MB (full package 86.8 MB)" while that is what downloads.</summary>
+    [ObservableProperty] private string? _sizeNote;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
