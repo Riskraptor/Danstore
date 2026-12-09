@@ -12,7 +12,7 @@ public partial class DownloadsView : UserControl
     private async void InstallFile(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not DownloadsViewModel vm) return;
-        var files = await Pickers.OpenFilesAsync("Choose app packages to install", "App packages",
+        var files = await Pickers.OpenFilesAsync("Choose app files to install", "App files",
             ["*.msix", "*.msixbundle", "*.appx", "*.appxbundle"], multiple: true);
         if (files.Count > 0) vm.InstallFiles(files);
     }

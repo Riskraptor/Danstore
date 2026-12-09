@@ -341,7 +341,7 @@ public sealed class AccessibilityTests
         var all = view.GetVisualDescendants().OfType<RadioButton>().First(r => r.IsChecked == true);
         var name = view.GetVisualDescendants().OfType<TextBox>().First(t => NameOf(t) == "Filter by name or publisher");
         var sort = view.GetVisualDescendants().OfType<ComboBox>().First(c => NameOf(c) == "Sort by");
-        var frameworks = view.GetVisualDescendants().OfType<ToggleSwitch>().First(t => NameOf(t) == "Show frameworks");
+        var frameworks = view.GetVisualDescendants().OfType<ToggleSwitch>().First(t => NameOf(t) == "Show shared components");
         var reached = new List<object>();
         for (var i = 0; i < 12 && !reached.Contains(frameworks); i++)
         {

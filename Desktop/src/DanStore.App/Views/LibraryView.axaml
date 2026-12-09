@@ -11,13 +11,13 @@
         <TextBlock Text="{Binding Summary}" Classes="secondary" AutomationProperties.LiveSetting="Polite" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-        <Button Click="ExportList" ToolTip.Tip="Save a list of your Store apps to set up another PC" AutomationProperties.Name="Export list">
+        <Button Click="ExportList" ToolTip.Tip="Save your app list for another PC" AutomationProperties.Name="Export list">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="{StaticResource Icon.ArrowExportLtr}" Width="14" Height="14" />
             <TextBlock Text="Export list" />
           </StackPanel>
         </Button>
-        <Button Click="ImportList" ToolTip.Tip="Install everything from a list exported on another PC" AutomationProperties.Name="Import list">
+        <Button Click="ImportList" ToolTip.Tip="Install apps from a saved list" AutomationProperties.Name="Import list">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="{StaticResource Icon.ArrowImport}" Width="14" Height="14" />
             <TextBlock Text="Import list" />
@@ -34,16 +34,16 @@
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <RadioButton Classes="segment" GroupName="libfilter" Content="All" IsChecked="{Binding IsAll}" />
         <RadioButton Classes="segment" GroupName="libfilter" Content="Store apps" IsChecked="{Binding IsStoreApps}" />
-        <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop programs" IsChecked="{Binding IsPrograms}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop apps" IsChecked="{Binding IsPrograms}" />
       </StackPanel>
       <Panel Width="280" VerticalAlignment="Center">
         <TextBox Classes="search" Text="{Binding Query}" Watermark="Filter by name or publisher" MinHeight="32" AutomationProperties.Name="Filter by name or publisher" />
         <PathIcon Data="{StaticResource Icon.Filter}" Width="13" Height="13" Margin="14,0,0,0" HorizontalAlignment="Left" Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False" />
       </Panel>
       <ComboBox ItemsSource="{Binding SortChoices}" SelectedIndex="{Binding SortIndex}" MinWidth="170" VerticalAlignment="Center" ToolTip.Tip="Sort" AutomationProperties.Name="Sort by" />
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip.Tip="Frameworks and runtimes apps depend on">
-        <ToggleSwitch IsChecked="{Binding ShowFrameworks}" AutomationProperties.Name="Show frameworks" AutomationProperties.HelpText="Frameworks and runtimes apps depend on" />
-        <TextBlock Text="Frameworks" VerticalAlignment="Center" />
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip.Tip="Parts other apps need to run">
+        <ToggleSwitch IsChecked="{Binding ShowFrameworks}" AutomationProperties.Name="Show shared components" AutomationProperties.HelpText="Parts other apps need to run" />
+        <TextBlock Text="Shared components" VerticalAlignment="Center" />
       </StackPanel>
     </WrapPanel>
 
@@ -61,17 +61,18 @@
               <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                 <ctl:AppIcon Width="38" Height="38" CornerRadius="8" DecodeWidth="38" Source="{Binding IconSource}" Title="{Binding Name}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center" Spacing="1">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" />
-                    <Border Classes="chip" Background="{DynamicResource AccentSoftBrush}" Padding="8,1" IsVisible="{Binding HasUpdate}" VerticalAlignment="Center">
+                  <!-- A long name ends in "…" with the Update chip right after it, never under the size or the buttons. -->
+                  <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+                    <TextBlock x:Name="AppName" Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" />
+                    <Border Grid.Column="1" Classes="chip" Background="{DynamicResource AccentSoftBrush}" Padding="8,1" Margin="8,0,0,0" IsVisible="{Binding HasUpdate}" VerticalAlignment="Center">
                       <TextBlock Text="Update" Foreground="{DynamicResource AccentTextBrush}" FontSize="11" FontWeight="SemiBold" />
                     </Border>
-                  </StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  </Grid>
+                  <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
                     <TextBlock Text="{Binding Publisher}" Classes="caption" TextTrimming="CharacterEllipsis" MaxWidth="260" />
-                    <TextBlock Text="·" Classes="caption tertiary" />
-                    <TextBlock Text="{Binding KindText}" Classes="caption tertiary" />
-                  </StackPanel>
+                    <TextBlock Grid.Column="1" Text="·" Classes="caption tertiary" Margin="6,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding KindText}" Classes="caption tertiary" />
+                  </Grid>
                 </StackPanel>
                 <TextBlock Grid.Column="2" Text="{Binding Meta}" Classes="caption" VerticalAlignment="Center" Margin="0,0,16,0" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -105,11 +106,8 @@
         </ListBox.ItemTemplate>
       </ListBox>
 
-      <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,80,0,0" Spacing="10">
-        <PathIcon Data="{StaticResource Icon.Library}" Width="40" Height="40" Foreground="{DynamicResource TextTertiaryBrush}" />
-        <TextBlock Text="Nothing here" Classes="subtitle" HorizontalAlignment="Center" />
-        <TextBlock Text="No installed apps match this filter." Classes="secondary" HorizontalAlignment="Center" />
-      </StackPanel>
+      <ctl:EmptyState IsVisible="{Binding IsEmpty}" VerticalAlignment="Top" Margin="0,80,0,0" Icon="{StaticResource Icon.Library}"
+                      Title="Nothing here" Message="No installed apps match this filter." />
 
       <ctl:ProgressRing IsIndeterminate="True" Width="32" Height="32" IsVisible="{Binding IsLoading}" VerticalAlignment="Top" Margin="0,60,0,0" />
     </Panel>
