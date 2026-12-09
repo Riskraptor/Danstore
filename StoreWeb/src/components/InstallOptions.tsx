@@ -12,7 +12,7 @@ const onWindows = () => typeof navigator !== 'undefined' && /Windows/i.test(navi
 export const InstallOptions = ({ productId, className = '' }: { productId: string; className?: string }) => {
   const command = wingetCommand(productId);
   return (
-    <section aria-labelledby="install-heading" className={`rounded-lg border border-border bg-card p-5 ${className}`}>
+    <section aria-labelledby="install-heading" className={`fluent-card p-5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="install-heading" className="text-[0.9375rem] font-medium text-foreground">
           Install with winget

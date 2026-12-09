@@ -32,7 +32,12 @@ const THEMES = [
 ];
 
 const iconButton =
-  'flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom';
+  'flex h-9 w-9 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground active:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom';
+
+/** The Windows 11 selection mark: a short accent pill under the current page's link. */
+const CurrentMark = () => (
+  <span className="absolute bottom-1 left-1/2 h-[3px] w-4 -translate-x-1/2 rounded-full bg-primary" aria-hidden="true" />
+);
 
 const ThemeMenu = () => {
   const { theme, setTheme, resolvedTheme } = useTheme();
@@ -68,7 +73,7 @@ const ThemeMenu = () => {
         <Current className="h-[18px] w-[18px]" aria-hidden="true" />
       </button>
       {open && (
-        <div className="animate-pop absolute right-0 top-full z-50 mt-1.5 min-w-[150px] rounded-lg border border-border bg-popover p-1 shadow-lg">
+        <div className="animate-pop absolute right-0 top-full z-50 mt-1.5 min-w-[150px] rounded-lg border border-border bg-popover p-1 shadow-flyout">
           {THEMES.map((option) => {
             const Icon = option.icon;
             const active = theme === option.id;
@@ -80,7 +85,7 @@ const ThemeMenu = () => {
                   setTheme(option.id);
                   setOpen(false);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-1.5 text-sm text-foreground hover:bg-accent"
+                className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
               >
                 <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <span className="flex-1 text-left">{option.label}</span>
@@ -99,31 +104,36 @@ const Header = () => {
   const { openDonation } = useDonation();
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
-      <div className="container flex h-14 items-center gap-6">
+    <header className="acrylic sticky top-0 z-40 w-full border-b border-border">
+      <div className="container flex h-14 items-center gap-5">
         <Link
           to="/"
-          className="-ml-1 flex shrink-0 items-center rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="-ml-1 flex shrink-0 items-center rounded-sm px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="DanStore home"
         >
           <Logo />
         </Link>
 
-        <nav aria-label="Main" className="hidden h-full md:flex">
-          <ul className="flex h-full items-stretch gap-1">
+        <nav aria-label="Main" className="hidden md:flex">
+          <ul className="flex items-center gap-0.5">
             {NAV.map((item) => {
               const current = isCurrent(item.path, pathname);
               return (
-                <li key={item.path} className={item.wide ? 'hidden xl:flex' : 'flex'}>
+                <li key={item.path} className={item.wide ? 'hidden xl:block' : undefined}>
                   <Link
                     to={item.path}
+                    aria-label={item.label}
                     aria-current={current ? 'page' : undefined}
-                    className={`relative flex items-center px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-                      current ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    className={`relative flex h-9 items-center whitespace-nowrap rounded-sm px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      current
+                        ? 'bg-foreground/[0.06] font-medium text-foreground'
+                        : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
                     }`}
                   >
-                    {item.label}
-                    {current && <span className="absolute inset-x-2.5 -bottom-px h-0.5 rounded-full bg-primary" aria-hidden="true" />}
+                    {/* Tablets get the short names, so no link wraps onto two lines. */}
+                    <span className="lg:hidden">{item.short}</span>
+                    <span className="hidden lg:inline">{item.label}</span>
+                    {current && <CurrentMark />}
                   </Link>
                 </li>
               );
@@ -136,7 +146,7 @@ const Header = () => {
             <button
               type="button"
               onClick={openCommandPalette}
-              className="mr-1 hidden h-9 w-56 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
+              className="mr-1 hidden h-9 w-56 items-center gap-2 rounded-md border border-input bg-control px-2.5 text-sm text-muted-foreground shadow-card transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               <span className="flex-1 text-left">Find an app…</span>
@@ -148,7 +158,7 @@ const Header = () => {
           <button
             type="button"
             onClick={() => openDonation()}
-            className="flex h-9 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom sm:ml-1 sm:border-input sm:px-3"
+            className="flex h-9 items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom sm:ml-1 sm:border-input sm:bg-control sm:px-3 sm:shadow-card"
             title="Support DanStore"
             aria-label="Support DanStore"
           >
@@ -159,7 +169,7 @@ const Header = () => {
       </div>
 
       {/* Phones and small tablets: the same links as a scrollable row. */}
-      <nav aria-label="Main" className="border-t border-border md:hidden">
+      <nav aria-label="Main" className="border-t border-border/70 md:hidden">
         <ul className="container scrollbar-none flex justify-between overflow-x-auto sm:justify-start sm:gap-1">
           {NAV.filter((item) => !item.wide).map((item) => {
             const current = isCurrent(item.path, pathname);
@@ -168,12 +178,12 @@ const Header = () => {
                 <Link
                   to={item.path}
                   aria-current={current ? 'page' : undefined}
-                  className={`relative flex h-11 items-center px-2.5 text-sm ${
-                    current ? 'font-medium text-foreground' : 'text-muted-foreground'
+                  className={`relative flex h-11 items-center px-2.5 text-sm transition-colors ${
+                    current ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {item.short}
-                  {current && <span className="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-primary" aria-hidden="true" />}
+                  {current && <CurrentMark />}
                 </Link>
               </li>
             );

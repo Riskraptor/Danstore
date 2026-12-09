@@ -3,10 +3,6 @@
 // manager) and this page stays, with a retry link and help. http files start
 // through the sandboxed download frame, so Chrome asks about them instead of
 // dropping them silently (see downloadFrame.ts).
-import '@fontsource/ibm-plex-sans/400.css';
-import '@fontsource/ibm-plex-sans/500.css';
-import '@fontsource/ibm-plex-sans/600.css';
-import '@fontsource/ibm-plex-mono/400.css';
 import '../index.css';
 import { isLinkExpired, readDownloadRequest } from '@/lib/downloadPage';
 import { openViaDownloadFrame, prepareDownloadFrame } from '@/lib/downloadFrame';

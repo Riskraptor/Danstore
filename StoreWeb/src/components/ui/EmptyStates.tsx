@@ -104,7 +104,7 @@ export const EmptyState = ({
       : 'text-muted-foreground';
 
   return (
-    <div className={`animate-fade-in rounded-lg border border-border bg-card px-6 py-12 text-center ${className}`} role="status">
+    <div className={`animate-fade-in fluent-card px-6 py-12 text-center ${className}`} role="status">
       <FinalIcon className={`mx-auto h-6 w-6 ${tone}`} aria-hidden="true" />
       <h3 className="mt-3 text-[0.9375rem] font-medium text-foreground">{finalTitle}</h3>
       <div className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">{finalDescription}</div>

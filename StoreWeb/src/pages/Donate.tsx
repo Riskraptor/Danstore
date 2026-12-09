@@ -23,7 +23,7 @@ const Donate = () => (
       <p className="mt-4 text-[0.9375rem] leading-7 text-muted-foreground">
         {SITE.name} is free to use and run by one person. If it saved you time, a contribution helps pay for hosting.
       </p>
-      <div className="mt-8 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+      <div className="mt-8 overflow-hidden fluent-card">
         <DonationPanel showIntro={false} />
       </div>
     </div>

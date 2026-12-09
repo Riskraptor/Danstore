@@ -3,8 +3,9 @@
 // Each page's HTML file then carries its own title, description, canonical
 // link and content, so link previews (WhatsApp, X, Facebook, LinkedIn) and
 // crawlers that don't run JavaScript see that page instead of the homepage.
-// In the browser React starts from scratch and replaces #root, as it does on
-// the server-rendered app pages (api/app/[id].js).
+// In the browser React hydrates this HTML (src/main.tsx): the tree below must
+// render exactly what App renders there, and anything that depends on the
+// visitor's browser waits until hydration is over (src/lib/hydration.ts).
 import { renderToString } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom/server';
 import { HelmetProvider, type HelmetServerState } from 'react-helmet-async';

@@ -3,25 +3,22 @@ import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from 'vite-plugin-pwa';
 import path from "path";
 
-
 /**
- * Preloads the body font (IBM Plex Sans 400, Latin) on every page, so text
- * doesn't wait for the stylesheet to be parsed before its font is requested.
- * The file name carries a content hash, so it is looked up in the build.
+ * dist/app-shell.html: the built index.html with an empty #root. The service
+ * worker answers page visits with it and api/app/[id].js builds app pages
+ * from it, because scripts/prerender.mjs then fills index.html itself with
+ * the home page. Emitted here, not copied later, so the service worker's
+ * precache list includes it.
  */
-const preloadBodyFont = (): Plugin => ({
-  name: 'danstore-preload-body-font',
+const appShell = (): Plugin => ({
+  name: 'danstore-app-shell',
   apply: 'build',
-  transformIndexHtml: {
-    order: 'post',
-    handler(html, ctx) {
-      const font = Object.keys(ctx.bundle ?? {}).find((file) => /ibm-plex-sans-latin-400-normal-[\w-]+\.woff2$/.test(file));
-      if (!font) return html;
-      return {
-        html,
-        tags: [{ tag: 'link', attrs: { rel: 'preload', href: `/${font}`, as: 'font', type: 'font/woff2', crossorigin: '' }, injectTo: 'head' }],
-      };
-    },
+  // After Vite has added the HTML entries to the bundle.
+  enforce: 'post',
+  generateBundle(_options, bundle) {
+    const index = bundle['index.html'];
+    if (index?.type !== 'asset') return;
+    this.emitFile({ type: 'asset', fileName: 'app-shell.html', source: index.source });
   },
 });
 
@@ -53,7 +50,7 @@ export default defineConfig(({ mode }) => {
   },
   plugins: [
     react(),
-    preloadBodyFont(),
+    appShell(),
 
     VitePWA({
       registerType: 'autoUpdate',
@@ -71,10 +68,11 @@ export default defineConfig(({ mode }) => {
         short_name: 'DanStore',
         description: 'Search the Microsoft Store and download the MSIX and APPX files Microsoft publishes for each app.',
         id: '/',
-        // The same white as the page's own theme-color, so an installed
-        // window's title bar matches the header.
-        theme_color: '#ffffff',
-        background_color: '#ffffff',
+        // The same colour as the page's own light theme-color (the header
+        // over the page background), so an installed window's title bar
+        // matches it.
+        theme_color: '#f3f5f9',
+        background_color: '#eef1f6',
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone'],
         orientation: 'portrait-primary',
@@ -166,6 +164,11 @@ export default defineConfig(({ mode }) => {
     },
   },
   build: {
+    // One stylesheet for the whole site, linked from the HTML only. Every
+    // page carries it inline (scripts/prerender.mjs), so lazy chunks (the
+    // command palette, the toaster, ...) must not list it as a dependency:
+    // Vite would add it as a <link> and download it a second time.
+    cssCodeSplit: false,
     rollupOptions: {
       // The app, and the page Download buttons open in a new tab.
       input: {
@@ -181,11 +184,10 @@ export default defineConfig(({ mode }) => {
           if (!id.includes('node_modules')) return undefined;
           // Sentry is imported on demand (only with a DSN): leave it to its own lazy chunk.
           if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
-          // Font stylesheets go with each page's CSS: the download page uses
-          // them too, and must not pull in the app's JavaScript with them.
-          if (/[\\/]node_modules[\\/]@fontsource[\\/]/.test(id)) return undefined;
-          // The command palette loads on first use; its library goes with it.
-          if (/[\\/]node_modules[\\/]cmdk[\\/]/.test(id)) return undefined;
+          // Libraries only lazy chunks use go with those chunks, not into
+          // vendor (which every page loads): the command palette (cmdk), the
+          // toaster (sonner) and the package results table (checkbox, switch).
+          if (/[\\/]node_modules[\\/](cmdk|sonner|@radix-ui[\\/]react-(checkbox|switch))[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },

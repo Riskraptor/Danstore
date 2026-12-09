@@ -37,7 +37,7 @@ export const ListPanel = ({
   columns?: 1 | 2;
   children: ReactNode;
 }) => (
-  <section aria-labelledby={id} className="rounded-lg border border-border bg-card">
+  <section aria-labelledby={id} className="fluent-card">
     <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
       <h2 id={id} className="text-sm font-semibold text-foreground">
         {title}

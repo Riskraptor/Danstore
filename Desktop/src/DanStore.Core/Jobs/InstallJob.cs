@@ -45,6 +45,12 @@ public sealed partial class InstallJob : ObservableObject
     internal CancellationTokenSource? Cancellation { get; set; }
     /// <summary>The app was open, so its new version takes over when it closes.</summary>
     internal bool FinishesOnClose { get; set; }
+    /// <summary>
+    /// An update that had nothing to do: the newest version Windows Update has
+    /// for this PC was already installed (the Store can list a newer one that
+    /// isn't for this PC).
+    /// </summary>
+    public bool WasUpToDate { get; internal set; }
 
     internal Task? RunTask { get; set; }
     internal bool PauseRequested { get; set; }

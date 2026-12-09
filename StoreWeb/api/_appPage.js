@@ -1,7 +1,8 @@
 // Server-side HTML for an app page (/product/:id). The function in
 // api/app/[id].js fetches the app from the backend and uses these helpers to
 // put the app's title, description, canonical URL and structured data into
-// the built index.html, and a readable copy of the page into #root. Crawlers
+// the app shell (the built index.html with an empty #root, saved as
+// dist/app-shell.html), and a readable copy of the page into #root. Crawlers
 // get real content without running JavaScript; in a browser React replaces
 // #root on start-up and react-helmet takes over the tags marked data-rh.
 
@@ -194,9 +195,10 @@ export const renderMissingBody = (productId) =>
     <p class="mt-2 text-sm">No Microsoft Store app has the ID <code>${escapeHtml(productId)}</code>. <a href="/" class="text-primary hover:underline">Search for an app</a>.</p>`);
 
 /**
- * Puts the page's head tags and #root content into the built index.html,
- * dropping the generic tags it was built with (marked data-rh="true").
- * Returns null when the template is not the app's index.html.
+ * Puts the page's head tags and #root content into the app shell (the built
+ * index.html with an empty #root), dropping the generic tags it was built
+ * with (marked data-rh="true"). Returns null when the template is not that
+ * shell.
  */
 export const injectIntoTemplate = (template, head, body) => {
   if (typeof template !== 'string' || !template.includes('<div id="root"></div>') || !template.includes('</head>')) return null;
