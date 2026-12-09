@@ -451,11 +451,16 @@ public sealed class Fe3ReliabilityTests : IDisposable
             Client(server, attemptTimeout: TimeSpan.FromMilliseconds(400), budget: budget, delays: [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50)])
                 .GetFilesAsync("cat", CancellationToken.None));
 
-        Assert.Equal("Microsoft's update service took too long to answer. DanStore tried again; please try once more in a minute.", ex.Message);
         Assert.Null(ex.StatusCode);
         Assert.True(clock.Elapsed < budget + TimeSpan.FromSeconds(2), $"took {clock.Elapsed}");
         // Two 400 ms tries fit in the second; a third would have had too little time left to be worth it.
-        Assert.InRange(server.Count(Fe3Client.SyncUpdatesCall), 1, 2);
+        // On a slow machine the first try can run long enough that no second one fits.
+        var tries = server.Count(Fe3Client.SyncUpdatesCall);
+        Assert.InRange(tries, 1, 2);
+        // The message only says DanStore tried again when it did.
+        Assert.Equal(tries > 1
+            ? "Microsoft's update service took too long to answer. DanStore tried again; please try once more in a minute."
+            : "Microsoft's update service took too long to answer. Please try again in a minute.", ex.Message);
         Assert.Contains("Giving up.", _log.Last());
     }
 

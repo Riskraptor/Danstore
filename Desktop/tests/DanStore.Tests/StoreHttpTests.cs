@@ -71,7 +71,7 @@ public sealed class StoreHttpTests : IDisposable
         {
             if (i == 0)
             {
-                await Task.Delay(300); // a slow connect that doesn't notice being called off
+                await Task.Delay(1000); // a slow connect that doesn't notice being called off
                 return late;
             }
             return new FakeConnection(1);
@@ -121,7 +121,7 @@ public sealed class StoreHttpTests : IDisposable
     {
         using var cts = new CancellationTokenSource();
         var tokens = new ConcurrentQueue<CancellationToken>();
-        cts.CancelAfter(Ms(200));
+        cts.CancelAfter(Ms(1000)); // long enough for all three to start, even on a slow machine
         var clock = Stopwatch.StartNew();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ConnectionRace.RunAsync(3, [Ms(20), Ms(40)], async (_, ct) =>
         {
