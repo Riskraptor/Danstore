@@ -28,6 +28,12 @@ public sealed class AppSettings
     /// all, for a new install) gets the new default.
     /// </summary>
     public bool InstallUpdatesAutomatically { get; set; } = true;
+    /// <summary>
+    /// "Keep your apps up to date by themselves?" was asked once at start-up,
+    /// or the switch in Settings was changed: it's never asked again, whatever
+    /// the answer.
+    /// </summary>
+    public bool AskedToKeepAppsUpToDate { get; set; }
     /// <summary>Prefer per-user installers for classic apps (no admin prompt).</summary>
     public bool PreferUserScope { get; set; } = true;
     /// <summary>Install Store apps for every account on this PC (asks for admin).</summary>
@@ -51,6 +57,16 @@ public sealed class AppSettings
     public List<string> RecentSearches { get; set; } = [];
     /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
     public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;
+
+    /// <summary>
+    /// Whether to ask, once, to keep apps up to date by themselves: updates
+    /// are installed by hand (as DanStore 1.0.0 always saved it, unless turned
+    /// on) and it hasn't been asked. New installs have it on already. Not
+    /// while updates aren't even looked for, and not for a copy with its own
+    /// data folder, which leaves the update task to the everyday copy.
+    /// </summary>
+    public bool ShouldAskToKeepAppsUpToDate(bool sideBySide) =>
+        !sideBySide && CheckUpdatesAutomatically && !InstallUpdatesAutomatically && !AskedToKeepAppsUpToDate;
 }
 
 /// <summary>Where DanStore keeps its files: %LOCALAPPDATA%\DanStore on Windows.</summary>

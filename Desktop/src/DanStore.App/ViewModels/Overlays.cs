@@ -48,6 +48,9 @@ public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, s
     }
 
     public ToastKind Kind { get; } = kind;
+
+    /// <summary>A question asked only once: no countdown, and later notes don't push it out.</summary>
+    public bool UntilAnswered { get; init; }
     public string Title { get; } = title;
     public string? Message { get; } = message;
     public string? ActionText { get; } = actionText;

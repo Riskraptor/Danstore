@@ -1,4 +1,7 @@
-DanStore 1.1.0: faster, clearer, and keeps your apps up to date by itself.
+DanStore 1.1.1: if you came from DanStore 1.0.0, it asks once whether to keep your apps up to date by themselves.
+- Select Turn on and your apps update even while DanStore is closed, as they do on new installs. You can change this any time in Settings.
+
+From 1.1.0: faster, clearer, and keeps your apps up to date by itself.
 - Downloads start almost as soon as you click, and fetch only the parts of an app your PC needs, where Windows allows it.
 - Keeps your apps up to date even while DanStore is closed, and carries on by itself after a lost connection or a Wi-Fi sign-in page.
 - Progress you can read from the click to "Installed", on the taskbar too. When something goes wrong, it says what happened and what to do next, in plain words.

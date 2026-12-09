@@ -661,4 +661,32 @@ public sealed class BackgroundTests : IDisposable
         JsonFile.SaveSettings(paths, settings);
         Assert.False(JsonFile.LoadSettings(paths).InstallUpdatesAutomatically);
     }
+
+    [Fact]
+    public void Settings_saved_by_danstore_1_0_ask_once_to_keep_apps_up_to_date()
+    {
+        var paths = new AppPaths(_dir);
+        // A new install has it on already: nothing to ask.
+        Assert.False(JsonFile.LoadSettings(paths).ShouldAskToKeepAppsUpToDate(sideBySide: false));
+
+        // What DanStore 1.0.0 saved: off, and never asked.
+        File.WriteAllText(paths.SettingsFile, """{ "checkUpdatesAutomatically": true, "installUpdatesAutomatically": false }""");
+        var old = JsonFile.LoadSettings(paths);
+        Assert.False(old.AskedToKeepAppsUpToDate);
+        Assert.True(old.ShouldAskToKeepAppsUpToDate(sideBySide: false));
+
+        // Not for a copy with its own data folder, nor while updates aren't even looked for.
+        Assert.False(old.ShouldAskToKeepAppsUpToDate(sideBySide: true));
+        old.CheckUpdatesAutomatically = false;
+        Assert.False(old.ShouldAskToKeepAppsUpToDate(sideBySide: false));
+
+        // Asked once: written down, so never again, whatever the answer.
+        old.CheckUpdatesAutomatically = true;
+        old.AskedToKeepAppsUpToDate = true;
+        JsonFile.SaveSettings(paths, old);
+        Assert.Contains("\"askedToKeepAppsUpToDate\": true", File.ReadAllText(paths.SettingsFile));
+        var after = JsonFile.LoadSettings(paths);
+        Assert.False(after.InstallUpdatesAutomatically);
+        Assert.False(after.ShouldAskToKeepAppsUpToDate(sideBySide: false));
+    }
 }

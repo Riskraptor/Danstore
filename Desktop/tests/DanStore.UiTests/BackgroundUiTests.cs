@@ -27,9 +27,15 @@ public sealed class BackgroundUiTests
         public int Quits;
     }
 
-    private static Session Open(bool sideBySide = false)
+    /// <param name="settings">The settings file as it was saved before this start (by an older DanStore, say).</param>
+    private static Session Open(bool sideBySide = false, string? settings = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "danstore-bg-" + Guid.NewGuid().ToString("N")[..8]);
+        if (settings is not null)
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(new AppPaths(root).SettingsFile, settings);
+        }
         var desktop = new SimulatedDesktop();
         var services = new AppServices(new AppPaths(root) { SideBySide = sideBySide }, new SimulatedPlatform(), desktop);
         var vm = new MainViewModel(services);
@@ -473,6 +479,137 @@ public sealed class BackgroundUiTests
             settings.CheckUpdatesAutomatically = false;
             await Until(() => s.Desktop.UpdateTask.Command is null, 10);
             Assert.False(s.Services.UpdatesWhileClosed);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    /// <summary>What DanStore 1.0.0 always saved, unless turned on: updates installed by hand.</summary>
+    private const string SavedBy100 = """{ "checkUpdatesAutomatically": true, "installUpdatesAutomatically": false }""";
+
+    [AvaloniaFact]
+    public async Task After_an_update_from_1_0_danstore_asks_once_and_turn_on_adds_the_update_task()
+    {
+        var s = Open(settings: SavedBy100);
+        try
+        {
+            s.Services.SyncUpdateSchedule();
+            Assert.Null(s.Desktop.UpdateTask.Command);
+
+            Assert.True(s.Vm.AskToKeepAppsUpToDate());
+            var question = s.Vm.Toasts.Last();
+            Assert.Equal("Keep your apps up to date by themselves?", question.Title);
+            Assert.Equal("DanStore can install updates even while it's closed.", question.Message);
+            Assert.Equal("Turn on", question.ActionText);
+            // Asked only once, so it waits for an answer instead of going away by itself.
+            await Settle(200);
+            Assert.False(question.IsCountingDown);
+            Assert.True(JsonFile.LoadSettings(s.Services.Paths).AskedToKeepAppsUpToDate);
+            Assert.False(s.Vm.AskToKeepAppsUpToDate());
+            Assert.Single(s.Vm.Toasts, t => t.UntilAnswered);
+
+            var changed = new List<string?>();
+            s.Vm.Settings.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            question.ActCommand.Execute(null);
+
+            // What the switch in Settings does: on, saved, shown there, and the task added.
+            await Until(() => s.Desktop.UpdateTask.Command is not null, 10);
+            Assert.EndsWith("\" --background --update-apps", s.Desktop.UpdateTask.Command);
+            Assert.True(s.Vm.Settings.InstallUpdatesAutomatically);
+            Assert.Contains(nameof(SettingsViewModel.InstallUpdatesAutomatically), changed);
+            Assert.True(JsonFile.LoadSettings(s.Services.Paths).InstallUpdatesAutomatically);
+            Assert.DoesNotContain(question, s.Vm.Toasts);
+            Assert.Equal("Your apps will stay up to date", s.Vm.Toasts.Last().Title);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_the_question_keeps_updates_by_hand_and_it_is_never_asked_again()
+    {
+        var s = Open(settings: SavedBy100);
+        try
+        {
+            Assert.True(s.Vm.AskToKeepAppsUpToDate());
+            s.Vm.Toasts.Last().Dismiss();
+            await Settle(300);
+
+            Assert.Null(s.Desktop.UpdateTask.Command);
+            Assert.False(s.Vm.Settings.InstallUpdatesAutomatically);
+            // What the next start reads.
+            var saved = JsonFile.LoadSettings(s.Services.Paths);
+            Assert.False(saved.InstallUpdatesAutomatically);
+            Assert.False(saved.ShouldAskToKeepAppsUpToDate(s.Services.Paths.SideBySide));
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_question_stays_while_other_notes_come_and_go()
+    {
+        var s = Open(settings: SavedBy100);
+        try
+        {
+            Assert.True(s.Vm.AskToKeepAppsUpToDate());
+            var question = s.Vm.Toasts.Last();
+            for (var i = 1; i <= 4; i++) s.Vm.Toast(ToastKind.Info, $"Note {i}");
+
+            Assert.Equal(3, s.Vm.Toasts.Count);
+            Assert.Contains(question, s.Vm.Toasts);
+            Assert.Equal("Note 4", s.Vm.Toasts.Last().Title);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task New_installs_test_copies_and_no_update_checks_are_not_asked()
+    {
+        // A new install has it on already.
+        var s = Open();
+        try
+        {
+            Assert.False(s.Vm.AskToKeepAppsUpToDate());
+            // Turned off in Settings later: that's the answer, so it isn't asked at the next start.
+            s.Vm.Settings.InstallUpdatesAutomatically = false;
+            await Settle(300);
+            Assert.False(s.Vm.AskToKeepAppsUpToDate());
+            Assert.True(JsonFile.LoadSettings(s.Services.Paths).AskedToKeepAppsUpToDate);
+            Assert.DoesNotContain(s.Vm.Toasts, t => t.UntilAnswered);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+
+        // A copy with its own data folder leaves the update task to the everyday copy.
+        s = Open(sideBySide: true, settings: SavedBy100);
+        try
+        {
+            Assert.False(s.Vm.AskToKeepAppsUpToDate());
+            Assert.Empty(s.Vm.Toasts);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+
+        // Not looking for updates at all.
+        s = Open(settings: """{ "checkUpdatesAutomatically": false, "installUpdatesAutomatically": false }""");
+        try
+        {
+            Assert.False(s.Vm.AskToKeepAppsUpToDate());
+            Assert.Empty(s.Vm.Toasts);
         }
         finally
         {
