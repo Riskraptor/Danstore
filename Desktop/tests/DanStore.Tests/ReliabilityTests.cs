@@ -265,6 +265,9 @@ public sealed class ReliabilityTests : IDisposable
         public string OsDescription => "Test";
         public bool IsElevated => false;
         public bool CanInstall => true;
+        public string DeviceFamily => PcProfile.Desktop;
+        public List<InstalledDriver>? Drivers { get; set; } = [];
+        public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => Drivers;
         public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
         public Version? GetPackageVersion(string packageFamilyName) => null;

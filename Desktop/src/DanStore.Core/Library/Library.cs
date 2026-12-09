@@ -31,7 +31,9 @@ public sealed class LibraryData
     /// Product ID → a Store version not to offer as an update for a while:
     /// Windows Update gave this PC an older one (the newest isn't for it, or
     /// isn't out to it yet), or it's installed and finishes when the app
-    /// closes. A newer version is offered straight away.
+    /// closes; or Windows refused it because this PC lacks a driver, Windows
+    /// version or processor it needs (held until one of those changes). A
+    /// newer version is offered straight away.
     /// </summary>
     public Dictionary<string, HeldUpdate> HeldUpdates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -40,7 +42,20 @@ public sealed class HeldUpdate
 {
     public string Version { get; set; } = "";
     public DateTime HeldUtc { get; set; }
+    /// <summary>Why it's held, in words for people (an update Windows refused).</summary>
+    public string? Reason { get; set; }
+    /// <summary>The drivers the package depends on, for <see cref="Fingerprint"/>.</summary>
+    public List<string>? Drivers { get; set; }
+    /// <summary>
+    /// This PC's Windows build and those drivers when the hold began
+    /// (<see cref="Platform.PcProfile.Fingerprint"/>): the hold lasts until it
+    /// changes, rather than for <see cref="LibraryStore.HoldFor"/>.
+    /// </summary>
+    public string? Fingerprint { get; set; }
 }
+
+/// <summary>A held update as callers see it.</summary>
+public sealed record HeldUpdateInfo(Version Version, string? Reason, bool UntilPcChanges);
 
 /// <summary>Thread-safe access to library.json.</summary>
 public sealed class LibraryStore(AppPaths paths)
@@ -107,6 +122,12 @@ public sealed class LibraryStore(AppPaths paths)
         }
     }
 
+    /// <summary>The Store's icon for a product, when an update check has seen it.</summary>
+    public string? StoreIconFor(string productId)
+    {
+        lock (_gate) return Data.ProductIcons.GetValueOrDefault(productId);
+    }
+
     public void SetIcons(IEnumerable<KeyValuePair<string, string>> icons)
     {
         lock (_gate)
@@ -119,25 +140,52 @@ public sealed class LibraryStore(AppPaths paths)
     /// <summary>How long a held update stays quiet before it's offered (and, if still not for this PC, held) again.</summary>
     public static readonly TimeSpan HoldFor = TimeSpan.FromDays(7);
 
-    public Version? HeldUpdate(string productId)
+    /// <param name="fingerprint">This PC's fingerprint for a list of driver names
+    /// (<see cref="Platform.PcProfile.Fingerprint"/>); without it, a hold that
+    /// lasts until the PC changes counts as still held.</param>
+    public Version? HeldUpdate(string productId, Func<IEnumerable<string>, string>? fingerprint = null)
     {
-        lock (_gate) return Held(productId);
+        lock (_gate) return Held(productId, fingerprint)?.Version;
     }
 
-    public void HoldUpdate(string productId, Version version)
+    public HeldUpdateInfo? HeldUpdateDetails(string productId, Func<IEnumerable<string>, string>? fingerprint = null)
+    {
+        lock (_gate) return Held(productId, fingerprint);
+    }
+
+    /// <summary>
+    /// Holds a version back. It only moves up; a hold with a
+    /// <paramref name="fingerprint"/> (an update Windows refused for this PC)
+    /// replaces a plain one (or an older fingerprint) of the same version and
+    /// lasts until the fingerprint changes or a newer version comes out.
+    /// </summary>
+    public void HoldUpdate(string productId, Version version, string? reason = null, IEnumerable<string>? drivers = null, string? fingerprint = null)
     {
         lock (_gate)
         {
-            if (Held(productId) is { } held && held >= version) return;
-            Data.HeldUpdates[productId] = new HeldUpdate { Version = version.ToString(), HeldUtc = DateTime.UtcNow };
+            if (Held(productId, null) is { } held && (held.Version > version || (held.Version == version && fingerprint is null))) return;
+            Data.HeldUpdates[productId] = new HeldUpdate
+            {
+                Version = version.ToString(),
+                HeldUtc = DateTime.UtcNow,
+                Reason = reason,
+                Drivers = fingerprint is null ? null : drivers?.ToList() ?? [],
+                Fingerprint = fingerprint,
+            };
             Save();
         }
     }
 
-    private Version? Held(string productId) =>
-        Data.HeldUpdates.TryGetValue(productId, out var hold)
-        && DateTime.UtcNow - hold.HeldUtc < HoldFor
-        && System.Version.TryParse(hold.Version, out var version) ? version : null;
+    private HeldUpdateInfo? Held(string productId, Func<IEnumerable<string>, string>? fingerprint)
+    {
+        if (!Data.HeldUpdates.TryGetValue(productId, out var hold) || !System.Version.TryParse(hold.Version, out var version)) return null;
+        if (hold.Fingerprint is { } then)
+        {
+            // Released as soon as the drivers or Windows change.
+            return fingerprint is null || fingerprint(hold.Drivers ?? []) == then ? new HeldUpdateInfo(version, hold.Reason, true) : null;
+        }
+        return DateTime.UtcNow - hold.HeldUtc < HoldFor ? new HeldUpdateInfo(version, hold.Reason, false) : null;
+    }
 
     private void Save() => JsonFile.Save(paths.LibraryFile, Data, CoreJson.Default.LibraryData);
 }

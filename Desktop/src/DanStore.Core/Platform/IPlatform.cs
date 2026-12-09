@@ -53,6 +53,15 @@ public interface IPlatform
     bool IsElevated { get; }
     /// <summary>The real thing, rather than the simulation used for previews and tests.</summary>
     bool CanInstall { get; }
+    /// <summary>"Windows.Desktop" on PCs: the device family packages target.</summary>
+    string DeviceFamily { get; }
+
+    /// <summary>
+    /// The drivers installed for this PC's devices, named as app packages
+    /// depend on them, or null when they can't be read (then Windows alone
+    /// decides at install time). Read without administrator rights.
+    /// </summary>
+    IReadOnlyList<InstalledDriver>? GetInstalledDrivers();
 
     Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct);
 
@@ -107,11 +116,17 @@ public sealed class InstallFailedException(string message, int? code = null, Exc
     public Remedy Remedy { get; init; }
     /// <summary>The Windows setting to put back, for <see cref="Platform.Remedy.Repair"/>.</summary>
     public WindowsFix? Fix { get; init; }
+    /// <summary>
+    /// The package needs a driver, Windows version or processor this PC
+    /// doesn't have: trying again, downloading again or adding frameworks
+    /// can't help until something on the PC changes.
+    /// </summary>
+    public bool NotForThisPc { get; init; }
 
     /// <summary>The exception for a failed Windows app deployment.</summary>
     public static InstallFailedException FromDeployment(int hresult, string? errorText, Exception? inner = null)
     {
         var diagnosis = DeploymentErrors.Describe(hresult, errorText);
-        return new InstallFailedException(diagnosis.Message, hresult, inner) { Remedy = diagnosis.Remedy, Fix = diagnosis.Fix };
+        return new InstallFailedException(diagnosis.Message, hresult, inner) { Remedy = diagnosis.Remedy, Fix = diagnosis.Fix, NotForThisPc = diagnosis.NotForThisPc };
     }
 }

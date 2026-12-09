@@ -76,6 +76,11 @@
               <PathIcon Data="{StaticResource Icon.ArrowSync}" Width="13" Height="13" Foreground="{DynamicResource AccentTextBrush}" />
               <TextBlock Text="{Binding UpdateText}" Classes="accent" FontSize="12" FontWeight="SemiBold" />
             </StackPanel>
+            <!-- A newer version this PC can't install yet, and what to do about it. -->
+            <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasUpdateNote}" MaxWidth="560" HorizontalAlignment="Left" Margin="0,2,0,0">
+              <PathIcon Data="{StaticResource Icon.Info}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,1,6,0" Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBlock Grid.Column="1" Text="{Binding UpdateNote}" Classes="caption" TextWrapping="Wrap" />
+            </Grid>
           </StackPanel>
 
           <!-- Actions -->
@@ -129,7 +134,7 @@
                     </Button>
                   </StackPanel>
                 </Grid>
-                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                <ProgressBar Minimum="0" Maximum="1" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
                 <TextBlock Text="{Binding Job.TransferText, FallbackValue=''}" Classes="caption" />
               </StackPanel>
             </Border>

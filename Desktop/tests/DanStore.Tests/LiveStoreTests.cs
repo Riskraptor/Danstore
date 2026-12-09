@@ -44,6 +44,38 @@ public class LiveStoreTests
     }
 
     [Fact]
+    public async Task The_update_service_answers_the_copy_sent_over_a_new_http_1_1_connection()
+    {
+        if (!Enabled) return;
+        // Every HTTP/2 request to Windows Update is held back, so each answer has to come from the HTTP/1.1 copy.
+        var holdBack = new HoldBackHttp2ToWindowsUpdate(StoreHttp.CreateHandler());
+        using var http = new StoreHttp(holdBack);
+        var product = await new CatalogClient(http).GetProductAsync("9N0DX20HK701", Market, CancellationToken.None);
+        Assert.NotNull(product?.WuCategoryId);
+
+        var fe3 = new Fe3Client(http) { HedgeAfter = TimeSpan.FromMilliseconds(200) };
+        var files = await fe3.GetFilesAsync(product.WuCategoryId, CancellationToken.None);
+
+        Assert.Contains(files, f => f.PackageFullName.StartsWith("Microsoft.WindowsTerminal_", StringComparison.Ordinal));
+        // GetCookie and SyncUpdates both came back over HTTP/1.1.
+        Assert.True(holdBack.Http11Answers >= 2, $"{holdBack.Http11Answers} HTTP/1.1 answers");
+    }
+
+    private sealed class HoldBackHttp2ToWindowsUpdate(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public int Http11Answers;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Version == System.Net.HttpVersion.Version20 && request.RequestUri!.Host.StartsWith("fe3", StringComparison.OrdinalIgnoreCase))
+                await Task.Delay(Timeout.Infinite, ct);
+            var response = await base.SendAsync(request, ct);
+            if (response.Version == System.Net.HttpVersion.Version11) Interlocked.Increment(ref Http11Answers);
+            return response;
+        }
+    }
+
+    [Fact]
     public async Task Terminal_resolves_to_signed_download_links()
     {
         if (!Enabled) return;

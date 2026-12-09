@@ -16,6 +16,13 @@ public sealed record AppUpdate(
     InstalledApp Installed);
 
 /// <summary>
+/// An installed app with a newer version in the Store that DanStore doesn't
+/// offer, and why: it needs a driver or Windows version this PC lacks, or
+/// Windows refused it here before.
+/// </summary>
+public sealed record BlockedUpdate(string ProductId, string Title, string? InstalledVersion, string NewVersion, string Note);
+
+/// <summary>
 /// Finds updates for everything installed, not only what DanStore
 /// installed: each Store-signed package is matched to its listing by family
 /// name (cached, since that mapping never changes) and compared with the
@@ -25,11 +32,17 @@ public sealed record AppUpdate(
 public sealed class UpdateChecker(StoreService store, IPlatform platform, LibraryStore library)
 {
     private static readonly TimeSpan MissingListingRecheck = TimeSpan.FromDays(7);
+    private IReadOnlyDictionary<string, BlockedUpdate> _blocked = new Dictionary<string, BlockedUpdate>();
+
+    /// <summary>Newer versions the last check found but didn't offer, by product ID.</summary>
+    public IReadOnlyDictionary<string, BlockedUpdate> Blocked => _blocked;
 
     public async Task<IReadOnlyList<AppUpdate>> CheckAsync(IReadOnlyList<InstalledApp> installed, CancellationToken ct)
     {
         var packages = installed.Where(a => a.Kind == InstalledKind.Package && a.FromStore && a.PackageFamilyName is not null).ToList();
         var updates = new List<AppUpdate>();
+        var blocked = new Dictionary<string, BlockedUpdate>(StringComparer.OrdinalIgnoreCase);
+        var pc = PcProfile.Of(platform);
 
         // 1. Package family → product ID, looking up only what isn't cached.
         var unknown = packages.Where(p => !library.TryGetProductForFamily(p.PackageFamilyName!, out var id)
@@ -70,7 +83,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             if (!byProduct.TryGetValue(product.ProductId, out var apps)) continue;
             foreach (var app in apps)
             {
-                if (Compare(product, app) is { } update) updates.Add(update);
+                if (Compare(product, app, pc, blocked) is { } update) updates.Add(update);
             }
         }
 
@@ -94,18 +107,38 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             }
         }
 
+        _blocked = blocked;
         return updates.OrderBy(u => u.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    internal AppUpdate? Compare(CatalogProduct product, InstalledApp app)
+    /// <summary>
+    /// The update to offer for one installed package: the newest version this
+    /// PC can install (its drivers, Windows build and device family), when
+    /// that's newer than what's installed and not held. A newer version that
+    /// can't install here goes into <paramref name="blocked"/> with the reason.
+    /// </summary>
+    internal AppUpdate? Compare(CatalogProduct product, InstalledApp app, PcProfile? pc = null, IDictionary<string, BlockedUpdate>? blocked = null)
     {
         if (product.IsPaid && product.WuCategoryId is null) return null;
+        if (!Version.TryParse(app.Version, out var current)) return null;
+        pc ??= PcProfile.Of(platform);
         var arch = app.Architecture is null or "neutral" ? null : app.Architecture;
         var runnable = arch is null ? PackageNames.RunnableArchitectures(platform.SystemArchitecture) : [arch];
-        var latest = product.LatestFor(runnable);
+        var (latest, newer, why) = Applicability.Pick(product, runnable, pc);
         var latestVersion = latest?.VersionFor(runnable);
-        if (latest is null || latestVersion is null || !Version.TryParse(app.Version, out var current) || latestVersion <= current) return null;
-        if (library.HeldUpdate(product.ProductId) is { } held && latestVersion <= held) return null;
+        var newerVersion = newer?.VersionFor(runnable);
+        if (blocked is not null && newerVersion is not null && Applicability.Note(latestVersion, newerVersion, why, current) is { } note)
+            blocked[product.ProductId] = new BlockedUpdate(product.ProductId, product.Title, app.Version, newerVersion.ToString(), note);
+        if (latest is null || latestVersion is null || latestVersion <= current) return null;
+        if (library.HeldUpdateDetails(product.ProductId, pc.Fingerprint) is { } held && latestVersion <= held.Version)
+        {
+            if (blocked is not null && held.Reason is { } reason)
+            {
+                blocked[product.ProductId] = new BlockedUpdate(product.ProductId, product.Title, app.Version, latestVersion.ToString(),
+                    $"The update to {latestVersion} didn't install: {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
+            }
+            return null;
+        }
         var entry = library.Find(product.ProductId);
         return new AppUpdate(product.ProductId, product.Title, product.Publisher ?? app.Publisher, entry?.IconUrl ?? product.IconUrl,
             app.Version, latestVersion.ToString(), latest.DownloadSize, false, app);
