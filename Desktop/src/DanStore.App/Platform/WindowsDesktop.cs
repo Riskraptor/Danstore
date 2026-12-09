@@ -67,7 +67,7 @@ public sealed partial class WindowsDesktop : IDesktop
         {
             NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeInitializationException or UnauthorizedAccessException)
+        catch (Exception ex) when (Recoverable(ex))
         {
             Log.Warn($"Couldn't follow network changes: {ex.Message}");
         }
@@ -80,7 +80,7 @@ public sealed partial class WindowsDesktop : IDesktop
             _catalog.PackageStatusChanged += (_, _) => PackagesChanged?.Invoke();
             Log.Info("Following app installs and removals in Windows.");
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeInitializationException or UnauthorizedAccessException)
+        catch (Exception ex) when (Recoverable(ex))
         {
             // The library still refreshes after DanStore's own installs and when the window comes back.
             Log.Warn($"Couldn't follow app installs and removals: {ex.Message}");
@@ -112,7 +112,7 @@ public sealed partial class WindowsDesktop : IDesktop
             var cost = profile.GetConnectionCost();
             return cost.NetworkCostType is NetworkCostType.Fixed or NetworkCostType.Variable || cost.Roaming || cost.OverDataLimit;
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or TypeInitializationException or UnauthorizedAccessException)
+        catch (Exception ex) when (Recoverable(ex))
         {
             Log.Warn($"Couldn't tell whether the connection is metered: {ex.Message}");
             return false;
@@ -141,9 +141,9 @@ public sealed partial class WindowsDesktop : IDesktop
         try
         {
             _notifier ??= ToastNotificationManager.CreateToastNotifier(AppUserModelId);
-            if (_notifier.Setting != NotificationSetting.Enabled)
+            if (ReadSetting(_notifier) is { } setting and not NotificationSetting.Enabled)
             {
-                Log.Info($"Windows notifications are turned off for DanStore ({_notifier.Setting}).");
+                Log.Info($"Windows notifications are turned off for DanStore ({setting}).");
                 return false;
             }
             var xml = new Windows.Data.Xml.Dom.XmlDocument();
@@ -151,13 +151,28 @@ public sealed partial class WindowsDesktop : IDesktop
             _notifier.Show(new ToastNotification(xml));
             return true;
         }
-        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException or UnauthorizedAccessException or TypeInitializationException)
+        catch (Exception ex) when (Recoverable(ex))
         {
             // Usually: no Start menu shortcut with DanStore's ID (a copy run
             // from a build folder). The in-app notes still show.
             _notifyFailed = true;
-            Log.Warn($"Couldn't show a Windows notification (0x{ex.HResult:X8}): {ex.Message}");
+            Log.Warn(ex.HResult == unchecked((int)0x80070490)
+                ? $"Couldn't show a Windows notification: Windows doesn't know DanStore's ID ({AppUserModelId}); the installer's Start menu shortcut registers it. Notes inside DanStore still show."
+                : $"Couldn't show a Windows notification (0x{ex.HResult:X8}): {ex.Message}");
             return false;
+        }
+    }
+
+    /// <summary>Whether the user turned DanStore's notifications off; null when Windows won't say (it can't for some unpackaged apps), in which case showing is tried anyway.</summary>
+    private static NotificationSetting? ReadSetting(ToastNotifier notifier)
+    {
+        try
+        {
+            return notifier.Setting;
+        }
+        catch (Exception ex) when (Recoverable(ex))
+        {
+            return null;
         }
     }
 
@@ -187,7 +202,7 @@ public sealed partial class WindowsDesktop : IDesktop
             if (state is TaskbarState.Normal or TaskbarState.Error or TaskbarState.Paused)
                 _taskbar.SetProgressValue(window, (ulong)Math.Round(Math.Clamp(value, 0, 1) * 1000), 1000);
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (Recoverable(ex))
         {
             _taskbarFailed = true;
             Log.Warn($"Couldn't show progress on the taskbar (0x{ex.HResult:X8}): {ex.Message}");
@@ -216,9 +231,16 @@ public sealed partial class WindowsDesktop : IDesktop
         {
             NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged;
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException) { }
+        catch (Exception ex) when (Recoverable(ex)) { }
         _catalog = null;
     }
+
+    /// <summary>
+    /// Windows features here are extras: C#/WinRT turns their failures into
+    /// many exception types (COMException, KeyNotFoundException,
+    /// ArgumentException…), and none of them may take DanStore down.
+    /// </summary>
+    private static bool Recoverable(Exception ex) => ex is not (OutOfMemoryException or AccessViolationException);
 
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int SetCurrentProcessExplicitAppUserModelID(string appId);
