@@ -3,109 +3,147 @@
 @tailwind utilities;
 
 /*
- * Design tokens. Neutral surfaces with one accent: the accent marks what is
- * actionable (primary buttons, links, focus, the current page) and nothing
- * else, so colour always means something.
+ * Design tokens, taken from the DanStore desktop app (Desktop/src/DanStore.App:
+ * App.axaml's Light and Dark dictionaries, Styles/Controls.axaml's radii,
+ * elevation and motion), so the site and the app look like one product:
+ * a cool, layered Windows 11 surface, white (or softly lifted) cards, and one
+ * blue accent that marks what is actionable (primary buttons, links, focus,
+ * the current page) and nothing else.
+ *
+ * Every text colour here passes WCAG AA (4.5:1) on the background, card,
+ * muted and hover surfaces of its theme. The dark accent is a touch lighter
+ * than the app's #4C9AFF so links stay above 4.5:1 on tinted surfaces too.
  *
  * The theme follows the system until the visitor picks one; ThemeContext
  * then sets .light or .dark on <html>. The media query covers the first paint
- * (and the pre-rendered app pages) before any script runs.
+ * (and the pre-rendered pages) before any script runs.
  */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 224 18% 11%;
+    --background: 218 31% 94.9%;          /* WindowBrush #EEF1F6 */
+    --foreground: 216 9% 11.2%;           /* TextBrush, opaque */
 
-    --card: 0 0% 100%;
-    --card-foreground: 224 18% 11%;
+    --card: 0 0% 100%;                    /* CardBrush */
+    --card-foreground: 216 9% 11.2%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 224 18% 11%;
+    --popover-foreground: 216 9% 11.2%;
 
-    --primary: 216 88% 44%;
+    --primary: 216 88% 43.9%;             /* AccentBrush #0D5CD3 */
     --primary-foreground: 0 0% 100%;
+    --primary-hover: 215 79% 49%;         /* AccentHoverBrush #1A6BE0 */
 
-    --secondary: 220 16% 96%;
-    --secondary-foreground: 224 18% 11%;
+    --secondary: 217 25% 93.7%;
+    --secondary-foreground: 216 9% 11.2%;
 
-    --muted: 220 16% 96.5%;
-    --muted-foreground: 220 9% 40%;
+    --muted: 216 24% 95.9%;               /* SubtleBrush on a card */
+    --muted-foreground: 218 6% 38.6%;     /* TextSecondaryBrush, 6.2:1 on white */
 
-    /* Hover and highlight surface (menus, ghost buttons). */
-    --accent: 220 16% 94.5%;
-    --accent-foreground: 224 18% 11%;
+    /* Hover and highlight surface (menus, ghost buttons, rows). */
+    --accent: 217 25% 93.7%;
+    --accent-foreground: 216 9% 11.2%;
 
-    --success: 152 62% 31%;
+    --control: 0 0% 100%;                 /* ControlBrush */
+
+    --success: 120 78% 27.1%;             /* SuccessBrush #0F7B0F */
     --success-foreground: 0 0% 100%;
 
-    --warning: 30 92% 37%;
+    --warning: 36 100% 30.8%;             /* WarningBrush #9D5D00 */
     --warning-foreground: 0 0% 100%;
 
-    --destructive: 0 70% 47%;
+    --destructive: 5 75% 43.9%;           /* DangerBrush #C42B1C */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 220 13% 90%;
-    --input: 220 13% 84%;
-    --ring: 216 88% 44%;
+    --border: 216 19% 89.4%;              /* CardStroke over the window */
+    --input: 217 14% 81.4%;               /* ControlStroke */
+    --ring: 216 88% 43.9%;
 
-    --radius: 0.5rem;
+    --radius: 0.625rem;                   /* CardRadius 10 */
+
+    --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.06);
+    --shadow-card-hover: 0 8px 24px -4px rgb(0 0 0 / 0.14);
+    --shadow-flyout: 0 12px 32px 0 rgb(0 0 0 / 0.19);
+
+    /* The header's acrylic veil (HeaderVeilBrush). */
+    --veil: 216 33% 97.5%;
+
+    /* Mica: the window picks up a faint wash of colour at the top, like
+       Windows 11's default wallpaper showing through. */
+    --mica-a: 214 95% 58% / 0.11;
+    --mica-b: 262 85% 68% / 0.07;
 
     color-scheme: light;
   }
 
   @media (prefers-color-scheme: dark) {
     :root:not(.light) {
-      --background: 225 9% 7%;
-      --foreground: 220 14% 93%;
-      --card: 225 8% 9.5%;
-      --card-foreground: 220 14% 93%;
-      --popover: 225 8% 11%;
-      --popover-foreground: 220 14% 93%;
-      --primary: 214 92% 67%;
-      --primary-foreground: 225 30% 8%;
-      --secondary: 225 7% 14%;
-      --secondary-foreground: 220 14% 93%;
-      --muted: 225 7% 12.5%;
-      --muted-foreground: 220 8% 63%;
-      --accent: 225 7% 15.5%;
-      --accent-foreground: 220 14% 93%;
-      --success: 150 50% 52%;
-      --success-foreground: 150 60% 8%;
-      --warning: 36 90% 60%;
-      --warning-foreground: 36 80% 8%;
-      --destructive: 0 72% 63%;
-      --destructive-foreground: 0 0% 100%;
-      --border: 225 7% 17%;
-      --input: 225 7% 23%;
-      --ring: 214 92% 67%;
+      --background: 223 11% 12%;
+      --foreground: 220 14% 95.9%;
+      --card: 223 8% 16.3%;
+      --card-foreground: 220 14% 95.9%;
+      --popover: 225 8% 18.8%;
+      --popover-foreground: 220 14% 95.9%;
+      --primary: 214 100% 68.4%;
+      --primary-foreground: 217 76% 9.6%;
+      --primary-hover: 214 100% 73.9%;
+      --secondary: 225 7% 22%;
+      --secondary-foreground: 220 14% 95.9%;
+      --muted: 223 7% 19.8%;
+      --muted-foreground: 222 6% 68.2%;
+      --accent: 225 7% 22%;
+      --accent-foreground: 220 14% 95.9%;
+      --control: 223 7% 19%;
+      --success: 113 51% 58.4%;
+      --success-foreground: 113 60% 9%;
+      --warning: 54 100% 49.4%;
+      --warning-foreground: 54 100% 9%;
+      --destructive: 354 100% 80%;
+      --destructive-foreground: 352 68% 13.5%;
+      --border: 225 7% 22%;
+      --input: 222 6% 31%;
+      --ring: 214 100% 68.4%;
+      --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.2);
+      --shadow-card-hover: 0 10px 28px -4px rgb(0 0 0 / 0.4);
+      --shadow-flyout: 0 12px 32px 0 rgb(0 0 0 / 0.5);
+      --veil: 222 10% 14.5%;
+      --mica-a: 214 95% 60% / 0.1;
+      --mica-b: 262 70% 62% / 0.07;
       color-scheme: dark;
     }
   }
 
   .dark {
-    --background: 225 9% 7%;
-    --foreground: 220 14% 93%;
-    --card: 225 8% 9.5%;
-    --card-foreground: 220 14% 93%;
-    --popover: 225 8% 11%;
-    --popover-foreground: 220 14% 93%;
-    --primary: 214 92% 67%;
-    --primary-foreground: 225 30% 8%;
-    --secondary: 225 7% 14%;
-    --secondary-foreground: 220 14% 93%;
-    --muted: 225 7% 12.5%;
-    --muted-foreground: 220 8% 63%;
-    --accent: 225 7% 15.5%;
-    --accent-foreground: 220 14% 93%;
-    --success: 150 50% 52%;
-    --success-foreground: 150 60% 8%;
-    --warning: 36 90% 60%;
-    --warning-foreground: 36 80% 8%;
-    --destructive: 0 72% 63%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 225 7% 17%;
-    --input: 225 7% 23%;
-    --ring: 214 92% 67%;
+    --background: 223 11% 12%;              /* WindowBrush #1B1D22 */
+    --foreground: 220 14% 95.9%;
+    --card: 223 8% 16.3%;                   /* CardBrush over the window */
+    --card-foreground: 220 14% 95.9%;
+    --popover: 225 8% 18.8%;                /* FlyoutBrush #2C2E34 */
+    --popover-foreground: 220 14% 95.9%;
+    --primary: 214 100% 68.4%;              /* #5EA4FF, between Accent and AccentHover */
+    --primary-foreground: 217 76% 9.6%;     /* OnAccentBrush #06142B */
+    --primary-hover: 214 100% 73.9%;
+    --secondary: 225 7% 22%;
+    --secondary-foreground: 220 14% 95.9%;
+    --muted: 223 7% 19.8%;
+    --muted-foreground: 222 6% 68.2%;       /* 6.5:1 on a card */
+    --accent: 225 7% 22%;
+    --accent-foreground: 220 14% 95.9%;
+    --control: 223 7% 19%;
+    --success: 113 51% 58.4%;               /* #6CCB5F */
+    --success-foreground: 113 60% 9%;
+    --warning: 54 100% 49.4%;               /* #FCE100 */
+    --warning-foreground: 54 100% 9%;
+    --destructive: 354 100% 80%;            /* #FF99A4, with dark text (8:1) */
+    --destructive-foreground: 352 68% 13.5%;
+    --border: 225 7% 22%;
+    --input: 222 6% 31%;
+    --ring: 214 100% 68.4%;
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.2);
+    --shadow-card-hover: 0 10px 28px -4px rgb(0 0 0 / 0.4);
+    --shadow-flyout: 0 12px 32px 0 rgb(0 0 0 / 0.5);
+    --veil: 222 10% 14.5%;
+    --mica-a: 214 95% 60% / 0.1;
+    --mica-b: 262 70% 62% / 0.07;
     color-scheme: dark;
   }
 }
@@ -121,6 +159,11 @@
 
   body {
     @apply bg-background font-sans text-foreground antialiased;
+    background-image:
+      radial-gradient(ellipse 70% 100% at 0% 0%, hsl(var(--mica-a)), transparent 70%),
+      radial-gradient(ellipse 55% 80% at 100% 0%, hsl(var(--mica-b)), transparent 70%);
+    background-repeat: no-repeat;
+    background-size: 100% 640px;
     font-feature-settings: 'kern', 'liga';
     text-rendering: optimizeLegibility;
   }
@@ -131,6 +174,11 @@
     text-wrap: balance;
   }
 
+  /* Large headings use the display cut of Segoe UI Variable. */
+  h1, h2 {
+    @apply font-display;
+  }
+
   code, pre, kbd, samp {
     @apply font-mono;
   }
@@ -138,12 +186,55 @@
   ::selection {
     background: hsl(var(--primary) / 0.22);
   }
+
+  /* A visible focus ring for anything that doesn't draw its own. Zero
+     specificity, so components' focus-visible:* classes still win. */
+  :where(a, button, summary, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* A Windows 11 card: white (or softly lifted in dark), a hairline stroke
+     and a hairline shadow. */
+  .fluent-card {
+    @apply rounded-lg border border-border bg-card text-card-foreground shadow-card;
+  }
+
+  /* A clickable card lifts 2px and casts a softer, wider shadow on hover,
+     like the app's Button.card. */
+  .lift {
+    transition-property: transform, box-shadow, background-color, border-color, color;
+    transition-duration: 140ms;
+    transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+    border-color: hsl(var(--input));
+  }
+  .lift:active {
+    transform: translateY(0);
+  }
+
+  /* Acrylic: a translucent veil that blurs what scrolls under it. */
+  .acrylic {
+    background-color: hsl(var(--veil) / 0.94);
+  }
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .acrylic {
+      background-color: hsl(var(--veil) / 0.72);
+      -webkit-backdrop-filter: blur(24px) saturate(1.6);
+      backdrop-filter: blur(24px) saturate(1.6);
+    }
+  }
 }
 
 @layer utilities {
-  /* Popovers and menus: a short, quiet entrance. */
+  /* Popovers and menus: a short, quiet entrance (the app's Border.pop). */
   .animate-pop {
-    animation: pop 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+    animation: pop 0.18s cubic-bezier(0.33, 1, 0.68, 1);
     transform-origin: top right;
   }
 
@@ -189,8 +280,15 @@
   }
 }
 
+/* Moving between pages cross-fades the new one in (the app's 140 ms
+   PageTransition). Not on the first page: it is already on screen,
+   pre-rendered, before the script runs (ScrollToTop sets the flag). */
+html[data-navigated] main {
+  animation: fade-in 0.16s cubic-bezier(0.33, 1, 0.68, 1);
+}
+
 @keyframes pop {
-  from { opacity: 0; transform: scale(0.97); }
+  from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -209,12 +307,23 @@
   to { transform: translateX(350%); }
 }
 
+/* Windows "Animation effects" off (or the same setting elsewhere): nothing
+   moves, fades or lifts. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .lift:hover,
+  .lift:active {
+    transform: none;
+  }
+
+  html[data-navigated] main {
+    animation: none;
   }
 }
 

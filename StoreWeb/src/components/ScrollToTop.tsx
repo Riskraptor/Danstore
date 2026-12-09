@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 
 /**
@@ -12,6 +12,14 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 export const ScrollToTop = () => {
   const { pathname, search, hash } = useLocation();
   const navigationType = useNavigationType();
+  const firstPath = useRef(pathname);
+
+  // From the first move to another page on, each new page fades in
+  // (index.css). The page the visitor arrived on never does: it was already
+  // on screen before the script ran.
+  useEffect(() => {
+    if (pathname !== firstPath.current) document.documentElement.dataset.navigated = '';
+  }, [pathname]);
 
   useEffect(() => {
     if (navigationType !== 'PUSH') return;

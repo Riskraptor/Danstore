@@ -46,7 +46,7 @@ export const RateLimitBanner = () => {
     <div
       role="status"
       aria-live="polite"
-      className="animate-fade-in fixed bottom-4 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      className="animate-fade-in fixed bottom-4 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-flyout"
     >
       <div className="flex items-center gap-3 px-4 py-2.5">
         <Timer className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />

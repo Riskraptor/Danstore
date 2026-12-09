@@ -35,7 +35,7 @@ export const FieldSelect = <T extends string>({ id, label, value, options, onCha
     <Select value={value} onValueChange={(v) => onChange(v as T)}>
       <SelectPrimitive.Trigger
         id={id}
-        className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-left text-sm transition-[border-color,box-shadow] hover:border-foreground/25 focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex h-10 w-full items-center gap-2 rounded-sm border border-input bg-control px-3 text-left text-sm transition-[border-color,box-shadow] hover:border-foreground/25 focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
         <span className="min-w-0 flex-1 truncate">

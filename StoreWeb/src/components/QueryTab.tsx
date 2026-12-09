@@ -108,7 +108,7 @@ const IdRow = ({ label, value }: { label: string; value?: string | null }) => {
 
 /** A titled panel on the app page. */
 const Panel = ({ title, children, action, id }: { title: string; children: React.ReactNode; action?: React.ReactNode; id?: string }) => (
-  <section aria-labelledby={id} className="rounded-lg border border-border bg-card">
+  <section aria-labelledby={id} className="fluent-card">
     <div className="flex items-center justify-between gap-3 px-5 pt-4">
       <h2 id={id} className="text-[0.9375rem] font-medium text-foreground">
         {title}
@@ -249,7 +249,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
         jsonLd={environment === 'Production' ? appJsonLd(product) : undefined}
         noindex={environment !== 'Production'}
       />
-      <div className="animate-fade-in overflow-hidden rounded-lg border border-border bg-card">
+      <div className="animate-fade-in overflow-hidden fluent-card">
         {hero && (
           <div className={`h-32 overflow-hidden border-b border-border sm:h-44 ${loadedHero === hero ? 'bg-muted' : 'shimmer'}`}>
             <StoreImage

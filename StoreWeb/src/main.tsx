@@ -1,13 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { HelmetProvider } from "react-helmet-async";
 import App from "./App.tsx";
-// Self-hosted, so text never waits on a third-party font server. Each file
-// only covers some scripts (unicode-range): browsers fetch what a page uses.
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
+// Text uses the system's own fonts (Segoe UI Variable on Windows 11, as in
+// the desktop app), so there is no font to download and nothing shifts when
+// one arrives. tailwind.config.ts lists the stacks.
 import "./index.css";
 import { initErrorTracking } from "./lib/sentry";
 import { ErrorBoundary } from "./components/ErrorBoundary";

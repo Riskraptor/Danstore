@@ -49,7 +49,7 @@ const Footer = () => {
   const { openDonation } = useDonation();
 
   return (
-    <footer className="mt-auto border-t border-border bg-muted/40">
+    <footer className="mt-auto border-t border-border bg-card/60">
       <div className="container py-10 sm:py-12">
         <div className="grid gap-10 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
           <div className="max-w-xs">

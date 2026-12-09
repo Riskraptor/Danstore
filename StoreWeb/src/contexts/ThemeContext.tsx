@@ -31,7 +31,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             // Browser chrome follows the page. index.html has one tag per
             // system scheme; a chosen theme overrides both.
             document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
-                meta.setAttribute('content', newTheme === 'dark' ? '#111215' : '#ffffff');
+                meta.setAttribute('content', newTheme === 'dark' ? '#1f2126' : '#f3f5f9');
             });
         };
 

@@ -134,7 +134,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
   const renderGroup = (title: string, description: string, list: Row[], { byName = false, footer }: { byName?: boolean; footer?: ReactNode } = {}) =>
     list.length > 0 && (
-      <section aria-label={title} className="overflow-hidden rounded-lg border border-border bg-card">
+      <section aria-label={title} className="overflow-hidden fluent-card">
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold">
@@ -188,7 +188,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
   return (
     <div className="animate-fade-in space-y-4">
       {/* Product header */}
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 fluent-card p-4 sm:flex-row sm:items-center">
         <div className="flex min-w-0 flex-1 items-center gap-3.5">
           <AppIcon src={data.logoImage} size={48} className="rounded-lg" />
           <div className="min-w-0">
@@ -239,7 +239,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
       {/* What this PC needs */}
       {archReady && (
-        <div className="rounded-lg border border-border bg-card p-4">
+        <div className="fluent-card p-4">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">
@@ -264,7 +264,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
                     onClick={() => setChosenArch(choice.id === detectedArch ? null : choice.id)}
                     aria-pressed={targetArch === choice.id}
                     className={`rounded-[5px] px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                      targetArch === choice.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                      targetArch === choice.id ? 'bg-control text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {choice.label}
@@ -349,7 +349,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
 
       {/* Bulk actions */}
       {selectedRows.length > 0 && (
-        <div className="sticky bottom-3 z-30 flex flex-col gap-3 rounded-lg border border-border bg-popover/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
+        <div className="sticky bottom-3 z-30 flex flex-col gap-3 rounded-lg border border-border bg-popover/95 p-3 shadow-flyout backdrop-blur sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-2 pl-1 text-sm">
             <span className="font-medium">
               {selectedRows.length} selected

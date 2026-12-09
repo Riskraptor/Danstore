@@ -68,7 +68,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
       onOpenChange={onOpenChange}
       label="Command palette"
       overlayClassName="fixed inset-0 z-50 bg-black/40"
-      contentClassName="animate-fade-in fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
+      contentClassName="animate-fade-in fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover shadow-flyout"
     >
       {showShortcuts ? (
         <div className="p-5">

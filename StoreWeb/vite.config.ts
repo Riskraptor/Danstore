@@ -1,29 +1,7 @@
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from 'vite-plugin-pwa';
 import path from "path";
-
-
-/**
- * Preloads the body font (IBM Plex Sans 400, Latin) on every page, so text
- * doesn't wait for the stylesheet to be parsed before its font is requested.
- * The file name carries a content hash, so it is looked up in the build.
- */
-const preloadBodyFont = (): Plugin => ({
-  name: 'danstore-preload-body-font',
-  apply: 'build',
-  transformIndexHtml: {
-    order: 'post',
-    handler(html, ctx) {
-      const font = Object.keys(ctx.bundle ?? {}).find((file) => /ibm-plex-sans-latin-400-normal-[\w-]+\.woff2$/.test(file));
-      if (!font) return html;
-      return {
-        html,
-        tags: [{ tag: 'link', attrs: { rel: 'preload', href: `/${font}`, as: 'font', type: 'font/woff2', crossorigin: '' }, injectTo: 'head' }],
-      };
-    },
-  },
-});
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -53,7 +31,6 @@ export default defineConfig(({ mode }) => {
   },
   plugins: [
     react(),
-    preloadBodyFont(),
 
     VitePWA({
       registerType: 'autoUpdate',
@@ -71,10 +48,11 @@ export default defineConfig(({ mode }) => {
         short_name: 'DanStore',
         description: 'Search the Microsoft Store and download the MSIX and APPX files Microsoft publishes for each app.',
         id: '/',
-        // The same white as the page's own theme-color, so an installed
-        // window's title bar matches the header.
-        theme_color: '#ffffff',
-        background_color: '#ffffff',
+        // The same colour as the page's own light theme-color (the header
+        // over the page background), so an installed window's title bar
+        // matches it.
+        theme_color: '#f3f5f9',
+        background_color: '#eef1f6',
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone'],
         orientation: 'portrait-primary',
@@ -181,9 +159,6 @@ export default defineConfig(({ mode }) => {
           if (!id.includes('node_modules')) return undefined;
           // Sentry is imported on demand (only with a DSN): leave it to its own lazy chunk.
           if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
-          // Font stylesheets go with each page's CSS: the download page uses
-          // them too, and must not pull in the app's JavaScript with them.
-          if (/[\\/]node_modules[\\/]@fontsource[\\/]/.test(id)) return undefined;
           // The command palette loads on first use; its library goes with it.
           if (/[\\/]node_modules[\\/]cmdk[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';

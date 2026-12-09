@@ -40,7 +40,7 @@ export const RegionPicker = () => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-9 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground no-tap-zoom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-9 items-center justify-center gap-1.5 rounded-sm px-2 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground no-tap-zoom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title={label}
         aria-label={label}
         aria-expanded={open}
@@ -55,7 +55,7 @@ export const RegionPicker = () => {
           id="region-panel"
           role="group"
           aria-label="Store region and language"
-          className="animate-pop absolute right-0 top-full z-50 mt-1.5 w-72 space-y-3 rounded-lg border border-border bg-popover p-3.5 shadow-lg"
+          className="animate-pop absolute right-0 top-full z-50 mt-1.5 w-72 space-y-3 rounded-lg border border-border bg-popover p-3.5 shadow-flyout"
         >
           <FieldSelect
             id="region-market"
