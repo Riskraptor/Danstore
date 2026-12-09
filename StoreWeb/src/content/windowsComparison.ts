@@ -175,7 +175,7 @@ export const WINDOWS_COMPARISON = {
     {
       id: 'reorder',
       feature: 'Reorder the download queue',
-      danStore: { has: 'no', label: 'Not yet' },
+      danStore: { has: 'yes', note: 'Move a waiting download to the top, up or down' },
       microsoftStore: { has: 'no' },
     },
     {
@@ -188,6 +188,12 @@ export const WINDOWS_COMPARISON = {
       id: 'background',
       feature: 'Keeps downloading after you close the window, with Windows notifications',
       danStore: { has: 'yes', note: 'It stays in the tray until downloads finish, with progress on the taskbar' },
+      microsoftStore: { has: 'yes' },
+    },
+    {
+      id: 'store-links',
+      feature: 'Opens Microsoft Store links from websites and other apps',
+      danStore: { has: 'yes', note: 'Once you choose DanStore for them in Windows Settings' },
       microsoftStore: { has: 'yes' },
     },
     {

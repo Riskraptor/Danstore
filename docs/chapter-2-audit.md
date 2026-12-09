@@ -113,6 +113,9 @@ searches at once and real suggestions at the same 0.6 s.
 | 8. The website | #55 | done |
 | Small details, side by side with the Microsoft Store | #58 | done: a short hover card, plain words, long names that fit, search results ready when Enter is pressed, the version an update really installs |
 | Microsoft Store links open in DanStore | #59 | done: choose DanStore once in Windows' Default apps |
+| Search results as tiles, with a switch to a list | #60 | done |
+| Code signing for the app, setup and uninstaller | #61 | ready; signs once the certificate's secrets are added (docs/code-signing.md) |
+| Downloads: one line per app, a queue you can reorder, honest installer words | #62 | done |
 | 9. Release 1.1.0 | this document, then the release pull request | in progress |
 
 ### Still behind the Microsoft Store
@@ -128,8 +131,7 @@ searches at once and real suggestions at the same 0.6 s.
   the page itself had failed to load twice ("net_http_client_execution_error")
   while the same server answered PowerShell in 1.2 s. To look into: log the
   inner error, try pictures again, and check for stuck connections.
-- **No version or processor choice**, and the download queue can't be
-  reordered (neither store has these).
+- **No version or processor choice** (the Microsoft Store has none either).
 
 ### After screenshots
 
