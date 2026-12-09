@@ -17,6 +17,7 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        StartupTimer.Mark("platform ready");
         AvaloniaXamlLoader.Load(this);
         StartupTimer.Mark("styles loaded");
     }
