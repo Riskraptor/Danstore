@@ -11,6 +11,26 @@ public sealed record ProductSummary(
     string? Category,
     bool IsPaid);
 
+/// <summary>
+/// A category of apps or a genre of games. <paramref name="Id"/> is the name
+/// the storefront's charts take (always English: "Photo &amp; video");
+/// <paramref name="Title"/> is the name shown, in the Store's language.
+/// </summary>
+public sealed record StoreCategory(string Id, string Title)
+{
+    /// <summary>
+    /// The category an app's page names, by its shown name or its id, in
+    /// <paramref name="known"/>; null when the list doesn't have it.
+    /// </summary>
+    public static StoreCategory? Find(IEnumerable<StoreCategory>? known, string name)
+    {
+        var wanted = name.Trim();
+        // Case aside: the Store writes "Personal Finance" in one place and "Personal finance" in another.
+        return wanted.Length == 0 ? null : known?.FirstOrDefault(c =>
+            c.Title.Equals(wanted, StringComparison.OrdinalIgnoreCase) || c.Id.Equals(wanted, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
 /// <summary>An app the Store suggests while someone types.</summary>
 public sealed record SuggestedApp(string ProductId, string Title, string? IconUrl, string? Subtitle, ProductKind Kind);
 

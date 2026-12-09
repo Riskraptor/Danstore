@@ -20,7 +20,7 @@ namespace DanStore.App.Platform;
 /// installers with an admin prompt only when one is needed.
 /// </summary>
 [SupportedOSPlatform("windows10.0.17763.0")]
-public sealed class WindowsPlatform : IPlatform
+public sealed partial class WindowsPlatform : IPlatform
 {
     private readonly Lazy<PackageManager> _packageManager = new(() => new PackageManager());
     private readonly string _iconCache;
@@ -62,6 +62,14 @@ public sealed class WindowsPlatform : IPlatform
             return PcProfile.Desktop;
         }
     }
+
+    // The memory fitted, as the firmware reports it: Windows' own "usable" figure is a
+    // little lower (some is kept for graphics), and a "16 GB" game means fitted memory.
+    public long? InstalledMemory { get; } = GetPhysicallyInstalledSystemMemory(out var kilobytes) && kilobytes > 0 ? (long)kilobytes * 1024 : null;
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetPhysicallyInstalledSystemMemory(out ulong totalMemoryInKilobytes);
 
     public IReadOnlyList<InstalledDriver>? GetInstalledDrivers()
     {

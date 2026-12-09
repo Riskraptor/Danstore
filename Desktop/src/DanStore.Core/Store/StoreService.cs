@@ -116,13 +116,65 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
     }
 
     /// <summary>A chart, fresh from the Store; saved in <see cref="Cache"/> for the next start.</summary>
-    public async Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct)
+    public Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct) =>
+        GetCollectionAsync(id, kind, size, null, 0, ct);
+
+    /// <summary>
+    /// A page of a chart (of one category's apps when <paramref name="category"/>
+    /// is given), fresh from the Store. The first page is saved in <see cref="Cache"/>
+    /// for the next start; later pages are only ever shown after it.
+    /// </summary>
+    public async Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, string? category, int skip, CancellationToken ct)
     {
         var market = Market;
-        var collection = await Storefront.GetCollectionAsync(id, kind, market, size, ct).ConfigureAwait(false);
-        if (collection.Apps.Count > 0) Cache?.Write(CollectionKey(id, kind, size, market), collection, CacheJson.Default.AppCollection);
+        var collection = await Storefront.GetCollectionAsync(id, kind, market, size, category, skip, ct).ConfigureAwait(false);
+        if (skip == 0 && collection.Apps.Count > 0) Cache?.Write(CollectionKey(id, kind, size, market, category), collection, CacheJson.Default.AppCollection);
         return collection;
     }
+
+    /// <summary>The categories of apps (or genres of games), fresh from the Store; saved in <see cref="Cache"/>.</summary>
+    public async Task<IReadOnlyList<StoreCategory>> GetCategoriesAsync(ProductKind kind, CancellationToken ct)
+    {
+        var market = Market;
+        var categories = await Storefront.GetCategoriesAsync(kind, market, ct).ConfigureAwait(false);
+        if (categories.Count > 0) Cache?.Write(CategoriesKey(kind, market), categories.ToList(), CacheJson.Default.ListStoreCategory);
+        return categories;
+    }
+
+    /// <summary>The categories as DanStore saw them last time (read on a worker thread), or null.</summary>
+    public Task<Cached<List<StoreCategory>>?> CachedCategoriesAsync(ProductKind kind) =>
+        Cache is { } cache
+            ? cache.ReadAsync(CategoriesKey(kind, Market), CacheJson.Default.ListStoreCategory)
+            : Task.FromResult<Cached<List<StoreCategory>>?>(null);
+
+    /// <summary>
+    /// The category an app's page names (in the Store's language), for opening
+    /// its charts: from the list saved last time, or the Store's own when that
+    /// doesn't have it. Without either, a category by that name: the
+    /// storefront knows its categories by their English names.
+    /// </summary>
+    public async Task<StoreCategory> FindCategoryAsync(ProductKind kind, string name, CancellationToken ct)
+    {
+        var saved = (await CachedCategoriesAsync(kind).ConfigureAwait(false))?.Value;
+        if (StoreCategory.Find(saved, name) is { } known) return known;
+        try
+        {
+            if (StoreCategory.Find(await GetCategoriesAsync(kind, ct).ConfigureAwait(false), name) is { } found) return found;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Log.Info($"Categories for \"{name}\": {ex.Message}");
+        }
+        return new StoreCategory(name.Trim(), name.Trim());
+    }
+
+    /// <summary>An app's star ratings, or null when it has none.</summary>
+    public Task<RatingSummary?> GetRatingSummaryAsync(string productId, CancellationToken ct) =>
+        Storefront.GetRatingSummaryAsync(productId, Market, ct);
+
+    /// <summary>A page of an app's reviews.</summary>
+    public Task<ReviewPage> GetReviewsAsync(string productId, ReviewOrder order, int skip, int pageSize, CancellationToken ct) =>
+        Storefront.GetReviewsAsync(productId, Market, order, skip, pageSize, ct);
 
     /// <summary>An app page: the storefront's rich listing, with the catalog filling any gaps.</summary>
     public async Task<AppDetails?> GetDetailsAsync(string productId, CancellationToken ct)
@@ -237,13 +289,13 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
                       ?? throw new InstallBlockedException("This app isn't available in the Store in your region.");
         var catalogMs = total.ElapsedMilliseconds;
         if (product.IsPaid)
-            throw new InstallBlockedException("This is a paid app. Buy it in the Microsoft Store; DanStore installs free apps.");
+            throw new InstallBlockedException("This is a paid app. Buy it in the Microsoft Store; DanStore installs free apps.") { Because = BlockedBecause.Paid };
         if (product.WuCategoryId is null)
         {
             // A few listings deliver a classic installer under a Store ID.
             var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false);
             if (manifest is { Installers.Count: > 0 }) return await WithRealInstallerAsync(Win32(productId, product.Title, manifest, preferUserScope), ct).ConfigureAwait(false);
-            throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).");
+            throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).") { Because = BlockedBecause.NotSoldAlone };
         }
 
         var sessionMs = await session.ConfigureAwait(false);
@@ -325,9 +377,14 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, language, preferUserScope);
         if (choice is null)
         {
-            throw new InstallBlockedException(Win32InstallerPicker.WhyNone(manifest, platform.SystemArchitecture, language) ?? (manifest.ProhibitedCount > 0
+            if (Win32InstallerPicker.WhyNone(manifest, platform.SystemArchitecture, language) is { } why)
+                throw new InstallBlockedException(why) { Because = BlockedBecause.Other };
+            throw new InstallBlockedException(manifest.ProhibitedCount > 0
                 ? "The publisher only allows this app to be installed by the Microsoft Store."
-                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs."));
+                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.")
+            {
+                Because = manifest.ProhibitedCount > 0 ? BlockedBecause.PublisherOnly : BlockedBecause.Other,
+            };
         }
         return new Win32Source(productId, manifest.Name ?? title, manifest, choice);
     }
@@ -337,10 +394,10 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
     /// <summary>Where charts and Home's banners are kept between runs; null keeps nothing.</summary>
     public ResponseCache? Cache { get; set; }
 
-    /// <summary>The chart as DanStore saw it last time (read on a worker thread), or null.</summary>
-    public Task<Cached<AppCollection>?> CachedCollectionAsync(string id, ProductKind kind, int size) =>
+    /// <summary>The chart (its first page) as DanStore saw it last time (read on a worker thread), or null.</summary>
+    public Task<Cached<AppCollection>?> CachedCollectionAsync(string id, ProductKind kind, int size, string? category = null) =>
         Cache is { } cache
-            ? cache.ReadAsync(CollectionKey(id, kind, size, Market), CacheJson.Default.AppCollection)
+            ? cache.ReadAsync(CollectionKey(id, kind, size, Market, category), CacheJson.Default.AppCollection)
             : Task.FromResult<Cached<AppCollection>?>(null);
 
     /// <summary>The summaries as DanStore saw them last time (read on a worker thread), or null.</summary>
@@ -432,8 +489,10 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         return new Suggestions(apps, terms);
     }
 
-    internal static string CollectionKey(string id, ProductKind kind, int size, StoreMarket market) =>
-        $"collection|{market.Locale}|{kind}|{id.ToLowerInvariant()}|{size}";
+    internal static string CollectionKey(string id, ProductKind kind, int size, StoreMarket market, string? category = null) =>
+        $"collection|{market.Locale}|{kind}|{id.ToLowerInvariant()}|{size}" + (string.IsNullOrEmpty(category) ? "" : $"|{category.ToLowerInvariant()}");
+
+    internal static string CategoriesKey(ProductKind kind, StoreMarket market) => $"categories|{market.Locale}|{kind}";
 
     internal static string SummariesKey(IReadOnlyList<string> ids, StoreMarket market) =>
         $"summaries|{market.Locale}|{string.Join(',', ids)}";
