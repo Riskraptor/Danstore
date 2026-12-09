@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Download, Loader2, MonitorDown, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
@@ -17,6 +17,8 @@ import { findProductId, isWin32ProductId } from '@/lib/storeIds';
 import { POPULAR_APPS, clearRecentSearches, forgetSearch, readRecentSearches, rememberSearch } from '@/lib/discover';
 import { appPath } from '@/lib/appSeo';
 import { ChartSection, ListPanel, ListRow } from './ChartSection';
+import { useBrowserState } from '@/lib/hydration';
+import { LogoMark } from './Logo';
 
 const isEnvironment = (v: string | null): v is Environment => !!v && ENVIRONMENTS.some((e) => e.id === v);
 const isFamily = (v: string | null): v is PackageFamily => !!v && PACKAGE_FAMILIES.some((f) => f.id === v);
@@ -42,7 +44,7 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
   const isInstaller = product.isWin32 || isWin32ProductId(product.productId);
 
   return (
-    <article className="group relative flex gap-4 rounded-lg border border-border bg-card p-4 transition-colors hover:border-foreground/20">
+    <article className="fluent-card lift group relative flex gap-4 p-4">
       <AppIcon src={product.thumbnail} size={60} className="rounded-lg" />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -166,7 +168,8 @@ const SearchTab = () => {
     setSelectedFamily(urlPackageFamily);
   }, [urlQuery, urlEnvironment, urlPackageFamily]);
   const [showFilters, setShowFilters] = useState(selectedEnv !== 'Production' || selectedFamily !== 'Desktop');
-  const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
+  // Kept in this browser, so the home page's build-time HTML has none.
+  const [recent, setRecent] = useBrowserState<string[]>(readRecentSearches, []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const debouncedQuery = useDebounce(query.trim(), 400);
@@ -211,7 +214,7 @@ const SearchTab = () => {
   // Remember searches that found something.
   useEffect(() => {
     if (searchable && results.length > 0) setRecent(rememberSearch(searchable));
-  }, [searchable, results.length]);
+  }, [searchable, results.length, setRecent]);
 
   const apiErr = error ? getApiError(error) : null;
 
@@ -219,7 +222,7 @@ const SearchTab = () => {
     <div className="space-y-6">
       <div className="max-w-3xl">
         <div className="flex gap-2">
-          <div className="relative flex flex-1 items-center rounded-lg border border-input bg-background shadow-sm transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20">
+          <div className="relative flex flex-1 items-center rounded-md border border-input bg-control shadow-card transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20">
             <Search className="ml-4 h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
             <Input
               ref={inputRef}
@@ -250,7 +253,7 @@ const SearchTab = () => {
           <Button
             type="button"
             variant="outline"
-            className={`h-12 w-12 shrink-0 rounded-lg px-0 ${showFilters ? 'bg-accent' : ''}`}
+            className={`h-12 w-12 shrink-0 rounded-md px-0 shadow-card ${showFilters ? 'bg-accent' : ''}`}
             onClick={() => setShowFilters((v) => !v)}
             aria-expanded={showFilters}
             aria-label="Search filters"
@@ -268,7 +271,7 @@ const SearchTab = () => {
         )}
 
         {showFilters && (
-          <div className="mt-3 grid gap-4 rounded-lg border border-border bg-muted/40 p-4 sm:grid-cols-2">
+          <div className="fluent-card mt-3 grid gap-4 p-4 sm:grid-cols-2">
             <FieldSelect
               id="search-env"
               label="Environment"
@@ -287,7 +290,7 @@ const SearchTab = () => {
         )}
 
         {linkedId && (
-          <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center">
+          <div className="fluent-card mt-3 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">Microsoft Store app detected</p>
               <p className="mt-0.5 font-mono text-xs text-muted-foreground">{linkedId}</p>
@@ -320,7 +323,7 @@ const SearchTab = () => {
               </div>
               <ul className="flex flex-wrap gap-2">
                 {recent.map((r) => (
-                  <li key={r} className="flex items-center rounded-md border border-border bg-card text-[0.8125rem]">
+                  <li key={r} className="flex items-center rounded-md border border-border bg-control text-[0.8125rem] shadow-card">
                     <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
                       {r}
                     </button>
@@ -345,20 +348,24 @@ const SearchTab = () => {
 
           <section
             aria-labelledby="windows-app-heading"
-            className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5 sm:flex-row sm:items-center sm:gap-5"
+            className="fluent-card relative isolate flex flex-col gap-4 overflow-hidden p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-              <MonitorDown className="h-5 w-5" aria-hidden="true" />
-            </span>
+            {/* The accent glow the desktop app's hero has, kept faint. */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-24 -top-28 -z-10 h-72 w-72 bg-[radial-gradient(closest-side,hsl(var(--primary)/0.14),transparent)]"
+            />
+            <LogoMark size={44} />
             <div className="min-w-0 flex-1">
-              <h2 id="windows-app-heading" className="text-[0.9375rem] font-medium text-foreground">
+              <h2 id="windows-app-heading" className="text-base font-semibold text-foreground">
                 DanStore for Windows
               </h2>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                A desktop app that installs and updates Store apps in one click, without a Microsoft account.
+                A desktop app that installs and updates Store apps in one click, without a Microsoft account. Free, for Windows
+                10 and 11.
               </p>
             </div>
-            <Button asChild variant="outline" className="self-start sm:self-auto">
+            <Button asChild className="self-start sm:self-auto">
               <Link to="/windows">
                 Get the app <ArrowRight aria-hidden="true" />
               </Link>
@@ -374,7 +381,7 @@ const SearchTab = () => {
                 <li key={tool.to}>
                   <Link
                     to={tool.to}
-                    className="group flex h-full flex-col rounded-lg border border-border bg-card p-5 transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="fluent-card lift group flex h-full flex-col p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex items-center justify-between text-[0.9375rem] font-medium text-foreground">
                       {tool.title}

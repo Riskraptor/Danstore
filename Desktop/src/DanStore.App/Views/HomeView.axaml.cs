@@ -1,13 +1,32 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using DanStore.App.ViewModels;
 
 namespace DanStore.App.Views;
 
 public partial class HomeView : UserControl
 {
-    public HomeView() => InitializeComponent();
+    public HomeView()
+    {
+        InitializeComponent();
+        // The banner holds still while it is being looked at or used.
+        HeroArea.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsPointerOverProperty || e.Property == IsKeyboardFocusWithinProperty) HoldHero();
+        };
+    }
+
+    private void HoldHero() =>
+        (DataContext as HomeViewModel)?.HoldHero(HeroArea.IsPointerOver || HeroArea.IsKeyboardFocusWithin);
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        (DataContext as HomeViewModel)?.HoldHero(false);
+    }
 
     private void ScrollRowBack(object? sender, RoutedEventArgs e) => ScrollRow(sender, -1);
     private void ScrollRowForward(object? sender, RoutedEventArgs e) => ScrollRow(sender, 1);

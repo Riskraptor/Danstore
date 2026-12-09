@@ -19,15 +19,16 @@ precacheAndRoute(self.__WB_MANIFEST);
 self.skipWaiting();
 clientsClaim();
 
-// SPA navigation fallback: serve the precached index.html for page
-// navigations (deep links, refreshes) so the app shell loads instantly
+// SPA navigation fallback: serve the precached app shell (the built
+// index.html with an empty #root; index.html itself holds the prerendered
+// home page) for page navigations (deep links, refreshes) so the app loads instantly
 // and keeps working offline. /api/* must hit the server, /share/* must
 // reach the OG-preview function, the app sitemap is generated on the
 // server, the download page and its sandboxed download frame are pages of
 // their own, and /downloads/ holds files (the Windows app's installers),
 // so those are excluded.
 registerRoute(
-    new NavigationRoute(createHandlerBoundToURL('/index.html'), {
+    new NavigationRoute(createHandlerBoundToURL('/app-shell.html'), {
         denylist: [/^\/api\//, /^\/share\//, /^\/sitemap-apps\.xml$/, /^\/download\.html/, /^\/download-frame\.html$/, /^\/downloads\//],
     })
 );

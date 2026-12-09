@@ -18,6 +18,12 @@ public sealed class ProgressRing : Panel
     private readonly Ellipse _track = new();
     private readonly Arc _arc = new() { StartAngle = -90, StrokeLineCap = PenLineCap.Round };
 
+    /// <summary>
+    /// Screen readers skip the ring: it always sits in a named button or next
+    /// to words that say what is happening (and those carry the progress).
+    /// </summary>
+    protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new DecorativeAutomationPeer(this);
+
     public ProgressRing()
     {
         Children.Add(_track);

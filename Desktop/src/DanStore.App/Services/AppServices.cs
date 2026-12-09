@@ -1,9 +1,11 @@
 using Avalonia.Threading;
 using DanStore.App.Platform;
+using DanStore.App.ViewModels;
 using DanStore.Core;
 using DanStore.Core.Downloads;
 using DanStore.Core.Jobs;
 using DanStore.Core.Library;
+using DanStore.Core.Packages;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
@@ -17,20 +19,33 @@ public sealed class AppServices : IDisposable
 
     public static AppServices Current => _current ?? throw new InvalidOperationException("Services aren't ready yet.");
 
-    public AppServices(AppPaths paths, IPlatform? platform = null)
+    /// <param name="desktop">The desktop integration; a given (test) platform gets the simulated one, so tests never touch the real system.</param>
+    /// <param name="http">The Store connection; tests pass one with a fake server behind it.</param>
+    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null)
     {
         Paths = paths;
         Log.Initialize(paths.LogFile);
         Settings = JsonFile.LoadSettings(paths);
+        Desktop = desktop ?? (platform is null ? CreateDesktop() : new SimulatedDesktop());
         Platform = platform ?? CreatePlatform(paths);
-        Http = new StoreHttp();
+        Http = http ?? new StoreHttp();
         Store = new StoreService(Http, Platform, () => string.IsNullOrWhiteSpace(Settings.Market)
             ? StoreMarket.FromSystem()
-            : StoreMarket.Parse(Settings.Market, StoreMarket.FromSystem().Language));
-        Downloader = new Downloader();
+            : StoreMarket.Parse(Settings.Market, StoreMarket.FromSystem().Language), paths.Fe3SessionFile)
+        {
+            Cache = new ResponseCache(Path.Combine(paths.Root, "Cache", "Store")),
+        };
+        Details = new DetailsCache(Store.GetDetailsAsync);
+        Downloader = new Downloader { Internet = Internet };
         ApplyDownloadSettings();
         Library = new LibraryStore(paths);
-        Installs = new InstallManager(Store, Platform, Downloader, Library, () => Settings, paths, Post);
+        var device = DeviceFor(Platform);
+        Installs = new InstallManager(Store, Platform, Downloader, Library, () => Settings, paths, Post)
+        {
+            // Bundles are taken apart only where Windows installs the parts (not in the simulated platform).
+            Slicer = device is null ? null : new BundleSlicer(),
+            Device = device,
+        };
         Updates = new UpdateChecker(Store, Platform, Library);
         Images = new ImageLoader(paths.ImageCache);
         State = new InstalledState(this);
@@ -42,6 +57,10 @@ public sealed class AppServices : IDisposable
     public AppPaths Paths { get; }
     public AppSettings Settings { get; }
     public IPlatform Platform { get; }
+    public IDesktop Desktop { get; }
+
+    /// <summary>Windows is shutting down or signing out: close quickly and never hold it up.</summary>
+    public bool WindowsIsShuttingDown { get; set; }
     public StoreHttp Http { get; }
     public StoreService Store { get; }
     public Downloader Downloader { get; }
@@ -50,6 +69,26 @@ public sealed class AppServices : IDisposable
     public UpdateChecker Updates { get; }
     public ImageLoader Images { get; }
     public InstalledState State { get; }
+
+    /// <summary>App pages fetched a moment ago or being fetched now (search results and hovers prefetch).</summary>
+    public DetailsCache Details { get; }
+
+    /// <summary>Says when the network comes back, so pages that failed try again.</summary>
+    public Connectivity Connectivity { get; } = new();
+
+    /// <summary>Whether Windows says the PC is online: downloads and installs wait for it instead of failing.</summary>
+    public InternetState Internet { get; } = new();
+
+    private HomeFeed? _homeFeed;
+
+    /// <summary>
+    /// Starts reading Home's saved copy and fetching a fresh one. Called at
+    /// start-up before the window is set up, so both are ready sooner.
+    /// </summary>
+    public void StartHomeFeed() => _homeFeed ??= new HomeFeed(Store, CancellationToken.None);
+
+    /// <summary>The feed <see cref="StartHomeFeed"/> began, once (Home's first load uses it).</summary>
+    public HomeFeed? TakeHomeFeed() => Interlocked.Exchange(ref _homeFeed, null);
 
     public void SaveSettings() => JsonFile.SaveSettings(Paths, Settings);
 
@@ -67,6 +106,77 @@ public sealed class AppServices : IDisposable
         return new SimulatedPlatform();
     }
 
+    private static IDesktop CreateDesktop()
+    {
+#if WINDOWS
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsDesktop();
+#endif
+        return new SimulatedDesktop();
+    }
+
+    /// <summary>
+    /// With "Finish unfinished downloads when I sign in" on and work left
+    /// that carries on at the next start, DanStore starts (hidden) at sign-in;
+    /// otherwise the entry is removed.
+    /// </summary>
+    public void UpdateSignInStart()
+    {
+        if (Environment.ProcessPath is not { } exe || Paths.SideBySide) return;
+        SignInStart.Update(Desktop.SignIn, Settings.FinishAtSignIn, Installs.Jobs.Any(BackgroundWork.ResumesOnStart), exe);
+    }
+
+    /// <summary>
+    /// At start-up in the window (not the command line or a hidden run):
+    /// removes download folders no line on the Downloads page refers to that
+    /// haven't changed for a week, and setups of DanStore's earlier updates.
+    /// Call on the UI thread once the queue is back; the files go on another.
+    /// </summary>
+    public Task CleanUpLeftoversAsync()
+    {
+        var jobs = Installs.Jobs.ToList();
+        var ids = jobs.Select(j => j.ProductId).OfType<string>().ToList();
+        var folders = jobs.SelectMany(j => new[] { j.Request.TargetFolder, j.OutputFolder }).OfType<string>().ToList();
+        var downloads = Paths.DownloadsFor(Settings);
+        var keepInstallers = Settings.KeepInstallers;
+        return Task.Run(() =>
+        {
+            try
+            {
+                DownloadLeftovers.Clean(downloads, ids, folders, keepInstallers, DateTime.UtcNow);
+                AppUpdater.CleanOldSetups();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Couldn't clean up old downloads", ex);
+            }
+        });
+    }
+
+    private readonly object _scheduleLock = new();
+
+    /// <summary>Apps are kept up to date while DanStore is closed: updates are both looked for and installed automatically.</summary>
+    public bool UpdatesWhileClosed => Settings.CheckUpdatesAutomatically && Settings.InstallUpdatesAutomatically;
+
+    /// <summary>
+    /// Adds the task that keeps apps up to date while DanStore is closed, or
+    /// removes it, to match the settings. It asks Task Scheduler, so call it
+    /// off the UI thread.
+    /// </summary>
+    public void SyncUpdateSchedule()
+    {
+        if (Environment.ProcessPath is not { } exe || Paths.SideBySide) return;
+        lock (_scheduleLock) UpdateSchedule.Update(Desktop.Schedule, UpdatesWhileClosed, exe);
+    }
+
+    /// <summary>This PC's processor, display scales and languages, read each time a bundle is planned.</summary>
+    internal static Func<DeviceProfile>? DeviceFor(IPlatform platform)
+    {
+#if WINDOWS
+        if (platform is WindowsPlatform windows) return () => WindowsDevice.Read(windows.SystemArchitecture, windows.OsVersion);
+#endif
+        return null;
+    }
+
     /// <summary>Runs on the UI thread (now, if already there).</summary>
     public static void Post(Action action)
     {
@@ -78,12 +188,24 @@ public sealed class AppServices : IDisposable
     {
         try
         {
-            Installs.Shutdown(TimeSpan.FromSeconds(3));
+            // Windows gives a closing app only a few seconds; pausing keeps the bytes either way.
+            Installs.Shutdown(WindowsIsShuttingDown ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(3));
         }
         catch (Exception ex)
         {
             Log.Error("Couldn't stop the downloads cleanly", ex);
         }
+        try
+        {
+            UpdateSignInStart();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't update the sign-in start", ex);
+        }
+        Desktop.Dispose();
+        Installs.Slicer?.Dispose();
+        Connectivity.Dispose();
         Downloader.Dispose();
         Http.Dispose();
     }

@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using DanStore.Core.Platform;
+using DanStore.Core.Serialization;
 
 namespace DanStore.Core.Store;
 
@@ -31,20 +35,146 @@ public sealed record Win32Source(string ProductId, string Title, Win32Manifest M
 /// The one place the app talks to the Store: home rows, search, app pages,
 /// and turning a product into something installable.
 /// </summary>
-public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreMarket> market)
+/// <param name="fe3SessionFile">Where the Windows Update session is kept between runs (<see cref="Settings.AppPaths.Fe3SessionFile"/>); null keeps it in memory.</param>
+public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreMarket> market, string? fe3SessionFile = null)
 {
     public StorefrontClient Storefront { get; } = new(http);
     public CatalogClient Catalog { get; } = new(http);
-    public Fe3Client Fe3 { get; } = new(http);
+    public Fe3Client Fe3 { get; } = new(http, fe3SessionFile);
     public StoreHttp Http => http;
 
     public StoreMarket Market => market();
 
-    public Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct) =>
-        Storefront.SearchAsync(query, Market, cursor, ct);
+    /// <summary>
+    /// A page of search results. The first page comes from
+    /// <see cref="SearchAhead"/> when it already asked for the same words.
+    /// </summary>
+    public async Task<SearchPage> SearchAsync(string query, string? cursor, CancellationToken ct)
+    {
+        var market = Market;
+        if (cursor is null && FindAhead(query, market) is { } ahead)
+        {
+            try
+            {
+                return await ahead.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Log.Info($"Searching ahead for \"{query.Trim()}\" didn't work ({ex.Message}); asking again.");
+            }
+        }
+        return await Storefront.SearchAsync(query, market, cursor, ct).ConfigureAwait(false);
+    }
 
+    private const int AheadKept = 4;
+    private static readonly TimeSpan AheadLifetime = TimeSpan.FromMinutes(2);
+    private readonly List<(string Key, Task<SearchPage> Page, long Started)> _ahead = [];
+
+    /// <summary>
+    /// Starts asking for the first page of results while the person is still
+    /// looking at the suggestions, so pressing Enter shows them at once: the
+    /// Store's search often takes a second or more to answer. The last few are
+    /// kept for two minutes. Returns the page on its way (null for no words).
+    /// </summary>
+    public Task<SearchPage>? SearchAhead(string query)
+    {
+        var market = Market;
+        if (AheadKey(query, market) is not { } key) return null;
+        lock (_ahead)
+        {
+            PruneAhead();
+            var known = _ahead.Find(a => a.Key == key).Page;
+            if (known is not null) return known;
+            var text = query.Trim();
+            var page = Task.Run(() => Storefront.SearchAsync(text, market, null, CancellationToken.None));
+            // Seen here, so a failure nobody waits for isn't reported as an error: the search asks again.
+            _ = page.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _ahead.Add((key, page, Stopwatch.GetTimestamp()));
+            if (_ahead.Count > AheadKept) _ahead.RemoveAt(0);
+            return page;
+        }
+    }
+
+    private Task<SearchPage>? FindAhead(string query, StoreMarket market)
+    {
+        if (AheadKey(query, market) is not { } key) return null;
+        lock (_ahead)
+        {
+            PruneAhead();
+            return _ahead.Find(a => a.Key == key).Page;
+        }
+    }
+
+    private void PruneAhead() =>
+        _ahead.RemoveAll(a => a.Page.IsFaulted || a.Page.IsCanceled || Stopwatch.GetElapsedTime(a.Started) > AheadLifetime);
+
+    private static string? AheadKey(string query, StoreMarket market)
+    {
+        var text = query.Trim();
+        return text.Length == 0 ? null : $"{market.Market}|{market.Locale}|{text.ToLowerInvariant()}";
+    }
+
+    /// <summary>A chart, fresh from the Store; saved in <see cref="Cache"/> for the next start.</summary>
     public Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, CancellationToken ct) =>
-        Storefront.GetCollectionAsync(id, kind, Market, size, ct);
+        GetCollectionAsync(id, kind, size, null, 0, ct);
+
+    /// <summary>
+    /// A page of a chart (of one category's apps when <paramref name="category"/>
+    /// is given), fresh from the Store. The first page is saved in <see cref="Cache"/>
+    /// for the next start; later pages are only ever shown after it.
+    /// </summary>
+    public async Task<AppCollection> GetCollectionAsync(string id, ProductKind kind, int size, string? category, int skip, CancellationToken ct)
+    {
+        var market = Market;
+        var collection = await Storefront.GetCollectionAsync(id, kind, market, size, category, skip, ct).ConfigureAwait(false);
+        if (skip == 0 && collection.Apps.Count > 0) Cache?.Write(CollectionKey(id, kind, size, market, category), collection, CacheJson.Default.AppCollection);
+        return collection;
+    }
+
+    /// <summary>The categories of apps (or genres of games), fresh from the Store; saved in <see cref="Cache"/>.</summary>
+    public async Task<IReadOnlyList<StoreCategory>> GetCategoriesAsync(ProductKind kind, CancellationToken ct)
+    {
+        var market = Market;
+        var categories = await Storefront.GetCategoriesAsync(kind, market, ct).ConfigureAwait(false);
+        if (categories.Count > 0) Cache?.Write(CategoriesKey(kind, market), categories.ToList(), CacheJson.Default.ListStoreCategory);
+        return categories;
+    }
+
+    /// <summary>The categories as DanStore saw them last time (read on a worker thread), or null.</summary>
+    public Task<Cached<List<StoreCategory>>?> CachedCategoriesAsync(ProductKind kind) =>
+        Cache is { } cache
+            ? cache.ReadAsync(CategoriesKey(kind, Market), CacheJson.Default.ListStoreCategory)
+            : Task.FromResult<Cached<List<StoreCategory>>?>(null);
+
+    /// <summary>
+    /// The category an app's page names (in the Store's language), for opening
+    /// its charts: from the list saved last time, or the Store's own when that
+    /// doesn't have it. Without either, a category by that name: the
+    /// storefront knows its categories by their English names.
+    /// </summary>
+    public async Task<StoreCategory> FindCategoryAsync(ProductKind kind, string name, CancellationToken ct)
+    {
+        var saved = (await CachedCategoriesAsync(kind).ConfigureAwait(false))?.Value;
+        if (StoreCategory.Find(saved, name) is { } known) return known;
+        try
+        {
+            if (StoreCategory.Find(await GetCategoriesAsync(kind, ct).ConfigureAwait(false), name) is { } found) return found;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Log.Info($"Categories for \"{name}\": {ex.Message}");
+        }
+        return new StoreCategory(name.Trim(), name.Trim());
+    }
+
+    /// <summary>An app's star ratings, or null when it has none.</summary>
+    public Task<RatingSummary?> GetRatingSummaryAsync(string productId, CancellationToken ct) =>
+        Storefront.GetRatingSummaryAsync(productId, Market, ct);
+
+    /// <summary>A page of an app's reviews.</summary>
+    public Task<ReviewPage> GetReviewsAsync(string productId, ReviewOrder order, int skip, int pageSize, CancellationToken ct) =>
+        Storefront.GetReviewsAsync(productId, Market, order, skip, pageSize, ct);
 
     /// <summary>An app page: the storefront's rich listing, with the catalog filling any gaps.</summary>
     public async Task<AppDetails?> GetDetailsAsync(string productId, CancellationToken ct)
@@ -87,11 +217,56 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
 
     private async Task<CatalogProduct?> SafeCatalogAsync(string productId, CancellationToken ct)
     {
-        try { return await Catalog.GetProductAsync(productId, Market, ct).ConfigureAwait(false); }
+        try { return await GetCatalogProductAsync(productId, ct).ConfigureAwait(false); }
         catch (StoreServiceException ex)
         {
             Log.Warn($"Catalog lookup for {productId} failed: {ex.Message}");
             return null;
+        }
+    }
+
+    /// <summary>How long a product's catalog entry is reused (the app page, then the install that follows it).</summary>
+    internal static readonly TimeSpan CatalogLifetime = TimeSpan.FromMinutes(10);
+
+    private readonly Dictionary<string, (Task<CatalogProduct?> Task, DateTime FetchedUtc)> _catalog = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A product's catalog entry, asked for once and shared for a few minutes:
+    /// the app page and the install that follows it (or a lookup already on
+    /// its way) don't each ask DisplayCatalog again.
+    /// </summary>
+    public Task<CatalogProduct?> GetCatalogProductAsync(string productId, CancellationToken ct)
+    {
+        var market = Market;
+        var key = $"{productId.Trim().ToUpperInvariant()}|{market.Market}|{market.Language}";
+        Task<CatalogProduct?> task;
+        lock (_catalog)
+        {
+            if (_catalog.TryGetValue(key, out var cached) && DateTime.UtcNow - cached.FetchedUtc < CatalogLifetime && !cached.Task.IsFaulted && !cached.Task.IsCanceled)
+                return cached.Task.WaitAsync(ct);
+            // Not tied to this caller: someone else may be waiting for the same answer.
+            task = Catalog.GetProductAsync(productId, market, CancellationToken.None);
+            var entry = (task, DateTime.UtcNow);
+            _catalog[key] = entry;
+            _ = task.ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) return;
+                lock (_catalog)
+                {
+                    if (_catalog.TryGetValue(key, out var current) && current == entry) _catalog.Remove(key);
+                }
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        return task.WaitAsync(ct);
+    }
+
+    private bool HasCatalog(string productId)
+    {
+        var market = Market;
+        lock (_catalog)
+        {
+            return _catalog.TryGetValue($"{productId.Trim().ToUpperInvariant()}|{market.Market}|{market.Language}", out var cached)
+                   && DateTime.UtcNow - cached.FetchedUtc < CatalogLifetime;
         }
     }
 
@@ -105,46 +280,231 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         productId = productId.Trim().ToUpperInvariant();
         if (StoreIds.IsWin32ProductId(productId)) return await ResolveWin32Async(productId, preferUserScope, ct).ConfigureAwait(false);
 
-        var product = await Catalog.GetProductAsync(productId, Market, ct).ConfigureAwait(false)
+        var total = Stopwatch.StartNew();
+        // The catalog entry and the Windows Update session don't depend on each
+        // other, so both are asked for at once.
+        var session = WarmUpSessionAsync(ct);
+        var catalogKept = HasCatalog(productId);
+        var product = await GetCatalogProductAsync(productId, ct).ConfigureAwait(false)
                       ?? throw new InstallBlockedException("This app isn't available in the Store in your region.");
+        var catalogMs = total.ElapsedMilliseconds;
         if (product.IsPaid)
-            throw new InstallBlockedException("This is a paid app. Buy it in the Microsoft Store; DanStore installs free apps.");
+            throw new InstallBlockedException("This is a paid app. Buy it in the Microsoft Store; DanStore installs free apps.") { Because = BlockedBecause.Paid };
         if (product.WuCategoryId is null)
         {
             // A few listings deliver a classic installer under a Store ID.
             var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false);
-            if (manifest is { Installers.Count: > 0 }) return Win32(productId, product.Title, manifest, preferUserScope);
-            throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).");
+            if (manifest is { Installers.Count: > 0 }) return await WithRealInstallerAsync(Win32(productId, product.Title, manifest, preferUserScope), ct).ConfigureAwait(false);
+            throw new InstallBlockedException("This product can't be downloaded (it may be a subscription, a bundle or an add-on).") { Because = BlockedBecause.NotSoldAlone };
         }
 
+        var sessionMs = await session.ConfigureAwait(false);
+        var step = Stopwatch.StartNew();
         var files = await Fe3.GetFilesAsync(product.WuCategoryId, ct).ConfigureAwait(false);
-        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks);
+        var filesMs = step.ElapsedMilliseconds;
+        var plan = PackagePlanner.Plan(files, product, platform.SystemArchitecture, platform.OsVersion, platform.GetFrameworkVersion, allFrameworks, PcProfile.Of(platform));
 
+        step.Restart();
         var urls = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);
         var tasks = plan.Files.Select(async f => (f.PackageFullName, Url: await Fe3.GetDownloadUrlAsync(f, ct).ConfigureAwait(false)));
         foreach (var (name, url) in await Task.WhenAll(tasks).ConfigureAwait(false)) urls[name] = url;
+        var linksMs = step.ElapsedMilliseconds;
         // A bundle's own version differs from the app's; report the one Windows shows.
         var catalogPackage = product.Packages.FirstOrDefault(p => string.Equals(p.FullName, plan.Main.PackageFullName, StringComparison.OrdinalIgnoreCase));
         var version = catalogPackage?.VersionFor([plan.Architecture]) ?? (plan.Main.IsBundle ? null : plan.Main.Version);
+        Log.Info($"Found the files for {product.Title} ({productId}) in {total.ElapsedMilliseconds} ms: catalog {catalogMs} ms{(catalogKept ? " (already fetched)" : "")}, " +
+                 $"Windows Update session {sessionMs} ms (alongside the catalog), file list {filesMs} ms, {urls.Count} download link{(urls.Count == 1 ? "" : "s")} {linksMs} ms");
         return new MsixSource(product.ProductId, product.Title, product, plan, urls, (version ?? plan.Main.Version).ToString());
+    }
+
+    /// <summary>Opens (or reuses) the Windows Update session and says how long that took; a failure is left for the file list to report.</summary>
+    private async Task<long> WarmUpSessionAsync(CancellationToken ct)
+    {
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await Fe3.WarmUpAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Log.Warn($"Windows Update session couldn't be opened ahead of time: {ex.Message}");
+        }
+        return watch.ElapsedMilliseconds;
     }
 
     private async Task<InstallSource> ResolveWin32Async(string productId, bool preferUserScope, CancellationToken ct)
     {
+        var watch = Stopwatch.StartNew();
         var manifest = await Storefront.GetManifestAsync(productId, Market, ct).ConfigureAwait(false)
                        ?? throw new InstallBlockedException("This app's installer isn't available right now.");
-        return Win32(productId, manifest.Name ?? productId, manifest, preferUserScope);
+        Log.Info($"Found the installer for {manifest.Name ?? productId} ({productId}) in {watch.ElapsedMilliseconds} ms");
+        return await WithRealInstallerAsync(Win32(productId, manifest.Name ?? productId, manifest, preferUserScope), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// When the listing's installer only downloads the real one (see
+    /// <see cref="WebBootstrappers"/>), the real one in its place, found the
+    /// way the bootstrapper finds it, so DanStore's own downloader fetches it.
+    /// </summary>
+    private async Task<Win32Source> WithRealInstallerAsync(Win32Source source, CancellationToken ct)
+    {
+        if (WebBootstrappers.LookupUrl(source.Choice.Installer) is not { } lookup) return source;
+        var watch = Stopwatch.StartNew();
+        string? answer;
+        try
+        {
+            answer = await http.GetStringAsync(lookup, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is StoreServiceException or HttpRequestException or TimeoutException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // The bootstrapper would ask the same server with no retries, and fail the same way.
+            Log.Warn($"{source.Title}: couldn't ask {new Uri(lookup).Host} for its installer: {ex.Message}");
+            throw new StoreServiceException($"Couldn't reach {source.Title}'s download server. Check your internet connection, then select Retry.", inner: ex);
+        }
+        if (WebBootstrappers.RealInstaller(source.Choice, answer) is not { } real)
+        {
+            Log.Warn($"{source.Title}: {new Uri(lookup).Host} didn't name an installer DanStore can check; running the Store's own installer");
+            return source;
+        }
+        Log.Info($"{source.Title}: the Store's installer only downloads {real.FileName}, so DanStore downloads it itself (found in {watch.ElapsedMilliseconds} ms)");
+        // The version it really installs, shown while it downloads (the listing's is often older).
+        var version = WebBootstrappers.ProductVersion(answer);
+        return source with { Choice = real, Manifest = version is null ? source.Manifest : source.Manifest with { Version = version } };
     }
 
     private Win32Source Win32(string productId, string title, Win32Manifest manifest, bool preferUserScope)
     {
-        var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, System.Globalization.CultureInfo.CurrentUICulture.Name, preferUserScope);
+        var language = System.Globalization.CultureInfo.CurrentUICulture.Name;
+        var choice = Win32InstallerPicker.Pick(manifest, platform.SystemArchitecture, language, preferUserScope);
         if (choice is null)
         {
+            if (Win32InstallerPicker.WhyNone(manifest, platform.SystemArchitecture, language) is { } why)
+                throw new InstallBlockedException(why) { Because = BlockedBecause.Other };
             throw new InstallBlockedException(manifest.ProhibitedCount > 0
                 ? "The publisher only allows this app to be installed by the Microsoft Store."
-                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.");
+                : $"This app has no installer for {PackagePlanner.DescribeArchitecture(platform.SystemArchitecture)} PCs.")
+            {
+                Because = manifest.ProhibitedCount > 0 ? BlockedBecause.PublisherOnly : BlockedBecause.Other,
+            };
         }
         return new Win32Source(productId, manifest.Name ?? title, manifest, choice);
     }
+
+    // ── Browsing: answers saved between runs, quick lookups, suggestions ──
+
+    /// <summary>Where charts and Home's banners are kept between runs; null keeps nothing.</summary>
+    public ResponseCache? Cache { get; set; }
+
+    /// <summary>The chart (its first page) as DanStore saw it last time (read on a worker thread), or null.</summary>
+    public Task<Cached<AppCollection>?> CachedCollectionAsync(string id, ProductKind kind, int size, string? category = null) =>
+        Cache is { } cache
+            ? cache.ReadAsync(CollectionKey(id, kind, size, Market, category), CacheJson.Default.AppCollection)
+            : Task.FromResult<Cached<AppCollection>?>(null);
+
+    /// <summary>The summaries as DanStore saw them last time (read on a worker thread), or null.</summary>
+    public Task<Cached<List<ProductSummary>>?> CachedSummariesAsync(IEnumerable<string> productIds) =>
+        Cache is { } cache
+            ? cache.ReadAsync(SummariesKey(Normalize(productIds), Market), CacheJson.Default.ListProductSummary)
+            : Task.FromResult<Cached<List<ProductSummary>>?>(null);
+
+    /// <summary>
+    /// Title, icon and banner art for a set of products, all at once: one
+    /// catalog request for Store apps, and the storefront (several at a time)
+    /// for desktop apps, which the catalog doesn't list. Products that can't
+    /// be found are left out; it fails only when nothing could be found.
+    /// </summary>
+    public async Task<IReadOnlyList<ProductSummary>> GetSummariesAsync(IEnumerable<string> productIds, CancellationToken ct)
+    {
+        var market = Market;
+        var ids = Normalize(productIds);
+        var found = new ConcurrentDictionary<string, ProductSummary>(StringComparer.OrdinalIgnoreCase);
+        var catalogIds = ids.Where(id => !StoreIds.IsWin32ProductId(id)).ToList();
+        var catalog = catalogIds.Count == 0 ? Task.CompletedTask : LookUpCatalogAsync();
+        var desktop = Parallel.ForEachAsync(ids.Where(StoreIds.IsWin32ProductId), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (id, token) =>
+        {
+            try
+            {
+                if (await Storefront.GetProductAsync(id, market, token).ConfigureAwait(false) is { } d) found[d.ProductId] = Summarize(d);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.Warn($"Looking up {id}: {ex.Message}");
+            }
+        });
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            await catalog.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warn($"Catalog lookup of {catalogIds.Count} products: {ex.Message}");
+            failure = ExceptionDispatchInfo.Capture(ex);
+        }
+        await desktop.ConfigureAwait(false);
+        if (found.IsEmpty && ids.Count > 0)
+        {
+            failure?.Throw();
+            throw new StoreServiceException("The Store didn't know any of these apps.");
+        }
+
+        var key = SummariesKey(ids, market);
+        if (found.Count < ids.Count && Cache?.Read(key, CacheJson.Default.ListProductSummary) is { } previous)
+        {
+            // Keep what was known last time for the ones that didn't answer now.
+            foreach (var old in previous.Value) found.TryAdd(old.ProductId, old);
+        }
+        var list = ids.Select(id => found.GetValueOrDefault(id)).OfType<ProductSummary>().ToList();
+        Cache?.Write(key, list, CacheJson.Default.ListProductSummary);
+        return list;
+
+        async Task LookUpCatalogAsync()
+        {
+            foreach (var p in await Catalog.GetProductsAsync(catalogIds, market, ct).ConfigureAwait(false)) found[p.ProductId] = Summarize(p);
+        }
+    }
+
+    /// <summary>
+    /// Suggestions for the search box: the Store's own, or when it has none,
+    /// the first few search results.
+    /// </summary>
+    public async Task<Suggestions> SuggestAsync(string text, CancellationToken ct)
+    {
+        var prefix = text.Trim();
+        if (prefix.Length == 0) return Suggestions.None;
+        IReadOnlyList<string> terms = [];
+        try
+        {
+            var suggestions = await Storefront.SuggestAsync(prefix, Market, ct).ConfigureAwait(false);
+            if (suggestions.Apps.Count > 0) return suggestions;
+            terms = suggestions.Terms;
+        }
+        catch (StoreServiceException ex)
+        {
+            Log.Warn($"Suggestions for \"{prefix}\": {ex.Message}");
+        }
+        var page = await SearchAsync(prefix, null, ct).ConfigureAwait(false);
+        var apps = page.Results.Take(5)
+            .Select(c => new SuggestedApp(c.ProductId, c.Title, c.IconUrl, c.Kind == ProductKind.Game ? "Game" : "App", c.Kind))
+            .ToList();
+        return new Suggestions(apps, terms);
+    }
+
+    internal static string CollectionKey(string id, ProductKind kind, int size, StoreMarket market, string? category = null) =>
+        $"collection|{market.Locale}|{kind}|{id.ToLowerInvariant()}|{size}" + (string.IsNullOrEmpty(category) ? "" : $"|{category.ToLowerInvariant()}");
+
+    internal static string CategoriesKey(ProductKind kind, StoreMarket market) => $"categories|{market.Locale}|{kind}";
+
+    internal static string SummariesKey(IReadOnlyList<string> ids, StoreMarket market) =>
+        $"summaries|{market.Locale}|{string.Join(',', ids)}";
+
+    private static List<string> Normalize(IEnumerable<string> ids) =>
+        ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim().ToUpperInvariant()).Distinct().ToList();
+
+    private static ProductSummary Summarize(CatalogProduct p) =>
+        new(p.ProductId, p.Title, p.Publisher, p.IconUrl, p.HeroUrl, p.IsGame ? ProductKind.Game : ProductKind.App, p.Category, p.IsPaid);
+
+    private static ProductSummary Summarize(AppDetails d) =>
+        new(d.ProductId, d.Title, d.Publisher, d.IconUrl, d.HeroUrl, d.Kind, d.Categories.FirstOrDefault(), !d.IsFree);
 }

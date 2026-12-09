@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DanStore.App.Services;
+using DanStore.Core;
+using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
@@ -9,20 +12,68 @@ public enum SearchFilter { All, Apps, Games }
 
 public sealed partial class SearchViewModel : PageViewModel
 {
+    /// <summary>How many of the first results get their pages fetched ahead, for a quick open.</summary>
+    public const int PrefetchCount = 3;
+
+    /// <summary>The size of the icons on tiles (the AppTile template uses it, on Home and Apps too).</summary>
+    public const int TileIconWidth = 60;
+
+    /// <summary>The size of the icons in list rows (the AppListItem template uses it).</summary>
+    public const int ListIconWidth = 56;
+
+    /// <summary>The size the results' icons are shown at in <paramref name="layout"/>.</summary>
+    public static int IconWidth(ResultsLayout layout) => layout == ResultsLayout.List ? ListIconWidth : TileIconWidth;
+
+    /// <summary>How many of the first results get their icons fetched ahead: about a window's worth.</summary>
+    public static int IconsAhead(ResultsLayout layout) => layout == ResultsLayout.List ? 8 : 12;
+
+    /// <summary>The icons of the first results, fetched while the person is still typing.</summary>
+    public static IEnumerable<string> IconsToFetchAhead(SearchPage page, ResultsLayout layout) =>
+        page.Results.Select(r => r.IconUrl).OfType<string>().Where(url => url.Length > 0).Take(IconsAhead(layout));
+
     private readonly List<AppCardViewModel> _all = [];
+    private CancellationTokenSource _cts = new();
     private string? _cursor;
     private bool _received;
+    private bool _interrupted;
+    private bool _moreFailed;
 
     public SearchViewModel(MainViewModel main, string query) : base(main)
     {
         Query = query;
         main.SearchText = query;
+        _layout = main.Services.Settings.SearchLayout;
     }
 
     public string Query { get; }
     public override string Title => $"Results for “{Query}”";
 
     public ObservableCollection<AppCardViewModel> Results { get; } = [];
+
+    /// <summary>
+    /// Tiles, like the Apps page and the Microsoft Store's search, or a list.
+    /// A setting, so the next search and the next start keep the choice.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTiles), nameof(ShowList), nameof(TileResults), nameof(ListResults))]
+    private ResultsLayout _layout;
+
+    public bool ShowTiles { get => Layout == ResultsLayout.Tiles; set { if (value) Layout = ResultsLayout.Tiles; } }
+    public bool ShowList { get => Layout == ResultsLayout.List; set { if (value) Layout = ResultsLayout.List; } }
+
+    /// <summary>
+    /// The results for whichever view is on screen. The other view gets none,
+    /// so it makes no cards and fetches no icons at its own size.
+    /// </summary>
+    public ObservableCollection<AppCardViewModel>? TileResults => ShowTiles ? Results : null;
+    public ObservableCollection<AppCardViewModel>? ListResults => ShowList ? Results : null;
+
+    partial void OnLayoutChanged(ResultsLayout value)
+    {
+        if (Services.Settings.SearchLayout == value) return;
+        Services.Settings.SearchLayout = value;
+        Services.SaveSettings();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAll), nameof(IsApps), nameof(IsGames))]
@@ -37,7 +88,30 @@ public sealed partial class SearchViewModel : PageViewModel
     public bool IsApps { get => Filter == SearchFilter.Apps; set { if (value) Filter = SearchFilter.Apps; } }
     public bool IsGames { get => Filter == SearchFilter.Games; set { if (value) Filter = SearchFilter.Games; } }
 
-    public string CountText => Results.Count == 0 ? "" : CanLoadMore ? $"Showing {Results.Count}" : $"{Results.Count} results";
+    public string CountText => Results.Count == 0 ? "" : CanLoadMore ? $"Showing {Results.Count}" : Fmt.Plural(Results.Count, "result");
+
+    /// <summary>Results came, but the Free only switch hides every one of the chosen kind.</summary>
+    private bool HiddenByFreeOnly => FreeOnly && _all.Any(OfKind);
+
+    public string EmptyTitle => _all.Count == 0 ? "Nothing matched"
+        : HiddenByFreeOnly ? "Nothing free matched"
+        : $"No {(Filter == SearchFilter.Games ? "games" : "apps")} matched";
+
+    public string EmptyMessage => _all.Count == 0 ? "Try a different spelling, fewer words, or paste the app's Store link."
+        : HiddenByFreeOnly ? "Nothing to show here with Free only turned on."
+        : "Other results came up for these words.";
+
+    /// <summary>The way out of an empty page, when there is one.</summary>
+    public string? EmptyActionText => _all.Count == 0 ? null
+        : HiddenByFreeOnly ? "Turn off Free only"
+        : "Show all results";
+
+    [RelayCommand]
+    private void EmptyAction()
+    {
+        if (HiddenByFreeOnly) FreeOnly = false;
+        else Filter = SearchFilter.All;
+    }
 
     partial void OnFilterChanged(SearchFilter value) => Apply();
     partial void OnFreeOnlyChanged(bool value) => Apply();
@@ -46,11 +120,31 @@ public sealed partial class SearchViewModel : PageViewModel
     {
         base.OnActivated();
         Main.SearchText = Query;
+        // Back to an earlier search: shown the way chosen since.
+        Layout = Services.Settings.SearchLayout;
         Sync();
         Services.State.Changed += Sync;
+        // Left before the answer came: ask again now that the page is back.
+        if (_interrupted && !IsLoading)
+        {
+            _interrupted = false;
+            _ = SafeLoadAsync();
+        }
     }
 
-    public override void OnDeactivated() => Services.State.Changed -= Sync;
+    /// <summary>Another search or page replaced this one: its requests are no longer wanted.</summary>
+    public override void OnDeactivated()
+    {
+        Services.State.Changed -= Sync;
+        _cts.Cancel();
+        _cts.Dispose();
+        _cts = new CancellationTokenSource();
+    }
+
+    public override void OnNetworkRestored()
+    {
+        if (NeedsRetry && !_received) _ = SafeLoadAsync();
+    }
 
     private void Sync()
     {
@@ -59,21 +153,46 @@ public sealed partial class SearchViewModel : PageViewModel
 
     protected override async Task LoadAsync()
     {
-        var page = await Services.Store.SearchAsync(Query, null, CancellationToken.None);
-        Add(page);
+        var ct = _cts.Token;
+        try
+        {
+            Add(await Services.Store.SearchAsync(Query, null, ct));
+            foreach (var r in _all.Take(PrefetchCount)) Services.Details.Prefetch(r.ProductId);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _interrupted = true;
+        }
     }
 
+    /// <summary>
+    /// The list was scrolled near its end: the next page, unless the last try
+    /// failed (then only "Show more results" asks again, so errors don't repeat).
+    /// </summary>
+    public void ScrolledNearEnd()
+    {
+        if (!_moreFailed && CanLoadMore && !IsLoadingMore) LoadMoreCommand.Execute(null);
+    }
+
+    /// <summary>The next page of results.</summary>
     [RelayCommand]
     private async Task LoadMore()
     {
         if (_cursor is null || IsLoadingMore) return;
         IsLoadingMore = true;
+        var ct = _cts.Token;
         try
         {
-            Add(await Services.Store.SearchAsync(Query, _cursor, CancellationToken.None));
+            Add(await Services.Store.SearchAsync(Query, _cursor, ct));
+            _moreFailed = false;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
+            _moreFailed = true;
+            Log.Warn($"More results for \"{Query}\": {ex.Message}");
             Main.Toast(ToastKind.Error, "Couldn't load more results", Describe(ex));
         }
         finally
@@ -99,15 +218,15 @@ public sealed partial class SearchViewModel : PageViewModel
 
     private void Apply()
     {
-        Results.Clear();
-        foreach (var r in _all)
-        {
-            if (Filter == SearchFilter.Apps && r.Card.Kind != ProductKind.App) continue;
-            if (Filter == SearchFilter.Games && r.Card.Kind != ProductKind.Game) continue;
-            if (FreeOnly && !r.Card.IsFree) continue;
-            Results.Add(r);
-        }
+        var visible = _all.Where(r => OfKind(r) && (!FreeOnly || r.Card.IsFree)).ToList();
+        // A new page only adds to the end; a filter change only removes or restores rows.
+        Results.SyncTo(visible, ReferenceEquals, r => r);
         IsEmpty = _received && Results.Count == 0;
-        OnPropertyChanged(nameof(CountText));
+        foreach (var name in new[] { nameof(CountText), nameof(EmptyTitle), nameof(EmptyMessage), nameof(EmptyActionText) })
+            OnPropertyChanged(name);
     }
+
+    private bool OfKind(AppCardViewModel r) =>
+        (Filter != SearchFilter.Apps || r.Card.Kind == ProductKind.App) &&
+        (Filter != SearchFilter.Games || r.Card.Kind == ProductKind.Game);
 }

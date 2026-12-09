@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.PackView"
              x:DataType="vm:PackViewModel">
   <ScrollViewer>
@@ -8,7 +9,7 @@
       <Border Classes="card" Padding="28,24">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="6">
-            <TextBlock Text="STARTER PACK" Classes="caption accent" FontWeight="SemiBold" LetterSpacing="1.2" />
+            <TextBlock Text="Starter pack" Classes="caption accent" FontWeight="SemiBold" />
             <TextBlock Text="{Binding Title}" Classes="title" />
             <TextBlock Text="{Binding Pack.Description}" Classes="secondary" TextWrapping="Wrap" />
           </StackPanel>
@@ -17,13 +18,13 @@
         </Grid>
       </Border>
 
-      <StackPanel Spacing="8" IsVisible="{Binding IsLoading}">
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+      <StackPanel IsVisible="{Binding IsLoading}">
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
       </StackPanel>
 
-      <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppListItem}" />
+      <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppListItem}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Apps in this pack" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

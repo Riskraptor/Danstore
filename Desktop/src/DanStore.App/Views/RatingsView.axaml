@@ -1,0 +1,127 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.RatingsView"
+             x:DataType="vm:ReviewsViewModel">
+  <UserControl.Styles>
+    <!-- Wide: the breakdown by stars beside the reviews. Narrow (RatingsView.axaml.cs), or
+         nobody rated the app yet: the reviews take the whole width, under the breakdown. -->
+    <Style Selector="Grid#Body > StackPanel#ReviewList">
+      <Setter Property="Grid.Column" Value="2" />
+    </Style>
+    <Style Selector="Grid#Body.narrow > StackPanel#ReviewList, Grid#Body.unrated > StackPanel#ReviewList">
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="Grid.Row" Value="1" />
+    </Style>
+    <Style Selector="Grid#Body.narrow > StackPanel#Breakdown">
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="Width" Value="320" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,0,0,22" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Classes="card" Padding="24,20" IsVisible="{Binding IsStarted}">
+    <StackPanel Spacing="16">
+      <TextBlock Text="Ratings and reviews" Classes="section" />
+
+      <Grid x:Name="Body" ColumnDefinitions="260,40,*" RowDefinitions="Auto,Auto" Classes.unrated="{Binding !ShowBreakdown}">
+        <!-- The average, and how many gave each number of stars -->
+        <StackPanel x:Name="Breakdown" Spacing="14" IsVisible="{Binding ShowBreakdown}">
+          <StackPanel Spacing="10" IsVisible="{Binding SummaryLoading}" IsHitTestVisible="False">
+            <ctl:Skeleton Width="70" Height="34" HorizontalAlignment="Left" />
+            <ctl:Skeleton Height="10" />
+            <ctl:Skeleton Height="10" />
+            <ctl:Skeleton Height="10" />
+          </StackPanel>
+          <StackPanel Spacing="14" IsVisible="{Binding HasSummary}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <!-- The stars say it in words ("Average rating 4.6 out of 5"); a TextBlock can only read its own text. -->
+              <TextBlock Text="{Binding AverageText}" FontSize="40" FontWeight="SemiBold" VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <ctl:StarRating Value="{Binding AverageStars}" StarSize="14" Fill="{DynamicResource StarBrush}" EmptyFill="{DynamicResource ControlStrokeBrush}"
+                                AutomationProperties.Name="{Binding AverageName}" />
+                <TextBlock Text="{Binding RatingsCountText}" Classes="caption" />
+              </StackPanel>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Bars}" AutomationProperties.Name="Ratings by number of stars">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:RatingBar">
+                  <Grid ColumnDefinitions="12,Auto,*,40" Margin="0,3">
+                    <TextBlock Text="{Binding StarsText}" Classes="caption" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                    <PathIcon Grid.Column="1" Classes="star" Width="10" Height="10" Margin="3,0,10,0" AutomationProperties.AccessibilityView="Raw" />
+                    <!-- Read as the whole line: "5 stars, 75% of ratings". -->
+                    <ctl:ShareBar Grid.Column="2" Height="6" VerticalAlignment="Center" Value="{Binding Share}"
+                                  Fill="{DynamicResource StarBrush}" Track="{DynamicResource ControlStrokeBrush}"
+                                  AutomationProperties.Name="{Binding AccessibleName}" />
+                    <TextBlock Grid.Column="3" Text="{Binding PercentText}" Classes="caption" TextAlignment="Right" VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- The reviews, most helpful or newest first -->
+        <StackPanel x:Name="ReviewList" Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasReviews}">
+            <RadioButton Classes="segment" Content="Most helpful" IsChecked="{Binding IsMostHelpful}" AutomationProperties.Name="Most helpful reviews first" />
+            <RadioButton Classes="segment" Content="Newest" IsChecked="{Binding IsNewest}" AutomationProperties.Name="Newest reviews first" />
+            <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" VerticalAlignment="Center" Margin="6,0,0,0" IsVisible="{Binding IsLoading}" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding ShowLoading}" Margin="0,6">
+            <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" />
+            <TextBlock Text="Loading reviews…" Classes="secondary" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <TextBlock Text="{Binding EmptyText}" Classes="secondary" IsVisible="{Binding IsEmpty}" />
+
+          <ItemsControl ItemsSource="{Binding Items}" AutomationProperties.Name="Reviews">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ReviewItemViewModel">
+                <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,14,0,12">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <ctl:StarRating Value="{Binding Rating}" Fill="{DynamicResource StarBrush}" EmptyFill="{DynamicResource ControlStrokeBrush}"
+                                      VerticalAlignment="Center" AutomationProperties.Name="{Binding StarsName}" />
+                      <TextBlock Grid.Column="1" Text="{Binding Byline}" Classes="caption" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <TextBlock Text="{Binding Title}" Classes="strong" TextWrapping="Wrap" IsVisible="{Binding HasTitle}" />
+                    <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" LineHeight="21" IsVisible="{Binding HasText}" />
+                    <Button Classes="link" HorizontalAlignment="Left" IsVisible="{Binding IsLong}" Command="{Binding ToggleExpandedCommand}"
+                            AutomationProperties.Name="{Binding ToggleName}">
+                      <Panel>
+                        <TextBlock Text="Show more" IsVisible="{Binding !IsExpanded}" FontWeight="SemiBold" />
+                        <TextBlock Text="Show less" IsVisible="{Binding IsExpanded}" FontWeight="SemiBold" />
+                      </Panel>
+                    </Button>
+                    <TextBlock Text="{Binding HelpfulText}" Classes="caption tertiary" IsVisible="{Binding HasHelpful}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Couldn't load (the first reviews, or the next ones) -->
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0,4,0,0">
+            <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+            <Button Grid.Column="1" Content="Try again" Command="{Binding RetryCommand}" Margin="12,0,0,0" VerticalAlignment="Center" />
+          </Grid>
+
+          <Button HorizontalAlignment="Left" IsVisible="{Binding ShowMoreVisible}" Command="{Binding ShowMoreCommand}" Margin="0,4,0,0"
+                  AutomationProperties.Name="Show more reviews">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" IsVisible="{Binding IsLoadingMore}" />
+              <TextBlock Text="Show more reviews" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </StackPanel>
+  </Border>
+</UserControl>

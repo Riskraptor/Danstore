@@ -4,11 +4,12 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.SearchView"
              x:DataType="vm:SearchViewModel">
-  <ScrollViewer>
+  <!-- Scrolling near the end asks for the next page (SearchView.axaml.cs). -->
+  <ScrollViewer x:Name="Scroller">
     <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100" HorizontalAlignment="Stretch">
       <StackPanel Spacing="4">
         <TextBlock Text="{Binding Title}" Classes="title" TextTrimming="CharacterEllipsis" />
-        <TextBlock Text="{Binding CountText}" Classes="secondary" />
+        <TextBlock Text="{Binding CountText}" Classes="secondary" AutomationProperties.LiveSetting="Polite" />
       </StackPanel>
 
       <Grid ColumnDefinitions="*,Auto">
@@ -18,31 +19,70 @@
           <RadioButton Classes="segment" GroupName="kind" Content="Games" IsChecked="{Binding IsGames}" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" />
+          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" AutomationProperties.Name="Free only" />
           <TextBlock Text="Free only" VerticalAlignment="Center" />
+          <!-- Tiles or a list: the one showing is lit, like the filters. -->
+          <StackPanel x:Name="LayoutSwitch" Orientation="Horizontal" Spacing="2" Margin="14,0,0,0" VerticalAlignment="Center">
+            <RadioButton Classes="segment icon" IsChecked="{Binding ShowTiles}" ToolTip.Tip="Show as tiles" AutomationProperties.Name="Show as tiles">
+              <PathIcon Data="{StaticResource Icon.Grid}" />
+            </RadioButton>
+            <RadioButton Classes="segment icon" IsChecked="{Binding ShowList}" ToolTip.Tip="Show as a list" AutomationProperties.Name="Show as a list">
+              <PathIcon Data="{StaticResource Icon.AppsList}" />
+            </RadioButton>
+          </StackPanel>
         </StackPanel>
       </Grid>
 
-      <StackPanel Spacing="8" IsVisible="{Binding IsLoading}">
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-      </StackPanel>
+      <!-- Placeholders shaped like the view the results will show in. -->
+      <Panel IsVisible="{Binding IsLoading}">
+        <ctl:TileGrid IsVisible="{Binding ShowTiles}">
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
+        </ctl:TileGrid>
+        <StackPanel IsVisible="{Binding ShowList}">
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+          <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        </StackPanel>
+      </Panel>
 
+      <!-- Couldn't search: like Home, Apps and the app page, with a way to ask again. -->
       <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="{StaticResource Icon.Warning}" Width="20" Height="20" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+          <Button x:Name="TryAgain" Grid.Column="2" Classes="accent" Content="Try again" Command="{Binding TryAgainCommand}" VerticalAlignment="Center" />
+        </Grid>
       </Border>
 
-      <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" Margin="0,60,0,0" Spacing="10">
-        <PathIcon Data="{StaticResource Icon.Search}" Width="40" Height="40" Foreground="{DynamicResource TextTertiaryBrush}" />
-        <TextBlock Text="Nothing matched" Classes="subtitle" HorizontalAlignment="Center" />
-        <TextBlock Text="Try a different spelling, fewer words, or paste the app's Store link." Classes="secondary" HorizontalAlignment="Center" />
-      </StackPanel>
+      <ctl:EmptyState IsVisible="{Binding IsEmpty}" Margin="0,60,0,0" Icon="{StaticResource Icon.Search}"
+                      Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}" ActionText="{Binding EmptyActionText}" Command="{Binding EmptyActionCommand}" />
 
-      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}" />
+      <!-- As many columns as fit, like the Apps page. -->
+      <ItemsControl x:Name="ResultTiles" Classes="tiles" ItemsSource="{Binding TileResults}" IsVisible="{Binding ShowTiles}" ItemTemplate="{StaticResource AppTile}"
+                    ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
 
-      <Button HorizontalAlignment="Center" IsVisible="{Binding CanLoadMore}" Command="{Binding LoadMoreCommand}" MinWidth="160" HorizontalContentAlignment="Center">
+      <ItemsControl x:Name="ResultList" ItemsSource="{Binding ListResults}" IsVisible="{Binding ShowList}" ItemTemplate="{StaticResource AppListItem}"
+                    ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results">
+        <ItemsControl.ItemsPanel>
+          <!-- Only the rows in view are made, however many pages have come in. -->
+          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+
+      <Button HorizontalAlignment="Center" IsVisible="{Binding CanLoadMore}" Command="{Binding LoadMoreCommand}" MinWidth="160" HorizontalContentAlignment="Center" AutomationProperties.Name="Show more results">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" IsVisible="{Binding IsLoadingMore}" />
           <TextBlock Text="Show more results" />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Timer } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -6,6 +6,7 @@ import {
   rateLimitRemainingSeconds,
   subscribeRateLimit,
 } from '@/lib/rateLimit';
+import { useBrowserState } from '@/lib/hydration';
 
 const format = (seconds: number) => {
   if (seconds <= 0) return '0s';
@@ -22,9 +23,11 @@ const format = (seconds: number) => {
  * itself the moment the window elapses.
  */
 export const RateLimitBanner = () => {
-  const [secondsLeft, setSecondsLeft] = useState(() => rateLimitRemainingSeconds());
+  // The window is saved in this browser; pages rendered at build time show
+  // the banner once React has started.
+  const [secondsLeft, setSecondsLeft] = useBrowserState(rateLimitRemainingSeconds, 0);
 
-  useEffect(() => subscribeRateLimit(() => setSecondsLeft(rateLimitRemainingSeconds())), []);
+  useEffect(() => subscribeRateLimit(() => setSecondsLeft(rateLimitRemainingSeconds())), [setSecondsLeft]);
 
   useEffect(() => {
     if (secondsLeft <= 0) return;
@@ -34,7 +37,7 @@ export const RateLimitBanner = () => {
       if (next <= 0) clearRateLimit();
     }, 1000);
     return () => window.clearInterval(id);
-  }, [secondsLeft]);
+  }, [secondsLeft, setSecondsLeft]);
 
   if (secondsLeft <= 0) return null;
 
@@ -46,7 +49,7 @@ export const RateLimitBanner = () => {
     <div
       role="status"
       aria-live="polite"
-      className="animate-fade-in fixed bottom-4 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      className="animate-fade-in fixed bottom-4 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover shadow-flyout"
     >
       <div className="flex items-center gap-3 px-4 py-2.5">
         <Timer className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />

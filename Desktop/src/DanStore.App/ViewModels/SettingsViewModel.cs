@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
@@ -34,6 +35,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public SettingsViewModel(MainViewModel main) : base(main)
     {
         _updater = new AppUpdater(main.Services);
+        DownloadSetup = (release, progress) => _updater.DownloadAsync(release, progress, CancellationToken.None);
         var s = main.Services.Settings;
         var markets = new List<MarketChoice> { new("", $"Automatic ({StoreMarket.FromSystem().Market})") };
         markets.AddRange(new[]
@@ -154,7 +156,12 @@ public sealed partial class SettingsViewModel : PageViewModel
     public double ParallelDownloads
     {
         get => S.ParallelDownloads;
-        set => Save(() => S.ParallelDownloads = (int)Math.Round(value), nameof(ParallelText));
+        set => Save(() =>
+        {
+            S.ParallelDownloads = (int)Math.Round(value);
+            // Straight away: a higher number starts waiting downloads now.
+            Services.Installs.ParallelDownloads = S.ParallelDownloads;
+        }, nameof(ParallelText));
     }
     public string ParallelText => $"{S.ParallelDownloads} at a time";
 
@@ -172,9 +179,55 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     // Updates & notifications
-    public bool CheckUpdatesAutomatically { get => S.CheckUpdatesAutomatically; set => Save(() => S.CheckUpdatesAutomatically = value); }
-    public bool InstallUpdatesAutomatically { get => S.InstallUpdatesAutomatically; set => Save(() => S.InstallUpdatesAutomatically = value); }
+    public bool CheckUpdatesAutomatically
+    {
+        get => S.CheckUpdatesAutomatically;
+        // "Keep apps up to date" needs checking on: its switch follows this one.
+        set => Save(() =>
+        {
+            S.CheckUpdatesAutomatically = value;
+            SyncUpdateSchedule();
+        }, nameof(CheckUpdatesAutomatically));
+    }
+
+    /// <summary>Also adds or removes the daily update check that runs while DanStore is closed.</summary>
+    public bool InstallUpdatesAutomatically
+    {
+        get => S.InstallUpdatesAutomatically;
+        set => Save(() =>
+        {
+            S.InstallUpdatesAutomatically = value;
+            SyncUpdateSchedule();
+        });
+    }
+
+    /// <summary>Task Scheduler takes a moment to answer: never on the UI thread.</summary>
+    private void SyncUpdateSchedule() => _ = Task.Run(Services.SyncUpdateSchedule);
     public bool ShowNotifications { get => S.ShowNotifications; set => Save(() => S.ShowNotifications = value); }
+
+    // Running in the background
+    public bool KeepRunningInTray { get => S.KeepRunningInTray; set => Save(() => S.KeepRunningInTray = value); }
+
+    public bool FinishAtSignIn
+    {
+        get => S.FinishAtSignIn;
+        set => Save(() =>
+        {
+            S.FinishAtSignIn = value;
+            // Turned off: no sign-in start left behind. Turned on: added when DanStore closes with work left.
+            if (!value) Services.UpdateSignInStart();
+        });
+    }
+
+    public bool PauseOnMeteredConnections
+    {
+        get => S.PauseOnMeteredConnections;
+        set => Save(() =>
+        {
+            S.PauseOnMeteredConnections = value;
+            Services.Installs.NetworkRulesChanged();
+        });
+    }
 
     // Region
     public IReadOnlyList<MarketChoice> Markets { get; }
@@ -186,6 +239,29 @@ public sealed partial class SettingsViewModel : PageViewModel
         S.Market = string.IsNullOrEmpty(value.Code) ? null : value.Code;
         Services.SaveSettings();
         Main.Toast(ToastKind.Info, "Region changed", "Prices and charts follow the new region from your next search.");
+    }
+
+    // Microsoft Store links
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StoreLinksText))] private bool _opensStoreLinks;
+
+    public string StoreLinksText => OpensStoreLinks
+        ? "DanStore opens Microsoft Store links."
+        : "Make links to the Microsoft Store open here. Choose DanStore for them once, in Windows Settings.";
+
+    public override void OnActivated()
+    {
+        base.OnActivated();
+        ReadStoreLinkChoice();
+    }
+
+    /// <summary>Reads again whether the user chose DanStore for Store links (they choose in Windows Settings).</summary>
+    public void ReadStoreLinkChoice() => OpensStoreLinks = Services.Desktop.OpensStoreLinks;
+
+    [RelayCommand]
+    private void ChooseStoreLinkApp()
+    {
+        if (!Services.Desktop.ChooseStoreLinkApp())
+            Main.Toast(ToastKind.Error, "Couldn't open Windows Settings", "Open Settings, then Apps, then Default apps, and choose DanStore for Microsoft Store links.");
     }
 
     // About
@@ -239,7 +315,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         S.IgnoredUpdates.Clear();
         Services.SaveSettings();
         Services.State.RecountUpdates();
-        Main.Toast(ToastKind.Success, "Ignored updates cleared");
+        Main.Toast(ToastKind.Success, "Skipped versions cleared");
     }
 
     [RelayCommand]
@@ -270,28 +346,86 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
     }
 
+    /// <summary>Said while DanStore's update gets ready with downloads under way: they're saved as waiting when it closes, and start again with it.</summary>
+    public const string DownloadsCarryOn = "Downloads will carry on after DanStore restarts.";
+
+    /// <summary>Said while DanStore's update waits for an app Windows is installing.</summary>
+    public static string WaitsFor(InstallJob job) => $"DanStore will update after {job.Title} finishes installing.";
+
     [RelayCommand]
-    private async Task InstallAppUpdate()
+    private Task InstallAppUpdate() => InstallAppUpdateAsync(_release, StartSetupAndClose);
+
+    /// <summary>
+    /// Downloads DanStore's update, waits for any app Windows is installing
+    /// (closing DanStore halfway would leave it unrecorded), then hands over
+    /// to <paramref name="start"/>: the setup, which closes DanStore.
+    /// Downloads under way carry on after the restart.
+    /// </summary>
+    internal async Task InstallAppUpdateAsync(AvailableRelease? release, Func<AvailableRelease, string, Task> start)
     {
-        if (_release is null || IsInstallingApp) return;
+        if (release is null || IsInstallingApp) return;
         IsInstallingApp = true;
         try
         {
+            SayWhatWaits();
             var progress = new Progress<Core.Downloads.DownloadProgress>(p => AppUpdateProgress = p.Fraction);
-            if (await _updater.InstallAsync(_release, progress, CancellationToken.None)
-                && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            if (await DownloadSetup(release, progress) is not { } setup)
             {
-                desktop.Shutdown();
+                // Not an installed copy: the download page opened instead, and nothing restarts.
+                AppUpdateText = $"DanStore {release.Version.ToString(3)} is available";
+                return;
             }
+            await Services.Installs.WaitForInstallsAsync(job => AppUpdateText = WaitsFor(job), CancellationToken.None);
+            SayWhatWaits();
+            await start(release, setup);
         }
         catch (Exception ex)
         {
-            Main.Toast(ToastKind.Error, "Couldn't update DanStore", ex.Message);
+            Log.Error("Couldn't update DanStore", ex);
+            AppUpdateText = $"DanStore {release.Version.ToString(3)} is available";
+            Main.Toast(ToastKind.Error, "Couldn't update DanStore", UpdateProblem(ex));
         }
         finally
         {
             IsInstallingApp = false;
         }
+    }
+
+    /// <summary>Gets the setup; replaceable in tests, which have no website to download from.</summary>
+    internal Func<AvailableRelease, IProgress<Core.Downloads.DownloadProgress>, Task<string?>> DownloadSetup { get; set; }
+
+    private void SayWhatWaits()
+    {
+        if (Services.Installs.InstallingNow is { } installing) AppUpdateText = WaitsFor(installing);
+        else if (Services.Installs.ActiveCount > 0) AppUpdateText = DownloadsCarryOn;
+    }
+
+    /// <summary>DanStore's updater, for tests to keep it from starting anything.</summary>
+    internal AppUpdater Updater => _updater;
+
+    internal Task StartSetupAndClose(AvailableRelease release, string setup)
+    {
+        _updater.StartSetup(release, setup, background: false);
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>What stopped DanStore's update, in plain words (the full error is in the log).</summary>
+    internal static string UpdateProblem(Exception ex) =>
+        Core.Downloads.LocalFileProblem.Describe(ex, AppUpdater.SetupFolder, Core.Downloads.FolderChoice.None)
+        ?? (ex is AppUpdateException or Core.Downloads.DownloadFailedException or StoreServiceException
+            ? ex.Message
+            : "Something unexpected stopped the update. Select Update now to try again. If it happens again, select Open log and send the log to us from danstore.kavangi.co.ke/contact.");
+
+    /// <summary>
+    /// The note's "Update" after an update that didn't happen: looks for the
+    /// new version again and installs it, or opens Settings to say why not.
+    /// </summary>
+    public async Task UpdateAgainAsync()
+    {
+        await CheckAppUpdateAsync(quiet: false);
+        if (_release is not null) await InstallAppUpdate();
+        else Main.Navigate(NavItem.Settings);
     }
 
     public static ThemeVariant VariantFor(ThemeChoice theme) => theme switch

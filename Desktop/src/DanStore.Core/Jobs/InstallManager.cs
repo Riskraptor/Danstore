@@ -1,4 +1,7 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net;
 using DanStore.Core.Downloads;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
@@ -13,7 +16,7 @@ namespace DanStore.Core.Jobs;
 /// at a time (Windows serialises them anyway), pause and resume without
 /// losing what was downloaded, and clear messages when something fails.
 /// </summary>
-public sealed class InstallManager
+public sealed partial class InstallManager
 {
     private readonly StoreService _store;
     private readonly IPlatform _platform;
@@ -22,8 +25,18 @@ public sealed class InstallManager
     private readonly Func<AppSettings> _settings;
     private readonly AppPaths _paths;
     private readonly Action<Action> _post;
-    private readonly SemaphoreSlim _downloadSlots;
-    private readonly SemaphoreSlim _installSlot = new(1, 1);
+    private readonly SlotGate _downloadSlots;
+    /// <summary>One Windows install at a time; the next goes by the order of the line, like downloads.</summary>
+    private readonly SlotGate _installSlot = new(1);
+    /// <summary>Plans found at the same time for installs (not background ones, which the plan cache limits).</summary>
+    private readonly SemaphoreSlim _resolveSlots = new(4, 4);
+
+    /// <summary>
+    /// What the last search for each product's files found: null when it found
+    /// them, else why not. Kept in memory for the session, so a card or a page
+    /// can say "only the Microsoft Store can install it" without asking again.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, InstallBlockedException?> _outcomes = new(StringComparer.OrdinalIgnoreCase);
 
     public InstallManager(StoreService store, IPlatform platform, Downloader downloader, LibraryStore library, Func<AppSettings> settings, AppPaths paths, Action<Action> post)
     {
@@ -34,8 +47,143 @@ public sealed class InstallManager
         _settings = settings;
         _paths = paths;
         _post = post;
-        _downloadSlots = new SemaphoreSlim(Math.Clamp(settings().ParallelDownloads, 1, 8));
+        _downloadSlots = new SlotGate(Math.Clamp(settings().ParallelDownloads, 1, 8));
+        Jobs.CollectionChanged += (_, e) =>
+        {
+            if (e.NewItems is not null)
+                foreach (InstallJob job in e.NewItems) job.PropertyChanged += OnJobChanged;
+            if (e.OldItems is not null)
+                foreach (InstallJob job in e.OldItems) LeaveBatch(job);
+            RefreshOverall();
+            RefreshLine();
+        };
     }
+
+    /// <summary>How many apps download at once. Changing it takes effect straight away.</summary>
+    public int ParallelDownloads
+    {
+        get => _downloadSlots.Limit;
+        set => _downloadSlots.Limit = Math.Clamp(value, 1, 8);
+    }
+
+    // ---- Metered connections ----
+
+    private volatile bool _metered;
+    private TaskCompletionSource _networkRulesChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// The internet connection is metered (a phone hotspot, a data plan).
+    /// With "Pause downloads on metered connections" on, new downloads wait
+    /// until it isn't, unless the user picks "Download anyway".
+    /// </summary>
+    public bool OnMeteredConnection
+    {
+        get => _metered;
+        set
+        {
+            if (_metered == value) return;
+            _metered = value;
+            NetworkRulesChanged();
+        }
+    }
+
+    /// <summary>Starts a job that is waiting for a non-metered connection.</summary>
+    public void DownloadAnyway(InstallJob job)
+    {
+        job.AllowMetered = true;
+        NetworkRulesChanged();
+    }
+
+    /// <summary>Call when the metered setting changes, so waiting jobs look again.</summary>
+    public void NetworkRulesChanged() =>
+        Interlocked.Exchange(ref _networkRulesChanged, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+
+    private bool MustWaitForUnmetered(InstallJob job) => _metered && !job.AllowMetered && _settings().PauseOnMeteredConnections;
+
+    private async Task WaitForUnmeteredAsync(InstallJob job, CancellationToken ct)
+    {
+        var waiting = false;
+        while (true)
+        {
+            var changed = Volatile.Read(ref _networkRulesChanged).Task;
+            if (!MustWaitForUnmetered(job)) break;
+            if (!waiting)
+            {
+                waiting = true;
+                Log.Info($"{job.Title}: waiting for a non-metered connection.");
+                Set(job, j =>
+                {
+                    j.WaitingForUnmetered = true;
+                    j.State = JobState.Queued;
+                    j.ProgressKnown = false;
+                    j.StatusText = "Waiting for a non-metered connection";
+                });
+            }
+            await changed.WaitAsync(ct).ConfigureAwait(false);
+        }
+        if (waiting) Set(job, j => j.WaitingForUnmetered = false);
+    }
+
+    // ---- No internet ----
+
+    /// <summary>Whether the PC is online: the downloader's, so both agree.</summary>
+    public InternetState Internet => _downloader.Internet;
+
+    /// <summary>How long a job waiting for the internet waits before trying anyway (Windows can be wrong about it).</summary>
+    internal TimeSpan InternetRecheck { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// A step failed for want of a connection while Windows says there's no
+    /// internet (or it has only just come back): wait, don't fail.
+    /// </summary>
+    private bool WaitsForInternet(Exception ex, CancellationToken ct) =>
+        !ct.IsCancellationRequested && Internet.OfflineWithin(JustBack) && IsNetworkFailure(ex);
+
+    /// <summary>How soon after the internet comes back a failure to connect is still put down to it.</summary>
+    private static readonly TimeSpan JustBack = TimeSpan.FromSeconds(30);
+
+    /// <summary>No connection could be made, or it dropped or timed out (not a server saying no, nor a full disk).</summary>
+    internal static bool IsNetworkFailure(Exception ex) => ex switch
+    {
+        HttpRequestException h => h.StatusCode is null,
+        StoreServiceException { StatusCode: null, InnerException: { } inner } => IsNetworkCause(inner),
+        DownloadFailedException { InnerException: { } inner } => IsNetworkCause(inner),
+        // A time-out inside the HTTP stack (the user cancelling is handled before this is asked).
+        OperationCanceledException => true,
+        _ => false,
+    };
+
+    private static bool IsNetworkCause(Exception ex) => ex switch
+    {
+        Fe3CallException f => f.Problem is Fe3Problem.Unreachable or Fe3Problem.TimedOut,
+        HttpRequestException h => h.StatusCode is null,
+        // A dropped connection or a sign-in page, not a file on this PC (locked, full drive, no access).
+        IOException io => !LocalFileProblem.IsLocal(io),
+        OperationCanceledException => true,
+        _ => false,
+    };
+
+    /// <summary>Shows the job waiting for the internet until it's back (or a while has passed), then lets it try again.</summary>
+    private async Task WaitForInternetAsync(InstallJob job, Exception ex, CancellationToken ct)
+    {
+        Log.Info($"{job.Title}: no internet ({ex.Message}); carrying on when it's back.");
+        Set(job, j =>
+        {
+            j.WaitingForInternet = true;
+            j.State = JobState.Queued;
+            j.BytesPerSecond = 0;
+            j.TimeLeft = null;
+            j.StatusText = ProgressText.Waiting(offline: true, j.Received, j.Total);
+        });
+        await Internet.WaitAsync(InternetRecheck, ct).ConfigureAwait(false);
+        Set(job, j => j.WaitingForInternet = false);
+    }
+
+    /// <summary>Install plans found ahead of time (see <see cref="Prefetch"/>).</summary>
+    public ResolvedPlanCache Plans { get; init; } = new();
+
+    /// <summary>The whole queue as one bar, for the taskbar and the top of the Updates page.</summary>
+    public OverallProgress Overall { get; } = new();
 
     /// <summary>The first wait when Windows is busy; each retry waits longer.</summary>
     internal TimeSpan BusyRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
@@ -43,7 +191,7 @@ public sealed class InstallManager
     /// <summary>Explains network failures (blocked servers). Replaceable for tests.</summary>
     public NetworkCheck Network { get; init; } = new();
 
-    /// <summary>Newest first. Changed on the UI thread only.</summary>
+    /// <summary>Newest first (the Downloads page shows them in <see cref="ListOrder"/>). Changed on the UI thread only.</summary>
     public ObservableCollection<InstallJob> Jobs { get; } = [];
 
     /// <summary>Raised on the UI thread when a job completes, fails or is cancelled.</summary>
@@ -51,21 +199,151 @@ public sealed class InstallManager
 
     public int ActiveCount => Jobs.Count(j => j.IsActive);
 
+    /// <summary>The app Windows is installing right now, if any.</summary>
+    public InstallJob? InstallingNow => Jobs.ToArray().FirstOrDefault(j => j.State == JobState.Installing);
+
+    /// <summary>
+    /// Returns once no app is being installed: DanStore's own update waits for
+    /// that, as closing DanStore halfway through an install would leave it
+    /// unrecorded (or, for an app's own installer, running unwatched).
+    /// <paramref name="waiting"/> is told each app it waits for.
+    /// </summary>
+    public async Task WaitForInstallsAsync(Action<InstallJob> waiting, CancellationToken ct)
+    {
+        while (InstallingNow is { } job)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChanged(object? sender, PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName == nameof(InstallJob.State) && job.State != JobState.Installing) done.TrySetResult();
+            }
+            job.PropertyChanged += OnChanged;
+            try
+            {
+                if (job.State != JobState.Installing) continue;
+                waiting(job);
+                Log.Info($"Waiting for {job.Title} to finish installing.");
+                await done.Task.WaitAsync(ct).ConfigureAwait(true);
+            }
+            finally
+            {
+                job.PropertyChanged -= OnChanged;
+            }
+        }
+    }
+
     public InstallJob? FindActive(string productId) =>
         Jobs.FirstOrDefault(j => (j.IsActive || j.State == JobState.Paused) && string.Equals(j.ProductId, productId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Queues a job (call on the UI thread). An app already in the queue isn't added twice.</summary>
+    /// <summary>
+    /// Queues a job (call on the UI thread). An app already in the queue isn't
+    /// added twice, and its finished lines from before go: one line per app.
+    /// </summary>
     public InstallJob Enqueue(JobRequest request)
     {
         if (request.ProductId is { } id && FindActive(id) is { } existing)
         {
             if (existing.State == JobState.Paused) Resume(existing);
+            DropReplacedLines(existing);
             return existing;
         }
         var job = new InstallJob(request);
         Jobs.Insert(0, job);
+        DropReplacedLines(job);
         Start(job);
         return job;
+    }
+
+    // ---- One line per app ----
+
+    /// <summary>
+    /// Two lines are for the same app: the same Store product, else the same
+    /// installed package family, else the same file. Saved installer files
+    /// (with Show files) are a line of their own, apart from installs; an
+    /// update replaces an install's line.
+    /// </summary>
+    internal static bool SameApp(InstallJob a, InstallJob b)
+    {
+        if ((a.Kind == JobKind.Download) != (b.Kind == JobKind.Download)) return false;
+        if (a.ProductId is { } id && b.ProductId is { } other) return string.Equals(id, other, StringComparison.OrdinalIgnoreCase);
+        if (a.InstalledFamilyName is { } family && b.InstalledFamilyName is { } otherFamily) return string.Equals(family, otherFamily, StringComparison.OrdinalIgnoreCase);
+        return a.Request.LocalPath is { } path && b.Request.LocalPath is { } otherPath && string.Equals(path, otherPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Takes away the finished lines (installed, failed, cancelled) this job
+    /// replaces, as the Microsoft Store shows one line per app. Their files
+    /// stay: this job uses the same download folder (call on the UI thread).
+    /// </summary>
+    private void DropReplacedLines(InstallJob job)
+    {
+        foreach (var old in Jobs.ToArray())
+        {
+            if (old != job && old.IsFinished && SameApp(old, job)) Jobs.Remove(old);
+        }
+    }
+
+    // ---- The order of the line ----
+
+    private int _lastPosition;
+    private readonly object _lineLock = new();
+
+    /// <summary>The jobs waiting their turn (queued or paused), the next to start first.</summary>
+    public IReadOnlyList<InstallJob> Waiting() => Jobs.ToArray().Where(j => j.IsWaiting).OrderBy(j => j.QueuePosition).ToList();
+
+    /// <summary>
+    /// The Downloads page's order: the line first (running and waiting, the
+    /// next to start at the top), then the finished ones, the latest first.
+    /// </summary>
+    public static IReadOnlyList<InstallJob> ListOrder(IEnumerable<InstallJob> jobs)
+    {
+        var all = jobs.ToList();
+        return all.Where(j => !j.IsFinished).OrderBy(j => j.QueuePosition)
+            .Concat(all.Where(j => j.IsFinished).OrderByDescending(j => j.FinishedAt ?? j.QueuedAt))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Moves a waiting job to the top of the line, or one place up or down
+    /// among the waiting jobs (call on the UI thread). Running jobs carry on;
+    /// the order decides which waiting job starts next. False when it can't go that way.
+    /// </summary>
+    public bool Move(InstallJob job, QueueMove move)
+    {
+        var line = Waiting().ToList();
+        var from = line.IndexOf(job);
+        var to = move switch
+        {
+            QueueMove.ToTop => 0,
+            QueueMove.Up => from - 1,
+            _ => from + 1,
+        };
+        if (from < 0 || to < 0 || to >= line.Count || to == from) return false;
+        // The waiting jobs trade the places they hold, so a running job's place never changes.
+        var places = line.Select(j => j.QueuePosition).ToList();
+        line.RemoveAt(from);
+        line.Insert(to, job);
+        for (var i = 0; i < line.Count; i++) line[i].QueuePosition = places[i];
+        Log.Info($"{job.Title}: moved {(move == QueueMove.ToTop ? "to the top" : move == QueueMove.Up ? "up" : "down")} the line, {to + 1} of {line.Count} waiting");
+        RefreshLine();
+        SaveQueue();
+        return true;
+    }
+
+    /// <summary>Which waiting jobs can move up or down, for their menus.</summary>
+    private void RefreshLine()
+    {
+        lock (_lineLock)
+        {
+            var all = Jobs.ToArray();
+            var line = all.Where(j => j.IsWaiting).OrderBy(j => j.QueuePosition).ToList();
+            foreach (var job in all)
+            {
+                var i = line.IndexOf(job);
+                job.CanMoveUp = i > 0;
+                job.CanMoveDown = i >= 0 && i < line.Count - 1;
+            }
+        }
     }
 
     public void Pause(InstallJob job)
@@ -97,7 +375,8 @@ public sealed class InstallManager
     {
         if (job.IsActive) return;
         // A failed job kept its partial download for Retry; gone from the list, nothing can retry it.
-        if (job.State == JobState.Failed) DiscardFiles(job);
+        // (Not an installer DanStore stopped watching: it may still be running from its file.)
+        if (job.State == JobState.Failed && !job.InstallerMayStillRun) DiscardFiles(job);
         Jobs.Remove(job);
     }
 
@@ -108,16 +387,293 @@ public sealed class InstallManager
 
     private void Start(InstallJob job)
     {
+        // New, or tried again after it finished: to the end of the line. A paused job keeps its place.
+        if (job.QueuePosition == 0 || job.IsFinished) job.QueuePosition = Interlocked.Increment(ref _lastPosition);
         var cts = new CancellationTokenSource();
         job.Cancellation = cts;
         job.PauseRequested = false;
+        job.PausedByQuit = false;
+        job.WaitingForUnmetered = false;
+        job.WaitingForInternet = false;
         job.Error = null;
         job.Fixes = null;
         job.FinishesOnClose = false;
+        job.WasUpToDate = false;
+        job.ClearOutcome();
+        job.StartedTimestamp = Stopwatch.GetTimestamp();
         job.State = JobState.Queued;
-        job.StatusText = "Waiting…";
-        job.ProgressKnown = false;
+        job.StatusText = ProgressText.GettingReady;
+        job.BytesPerSecond = 0;
+        job.TimeLeft = null;
+        // A resumed download keeps its bar where it stopped.
+        if (job.Total > 0 && job.Received > 0)
+        {
+            job.Progress = Math.Clamp((double)job.Received / job.Total, 0, 1);
+            job.ProgressKnown = true;
+        }
+        else
+        {
+            job.ProgressKnown = false;
+        }
+        JoinBatch(job);
+        RefreshLine();
         job.RunTask = Task.Run(() => RunAsync(job, cts.Token));
+    }
+
+    // ---- Finding what to download ahead of time ----
+
+    /// <summary>
+    /// Finds what an app needs downloaded on this PC in the background (when
+    /// its page opens, or when the update check finds an update for it), so
+    /// Install or Update can start downloading at once. A few run at a time,
+    /// at a lower priority than installs; cancelling <paramref name="ct"/>
+    /// calls it off while it still waits its turn.
+    /// </summary>
+    public void Prefetch(string productId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(productId)) return;
+        var settings = _settings();
+        // Opening the Store's connections now gives the search a head start (a no-op if they were opened lately).
+        _ = _store.Http.PrewarmAsync(StoreHttp.StoreHosts, CancellationToken.None);
+        Plans.Prefetch(PlanKey(productId, settings), c => ResolveLimitedAsync(productId, settings.PreferUserScope, c), ct);
+    }
+
+    /// <summary>
+    /// The version installing or updating <paramref name="productId"/> gets on
+    /// this PC, once the plan being found ahead of time is ready; null when no
+    /// plan is ready or on its way. Only for showing: it never starts a search.
+    /// </summary>
+    public async Task<string?> PlannedVersionAsync(string productId, CancellationToken ct = default)
+    {
+        if (Plans.WhenFound(PlanKey(productId, _settings())) is not { } found) return null;
+        try
+        {
+            return (await found.WaitAsync(ct).ConfigureAwait(false)).Source.Version;
+        }
+        catch (Exception)
+        {
+            // Called off, or not found: Install finds it again and says why if it fails.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// What the last search for <paramref name="productId"/>'s files found this
+    /// session: false when none has finished; else true, with why it couldn't
+    /// be installed (null when the files were found). Never starts a search.
+    /// </summary>
+    public bool TryGetPlanOutcome(string productId, out InstallBlockedException? blocked) =>
+        _outcomes.TryGetValue(productId, out blocked);
+
+    /// <summary>
+    /// Waits for the search found ahead of time (see <see cref="Prefetch"/>) to
+    /// finish, like <see cref="PlannedVersionAsync"/>; afterwards
+    /// <see cref="TryGetPlanOutcome"/> has its result. Returns at once when no
+    /// search is on its way.
+    /// </summary>
+    public async Task WhenPlanSettledAsync(string productId, CancellationToken ct = default)
+    {
+        if (Plans.WhenFound(PlanKey(productId, _settings())) is not { } found) return;
+        try
+        {
+            await found.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Called off or blocked: the outcome (if any) is already noted.
+        }
+    }
+
+    private string PlanKey(string productId, AppSettings settings) =>
+        ResolvedPlanCache.Key(productId, _store.Market, _platform.SystemArchitecture, settings.PreferUserScope);
+
+    private async Task<InstallSource> ResolveLimitedAsync(string productId, bool preferUserScope, CancellationToken ct)
+    {
+        await _resolveSlots.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            InstallSource source;
+            try
+            {
+                source = await _store.ResolveAsync(productId, preferUserScope, false, ct).ConfigureAwait(false);
+                _outcomes[productId] = null;
+            }
+            catch (InstallBlockedException ex)
+            {
+                _outcomes[productId] = ex;
+                throw;
+            }
+            if (source is MsixSource msix)
+            {
+                // The download servers are known now: connect to them, and read the
+                // bundle's table of contents, before Install is clicked.
+                _ = _downloader.PrewarmAsync(msix.Urls.Values, CancellationToken.None);
+                _ = ReadBundleAheadAsync(msix);
+            }
+            return source;
+        }
+        finally
+        {
+            _resolveSlots.Release();
+        }
+    }
+
+    /// <summary>What a job downloads and installs, and whether it was found before this attempt (so its links may have gone stale).</summary>
+    private sealed record PlannedSource(InstallSource Source, bool FromEarlier);
+
+    /// <summary>
+    /// The plan for a job, the quickest way there is: the one it had before a
+    /// pause, the one saved with the queue, one found ahead of time, or else
+    /// one found now. Plans older than <see cref="ResolvedPlanCache.Lifetime"/>
+    /// are found again (the bytes already downloaded are kept when the files
+    /// haven't changed).
+    /// </summary>
+    private async Task<PlannedSource> GetSourceAsync(InstallJob job, AppSettings settings, bool allFrameworks, CancellationToken ct)
+    {
+        var id = job.ProductId!;
+        if (allFrameworks)
+        {
+            Set(job, j =>
+            {
+                j.State = JobState.Preparing;
+                j.StatusText = "Getting every component this app might need…";
+                j.ProgressKnown = false;
+            });
+            var everything = await _store.ResolveAsync(id, settings.PreferUserScope, true, ct).ConfigureAwait(false);
+            return Use(job, everything, Plans.UtcNow, "found again with every framework", fromEarlier: false);
+        }
+        if (job.Source is { } kept && Plans.IsFresh(job.SourceResolvedUtc))
+            return Use(job, kept, job.SourceResolvedUtc, "kept from before", fromEarlier: true);
+        if (job.SavedPlan is { } saved && Plans.IsFresh(saved.ResolvedUtc) && saved.ToSource() is { } restored)
+        {
+            // Only installing needs the full catalog entry; it is fetched while the download runs.
+            _ = _store.GetCatalogProductAsync(id, CancellationToken.None).ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            return Use(job, restored, saved.ResolvedUtc, "saved with the queue", fromEarlier: true);
+        }
+        var key = PlanKey(id, settings);
+        if (Plans.TryGet(key, out var ready)) return Use(job, ready.Source, ready.ResolvedUtc, "found ahead of time", fromEarlier: true);
+
+        Set(job, j =>
+        {
+            j.State = JobState.Preparing;
+            j.StatusText = ProgressText.GettingReady;
+        });
+        var plan = await Plans.GetAsync(key, c => ResolveLimitedAsync(id, settings.PreferUserScope, c), ct).ConfigureAwait(false);
+        return Use(job, plan.Source, plan.ResolvedUtc, "found now", fromEarlier: false);
+    }
+
+    private PlannedSource Use(InstallJob job, InstallSource source, DateTime resolvedUtc, string how, bool fromEarlier)
+    {
+        job.Source = source;
+        job.SourceResolvedUtc = resolvedUtc;
+        job.SavedPlan = null;
+        var age = Plans.UtcNow - resolvedUtc;
+        Log.Info($"{job.Title}: plan {how}{(age >= TimeSpan.FromSeconds(1) ? $" {age.TotalMinutes:0.#} min ago" : "")}, " +
+                 $"{Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalMilliseconds:0} ms after the click");
+        Set(job, j =>
+        {
+            j.Version = source.Version;
+            if (j.Total <= 0 && source.DownloadSize > 0) j.Total = source.DownloadSize;
+        });
+        // A desktop app's installer link is the publisher's, and can move at any
+        // time: one that stopped working has the manifest read once more for a new one.
+        return new PlannedSource(source, fromEarlier || source is Win32Source);
+    }
+
+    /// <summary>Forgets a job's plan everywhere, so the next step finds it again.</summary>
+    private void ForgetPlan(InstallJob job, AppSettings settings)
+    {
+        job.Source = null;
+        job.SavedPlan = null;
+        if (job.ProductId is { } id) Plans.Invalidate(PlanKey(id, settings));
+    }
+
+    /// <summary>Links that stopped working for good, or a file Windows Update no longer hands out: a newer plan may work.</summary>
+    private static bool IsStalePlan(Exception ex) => ex switch
+    {
+        StoreServiceException => true,
+        DownloadFailedException { InnerException: HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Unauthorized } } => true,
+        _ => false,
+    };
+
+    /// <summary>A plan saved with the queue has a stand-in catalog entry; the real one (fetched meanwhile) is put in before installing.</summary>
+    private async Task<InstallSource> WithCatalogAsync(InstallSource source, CancellationToken ct)
+    {
+        if (source is not MsixSource { Product.Packages.Count: 0 } msix) return source;
+        try
+        {
+            var product = await _store.GetCatalogProductAsync(msix.ProductId, ct).WaitAsync(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+            return product is null ? source : msix with { Product = product };
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Log.Warn($"{msix.Title}: couldn't fetch its catalog entry again ({ex.Message}); installing from the saved plan");
+            return source;
+        }
+    }
+
+    // ---- The whole queue as one bar ----
+
+    private readonly object _overallLock = new();
+    private readonly List<InstallJob> _batch = [];
+    private bool _batchChanged;
+
+    /// <summary>The jobs the overall bar counts: those started since the queue was last idle.</summary>
+    public IReadOnlyList<InstallJob> Batch
+    {
+        get
+        {
+            lock (_overallLock) return _batch.ToList();
+        }
+    }
+
+    private void JoinBatch(InstallJob job)
+    {
+        lock (_overallLock)
+        {
+            // Nothing else running or paused: this starts a new batch.
+            if (!_batch.Any(j => j != job && (j.IsActive || j.State == JobState.Paused))) _batch.Clear();
+            if (!_batch.Contains(job))
+            {
+                _batch.Add(job);
+                _batchChanged = true;
+            }
+        }
+        RefreshOverall();
+    }
+
+    private void LeaveBatch(InstallJob job)
+    {
+        job.PropertyChanged -= OnJobChanged;
+        lock (_overallLock) _batchChanged |= _batch.Remove(job);
+    }
+
+    private void OnJobChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Progress) or nameof(InstallJob.ProgressKnown) or nameof(InstallJob.Received)
+            or nameof(InstallJob.Total) or nameof(InstallJob.TimeLeft))
+            RefreshOverall();
+        if (e.PropertyName == nameof(InstallJob.State)) RefreshLine();
+    }
+
+    private void RefreshOverall()
+    {
+        lock (_overallLock)
+        {
+            var summary = ProgressSummary.Of(_batch);
+            var verb = _batch.Count > 0 && _batch.All(j => j.Kind == JobKind.Update) ? "Updating"
+                : _batch.Count > 0 && _batch.All(j => j.Kind == JobKind.Download) ? "Downloading" : "Installing";
+            // Within a batch the bar only grows; a job joining or leaving may move it back.
+            var fraction = _batchChanged ? summary.Fraction : Math.Max(Overall.Fraction, summary.Fraction);
+            _batchChanged = false;
+            Overall.Count = summary.Count;
+            Overall.IsActive = summary.Active > 0;
+            Overall.IsPaused = summary.Active == 0 && summary.Paused > 0;
+            Overall.HasFailures = summary.Failed > 0;
+            Overall.IsIndeterminate = summary.Active > 0 && !summary.IsKnown;
+            Overall.Fraction = fraction;
+            Overall.Text = summary.Count == 0 ? "" : summary.Text(verb);
+        }
     }
 
     // ---- Surviving a restart ----
@@ -147,6 +703,18 @@ public sealed class InstallManager
                 Log.Warn($"Skipped a saved job ({entry.Request?.Title}): {ex.Message}");
             }
         }
+        // The line as it was: by the places saved, or (a queue saved before
+        // there were places) first come, first served.
+        var line = Jobs.Where(j => !j.IsFinished).OrderBy(j => j.QueuePosition == 0).ThenBy(j => j.QueuePosition).ThenBy(j => j.QueuedAt).ToList();
+        for (var i = 0; i < line.Count; i++) line[i].QueuePosition = i + 1;
+        _lastPosition = line.Count;
+        // One line per app, even from a queue an older DanStore saved with
+        // every attempt: unfinished jobs win, then the latest finished one.
+        foreach (var job in line.Concat(Jobs.Where(j => j.IsFinished)).ToList())
+        {
+            if (Jobs.Contains(job)) DropReplacedLines(job);
+        }
+        RefreshLine();
         foreach (var job in Jobs) Watch(job);
         Jobs.CollectionChanged += (_, e) =>
         {
@@ -159,10 +727,12 @@ public sealed class InstallManager
         SaveQueue();
     }
 
-    private static InstallJob Restore(SavedJob saved, List<InstallJob> resume)
+    private InstallJob Restore(SavedJob saved, List<InstallJob> resume)
     {
         if (saved.Request is null || string.IsNullOrWhiteSpace(saved.Request.Title)) throw new ArgumentException("no request");
-        var job = new InstallJob(saved.Request)
+        var request = saved.Request;
+        if (CurrentIcon(request.IconUrl, request.ProductId) is var icon && icon != request.IconUrl) request = request with { IconUrl = icon };
+        var job = new InstallJob(request)
         {
             QueuedAt = saved.QueuedAt == default ? DateTime.Now : saved.QueuedAt,
             Version = saved.Version,
@@ -172,12 +742,16 @@ public sealed class InstallManager
             InstalledFamilyName = saved.InstalledFamilyName,
             FinishedAt = saved.FinishedAt,
             Error = saved.Error,
+            ErrorDetails = saved.ErrorDetails,
+            Website = saved.Website,
+            SavedPlan = saved.Plan,
+            QueuePosition = saved.Position,
         };
         switch (saved.State)
         {
             case JobState.Completed or JobState.Failed or JobState.Cancelled:
                 job.State = saved.State;
-                job.StatusText = saved.StatusText ?? saved.State.ToString();
+                job.StatusText = InstallJob.FinalStatusText(saved.State, request.Kind, saved.StatusText, saved.Error);
                 job.Progress = saved.State == JobState.Completed ? 1 : 0;
                 break;
             case JobState.Paused:
@@ -189,9 +763,8 @@ public sealed class InstallManager
             case JobState.Installing when saved.Win32:
                 // Its installer runs on its own and may have finished; running
                 // it again unasked could start a second copy.
-                job.State = JobState.Failed;
                 job.Error = "DanStore closed while this app's installer was running. If the app isn't installed, select Retry.";
-                job.StatusText = job.Error;
+                job.State = JobState.Failed;
                 job.FinishedAt = DateTime.Now;
                 break;
             default:
@@ -203,9 +776,43 @@ public sealed class InstallManager
         return job;
     }
 
+    /// <summary>
+    /// An icon that still works. A logo saved as a file inside an app's
+    /// version folder disappears when the app updates; the Store's icon for
+    /// the product stands in for it (the window swaps in the new logo when
+    /// it can).
+    /// </summary>
+    private string? CurrentIcon(string? icon, string? productId)
+    {
+        if (!IsMissingFile(icon)) return icon;
+        if (productId is null) return null;
+        var saved = _library.Find(productId)?.IconUrl;
+        return IsWebAddress(saved) ? saved : _library.StoreIconFor(productId);
+    }
+
+    /// <summary>A path to a file on this PC that isn't there anymore.</summary>
+    public static bool IsMissingFile(string? icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon) || IsWebAddress(icon)) return false;
+        try
+        {
+            var path = icon.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(icon, UriKind.Absolute, out var uri) ? uri.LocalPath : icon;
+            return Path.IsPathFullyQualified(path) && !File.Exists(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsWebAddress(string? url) =>
+        url is not null && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase));
+
     private void Watch(InstallJob job) => job.PropertyChanged += (_, e) =>
     {
-        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Version) or nameof(InstallJob.Error) or nameof(InstallJob.OutputFolder))
+        // A finished job's last words are saved too, so a restart never brings back a step from before.
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.Version) or nameof(InstallJob.Error) or nameof(InstallJob.OutputFolder)
+            || (e.PropertyName == nameof(InstallJob.StatusText) && job.IsFinished))
             SaveQueue();
     };
 
@@ -229,48 +836,74 @@ public sealed class InstallManager
         {
             Jobs = keep.Select(j => new SavedJob
             {
-                Request = j.Request,
-                State = j.State,
+                Request = j.IconUrl == j.Request.IconUrl ? j.Request : j.Request with { IconUrl = j.IconUrl },
+                State = SavedState(j),
                 QueuedAt = j.QueuedAt,
                 Version = j.Version,
                 StatusText = j.IsFinished ? j.StatusText : null,
                 Error = j.Error,
+                ErrorDetails = j.ErrorDetails,
+                Website = j.Website,
                 FinishedAt = j.FinishedAt,
                 Received = j.Received,
                 Total = j.Total,
                 OutputFolder = j.OutputFolder,
                 InstalledFamilyName = j.InstalledFamilyName,
                 Win32 = j.Source is Win32Source || (j.Source is null && j.ProductId is { } id && StoreIds.IsWin32ProductId(id)),
+                Position = j.IsFinished ? 0 : j.QueuePosition,
+                Plan = j.IsFinished ? null : j.Source is MsixSource msix ? SavedPlan.From(msix, j.SourceResolvedUtc) : j.SavedPlan,
             }).ToList(),
         };
         JsonFile.Save(file, queue, CoreJson.Default.SavedQueue);
     }
 
     /// <summary>
-    /// DanStore is closing: save the queue as it is (so running downloads
-    /// resume next time), then stop the downloads cleanly so every byte
-    /// received is kept. A Windows install already under way is left to finish.
+    /// How a job is written down. One paused (or being paused) because
+    /// DanStore was closing is saved as waiting, so it carries on by itself
+    /// next time; one the user paused stays paused.
     /// </summary>
-    public void Shutdown(TimeSpan wait)
+    internal static JobState SavedState(InstallJob job) =>
+        job.PausedByQuit && !job.IsFinished && job.State != JobState.Installing ? JobState.Queued : job.State;
+
+    /// <summary>
+    /// DanStore is closing: stops what is downloading or waiting, keeping
+    /// every byte received, and marks it to carry on at the next start. A
+    /// Windows install already under way is left to finish. Returns the
+    /// jobs' tasks, to wait for them.
+    /// </summary>
+    public IReadOnlyList<Task> PauseForQuit()
     {
-        lock (_saveLock)
-        {
-            if (_queueFile is not null && !_persistenceStopped) WriteQueue(_queueFile);
-            _persistenceStopped = true;
-        }
         var stopping = new List<Task>();
         foreach (var job in Jobs.Where(j => j.State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying).ToList())
         {
+            job.PausedByQuit = true;
             job.PauseRequested = true;
             try { job.Cancellation?.Cancel(); }
             catch (ObjectDisposedException) { }
             if (job.RunTask is { } task) stopping.Add(task);
         }
+        SaveQueue();
+        return stopping;
+    }
+
+    /// <summary>
+    /// DanStore is closing: pause the downloads (they resume next time; a
+    /// Windows install already under way is left to finish), wait up to
+    /// <paramref name="wait"/> for them to stop, and save the queue.
+    /// </summary>
+    public void Shutdown(TimeSpan wait)
+    {
+        var stopping = PauseForQuit();
         try
         {
             Task.WaitAll(stopping.ToArray(), wait);
         }
         catch (AggregateException) { }
+        lock (_saveLock)
+        {
+            if (_queueFile is not null && !_persistenceStopped) WriteQueue(_queueFile);
+            _persistenceStopped = true;
+        }
     }
 
     private void Set(InstallJob job, Action<InstallJob> change) => _post(() => change(job));
@@ -294,28 +927,64 @@ public sealed class InstallManager
             while (true)
             {
                 InstallSource source;
-                await _downloadSlots.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    Set(job, j =>
+                    // On a metered connection nothing is fetched until it's allowed.
+                    await WaitForUnmeteredAsync(job, ct).ConfigureAwait(false);
+                    // Found before taking a download slot, so the next download is ready the moment one frees up.
+                    var planned = await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false);
+                    source = planned.Source;
+                    if (job.Kind == JobKind.Update && source is MsixSource offered && NewestAlreadyInstalled(job, offered) is { } current)
                     {
-                        j.State = JobState.Preparing;
-                        j.StatusText = allFrameworks ? "Getting every component this app might need…" : "Finding the right files for this PC…";
-                        j.ProgressKnown = false;
-                    });
-                    source = await _store.ResolveAsync(job.ProductId!, settings.PreferUserScope, allFrameworks, ct).ConfigureAwait(false);
-                    job.Source = source;
-                    Set(job, j => j.Version = source.Version);
-
-                    var folder = job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
-                        ? target
-                        : Path.Combine(_paths.DownloadsFor(settings), Safe(job.ProductId!));
-                    files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        Set(job, j =>
+                        {
+                            j.Version = current;
+                            j.WasUpToDate = true;
+                        });
+                        Finish(job, JobState.Completed, "Already up to date");
+                        return;
+                    }
+                    if (!_downloadSlots.TryTake())
+                    {
+                        Set(job, j =>
+                        {
+                            j.State = JobState.Queued;
+                            j.StatusText = ProgressText.WaitingForDownloads;
+                        });
+                        await _downloadSlots.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+                    }
+                    try
+                    {
+                        var folder = job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
+                            ? target
+                            : Path.Combine(_paths.DownloadsFor(settings), Safe(job.ProductId!));
+                        try
+                        {
+                            files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (planned.FromEarlier && !ct.IsCancellationRequested && IsStalePlan(ex) && !WaitsForInternet(ex, ct))
+                        {
+                            // Found a while ago and no longer good: find it again, once. Bytes of files that didn't change are kept.
+                            Log.Warn($"{job.Title}: the plan found earlier stopped working ({ex.Message}); finding the files again");
+                            ForgetPlan(job, settings);
+                            source = (await GetSourceAsync(job, settings, allFrameworks, ct).ConfigureAwait(false)).Source;
+                            files = await DownloadAsync(job, source, folder, ct).ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        _downloadSlots.Release();
+                    }
                 }
-                finally
+                catch (Exception ex) when (WaitsForInternet(ex, ct))
                 {
-                    _downloadSlots.Release();
+                    // Started offline, or the internet went while finding the files: start again
+                    // once it's back. The plan and the bytes downloaded so far are kept.
+                    await WaitForInternetAsync(job, ex, ct).ConfigureAwait(false);
+                    continue;
                 }
+                source = await WithCatalogAsync(source, ct).ConfigureAwait(false);
+                job.Source = source;
 
                 if (job.Kind == JobKind.Download)
                 {
@@ -325,7 +994,11 @@ public sealed class InstallManager
                     return;
                 }
 
-                await _installSlot.WaitAsync(ct).ConfigureAwait(false);
+                if (!_installSlot.TryTake())
+                {
+                    Set(job, j => j.StatusText = ProgressText.WaitingToInstall);
+                    await _installSlot.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+                }
                 try
                 {
                     Set(job, j =>
@@ -338,7 +1011,17 @@ public sealed class InstallManager
                     var installFiles = files;
                     await WithRemediesAsync(job, settings, () => InstallAsync(job, source, installFiles, settings, ct), ct).ConfigureAwait(false);
                 }
-                catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !allFrameworks && source is MsixSource)
+                // The parts first: Windows refuses some installs of parts that it takes as
+                // the whole bundle, and the whole bundle with the usual frameworks is what
+                // installs everywhere. Every framework is only tried after that.
+                catch (InstallFailedException ex) when (job.Slice is not null && SliceMayBeTheCause(ex))
+                {
+                    Log.Warn($"{job.Title}: {ex.Message} Installing from the whole package instead of the parts for this PC.");
+                    DeleteFiles(files);
+                    job.WholeBundle = true;
+                    continue;
+                }
+                catch (InstallFailedException ex) when (ex.Remedy == Remedy.AllFrameworks && !ex.NotForThisPc && !allFrameworks && source is MsixSource)
                 {
                     Log.Warn($"{job.Title}: {ex.Message} Retrying with every framework Windows Update offers.");
                     allFrameworks = true;
@@ -359,9 +1042,8 @@ public sealed class InstallManager
             }
 
             if (!settings.KeepInstallers) DeleteFiles(files);
-            var done = job.Kind == JobKind.Update ? "Updated" : "Installed";
-            Finish(job, JobState.Completed, job.FinishesOnClose ? $"{done}. Close {job.Title} to finish: it was open, so Windows switches to the new version when it closes." : done);
-            Log.Info($"{job.Title} ({job.Request.ProductId}) {(job.Kind == JobKind.Update ? "updated to" : "installed")} {job.Version}");
+            Finish(job, JobState.Completed, CompletedText(job));
+            Log.Info($"{job.Title} ({job.Request.ProductId}) {(job.Kind == JobKind.Update ? "updated to" : "installed")} {job.Version}, {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds:0.0} s after the click");
 
             if (settings.LaunchAfterInstall && job.Kind == JobKind.Install && job.InstalledFamilyName is { } family)
                 await LaunchSafelyAsync(family).ConfigureAwait(false);
@@ -383,10 +1065,11 @@ public sealed class InstallManager
         }
         catch (InstallFailedException ex)
         {
-            Log.Warn($"{job.Title}: {ex.Message}{(ex.Code is { } code ? $" (0x{code:X8})" : "")}");
+            Log.Warn($"{job.Title}: {ex.Message}{(ex.Code is { } code ? $" (0x{code:X8})" : "")}{(ex.WindowsText is { } said ? $" Windows said: {said}" : "")}");
             var fixes = await FixesForAsync(ex).ConfigureAwait(false);
             Set(job, j => j.Fixes = fixes.Count > 0 ? fixes : null);
-            Fail(job, ex.Message);
+            if (ex.NotForThisPc && job.Source is MsixSource refused) HoldRefusedUpdate(job, refused, ex.Message);
+            Fail(job, ex, settings);
         }
         catch (InstallBlockedException ex)
         {
@@ -396,7 +1079,13 @@ public sealed class InstallManager
         catch (Exception ex) when (ex is StoreServiceException or DownloadFailedException or HttpRequestException)
         {
             Log.Warn($"{job.Title}: {ex.Message}");
-            var message = ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection, then select Retry." : ex.Message;
+            // Something on this PC, or a sign-in page: known for sure, no network check can say it better.
+            if (NotTheNetwork(job, ex, settings) is { } plain)
+            {
+                Fail(job, plain);
+                return;
+            }
+            var message = DescribeFailure(job, ex);
             // A blocked server explains a failure better than "check your connection".
             if (await Network.ExplainAsync(CancellationToken.None).ConfigureAwait(false) is { } why)
             {
@@ -406,17 +1095,34 @@ public sealed class InstallManager
             }
             Fail(job, message);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Error($"{job.Title} failed", ex);
-            Fail(job, ex.Message);
-        }
         catch (Exception ex)
         {
+            // Never .NET's own words on the line: the whole error goes to the log.
             Log.Error($"{job.Title} failed", ex);
-            Fail(job, "Something went wrong: " + ex.Message);
+            var (folder, choice) = FolderFor(job, settings);
+            Fail(job, LocalFileProblem.Describe(ex, folder, choice) ?? LocalFileProblem.Unexpected);
         }
     }
+
+    /// <summary>
+    /// A download failure that isn't the network's: no room on the drive, a
+    /// file on this PC that can't be written, the same app downloading in
+    /// another DanStore, or a sign-in page. Null for anything else.
+    /// </summary>
+    private string? NotTheNetwork(InstallJob job, Exception ex, AppSettings settings)
+    {
+        if (ex is NotEnoughSpaceException space) return space.For(job.Title);
+        if (ex is AlreadyDownloadingException) return AlreadyDownloadingException.For(job.Title);
+        var (folder, choice) = FolderFor(job, settings);
+        if (LocalFileProblem.Describe(ex, folder, choice) is { } local) return local;
+        return ex is DownloadFailedException { InnerException: SignInPageException } ? Downloader.SignInPage : null;
+    }
+
+    /// <summary>The folder a job's files go to, as the user knows it, and where they would choose another.</summary>
+    private (string Folder, FolderChoice Choice) FolderFor(InstallJob job, AppSettings settings) =>
+        job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
+            ? (target, FolderChoice.AppPage)
+            : (_paths.DownloadsFor(settings), FolderChoice.Settings);
 
     /// <summary>
     /// Runs a Windows install, and when Windows refuses for a reason DanStore
@@ -493,7 +1199,17 @@ public sealed class InstallManager
     {
         if (job.Fixes is not { Count: > 0 } fixes) return RepairResult.Nothing;
         Set(job, j => j.StatusText = "Turning back on what Windows needs to install apps…");
-        var result = await _platform.RepairAsync(fixes, CancellationToken.None).ConfigureAwait(false);
+        RepairResult result;
+        try
+        {
+            result = await _platform.RepairAsync(fixes, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The line doesn't keep saying it is turning things on: the failure is still what's true.
+            Set(job, j => j.StatusText = InstallJob.FinalStatusText(j.State, j.Kind, j.StatusText, j.Error));
+            throw;
+        }
         Log.Info($"Repair for {job.Title}: {(result.Succeeded ? "done" : "failed")}: {result.Message}");
         if (!result.Succeeded || result.NeedsRestart)
         {
@@ -512,26 +1228,128 @@ public sealed class InstallManager
         return result;
     }
 
-    private async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
+    internal async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
     {
         _downloader.Connections = _settings().ConnectionsPerDownload;
         _downloader.SpeedLimit = _settings().SpeedLimitKBps * 1024L;
+        // An app's files are one download: when the drive is full, they aren't "the other downloads".
+        var requests = (await DownloadRequestsForAsync(job, source, folder, ct).ConfigureAwait(false)).Select(r => r with { Group = job.Id }).ToList();
+
+        // What earlier attempts left on disk counts from the start, so a resumed bar doesn't drop back to zero.
+        var received = requests.Select(Downloader.ReceivedSoFar).ToArray();
+        var totals = requests.Select(r => r.ExpectedSize ?? 0).ToArray();
+        var waiting = new bool[requests.Count];
+        var offline = new bool[requests.Count];
+        var signIn = new bool[requests.Count];
+        var lastPost = 0L;
+        var clock = Stopwatch.StartNew();
+        var estimator = new TransferEstimator();
+        var startedWith = received.Sum();
+        var firstBytes = 0;
+        void Report(int index, DownloadProgress p)
+        {
+            received[index] = p.Received;
+            totals[index] = Math.Max(totals[index], p.Total);
+            var changedWaiting = waiting[index] != p.WaitingForNetwork || offline[index] != p.Offline || signIn[index] != p.SignInNeeded;
+            waiting[index] = p.WaitingForNetwork;
+            offline[index] = p.Offline;
+            signIn[index] = p.SignInNeeded;
+            long got = received.Sum(), total = totals.Sum();
+            if (got > startedWith && Interlocked.Exchange(ref firstBytes, 1) == 0)
+                Log.Info($"{job.Title}: first bytes {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalMilliseconds:0} ms after the click");
+            double speed;
+            TimeSpan? left;
+            lock (estimator)
+            {
+                estimator.Add(clock.Elapsed.TotalSeconds, got, total);
+                speed = estimator.BytesPerSecond;
+                left = estimator.Left;
+                var now = clock.ElapsedMilliseconds;
+                if (!changedWaiting && now - lastPost < 200 && p.Received < p.Total) return;
+                lastPost = now;
+            }
+            var stalled = p.BytesPerSecond <= 0 && waiting.Any(w => w);
+            var noInternet = stalled && offline.Any(o => o);
+            var signInPage = stalled && !noInternet && signIn.Any(s => s);
+            Set(job, j =>
+            {
+                j.Received = got;
+                j.Total = total;
+                j.BytesPerSecond = stalled ? 0 : speed;
+                j.TimeLeft = stalled ? null : left;
+                j.ProgressKnown = total > 0;
+                j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
+                j.WaitingForInternet = noInternet;
+                j.StatusText = signInPage ? ProgressText.WaitingForSignIn
+                    : stalled ? ProgressText.Waiting(noInternet, got, total)
+                    : ProgressText.Downloading(got, total, speed, left);
+            });
+        }
+
+        Set(job, j =>
+        {
+            long got = received.Sum(), total = totals.Sum();
+            j.State = JobState.Downloading;
+            j.StatusText = ProgressText.Downloading(got, total, 0, null);
+            j.Total = total;
+            j.Received = got;
+            j.ProgressKnown = total > 0;
+            j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
+        });
+        // When one file fails for good, stop the others too (their progress is kept for a resume)
+        // instead of letting them run on for a job that has already failed.
+        using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            await Task.WhenAll(requests.Select(async (r, i) =>
+            {
+                try
+                {
+                    await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await siblings.CancelAsync().ConfigureAwait(false);
+                    throw;
+                }
+            })).ConfigureAwait(false);
+        }
+        catch (DownloadFailedException ex) when (job.Slice is not null && ex.InnerException is NotSupportedException && !ct.IsCancellationRequested)
+        {
+            return await DownloadWholeBundleAsync(job, source, folder, ex.Message, ct).ConfigureAwait(false);
+        }
+        ct.ThrowIfCancellationRequested();
+        if (job.Slice is { } slice && await CheckSliceAsync(job, slice, folder, ct).ConfigureAwait(false) is { } failure)
+            return await DownloadWholeBundleAsync(job, source, folder, failure, ct).ConfigureAwait(false);
+        var bytes = totals.Sum() - startedWith;
+        Log.Info($"{job.Title}: downloaded {PackageNames.FormatSize(Math.Max(0, bytes))} in {clock.Elapsed.TotalSeconds:0.0} s" +
+                 (clock.Elapsed.TotalSeconds > 0.5 && bytes > 0 ? $" ({ProgressText.Speed(bytes / clock.Elapsed.TotalSeconds)})" : ""));
+        Set(job, j =>
+        {
+            j.State = JobState.Verifying;
+            j.WaitingForInternet = false;
+            j.Progress = 1;
+            j.BytesPerSecond = 0;
+            j.TimeLeft = null;
+            j.StatusText = "Checked";
+        });
+        return requests.Select(r => r.Path).ToList();
+    }
+
+    /// <summary>
+    /// The one place that decides which bytes of which link go to which file:
+    /// every file of an MSIX plan (frameworks first, the app last; for a
+    /// bundle, only the parts this PC needs when they check out, see
+    /// <see cref="PlanDownloadsAsync"/>), or a classic installer. Each request
+    /// carries what the file is checked against before Windows sees it.
+    /// </summary>
+    private async Task<List<DownloadRequest>> DownloadRequestsForAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
+    {
         var requests = new List<DownloadRequest>();
         switch (source)
         {
             case MsixSource msix:
-                foreach (var file in msix.Plan.Files)
-                {
-                    var isMain = file == msix.Plan.Main;
-                    requests.Add(new DownloadRequest(msix.Urls[file.PackageFullName], Path.Combine(folder, file.FileName))
-                    {
-                        ExpectedSize = file.Size > 0 ? file.Size : null,
-                        Digest = file.Digest,
-                        DigestAlgorithm = file.DigestAlgorithm,
-                        Sha256 = isMain ? msix.Plan.ExpectedSha256 : null,
-                        RefreshUrl = c => _store.Fe3.GetDownloadUrlAsync(file, c),
-                    });
-                }
+                requests.AddRange(await PlanDownloadsAsync(job, msix, folder, ct).ConfigureAwait(false));
                 break;
             case Win32Source win32:
                 requests.Add(new DownloadRequest(new Uri(win32.Choice.Installer.Url), Path.Combine(folder, win32.Choice.FileName))
@@ -540,70 +1358,7 @@ public sealed class InstallManager
                 });
                 break;
         }
-
-        var received = new long[requests.Count];
-        var totals = requests.Select(r => r.ExpectedSize ?? 0).ToArray();
-        var speeds = new double[requests.Count];
-        var waiting = new bool[requests.Count];
-        var lastPost = 0L;
-        void Report(int index, DownloadProgress p)
-        {
-            received[index] = p.Received;
-            totals[index] = Math.Max(totals[index], p.Total);
-            speeds[index] = p.BytesPerSecond;
-            var changedWaiting = waiting[index] != p.WaitingForNetwork;
-            waiting[index] = p.WaitingForNetwork;
-            var now = Environment.TickCount64;
-            if (!changedWaiting && now - Interlocked.Read(ref lastPost) < 200 && p.Received < p.Total) return;
-            Interlocked.Exchange(ref lastPost, now);
-            long got = received.Sum(), total = totals.Sum();
-            var speed = speeds.Sum();
-            var stalled = speed <= 0 && waiting.Any(w => w);
-            Set(job, j =>
-            {
-                j.Received = got;
-                j.Total = total;
-                j.BytesPerSecond = speed;
-                j.ProgressKnown = total > 0;
-                j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
-                j.StatusText = stalled
-                    ? (total > 0 ? $"Waiting for the network… ({PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)} kept)" : "Waiting for the network…")
-                    : total > 0
-                        ? $"{PackageNames.FormatSize(got)} of {PackageNames.FormatSize(total)}" + (speed > 0 ? $" · {PackageNames.FormatSize((long)speed)}/s" : "")
-                        : "Downloading…";
-            });
-        }
-
-        Set(job, j =>
-        {
-            j.State = JobState.Downloading;
-            j.StatusText = "Downloading…";
-            j.Total = totals.Sum();
-        });
-        // When one file fails for good, stop the others too (their progress is kept for a resume)
-        // instead of letting them run on for a job that has already failed.
-        using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        await Task.WhenAll(requests.Select(async (r, i) =>
-        {
-            try
-            {
-                await _downloader.DownloadAsync(r, new InlineProgress<DownloadProgress>(p => Report(i, p)), siblings.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                await siblings.CancelAsync().ConfigureAwait(false);
-                throw;
-            }
-        })).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        Set(job, j =>
-        {
-            j.State = JobState.Verifying;
-            j.Progress = 1;
-            j.BytesPerSecond = 0;
-            j.StatusText = "Checked";
-        });
-        return requests.Select(r => r.Path).ToList();
+        return requests;
     }
 
     /// <summary>
@@ -612,6 +1367,22 @@ public sealed class InstallManager
     /// (the newest isn't for this PC), or the new version is waiting for the
     /// app to close.
     /// </summary>
+    /// <summary>
+    /// For an update: the installed version, when it's already the newest
+    /// Windows Update has for this PC; then there's nothing to download. (The
+    /// Store can list a newer version this PC isn't offered.) Null otherwise.
+    /// </summary>
+    private string? NewestAlreadyInstalled(InstallJob job, MsixSource msix)
+    {
+        if (PackageNames.FamilyNameOf(msix.Plan.Main.PackageFullName) is not { } family
+            || !Version.TryParse(msix.AppVersion, out var offered)
+            || _platform.GetPackageVersion(family) is not { } installed
+            || installed < offered) return null;
+        Log.Info($"{job.Title}: {installed} is installed and Windows Update has nothing newer for this PC ({offered}); nothing to download");
+        HoldSettledUpdate(job, msix, installed.ToString());
+        return installed.ToString();
+    }
+
     private void HoldSettledUpdate(InstallJob job, MsixSource msix, string? installedText)
     {
         var arch = msix.Plan.Architecture is "neutral" ? null : msix.Plan.Architecture;
@@ -626,6 +1397,32 @@ public sealed class InstallManager
         if (job.FinishesOnClose && installed is not null) _library.HoldUpdate(msix.ProductId, installed);
     }
 
+    /// <summary>
+    /// Windows refused the package because this PC lacks a driver, Windows
+    /// version or processor it needs: the update check stops offering this
+    /// version until one of those changes (or a newer version comes out),
+    /// instead of downloading it again every time.
+    /// </summary>
+    private void HoldRefusedUpdate(InstallJob job, MsixSource msix, string reason)
+    {
+        if (!Version.TryParse(msix.Version, out var version)) return;
+        var drivers = msix.Plan.Main.Requirements.DriverNames.ToList();
+        var pc = PcProfile.Of(_platform);
+        Log.Info($"{job.Title}: {version} won't be offered again until this PC's drivers or Windows change, or a newer version comes out.");
+        _library.HoldUpdate(msix.ProductId, version, reason, drivers, pc.Fingerprint(drivers));
+    }
+
+    /// <summary>
+    /// Windows' "a prerequisite isn't met", told in terms of the driver or
+    /// Windows version the package names (null when that isn't the reason).
+    /// </summary>
+    private InstallFailedException? ExplainRefusal(InstallJob job, MsixSource msix, InstallFailedException ex)
+    {
+        var specific = Applicability.ExplainFailure(ex, msix.Plan.Main.Requirements, PcProfile.Of(_platform), $"{job.Title} {msix.Version}");
+        if (specific is not null) Log.Warn($"{job.Title}: Windows refused it (0x{ex.Code ?? 0:X8}): {specific.Message}");
+        return specific;
+    }
+
     private async Task InstallAsync(InstallJob job, InstallSource source, List<string> files, AppSettings settings, CancellationToken ct)
     {
         switch (source)
@@ -635,7 +1432,7 @@ public sealed class InstallManager
                 var options = new PackageInstallOptions
                 {
                     AllUsers = settings.InstallForAllUsers,
-                    ForceAppShutdown = true,
+                    ForceAppShutdown = ShouldForceShutdown(job) && !job.Request.KeepAppsOpen,
                     FinishesOnClose = () => job.FinishesOnClose = true,
                 };
                 var family = msix.Product.PackageFamilyName;
@@ -646,7 +1443,7 @@ public sealed class InstallManager
                         f => Set(job, j =>
                         {
                             j.Progress = f;
-                            j.StatusText = (job.Kind == JobKind.Update ? "Updating" : "Installing") + $"… {f:P0}";
+                            j.StatusText = ProgressText.Installing(job.Kind == JobKind.Update, f);
                         }), ct).ConfigureAwait(false);
                 }
                 catch (InstallFailedException ex) when (ex.Remedy == Remedy.AlreadyNewer)
@@ -660,6 +1457,15 @@ public sealed class InstallManager
                         Set(job, j => j.Version = version);
                     }
                 }
+                catch (InstallFailedException ex) when (ex.InstalledForYou)
+                {
+                    InstalledForYouOnly(job, ex);
+                }
+                catch (InstallFailedException ex) when (ExplainRefusal(job, msix, ex) is { } refusal)
+                {
+                    // A missing driver: no framework retry or new download can help.
+                    throw refusal;
+                }
                 Set(job, j => j.InstalledFamilyName = family);
                 HoldSettledUpdate(job, msix, version);
                 _library.Record(new LibraryEntry
@@ -667,7 +1473,8 @@ public sealed class InstallManager
                     ProductId = msix.ProductId,
                     Title = msix.Title,
                     Publisher = msix.Product.Publisher ?? job.Publisher,
-                    IconUrl = job.IconUrl ?? msix.Product.IconUrl,
+                    // A logo file inside the old version's folder goes away with the update.
+                    IconUrl = (IsWebAddress(job.IconUrl) ? job.IconUrl : null) ?? msix.Product.IconUrl ?? job.IconUrl,
                     PackageFamilyName = family,
                     Version = version,
                     InstalledUtc = DateTime.UtcNow,
@@ -675,70 +1482,44 @@ public sealed class InstallManager
                 break;
             }
             case Win32Source win32:
-            {
-                var choice = win32.Choice;
-                var interactive = choice.SilentArguments is null;
-                Set(job, j => j.StatusText = interactive ? "Finish setup in the installer window…" : job.Kind == JobKind.Update ? "Updating…" : "Installing…");
-                string file, args;
-                if (choice.IsMsi)
-                {
-                    file = "msiexec.exe";
-                    args = $"/i \"{files[0]}\" " + (choice.SilentArguments ?? "/passive /norestart");
-                }
-                else
-                {
-                    file = files[0];
-                    args = choice.SilentArguments ?? "";
-                }
-                var code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
-                if (choice.IsMsi && code == 1601)
-                    throw new InstallFailedException("Windows Installer is turned off, so this app's installer can't run.", code) { Remedy = Remedy.Repair, Fix = WindowsFix.InstallerService };
-                if (InterpretExitCode(code, choice.Installer) is { } failure) throw new InstallFailedException(failure, code);
-                var entry = new LibraryEntry
-                {
-                    ProductId = win32.ProductId,
-                    Title = win32.Title,
-                    Publisher = win32.Manifest.Publisher ?? job.Publisher,
-                    IconUrl = job.IconUrl,
-                    IsWin32 = true,
-                    Version = win32.Manifest.Version,
-                    ProductCodes = choice.Installer.ProductCodes.ToList(),
-                    DisplayNames = choice.Installer.DisplayNames.ToList(),
-                    InstalledUtc = DateTime.UtcNow,
-                };
-                // The Store's listing often lags the installer it hands out, so
-                // report the version Windows registered when the program shows up.
-                if (await InstalledProgramVersionAsync(entry, ct).ConfigureAwait(false) is { } actual)
-                {
-                    entry.Version = actual;
-                    Set(job, j => j.Version = actual);
-                }
-                _library.Record(entry);
+                await InstallWin32Async(job, win32, files, ct).ConfigureAwait(false);
                 break;
-            }
         }
     }
 
-    private async Task<string?> InstalledProgramVersionAsync(LibraryEntry entry, CancellationToken ct)
+    /// <summary>Time for the installer line; a stand-in in tests.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>How often the installer line looks at the time.</summary>
+    internal TimeSpan InstallerClockTick { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>While an app's own installer runs, its line says how long it has been running (from a minute on).</summary>
+    private async Task ShowInstallerTimeAsync(InstallJob job, bool update, long started, CancellationToken ct)
     {
         try
         {
-            var programs = (await _platform.GetInstalledAppsAsync(ct).ConfigureAwait(false)).Where(a => a.Kind == InstalledKind.Program).ToList();
-            return UpdateChecker.MatchProgram(entry, programs)?.Version is { Length: > 0 } version ? version : null;
+            while (true)
+            {
+                await Task.Delay(InstallerClockTick, ct).ConfigureAwait(false);
+                var text = ProgressText.OwnInstaller(update, Clock.GetElapsedTime(started));
+                Set(job, j => j.StatusText = text);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            // The install itself worked; the listing's version will do.
-            Log.Warn($"Couldn't read the installed version of {entry.Title}: {ex.Message}");
-            return null;
+            // The installer finished (or was cancelled).
         }
     }
 
     private async Task InstallLocalAsync(InstallJob job, AppSettings settings, CancellationToken ct)
     {
         var path = job.Request.LocalPath!;
-        if (!File.Exists(path)) throw new InstallFailedException($"The package file isn't there anymore: {path}");
-        await _installSlot.WaitAsync(ct).ConfigureAwait(false);
+        if (!File.Exists(path)) throw new InstallFailedException($"The app file isn't there anymore: {path}");
+        if (!_installSlot.TryTake())
+        {
+            Set(job, j => j.StatusText = ProgressText.WaitingForInstall);
+            await _installSlot.WaitAsync(ct, () => job.QueuePosition).ConfigureAwait(false);
+        }
         try
         {
             Set(job, j =>
@@ -748,51 +1529,27 @@ public sealed class InstallManager
                 j.Progress = 0;
                 j.StatusText = "Installing…";
             });
-            await WithRemediesAsync(job, settings, () => _platform.InstallPackageAsync(path, [], new PackageInstallOptions { AllUsers = settings.InstallForAllUsers, Sideloaded = true },
-                f => Set(job, j =>
-                {
-                    j.Progress = f;
-                    j.StatusText = $"Installing… {f:P0}";
-                }), ct), ct).ConfigureAwait(false);
+            try
+            {
+                await WithRemediesAsync(job, settings, () => _platform.InstallPackageAsync(path, [], new PackageInstallOptions { AllUsers = settings.InstallForAllUsers, Sideloaded = true },
+                    f => Set(job, j =>
+                    {
+                        j.Progress = f;
+                        j.StatusText = ProgressText.Installing(false, f);
+                    }), ct), ct).ConfigureAwait(false);
+            }
+            catch (InstallFailedException ex) when (ex.InstalledForYou)
+            {
+                InstalledForYouOnly(job, ex);
+            }
         }
         finally
         {
             _installSlot.Release();
         }
-        Finish(job, JobState.Completed, "Installed");
-    }
-
-    /// <summary>Null when the exit code means success; otherwise what to tell the user.</summary>
-    public static string? InterpretExitCode(int code, Win32Installer installer)
-    {
-        if (code is 0 or 3010 or 1641 || installer.SuccessCodes.Contains(code)) return null;
-        if (installer.ReturnCodes.TryGetValue(code, out var meaning))
-        {
-            return meaning switch
-            {
-                "alreadyInstalled" or "rebootRequiredToFinish" or "rebootRequiredForInstall" or "rebootInitiated" => null,
-                "cancelledByUser" => "The installer was cancelled.",
-                "packageInUse" or "packageInUseByApplication" or "fileInUse" => "The app is running. Close it and try again.",
-                "installInProgress" => "Another installation is in progress. Try again when it finishes.",
-                "diskFull" => "There isn't enough disk space.",
-                "insufficientMemory" => "There isn't enough memory to install.",
-                "noNetwork" => "The installer needs an internet connection.",
-                "downgrade" => "A newer version is already installed.",
-                "blockedByPolicy" => "Your organisation's policy blocks this installer.",
-                "systemNotSupported" => "This installer doesn't support this version of Windows.",
-                "missingDependency" => "This installer needs something that isn't installed on this PC.",
-                "invalidParameter" => "The installer didn't accept its options. Try again with the installer window.",
-                _ => $"The installer stopped: {meaning} (code {code}).",
-            };
-        }
-        return code switch
-        {
-            1602 => "The installer was cancelled.",
-            1618 => "Another installation is in progress. Try again when it finishes.",
-            1625 or 1643 => "Your organisation's policy blocks this installer.",
-            1638 => "Another version of this app is already installed.",
-            _ => $"The installer finished with error code {code}.",
-        };
+        // A file named like the package it holds tells which app it is, so its line replaces that app's earlier one.
+        if (PackageNames.FamilyNameOf(Path.GetFileNameWithoutExtension(path)) is { } family) Set(job, j => j.InstalledFamilyName = family);
+        Finish(job, JobState.Completed, CompletedText(job));
     }
 
     private async Task LaunchSafelyAsync(string family)
@@ -815,13 +1572,22 @@ public sealed class InstallManager
 
     private void Finish(InstallJob job, JobState state, string text, bool raise = true)
     {
+        // Installed (the plan is out of date now) or failed (it may be why): the next install finds it again.
+        if (state is JobState.Completed or JobState.Failed && job.ProductId is { } id && job.Kind != JobKind.LocalPackage)
+            Plans.Invalidate(PlanKey(id, _settings()));
         _post(() =>
         {
-            job.State = state;
+            // The text and time first: the queue is saved (and the Downloads
+            // page sorted) when the state changes, and must have the final word.
             job.StatusText = text;
-            job.BytesPerSecond = 0;
+            job.WaitingForUnmetered = false;
+            job.WaitingForInternet = false;
             job.FinishedAt = DateTime.Now;
+            job.State = state;
+            job.BytesPerSecond = 0;
             if (state == JobState.Completed) job.Progress = 1;
+            // What an install learned (the package family of a file) can show an older line is the same app.
+            if (job.IsFinished && Jobs.Contains(job)) DropReplacedLines(job);
             if (raise) JobFinished?.Invoke(job);
         });
     }

@@ -8,6 +8,9 @@ public enum JobState { Queued, Preparing, Downloading, Verifying, Installing, Co
 
 public enum JobKind { Install, Update, Download, LocalPackage }
 
+/// <summary>Where a waiting download moves in the line on the Downloads page.</summary>
+public enum QueueMove { ToTop, Up, Down }
+
 /// <summary>What to install: a Store product, or a package file from disk.</summary>
 public sealed record JobRequest
 {
@@ -20,6 +23,11 @@ public sealed record JobRequest
     public string? LocalPath { get; init; }
     /// <summary>For Download jobs: the folder the files end up in.</summary>
     public string? TargetFolder { get; init; }
+    /// <summary>
+    /// Started while DanStore was closed: an app that is open isn't closed
+    /// for its update. Windows switches to the new version when it closes.
+    /// </summary>
+    public bool KeepAppsOpen { get; init; }
 }
 
 /// <summary>
@@ -31,13 +39,13 @@ public sealed partial class InstallJob : ObservableObject
     internal InstallJob(JobRequest request)
     {
         Request = request;
+        _iconUrl = request.IconUrl;
     }
 
     public JobRequest Request { get; }
     public string Id { get; } = Guid.NewGuid().ToString("N");
     public string Title => Request.Title;
     public string? Publisher => Request.Publisher;
-    public string? IconUrl => Request.IconUrl;
     public string? ProductId => Request.ProductId;
     public JobKind Kind => Request.Kind;
     public DateTime QueuedAt { get; internal set; } = DateTime.Now;
@@ -45,24 +53,115 @@ public sealed partial class InstallJob : ObservableObject
     internal CancellationTokenSource? Cancellation { get; set; }
     /// <summary>The app was open, so its new version takes over when it closes.</summary>
     internal bool FinishesOnClose { get; set; }
+    /// <summary>
+    /// An update that had nothing to do: the newest version Windows Update has
+    /// for this PC was already installed (the Store can list a newer one that
+    /// isn't for this PC).
+    /// </summary>
+    public bool WasUpToDate { get; internal set; }
 
     internal Task? RunTask { get; set; }
     internal bool PauseRequested { get; set; }
     internal InstallSource? Source { get; set; }
+    /// <summary>Paused because DanStore was closing, not by the user: it carries on at the next start.</summary>
+    internal bool PausedByQuit { get; set; }
+    /// <summary>The user chose to download this one even on a metered connection.</summary>
+    public bool AllowMetered { get; internal set; }
+    /// <summary>
+    /// What's left to do after it finished ("Restart your PC to finish
+    /// setting up Zoom."), for the notification; null for nothing.
+    /// </summary>
+    public string? FollowUp { get; internal set; }
+    /// <summary>The words a finished install ends with when they're more than "Installed" ("Installed for you. …").</summary>
+    internal string? DoneText { get; set; }
+    /// <summary>DanStore stopped waiting for an app's own installer, which may still be using its file.</summary>
+    internal bool InstallerMayStillRun { get; set; }
+
+    /// <summary>Forgets how the last attempt ended, for the next one.</summary>
+    internal void ClearOutcome()
+    {
+        ErrorDetails = null;
+        Website = null;
+        StopHint = null;
+        FollowUp = null;
+        DoneText = null;
+        InstallerMayStillRun = false;
+    }
+
+    /// <summary>The app's icon: a web address, or a logo file on this PC.</summary>
+    [ObservableProperty] private string? _iconUrl;
+
+    /// <summary>Held back because the connection is metered; "Download anyway" starts it.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanDownloadAnyway))] private bool _waitingForUnmetered;
+    /// <summary>The PC has no internet: the job carries on by itself when it's back.</summary>
+    [ObservableProperty] private bool _waitingForInternet;
+    /// <summary>When <see cref="Source"/> was found: its download links are trusted for <see cref="ResolvedPlanCache.Lifetime"/>.</summary>
+    internal DateTime SourceResolvedUtc { get; set; }
+    /// <summary>The plan saved with the queue last time, until this job has one again.</summary>
+    internal SavedPlan? SavedPlan { get; set; }
+    /// <summary>When Install (or Resume) was clicked, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
+    internal long StartedTimestamp { get; set; }
+    /// <summary>The parts of a bundle this attempt downloads instead of all of it; null for whole files.</summary>
+    internal Packages.BundleSlice? Slice { get; set; }
+    /// <summary>Downloading parts of the bundle failed once; this job downloads whole bundles from now on.</summary>
+    internal bool WholeBundle { get; set; }
+
+    /// <summary>"Only the parts this PC needs: 27.9 MB (the whole app is 86.8 MB)" while that is what downloads.</summary>
+    [ObservableProperty] private string? _sizeNote;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFinished), nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(IsIndeterminate),
-        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix))]
+        nameof(IsCompleted), nameof(IsFailed), nameof(CanOpen), nameof(CanRemove), nameof(ShowProgress), nameof(TransferText), nameof(CanFix), nameof(ShowStatus),
+        nameof(SpokenProgress), nameof(ResumeName), nameof(IsWaiting), nameof(IsUnderway), nameof(HasErrorDetails), nameof(CanVisitWebsite))]
     private JobState _state;
 
+    /// <summary>
+    /// Its place in the line: of the jobs waiting for a download or install
+    /// slot, the lowest starts first. Given when it joins the line (first
+    /// come, first served) and swapped by Move to the top, up and down.
+    /// </summary>
+    [ObservableProperty] private int _queuePosition;
+
+    /// <summary>Another waiting job is ahead of it in the line.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanReorder))] private bool _canMoveUp;
+    /// <summary>Another waiting job is behind it in the line.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanReorder))] private bool _canMoveDown;
+
+    /// <summary>Waiting its turn (queued, or paused), so it can move up or down the line.</summary>
+    public bool IsWaiting => State is JobState.Queued or JobState.Paused;
+    public bool CanReorder => CanMoveUp || CanMoveDown;
+
+    /// <summary>What a failed job says when nothing said why.</summary>
+    public const string DidNotFinish = "Didn't finish. You can try again.";
+
+    // A failed or cancelled job says so in its final words, never a step from
+    // before: "Finish setup in the installer window…" once stayed beside the error.
+    partial void OnStateChanged(JobState value)
+    {
+        if (value == JobState.Failed && string.IsNullOrWhiteSpace(Error)) Error = DidNotFinish;
+        if (value is JobState.Failed or JobState.Cancelled) StatusText = FinalStatusText(value, Kind, StatusText, Error);
+    }
+
     /// <summary>0..1 over the whole job.</summary>
-    [ObservableProperty] private double _progress;
-    [ObservableProperty] private string _statusText = "Waiting…";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _received;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private long _total;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private double _progress;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string _statusText = "Waiting…";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText), nameof(SpokenProgress))] private long _received;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText), nameof(SpokenProgress))] private long _total;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TransferText))] private double _bytesPerSecond;
+    /// <summary>How long the download should still take, once that is known well enough to show.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private TimeSpan? _timeLeft;
     [ObservableProperty] private string? _version;
-    [ObservableProperty] private string? _error;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string? _error;
+    /// <summary>A failure's code, for whoever looks into it ("Exit code 1603"); never part of <see cref="Error"/>.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrorDetails))] private string? _errorDetails;
+    /// <summary>The publisher's website, offered when only the publisher can help with a failed desktop app.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanVisitWebsite))] private string? _website;
+    /// <summary>
+    /// Why there's no Cancel: an app's own installer is running, and only it
+    /// can stop itself ("The installer is running. Close its window to stop
+    /// it."). Null when Cancel works.
+    /// </summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanCancel), nameof(HasStopHint))] private string? _stopHint;
     /// <summary>Windows settings that, put back, would let a failed job succeed.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanFix))] private IReadOnlyList<WindowsFix>? _fixes;
     [ObservableProperty] private DateTime? _finishedAt;
@@ -71,14 +170,26 @@ public sealed partial class InstallJob : ObservableObject
     /// <summary>Package family name once installed (to launch it).</summary>
     [ObservableProperty] private string? _installedFamilyName;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsIndeterminate))]
+    [NotifyPropertyChangedFor(nameof(IsIndeterminate), nameof(SpokenProgress))]
     private bool _progressKnown;
+
+    /// <summary>The progress in words, for screen readers: "Downloading, 48 percent, 12.1 MB of 25.3 MB".</summary>
+    public string SpokenProgress => SpokenText.Progress(this);
+
+    /// <summary>The button that starts it again, by what it does now: "Resume Spotify" or "Try Spotify again".</summary>
+    public string ResumeName => State == JobState.Paused ? $"Resume {Title}" : $"Try {Title} again";
 
     public bool IsActive => State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying or JobState.Installing;
     public bool IsFinished => State is JobState.Completed or JobState.Failed or JobState.Cancelled;
-    public bool CanPause => State is JobState.Downloading;
+    public bool CanPause => State is JobState.Queued or JobState.Preparing or JobState.Downloading;
     public bool CanResume => State is JobState.Paused or JobState.Failed or JobState.Cancelled;
-    public bool CanCancel => IsActive || State == JobState.Paused;
+    /// <summary>Started and not finished: running, waiting its turn, or paused.</summary>
+    public bool IsUnderway => IsActive || State == JobState.Paused;
+    /// <summary>Under way and DanStore can stop it (not while an app's own installer runs: see <see cref="StopHint"/>).</summary>
+    public bool CanCancel => IsUnderway && StopHint is null;
+    public bool HasStopHint => StopHint is not null;
+    public bool HasErrorDetails => IsFailed && !string.IsNullOrWhiteSpace(ErrorDetails);
+    public bool CanVisitWebsite => IsFailed && Website is not null;
     public bool IsIndeterminate => IsActive && !ProgressKnown;
     public bool IsCompleted => State == JobState.Completed;
     public bool IsFailed => State == JobState.Failed;
@@ -87,21 +198,43 @@ public sealed partial class InstallJob : ObservableObject
     public bool CanOpen => IsCompleted && ProductId is not null && Kind is JobKind.Install or JobKind.Update;
     public bool CanShowFiles => OutputFolder is not null;
     public bool CanFix => IsFailed && Fixes is { Count: > 0 };
+    public bool CanDownloadAnyway => WaitingForUnmetered;
+    /// <summary>
+    /// The status line is worth showing. A failed job's message is shown once,
+    /// as its error, so its status line only shows when it says something else.
+    /// </summary>
+    public bool ShowStatus => !IsFailed || (!string.IsNullOrWhiteSpace(StatusText) && StatusText != Error);
 
-    /// <summary>"12.4 MB of 80 MB · 5.1 MB/s · 13 s left" while downloading.</summary>
-    public string TransferText
+    /// <summary>
+    /// What a finished job says after a restart. The saved text can be a
+    /// step that was under way when the state changed ("Installing… 100%"),
+    /// so anything that isn't a final word is replaced.
+    /// </summary>
+    public static string FinalStatusText(JobState state, JobKind kind, string? saved, string? error)
     {
-        get
+        switch (state)
         {
-            if (Total <= 0 || State is not (JobState.Downloading or JobState.Paused)) return "";
-            var text = $"{Store.PackageNames.FormatSize(Received)} of {Store.PackageNames.FormatSize(Total)}";
-            if (State == JobState.Downloading && BytesPerSecond > 1)
-            {
-                text += $"  ·  {Store.PackageNames.FormatSize((long)BytesPerSecond)}/s";
-                var seconds = (Total - Received) / BytesPerSecond;
-                if (seconds >= 1) text += seconds < 60 ? $"  ·  {(int)seconds} s left" : seconds < 3600 ? $"  ·  {(int)(seconds / 60)} min left" : $"  ·  {seconds / 3600:0.#} h left";
-            }
-            return text;
+            case JobState.Completed:
+                if (saved is not null && (saved.StartsWith("Installed", StringComparison.Ordinal) || saved.StartsWith("Updated", StringComparison.Ordinal) || saved.StartsWith("Saved", StringComparison.Ordinal)))
+                    return saved;
+                return kind switch
+                {
+                    JobKind.Update => "Updated",
+                    JobKind.Download => "Saved",
+                    _ => "Installed",
+                };
+            case JobState.Cancelled:
+                return "Cancelled";
+            case JobState.Failed:
+                return !string.IsNullOrWhiteSpace(error) ? error : DidNotFinish;
+            default:
+                return saved ?? "Waiting…";
         }
     }
+
+    /// <summary>
+    /// "12.4 MB of 80 MB" kept while paused. While downloading, <see cref="StatusText"/>
+    /// already says "Downloading 12.4 MB of 80 MB · 5.1 MB/s · 13 s left".
+    /// </summary>
+    public string TransferText => State == JobState.Paused ? ProgressText.Kept(Received, Total) : "";
 }

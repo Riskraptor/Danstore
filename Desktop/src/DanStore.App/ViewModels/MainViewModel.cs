@@ -8,6 +8,7 @@ using DanStore.App.Services;
 using DanStore.Core;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
+using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
@@ -31,12 +32,36 @@ public sealed partial class MainViewModel : ObservableObject
         Downloads = new DownloadsViewModel(this);
         Settings = new SettingsViewModel(this);
 
+        Suggestions = new SuggestionsViewModel(
+            (text, ct) =>
+            {
+                if (!services.Desktop.IsMetered) _ = FetchResultsAheadAsync(text);
+                return services.Store.SuggestAsync(text, ct);
+            },
+            app => OpenApp(app.ProductId, new AppCard(app.ProductId, app.Title, null, app.IconUrl, null, null, null, null, app.Kind, null, null, StoreIds.IsWin32ProductId(app.ProductId))),
+            term =>
+            {
+                SearchText = term;
+                Search();
+            },
+            highlighted: app => services.Details.Prefetch(app.ProductId));
+        // Back online: the page on screen tries again if it couldn't reach the Store.
+        services.Connectivity.Restored += () =>
+        {
+            if (!CurrentPage.NeedsRetry) return;
+            Log.Info($"The network changed: {CurrentPage.GetType().Name} asks the Store again.");
+            CurrentPage.OnNetworkRestored();
+        };
+
         services.Installs.JobFinished += OnJobFinished;
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;
         services.State.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(InstalledState.UpdateCount)) OnPropertyChanged(nameof(UpdateCount));
+            if (e.PropertyName != nameof(InstalledState.UpdateCount)) return;
+            OnPropertyChanged(nameof(UpdateCount));
+            OnPropertyChanged(nameof(UpdatesNavName));
         };
+        services.State.Changed += RefreshJobIcons;
 
         _currentPage = Home;
         _updateTimer = new DispatcherTimer(TimeSpan.FromHours(6), DispatcherPriority.Background, async (_, _) => await CheckUpdatesInBackgroundAsync());
@@ -56,6 +81,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<ToastViewModel> Toasts { get; } = [];
 
+    /// <summary>The list under the search box while typing.</summary>
+    public SuggestionsViewModel Suggestions { get; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack))]
     private PageViewModel _currentPage;
@@ -63,9 +91,17 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private DialogViewModel? _dialog;
     [ObservableProperty] private LightboxViewModel? _lightbox;
-    [ObservableProperty] private int _activeDownloads;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DownloadsNavName))]
+    private int _activeDownloads;
 
     public int UpdateCount => Services.State.UpdateCount;
+
+    /// <summary>The rail's Updates button for screen readers, with what its badge shows: "Updates, 3 available".</summary>
+    public string UpdatesNavName => UpdateCount > 0 ? $"Updates, {UpdateCount} available" : "Updates";
+
+    /// <summary>The rail's Downloads button for screen readers: "Downloads, 2 in progress".</summary>
+    public string DownloadsNavName => ActiveDownloads > 0 ? $"Downloads, {ActiveDownloads} in progress" : "Downloads";
     public bool CanGoBack => _back.Count > 0;
 
     public bool IsHome => CurrentPage.Nav == NavItem.Home;
@@ -88,10 +124,43 @@ public sealed partial class MainViewModel : ObservableObject
     {
         CurrentPage.OnActivated();
         if (args.Length > 0) HandleActivation(args);
+        // DanStore's setup may still be finishing: what it did is said once it's done.
+        var setupRunning = AppUpdater.SetupIsRunning();
+        var updateFailed = !setupRunning && ExplainFailedUpdate();
+        if (setupRunning) _ = ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(15));
         await Services.State.RefreshAsync();
         _updateTimer.Start();
         await CheckUpdatesInBackgroundAsync();
-        await Settings.CheckAppUpdateAsync(quiet: true);
+        // After a failed update its note offers Update; no second note saying it's available.
+        // Nor while the setup is installing it.
+        await Settings.CheckAppUpdateAsync(quiet: !updateFailed && !setupRunning);
+    }
+
+    /// <summary>
+    /// DanStore's setup closed it to update, and DanStore is still the same
+    /// version: the update didn't happen (the permission prompt declined, the
+    /// setup stopped). Says so once, with Update to try again. True when it did.
+    /// </summary>
+    public bool ExplainFailedUpdate()
+    {
+        // Still running: its note waits (see ExplainFailedUpdateOnceSetupEndsAsync).
+        if (AppUpdater.SetupIsRunning()) return false;
+        if (UpdateAttempt.TakeFailed(Services.Paths.UpdateAttemptFile, AppInfo.Version, DateTime.UtcNow) is not { } version) return false;
+        Toast(ToastKind.Error, $"DanStore couldn't update to {version.ToString(3)}", "Nothing changed. Select Update to try again.", "Update", () => _ = Settings.UpdateAgainAsync());
+        return true;
+    }
+
+    /// <summary>
+    /// DanStore opened while its setup was still running: looks again every
+    /// <paramref name="every"/> until the setup is done, then says if it didn't
+    /// update DanStore. After <paramref name="upTo"/> it stops looking, and the
+    /// note waits for the next start. True when it said so.
+    /// </summary>
+    public async Task<bool> ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan every, TimeSpan upTo)
+    {
+        for (var waited = TimeSpan.Zero; AppUpdater.SetupIsRunning() && waited < upTo; waited += every)
+            await Task.Delay(every);
+        return ExplainFailedUpdate();
     }
 
     private async Task CheckUpdatesInBackgroundAsync()
@@ -127,6 +196,7 @@ public sealed partial class MainViewModel : ObservableObject
             _ => Home,
         };
         // Leaving for a rail page ends the search, so the box shouldn't keep the old query.
+        Suggestions.Close();
         SearchText = "";
         NavigateTo(page);
     }
@@ -163,14 +233,50 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
-    public void ShowScreenshots(IReadOnlyList<string> images, int index) => Lightbox = new LightboxViewModel(this, images, index);
+    /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
+    public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
+
+    /// <summary>A category's charts from its name on an app's page, which the page looks up in the Store's list.</summary>
+    public void OpenCategory(ProductKind kind, string name) =>
+        NavigateTo(new BrowseViewModel(this, kind, new StoreCategory(name.Trim(), name.Trim()), found: false));
+
+    public void ShowScreenshots(IReadOnlyList<string> images, int index)
+    {
+        Lightbox = new LightboxViewModel(this, images, index);
+        Announce(images.Count > 1
+            ? $"{Lightbox.SpokenPosition}. The left and right arrow keys move between pictures."
+            : Lightbox.SpokenPosition);
+    }
 
     [RelayCommand]
     private void FocusSearch() => FocusSearchRequested?.Invoke();
 
+    /// <summary>
+    /// While the suggestions are up, the results and their first icons are fetched
+    /// too, so Enter shows them at once. Not on a metered connection: they may
+    /// never be looked at.
+    /// </summary>
+    private async Task FetchResultsAheadAsync(string text)
+    {
+        if (Services.Store.SearchAhead(text) is not { } ahead) return;
+        SearchPage page;
+        try
+        {
+            page = await ahead;
+        }
+        catch (Exception ex) when (ex is StoreServiceException or HttpRequestException or OperationCanceledException)
+        {
+            return; // The search itself asks again.
+        }
+        // At the size of the view the results will show in, so each icon is fetched once.
+        var layout = Services.Settings.SearchLayout;
+        foreach (var icon in SearchViewModel.IconsToFetchAhead(page, layout)) _ = Services.Images.LoadAsync(icon, SearchViewModel.IconWidth(layout));
+    }
+
     [RelayCommand]
     private void Search()
     {
+        Suggestions.Close();
         var text = SearchText.Trim();
         if (text.Length == 0) return;
         if (StoreIds.AsDirectProductId(text) is { } id)
@@ -202,7 +308,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (card.IsBusy) return;
         if (card.HasUpdate) card.Job = Install(card.Card, JobKind.Update);
         else if (card.IsInstalled) await LaunchProductAsync(card.ProductId, card.Title);
-        else if (!card.Card.IsFree) OpenApp(card.ProductId, card.Card);
+        // Paid, or only the Microsoft Store can install it: the app's page says so and hands over.
+        else if (!card.Card.IsFree || card.IsStoreOnly) OpenApp(card.ProductId, card.Card);
         else card.Job = Install(card.Card);
     }
 
@@ -260,6 +367,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnJobFinished(InstallJob job)
     {
+        // Open at once; the rescan right after confirms it.
+        if (job.State == JobState.Completed && job.Kind is JobKind.Install or JobKind.Update) Services.State.MarkInstalled(job);
         _ = Services.State.RefreshAsync();
         UpdateActiveCount();
         if (job.State == JobState.Completed)
@@ -271,8 +380,8 @@ public sealed partial class MainViewModel : ObservableObject
                         () => { if (job.OutputFolder is { } f) Services.Platform.OpenFolder(f); });
                     break;
                 default:
-                    var verb = job.Kind == JobKind.Update ? "updated" : "installed";
-                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.Version is { } v ? $"Version {v}" : null,
+                    var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
+                    Toast(ToastKind.Success, $"{job.Title} is {verb}", job.WasUpToDate && job.Version is { } v ? $"Version {v} is the newest for this PC" : BackgroundMode.FinishedMessage(job),
                         job.ProductId is null ? null : "Open",
                         job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
                     break;
@@ -302,10 +411,25 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnJobPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(InstallJob.State)) UpdateActiveCount();
+        if (e.PropertyName != nameof(InstallJob.State)) return;
+        UpdateActiveCount();
+        if (sender is InstallJob job && SpokenText.Step(job.State, job.Kind, job.Title) is { } words) Announce(words);
     }
 
     private void UpdateActiveCount() => ActiveDownloads = Services.Installs.ActiveCount;
+
+    /// <summary>
+    /// A job's icon can be a logo file inside the app's old version folder,
+    /// gone once the app updates: use the logo of the version installed now.
+    /// </summary>
+    private void RefreshJobIcons()
+    {
+        foreach (var job in Services.Installs.Jobs)
+        {
+            if (job.ProductId is not { } id || (job.IconUrl is not null && !InstallManager.IsMissingFile(job.IconUrl))) continue;
+            if (Services.State.FindProduct(id)?.LogoPath is { } logo && logo != job.IconUrl && File.Exists(logo)) job.IconUrl = logo;
+        }
+    }
 
     // ── Messages ────────────────────────────────────────────────────────
 
@@ -315,13 +439,53 @@ public sealed partial class MainViewModel : ObservableObject
         var toast = new ToastViewModel(this, kind, title, message, actionText, action);
         Toasts.Add(toast);
         while (Toasts.Count > 3) Toasts.RemoveAt(0);
-        DispatcherTimer.RunOnce(() => Toasts.Remove(toast), TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6));
+        toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
+        // Said as it appears; an error interrupts, anything else waits for a pause.
+        Announce(string.IsNullOrWhiteSpace(message) ? title : $"{title}. {message}", urgent: kind == ToastKind.Error);
+    }
+
+    /// <summary>The last words for screen readers to say when they get a moment (see <see cref="Announce"/>).</summary>
+    [ObservableProperty] private string _politeAnnouncement = "";
+
+    /// <summary>The last words for screen readers to say straight away: errors.</summary>
+    [ObservableProperty] private string _urgentAnnouncement = "";
+
+    /// <summary>
+    /// Has screen readers say <paramref name="text"/> without moving the focus:
+    /// a step of an install, a note that popped up, an error. The window keeps
+    /// each kind in an invisible live region, and Windows reads out its changes.
+    /// </summary>
+    public void Announce(string text, bool urgent = false)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        // The same words twice in a row wouldn't change the text, so nothing
+        // would be said: the second time carries an invisible space.
+        static string Fresh(string previous, string next) => previous == next ? next + "​" : next;
+        if (urgent) UrgentAnnouncement = Fresh(UrgentAnnouncement, text);
+        else PoliteAnnouncement = Fresh(PoliteAnnouncement, text);
+    }
+
+    private bool _windowAway;
+
+    /// <summary>
+    /// The window is hidden or another app has the focus: notes stay until
+    /// someone can read them, then count down again.
+    /// </summary>
+    public void SetWindowAway(bool away)
+    {
+        if (_windowAway == away) return;
+        _windowAway = away;
+        foreach (var toast in Toasts) toast.SetAway(away);
+        // Back from Windows Settings, where the choice of app for Store links is made.
+        if (!away && ReferenceEquals(CurrentPage, Settings)) Settings.ReadStoreLinkChoice();
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, string primary, string? secondary = "Cancel", bool danger = false)
     {
         var dialog = new DialogViewModel(title, message, primary, secondary, danger);
         Dialog = dialog;
+        // The focus goes to one of its buttons; this says what the question is.
+        Announce($"{title}. {message}");
         try
         {
             return await dialog.Result;
@@ -341,17 +505,23 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── Links and files from outside ────────────────────────────────────
 
+    private static bool IsBackgroundArgument(string arg) =>
+        arg.Trim().Trim('"') is var a
+        && (a.Equals(SignInStart.BackgroundArgument, StringComparison.OrdinalIgnoreCase) || a.Equals(UpdateSchedule.Argument, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// Handles what Windows passes in: package files ("Open with DanStore"),
-    /// danstore:// links, Store links and product IDs.
+    /// danstore:// links, Microsoft Store links and product IDs.
     /// </summary>
     public void HandleActivation(IReadOnlyList<string> args)
     {
+        // The sign-in start and the update schedule run hidden; they bring nothing to the front.
+        if (args.Count > 0 && args.All(IsBackgroundArgument)) return;
         ActivateRequested?.Invoke();
         foreach (var raw in args)
         {
             var arg = raw.Trim().Trim('"');
-            if (arg.Length == 0 || arg == "--show") continue;
+            if (arg.Length == 0 || arg == "--show" || IsBackgroundArgument(arg)) continue;
             if (IsPackageFile(arg) && File.Exists(arg))
             {
                 InstallPackageFile(arg);
@@ -362,8 +532,71 @@ public sealed partial class MainViewModel : ObservableObject
                 HandleLink(uri);
                 continue;
             }
+            if (StoreLinks.Parse(arg) is { } link)
+            {
+                OpenStoreLink(link);
+                continue;
+            }
             if (StoreIds.FindProductId(arg) is { } id) OpenApp(id);
         }
+    }
+
+    /// <summary>
+    /// A Microsoft Store link (DanStore can be the app Windows opens them
+    /// with) goes where the Store would have gone.
+    /// </summary>
+    private void OpenStoreLink(StoreLink link)
+    {
+        switch (link.Target)
+        {
+            case StoreLinkTarget.App:
+                OpenApp(link.Value!);
+                break;
+            case StoreLinkTarget.Family:
+                _ = OpenFamilyAsync(link.Value!);
+                break;
+            case StoreLinkTarget.Search:
+                SearchText = link.Value!;
+                Search();
+                break;
+            case StoreLinkTarget.Updates:
+                Navigate(NavItem.Updates);
+                break;
+            case StoreLinkTarget.Library:
+                Navigate(NavItem.Library);
+                break;
+            default:
+                Navigate(NavItem.Home);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A link that names an app by its package family: its listing is found
+    /// the way the update check finds one (the saved answer, else the
+    /// catalog). Without one, DanStore searches for the app's name.
+    /// </summary>
+    private async Task OpenFamilyAsync(string family)
+    {
+        var id = Services.Library.TryGetProductForFamily(family, out var known) && known.Length > 0 ? known : null;
+        if (id is null)
+        {
+            try
+            {
+                id = (await Services.Store.Catalog.LookupByFamilyNameAsync(family, Services.Store.Market, CancellationToken.None))?.ProductId;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or StoreServiceException or TaskCanceledException)
+            {
+                Log.Warn($"Lookup of {family} failed: {ex.Message}");
+            }
+        }
+        if (id is not null)
+        {
+            OpenApp(id);
+            return;
+        }
+        SearchText = StoreLinks.FamilySearchWords(family);
+        Search();
     }
 
     private void HandleLink(Uri uri)
@@ -386,6 +619,9 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case "updates":
                 Navigate(NavItem.Updates);
+                break;
+            case "downloads":
+                Navigate(NavItem.Downloads);
                 break;
             case "library":
                 Navigate(NavItem.Library);

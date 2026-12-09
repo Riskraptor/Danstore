@@ -50,15 +50,19 @@ public sealed class ReliabilityTests : IDisposable
         Assert.Contains("Firewall", DeploymentErrors.Describe(unchecked((int)0x80073D0A)).Message);
         Assert.Contains("space", DeploymentErrors.Describe(unchecked((int)0x80073CF4)).Message);
         Assert.Contains("cancelled", DeploymentErrors.Describe(DeploymentErrors.Cancelled).Message);
-        // Unknown codes keep Windows' first sentence and the code for searching.
+        // Unknown codes, and Windows' own words, go to the log and the details, never the message.
         var unknown = DeploymentErrors.Describe(unchecked((int)0x80073D99), "Something odd happened.\r\nMore detail here.");
-        Assert.Equal("Something odd happened. (0x80073D99)", unknown.Message);
-        Assert.Contains("Windows said: Deployment of package failed.",
+        Assert.Equal("Windows couldn't install the app.", unknown.Message);
+        Assert.Equal("Windows couldn't install the app.",
             DeploymentErrors.Describe(unchecked((int)0x80073CF9), "Deployment of package failed. See http://go.microsoft.com/fwlink/?LinkId=235160 for help.").Message);
         var e = InstallFailedException.FromDeployment(unchecked((int)0x80073D0A), null);
         Assert.Equal(Remedy.Repair, e.Remedy);
         Assert.Equal(WindowsFix.Firewall, e.Fix);
         Assert.Equal(unchecked((int)0x80073D0A), e.Code);
+        var said = InstallFailedException.FromDeployment(unchecked((int)0x80073CF9), "Deployment of package failed. See http://go.microsoft.com/fwlink/?LinkId=235160 for help.");
+        Assert.True(said.FromWindows);
+        Assert.Equal("Deployment of package failed.", said.WindowsText);
+        Assert.DoesNotContain("Windows said", said.Message);
     }
 
     // ---- Hosts file ----
@@ -265,6 +269,9 @@ public sealed class ReliabilityTests : IDisposable
         public string OsDescription => "Test";
         public bool IsElevated => false;
         public bool CanInstall => true;
+        public string DeviceFamily => PcProfile.Desktop;
+        public List<InstalledDriver>? Drivers { get; set; } = [];
+        public IReadOnlyList<InstalledDriver>? GetInstalledDrivers() => Drivers;
         public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<InstalledApp>>([]);
         public Version? GetFrameworkVersion(string identityName, string architecture) => null;
         public Version? GetPackageVersion(string packageFamilyName) => null;

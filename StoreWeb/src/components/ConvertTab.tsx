@@ -169,7 +169,7 @@ const ConvertTab = () => {
         )}
 
         {data && (
-          <div className="animate-fade-in overflow-hidden rounded-lg border border-border bg-card">
+          <div className="animate-fade-in overflow-hidden fluent-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
               <h2 className="min-w-0 truncate text-[0.9375rem] font-medium">{safeText(data.title, 120) ?? 'Conversion results'}</h2>
               <div className="flex gap-2">

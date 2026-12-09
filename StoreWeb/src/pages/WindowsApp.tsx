@@ -2,8 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AppWindow,
+  ArrowDown,
+  ArrowRight,
   ArrowRightLeft,
   Boxes,
+  Check,
   FolderDown,
   Gauge,
   Info,
@@ -19,11 +22,18 @@ import {
 import PageLayout from '@/components/PageLayout';
 import { SEO, breadcrumbLd, faqLd } from '@/components/SEO';
 import { WindowsDownload } from '@/components/WindowsDownload';
-import { useTheme } from '@/contexts/ThemeContext';
+import { LogoMark } from '@/components/Logo';
+import { Button } from '@/components/ui/button';
+import { Screenshot, ThemedHomeScreenshot, WindowFrame } from '@/components/windows/AppScreenshot';
+import { ComparisonTables } from '@/components/windows/ComparisonTables';
+import { WINDOWS_COMPARISON, comparisonHighlights } from '@/content/windowsComparison';
+import type { ScreenshotSlot } from '@/content/windowsScreenshots';
 import { SITE } from '@/lib/site';
 
 const PATH = '/windows';
 const NAME = `${SITE.name} for Windows`;
+
+const KEY_POINTS = ['Free, with no Microsoft account or sign-in', 'Apps come straight from Microsoft’s servers', 'Every file checked before it installs'];
 
 // What the app really does. Keep this list to shipped features only.
 const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
@@ -84,8 +94,30 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   },
   {
     icon: Zap,
-    title: 'Small and fast',
-    text: 'A native program compiled ahead of time, so there is no .NET runtime to install. It keeps itself up to date.',
+    title: 'Small, fast and safe to update',
+    text: 'A native program compiled ahead of time, so there is no .NET runtime to install. It keeps itself up to date, and only installs an update signed with DanStore’s own key.',
+  },
+];
+
+// Screenshots with a few words each, alternating sides on wide screens.
+const TOUR: { slot: ScreenshotSlot; title: string; text: string; alt: string }[] = [
+  {
+    slot: 'app-page',
+    title: 'Every app gets a proper page',
+    text: 'Screenshots, a description, ratings and what the app needs, with one button to install, update or open it.',
+    alt: 'Spotify’s page in DanStore for Windows, with a Get button, its rating, size, screenshots, description and details',
+  },
+  {
+    slot: 'downloads-progress',
+    title: 'Downloads you can follow',
+    text: 'See how much is done, how fast it’s going and how long is left. Pause, resume or cancel at any time, and choose how many downloads run at once.',
+    alt: 'The Downloads page in DanStore for Windows, with a download in progress showing its size, speed and time left',
+  },
+  {
+    slot: 'updates',
+    title: 'Updates for every Store app',
+    text: 'DanStore finds new versions of the Store apps on your PC, including ones the Microsoft Store installed, with each download size up front. It offers only the ones your PC can install, and keeps them up to date even while it’s closed.',
+    alt: 'The Updates page in DanStore for Windows saying every app on the PC is up to date',
   },
 ];
 
@@ -129,59 +161,226 @@ const FAQS: { q: string; a: string; more?: ReactNode }[] = [
   },
 ];
 
-const SHOTS = '/screenshots/windows';
-const srcSet = (name: string) => `${SHOTS}/${name}-640.webp 640w, ${SHOTS}/${name}.webp 1280w`;
+const h2 = 'text-[1.625rem] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[2rem]';
+const lead = 'mt-3 max-w-2xl text-[0.9375rem] leading-relaxed text-muted-foreground sm:text-base';
+const textLink = 'font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm';
 
-/**
- * The app's home page, in the theme the visitor sees the site in. With the
- * theme left to the system (and while the page is rendered at build time)
- * the browser picks the matching picture itself.
- */
-const HeroShot = () => {
-  const { theme } = useTheme();
-  const sizes = '(min-width: 1280px) 760px, (min-width: 1024px) 58vw, 100vw';
-  const img = (name: 'home-light' | 'home-dark') => (
-    <img
-      src={`${SHOTS}/${name}.webp`}
-      srcSet={srcSet(name)}
-      sizes={sizes}
-      width={1280}
-      height={820}
-      decoding="async"
-      alt={`The ${NAME} home page in the ${name === 'home-dark' ? 'dark' : 'light'} theme, with a featured app, starter packs and must-have free apps`}
-      className="block h-auto w-full"
+const HERO_SIZES = '(min-width: 1280px) 720px, (min-width: 1024px) 56vw, calc(100vw - 2rem)';
+const TOUR_SIZES = '(min-width: 1280px) 680px, (min-width: 1024px) 55vw, calc(100vw - 2rem)';
+
+const Hero = () => (
+  <section
+    aria-labelledby="windows-heading"
+    className="relative isolate overflow-hidden sm:rounded-2xl sm:border sm:border-border sm:bg-card/60 sm:p-8 sm:shadow-card lg:p-10"
+  >
+    {/* A soft accent glow behind the screenshot, like light through Mica. */}
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -right-40 -top-40 -z-10 hidden h-[36rem] w-[36rem] bg-[radial-gradient(closest-side,hsl(var(--primary)/0.16),transparent)] sm:block"
     />
-  );
-  return (
-    <div className="overflow-hidden rounded-lg border border-border bg-muted shadow-lg shadow-foreground/5">
-      {theme === 'dark' ? (
-        img('home-dark')
-      ) : theme === 'light' ? (
-        img('home-light')
-      ) : (
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcSet={srcSet('home-dark')} sizes={sizes} />
-          {img('home-light')}
-        </picture>
-      )}
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] lg:items-center lg:gap-12">
+      <div>
+        <p className="inline-flex items-center gap-2 rounded-full border border-border bg-control py-1 pl-1.5 pr-3 text-[0.8125rem] font-medium text-muted-foreground shadow-card">
+          <LogoMark size={18} />
+          Desktop app for Windows 10 and 11
+        </p>
+        <h1 id="windows-heading" className="mt-4 text-[2.25rem] leading-[1.08] tracking-[-0.03em] text-foreground sm:text-[3rem]">
+          {NAME}
+        </h1>
+        <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-[1.0625rem]">
+          An alternative to the Microsoft Store app. Install Store apps and games in one click, and keep every Store app on
+          your PC up to date.
+        </p>
+        <ul className="mt-5 space-y-2 text-[0.9375rem] text-foreground">
+          {KEY_POINTS.map((point) => (
+            <li key={point} className="flex items-start gap-2.5">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success/10 text-success">
+                <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
+              </span>
+              {point}
+            </li>
+          ))}
+        </ul>
+        <div id="download" className="mt-7 scroll-mt-24">
+          <WindowsDownload />
+        </div>
+        <p className="mt-4 flex gap-2 text-[0.8125rem] leading-relaxed text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            The installer isn’t code-signed yet, so Windows SmartScreen may warn you the first time you run it. Select{' '}
+            <strong className="font-medium text-foreground">More info</strong>, then{' '}
+            <strong className="font-medium text-foreground">Run anyway</strong>.
+          </span>
+        </p>
+      </div>
+      <WindowFrame>
+        <ThemedHomeScreenshot sizes={HERO_SIZES} priority />
+      </WindowFrame>
     </div>
+  </section>
+);
+
+const Highlights = () => {
+  const highlights = comparisonHighlights();
+  if (highlights.length === 0) return null;
+  return (
+    <section className="mt-16 sm:mt-24" aria-labelledby="results-heading">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div>
+          <h2 id="results-heading" className={h2}>
+            In our side-by-side tests
+          </h2>
+          <p className={lead}>We timed DanStore and the Microsoft Store doing the same things on the same PC and connection.</p>
+        </div>
+        <a href="#compare" className={`${textLink} inline-flex items-center gap-1 text-sm`}>
+          Every result, including where DanStore is behind
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+      </div>
+      <ul className="mt-7 grid gap-4 sm:grid-cols-3">
+        {highlights.map((h) => (
+          <li key={h.id} className="fluent-card flex flex-col p-5">
+            <p className="font-display text-[2rem] font-semibold leading-none tracking-[-0.03em] text-foreground">{h.value}</p>
+            <p className="mb-4 mt-2 text-[0.9375rem] leading-snug text-foreground">{h.label}</p>
+            <p className="mt-auto border-t border-border pt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">{h.versus}</p>
+          </li>
+        ))}
+      </ul>
+      {WINDOWS_COMPARISON.awaitingNewMeasurements && (
+        <p className="mt-3 text-[0.8125rem] text-muted-foreground">Results for DanStore {WINDOWS_COMPARISON.danStoreVersion}.</p>
+      )}
+    </section>
   );
 };
 
-const GALLERY = [
-  {
-    name: 'app-page',
-    alt: 'Windows Terminal’s page in DanStore for Windows, with Update and Open buttons, its rating, screenshots and description',
-    caption: 'Every app has a page with its screenshots and details. Install, update or open it from there.',
-  },
-  {
-    name: 'updates',
-    alt: 'The Updates page listing eight Store apps with new versions and their download sizes, with an Update all button',
-    caption: 'Updates for every Store app on the PC, including ones the Microsoft Store installed.',
-  },
-];
+const Features = () => (
+  <section className="mt-16 sm:mt-24" aria-labelledby="features-heading">
+    <h2 id="features-heading" className={h2}>
+      What it does
+    </h2>
+    <p className={lead}>The apps and games in the Microsoft Store, installed and kept up to date for you, with the files checked along the way.</p>
+    <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {FEATURES.map(({ icon: Icon, title, text }) => (
+        <li key={title} className="fluent-card p-5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <h3 className="mt-4 text-[0.9375rem] font-semibold text-foreground">{title}</h3>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{text}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
 
-const sectionHeading = 'text-xl font-semibold tracking-[-0.015em] text-foreground sm:text-2xl';
+const Tour = () => (
+  <section className="mt-16 sm:mt-24" aria-labelledby="screenshots-heading">
+    <h2 id="screenshots-heading" className={h2}>
+      A closer look
+    </h2>
+    <div className="mt-8 space-y-12 sm:space-y-16">
+      {TOUR.map((stop, i) => (
+        <figure
+          key={stop.slot}
+          className={`grid items-center gap-6 lg:gap-12 ${
+            i % 2 === 1 ? 'lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]'
+          }`}
+        >
+          <figcaption className={i % 2 === 1 ? 'lg:order-last' : undefined}>
+            <h3 className="text-xl font-semibold tracking-[-0.015em] text-foreground">{stop.title}</h3>
+            <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted-foreground">{stop.text}</p>
+          </figcaption>
+          <WindowFrame>
+            <Screenshot slot={stop.slot} alt={stop.alt} sizes={TOUR_SIZES} />
+          </WindowFrame>
+        </figure>
+      ))}
+    </div>
+  </section>
+);
+
+const Compare = () => (
+  <section id="compare" className="mt-16 scroll-mt-20 sm:mt-24" aria-labelledby="compare-heading">
+    <h2 id="compare-heading" className={h2}>
+      DanStore and the Microsoft Store
+    </h2>
+    <p className={lead}>
+      What each one can do, and how long the same tasks took on the same PC. Where the Microsoft Store does better, the table
+      says so.
+    </p>
+    <div className="mt-8">
+      <ComparisonTables />
+    </div>
+  </section>
+);
+
+const Details = () => (
+  <div className="mt-16 grid gap-12 sm:mt-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16">
+    <section aria-labelledby="requirements-heading">
+      <h2 id="requirements-heading" className={h2}>
+        System requirements
+      </h2>
+      <dl className="fluent-card mt-6 divide-y divide-border text-[0.9375rem]">
+        {REQUIREMENTS.map((r) => (
+          <div key={r.term} className="px-5 py-3.5">
+            <dt className="text-[0.8125rem] text-muted-foreground">{r.term}</dt>
+            <dd className="mt-0.5 text-foreground">{r.detail}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+
+    <section aria-labelledby="faq-heading">
+      <h2 id="faq-heading" className={h2}>
+        Questions
+      </h2>
+      <dl className="fluent-card mt-6 divide-y divide-border">
+        {FAQS.map((f) => (
+          <div key={f.q} className="px-5 py-4">
+            <dt className="text-[0.9375rem] font-semibold text-foreground">{f.q}</dt>
+            <dd className="mt-1.5 text-[0.9375rem] leading-relaxed text-muted-foreground [&_a]:rounded-sm [&_a]:font-medium [&_a]:text-primary [&_a]:underline-offset-4 hover:[&_a]:underline">
+              {f.a}
+              {f.more}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  </div>
+);
+
+const GetIt = () => (
+  <section
+    aria-labelledby="get-heading"
+    className="relative isolate mt-16 overflow-hidden rounded-2xl border border-border bg-card p-6 text-center shadow-card sm:mt-24 sm:p-10"
+  >
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 -bottom-48 -z-10 mx-auto h-80 max-w-2xl bg-[radial-gradient(closest-side,hsl(var(--primary)/0.14),transparent)]"
+    />
+    <LogoMark size={48} className="mx-auto" />
+    <h2 id="get-heading" className="mt-4 text-2xl font-semibold tracking-[-0.02em] text-foreground sm:text-[1.75rem]">
+      Get {NAME}
+    </h2>
+    <p className="mx-auto mt-2 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground">
+      Free, for Windows 10 and 11 on Intel, AMD and Arm PCs.
+    </p>
+    <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      <Button asChild size="lg">
+        <a href="#download">
+          <ArrowDown aria-hidden="true" />
+          Go to the download
+        </a>
+      </Button>
+      <Button asChild size="lg" variant="outline">
+        <Link to="/">
+          Search the Store on the web
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+    </div>
+  </section>
+);
 
 const WindowsApp = () => (
   <PageLayout breadcrumbs={[{ name: 'Windows app', path: PATH }]} narrow={false}>
@@ -197,110 +396,13 @@ const WindowsApp = () => (
         faqLd(FAQS.map(({ q, a }) => ({ q, a }))),
       ]}
     />
-
-    <div className="grid gap-10 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-center lg:gap-12">
-      <div>
-        <p className="text-sm font-medium text-primary">Desktop app for Windows 10 and 11</p>
-        <h1 className="mt-2 text-[2rem] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground sm:text-[2.5rem]">{NAME}</h1>
-        <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-[1.0625rem]">
-          An alternative Microsoft Store app. Install Store apps and games in one click, without a Microsoft account, and
-          keep every Store app on your PC up to date. Apps download straight from Microsoft’s servers.
-        </p>
-        <div className="mt-7">
-          <WindowsDownload />
-        </div>
-        <p className="mt-4 flex gap-2 text-[0.8125rem] leading-relaxed text-muted-foreground">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            The installer isn’t code-signed yet, so Windows SmartScreen may warn you the first time you run it. Select{' '}
-            <strong className="font-medium text-foreground">More info</strong>, then{' '}
-            <strong className="font-medium text-foreground">Run anyway</strong>.
-          </span>
-        </p>
-      </div>
-      <HeroShot />
-    </div>
-
-    <section className="mt-16 sm:mt-20" aria-labelledby="features-heading">
-      <h2 id="features-heading" className={sectionHeading}>
-        What it does
-      </h2>
-      <p className="mt-2 max-w-2xl text-[0.9375rem] leading-relaxed text-muted-foreground">
-        The apps and games in the Microsoft Store, installed and kept up to date for you, with the files checked along the way.
-      </p>
-      <ul className="mt-8 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-        {FEATURES.map(({ icon: Icon, title, text }) => (
-          <li key={title} className="flex gap-3.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-              <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-            </span>
-            <div>
-              <h3 className="text-[0.9375rem] font-medium text-foreground">{title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{text}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-
-    <section className="mt-16 sm:mt-20" aria-labelledby="screenshots-heading">
-      <h2 id="screenshots-heading" className={sectionHeading}>
-        A closer look
-      </h2>
-      <div className="mt-6 grid gap-6 md:grid-cols-2">
-        {GALLERY.map((shot) => (
-          <figure key={shot.name}>
-            <div className="overflow-hidden rounded-lg border border-border bg-muted shadow-sm">
-              <img
-                src={`${SHOTS}/${shot.name}.webp`}
-                srcSet={srcSet(shot.name)}
-                sizes="(min-width: 1280px) 600px, (min-width: 768px) 50vw, 100vw"
-                width={1280}
-                height={820}
-                loading="lazy"
-                decoding="async"
-                alt={shot.alt}
-                className="block h-auto w-full"
-              />
-            </div>
-            <figcaption className="mt-3 text-sm leading-relaxed text-muted-foreground">{shot.caption}</figcaption>
-          </figure>
-        ))}
-      </div>
-    </section>
-
-    <div className="mt-16 grid gap-12 sm:mt-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16">
-      <section aria-labelledby="requirements-heading">
-        <h2 id="requirements-heading" className={sectionHeading}>
-          System requirements
-        </h2>
-        <dl className="mt-4 divide-y divide-border border-y border-border text-[0.9375rem]">
-          {REQUIREMENTS.map((r) => (
-            <div key={r.term} className="py-3">
-              <dt className="text-[0.8125rem] text-muted-foreground">{r.term}</dt>
-              <dd className="mt-0.5 text-foreground">{r.detail}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section aria-labelledby="faq-heading">
-        <h2 id="faq-heading" className={sectionHeading}>
-          Questions
-        </h2>
-        <dl className="mt-4 divide-y divide-border border-y border-border">
-          {FAQS.map((f) => (
-            <div key={f.q} className="py-4">
-              <dt className="text-[0.9375rem] font-medium text-foreground">{f.q}</dt>
-              <dd className="mt-1.5 text-[0.9375rem] leading-relaxed text-muted-foreground [&_a]:font-medium [&_a]:text-primary [&_a]:underline-offset-4 hover:[&_a]:underline">
-                {f.a}
-                {f.more}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-    </div>
+    <Hero />
+    <Highlights />
+    <Features />
+    <Tour />
+    <Compare />
+    <Details />
+    <GetIt />
   </PageLayout>
 );
 

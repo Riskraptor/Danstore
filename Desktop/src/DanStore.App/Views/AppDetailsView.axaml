@@ -3,12 +3,39 @@
              xmlns:vm="using:DanStore.App.ViewModels"
              xmlns:svc="using:DanStore.App.Services"
              xmlns:ctl="using:DanStore.App.Controls"
+             xmlns:v="using:DanStore.App.Views"
              x:Class="DanStore.App.Views.AppDetailsView"
              x:DataType="vm:AppDetailsViewModel">
   <UserControl.Styles>
-    <!-- Narrow windows: details stack under the description -->
+    <!-- Wide windows: the actions to the right of the title, the details beside the description.
+         (Set here rather than on the elements, so the narrow styles below can change them.) -->
+    <Style Selector="Grid#Header > StackPanel#TitleBlock">
+      <Setter Property="Margin" Value="26,4,24,0" />
+    </Style>
+    <Style Selector="Grid#Header > StackPanel#Actions">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Width" Value="280" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
+    <Style Selector="Grid#Columns > StackPanel#Side">
+      <Setter Property="Grid.Column" Value="2" />
+    </Style>
+
+    <!-- Narrow windows (AppDetailsView.axaml.cs): the actions go under the title, as wide
+         as it, so the title keeps its room; the details stack under the description. -->
+    <Style Selector="Grid#Header.narrow > StackPanel#TitleBlock">
+      <Setter Property="Margin" Value="26,4,0,0" />
+    </Style>
+    <Style Selector="Grid#Header.narrow > StackPanel#Actions">
+      <Setter Property="Grid.Column" Value="1" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="Margin" Value="26,18,0,0" />
+    </Style>
     <Style Selector="Grid#Columns.narrow > StackPanel#Side">
       <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
       <Setter Property="Grid.Row" Value="1" />
       <Setter Property="Margin" Value="0,16,0,0" />
     </Style>
@@ -16,6 +43,26 @@
       <Setter Property="Grid.ColumnSpan" Value="3" />
     </Style>
   </UserControl.Styles>
+
+  <UserControl.Resources>
+    <!-- A line of the requirements: a tick, a cross or a dot for "not checked", then what it is.
+         Read out in one go ("Memory: 8 GB. This PC meets it"), as the mark alone says nothing;
+         a text's own name is always its text, so the name goes on the line and its texts are left out. -->
+    <DataTemplate x:Key="RequirementRowTemplate" x:DataType="vm:RequirementRow">
+      <Grid ColumnDefinitions="22,*" Margin="0,0,0,10" Background="Transparent" ToolTip.Tip="{Binding StateText}"
+            AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.ControlTypeOverride="Text">
+        <Panel Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,0">
+          <PathIcon Data="{StaticResource Icon.Checkmark}" Width="12" Height="12" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsMet}" />
+          <PathIcon Data="{StaticResource Icon.Dismiss}" Width="10" Height="10" Foreground="{DynamicResource WarningBrush}" IsVisible="{Binding IsNotMet}" />
+          <Ellipse Width="5" Height="5" Fill="{DynamicResource TextTertiaryBrush}" IsVisible="{Binding IsNotChecked}" />
+        </Panel>
+        <StackPanel Grid.Column="1" Spacing="1">
+          <TextBlock Text="{Binding Name}" Classes="caption" AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Text="{Binding Value}" TextWrapping="Wrap" AutomationProperties.AccessibilityView="Raw" />
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
 
   <ScrollViewer>
     <Panel>
@@ -39,15 +86,25 @@
 
       <StackPanel Margin="40,32,40,48" Spacing="26" MaxWidth="1240">
         <!-- Header -->
-        <Grid ColumnDefinitions="Auto,*,Auto">
+        <Grid x:Name="Header" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
           <Border Width="120" Height="120" CornerRadius="22" BoxShadow="{DynamicResource CardHoverShadow}" Background="{DynamicResource FlyoutBrush}" Padding="10" VerticalAlignment="Top">
-            <ctl:AppIcon Source="{Binding IconUrl}" Title="{Binding DisplayTitle}" DecodeWidth="100" CornerRadius="14" />
+            <Panel>
+              <ctl:AppIcon Source="{Binding IconUrl}" ProductId="{Binding ProductId}" Title="{Binding AppTitle}" DecodeWidth="100" CornerRadius="14"
+                           IsVisible="{Binding !ShowHeaderSkeleton}" />
+              <ctl:Skeleton CornerRadius="14" IsVisible="{Binding ShowHeaderSkeleton}" />
+            </Panel>
           </Border>
 
-          <StackPanel Grid.Column="1" Margin="26,4,24,0" Spacing="6">
-            <TextBlock Text="{Binding DisplayTitle}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-            <Button Classes="link" Command="{Binding SearchPublisherCommand}" HorizontalAlignment="Left" ToolTip.Tip="More from this publisher">
-              <TextBlock Text="{Binding Publisher}" />
+          <StackPanel x:Name="TitleBlock" Grid.Column="1" Spacing="6">
+            <TextBlock x:Name="Heading" Text="{Binding DisplayTitle}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding !ShowHeaderSkeleton}" />
+            <!-- Opened from a link: nothing is known until the page arrives. -->
+            <StackPanel Spacing="10" IsVisible="{Binding ShowHeaderSkeleton}" Margin="0,4,0,8">
+              <ctl:Skeleton Width="300" Height="30" HorizontalAlignment="Left" />
+              <ctl:Skeleton Width="140" Height="12" HorizontalAlignment="Left" />
+            </StackPanel>
+            <Button Classes="link" Command="{Binding SearchPublisherCommand}" HorizontalAlignment="Left" ToolTip.Tip="More from this publisher"
+                    AutomationProperties.Name="{Binding Publisher, StringFormat='More from {0}'}">
+              <TextBlock x:Name="PublisherText" Text="{Binding Publisher}" TextTrimming="CharacterEllipsis" />
             </Button>
             <WrapPanel Margin="0,6,0,0">
               <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,0,14,6" IsVisible="{Binding HasRating}" VerticalAlignment="Center">
@@ -55,19 +112,23 @@
                 <TextBlock Text="{Binding RatingText}" Classes="strong" />
                 <TextBlock Text="{Binding RatingCountText}" Classes="caption" VerticalAlignment="Center" />
               </StackPanel>
-              <ItemsControl ItemsSource="{Binding Categories}" Margin="0,0,0,6">
+              <!-- Chips go on to another line rather than past the edge. -->
+              <ItemsControl x:Name="CategoryChips" ItemsSource="{Binding Categories}" Margin="0,0,0,6">
                 <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                  <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
+                  <!-- Each opens its category's charts. -->
                   <DataTemplate x:DataType="x:String">
-                    <Border Classes="chip"><TextBlock Text="{Binding}" /></Border>
+                    <Button Classes="chip" Content="{Binding}" ToolTip.Tip="See more in this category"
+                            AutomationProperties.Name="{Binding StringFormat='{}{0}, see more in this category'}"
+                            Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).OpenCategoryCommand}" CommandParameter="{Binding}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <Border Classes="chip" Margin="6,0,0,6" IsVisible="{Binding HasAgeRating}"><TextBlock Text="{Binding AgeRating}" /></Border>
             </WrapPanel>
-            <TextBlock Text="{Binding InfoLine}" Classes="caption" />
+            <TextBlock x:Name="InfoLineText" Text="{Binding InfoLine}" Classes="caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SizeTip}" />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsInstalled}" Margin="0,4,0,0">
               <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" />
               <TextBlock Text="{Binding InstalledVersionText}" Foreground="{DynamicResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />
@@ -76,21 +137,28 @@
               <PathIcon Data="{StaticResource Icon.ArrowSync}" Width="13" Height="13" Foreground="{DynamicResource AccentTextBrush}" />
               <TextBlock Text="{Binding UpdateText}" Classes="accent" FontSize="12" FontWeight="SemiBold" />
             </StackPanel>
+            <!-- A newer version this PC can't install yet, and what to do about it. -->
+            <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasUpdateNote}" MaxWidth="560" HorizontalAlignment="Left" Margin="0,2,0,0">
+              <PathIcon Data="{StaticResource Icon.Info}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,1,6,0" Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBlock Grid.Column="1" Text="{Binding UpdateNote}" Classes="caption" TextWrapping="Wrap" />
+            </Grid>
           </StackPanel>
 
-          <!-- Actions -->
-          <StackPanel Grid.Column="2" Width="280" Spacing="10" VerticalAlignment="Top" Margin="0,8,0,0">
+          <!-- Actions (where they go: the styles at the top) -->
+          <StackPanel x:Name="Actions" Spacing="10" VerticalAlignment="Top">
             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowPrimary}">
-              <Button Classes="accent" Height="42" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="15"
-                      Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsEnabled="{Binding CanInstall}" />
-              <Button Grid.Column="1" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="More">
+              <Button x:Name="PrimaryButton" Classes="accent" Height="42" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="15"
+                      Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsEnabled="{Binding CanInstall}"
+                      AutomationProperties.HelpText="{Binding StoreOnlyReason}" />
+              <Button Grid.Column="1" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="More options"
+                      AutomationProperties.Name="{Binding DisplayTitle, StringFormat='More options for {0}'}">
                 <PathIcon Data="{StaticResource Icon.MoreHorizontal}" />
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
                     <MenuItem Header="Open" Command="{Binding OpenCommand}" IsVisible="{Binding ShowOpenSecondary}">
                       <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Open}" Width="14" Height="14" /></MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem Header="Download installer files…" Click="DownloadFiles" IsVisible="{Binding IsFree}">
+                    <MenuItem Header="Download installer files…" Click="DownloadFiles" IsVisible="{Binding CanDownloadFiles}">
                       <MenuItem.Icon><PathIcon Data="{StaticResource Icon.DocumentArrowDown}" Width="14" Height="14" /></MenuItem.Icon>
                     </MenuItem>
                     <MenuItem Header="Copy link" Click="CopyLink">
@@ -112,31 +180,57 @@
             </Grid>
             <Button Height="36" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Open" Command="{Binding OpenCommand}" IsVisible="{Binding ShowOpenSecondary}" />
 
+            <!-- What else it costs, as the Microsoft Store says under its button. -->
+            <WrapPanel x:Name="OfferChips" ItemSpacing="6" LineSpacing="6" IsVisible="{Binding HasOfferChips}">
+              <Border Classes="chip" IsVisible="{Binding HasInAppPurchases}"><TextBlock Text="Offers in-app purchases" /></Border>
+              <Border Classes="chip" IsVisible="{Binding HasFreeTrial}"><TextBlock Text="Free trial" /></Border>
+            </WrapPanel>
+
             <!-- Installing -->
             <Border Classes="card" Padding="14,12" IsVisible="{Binding IsBusy}">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="strong" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <!-- Wraps: the column is narrow, and the size, speed and time left are the point. -->
+                  <TextBlock x:Name="JobStatus" Text="{Binding Job.StatusText, Converter={x:Static ctl:JobStates.KeepUnits}, FallbackValue=''}" Classes="strong" TextWrapping="Wrap" MaxLines="3"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding PauseCommand}" IsVisible="{Binding Job.CanPause, FallbackValue=False}" ToolTip.Tip="Pause">
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding PauseCommand}" IsVisible="{Binding Job.CanPause, FallbackValue=False}" ToolTip.Tip="Pause"
+                            AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Pause {0}'}">
                       <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
                     </Button>
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}" ToolTip.Tip="Resume">
-                      <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" />
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding ResumeCommand}" IsVisible="{Binding Job.CanResume, FallbackValue=False}"
+                            ToolTip.Tip="{Binding Job.State, Converter={x:Static ctl:JobStates.ResumeTip}, FallbackValue=Resume}"
+                            AutomationProperties.Name="{Binding Job.ResumeName, FallbackValue=Resume}">
+                      <Panel>
+                        <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsPaused}, FallbackValue=True}" />
+                        <PathIcon Data="{StaticResource Icon.ArrowClockwise}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsNotPaused}, FallbackValue=False}" />
+                      </Panel>
                     </Button>
-                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel">
+                    <Button Classes="subtle icon" Width="28" Height="28" Command="{Binding CancelCommand}" ToolTip.Tip="Cancel"
+                            IsVisible="{Binding Job.CanCancel, FallbackValue=False}"
+                            AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Cancel {0}'}">
                       <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
                     </Button>
                   </StackPanel>
                 </Grid>
-                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}"
+                             AutomationProperties.Name="{Binding AppTitle, StringFormat='{}{0} progress'}"
+                             AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}" />
                 <TextBlock Text="{Binding Job.TransferText, FallbackValue=''}" Classes="caption" />
+                <!-- In place of Cancel while the app's own installer runs. -->
+                <TextBlock Text="{Binding Job.StopHint, FallbackValue=''}" Classes="caption tertiary" TextWrapping="Wrap" IsVisible="{Binding Job.HasStopHint, FallbackValue=False}" />
               </StackPanel>
             </Border>
 
-            <Grid ColumnDefinitions="Auto,*" Margin="2,2,0,0">
+            <Grid ColumnDefinitions="Auto,*" Margin="2,2,0,0" IsVisible="{Binding !IsStoreOnly}">
               <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,1,6,0" Foreground="{DynamicResource TextTertiaryBrush}" />
               <TextBlock Grid.Column="1" Text="From Microsoft's servers · checked before install · no sign-in" Classes="caption tertiary" FontSize="11" TextWrapping="Wrap" />
+            </Grid>
+            <!-- Only the Microsoft Store can install it: why, in the line above's place, said before anything is queued. -->
+            <Grid x:Name="StoreOnlyNote" ColumnDefinitions="Auto,*" Margin="2,2,0,0" IsVisible="{Binding IsStoreOnly}">
+              <PathIcon Data="{StaticResource Icon.Info}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,2,6,0" Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBlock Grid.Column="1" Text="{Binding StoreOnlyReason}" Classes="caption" TextWrapping="Wrap"
+                         AutomationProperties.LiveSetting="Polite" />
             </Grid>
           </StackPanel>
         </Grid>
@@ -145,45 +239,112 @@
         <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
           <Grid ColumnDefinitions="Auto,*,Auto">
             <PathIcon Data="{StaticResource Icon.Warning}" Width="20" Height="20" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Assertive" />
             <Button Grid.Column="2" Content="Try again" Command="{Binding RetryCommand}" />
           </Grid>
         </Border>
 
-        <!-- Loading -->
-        <StackPanel Spacing="14" IsVisible="{Binding IsLoading}">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <Border Classes="skeleton" Width="360" Height="210" CornerRadius="10" />
-            <Border Classes="skeleton" Width="360" Height="210" CornerRadius="10" />
-            <Border Classes="skeleton" Width="360" Height="210" CornerRadius="10" />
+        <!-- Loading: placeholders shaped like the screenshots, the description and the details -->
+        <StackPanel Spacing="26" IsVisible="{Binding ShowSkeleton}" IsHitTestVisible="False">
+          <StackPanel Spacing="12">
+            <ctl:Skeleton Width="130" Height="18" HorizontalAlignment="Left" />
+            <StackPanel Orientation="Horizontal" Spacing="12" ClipToBounds="True">
+              <ctl:Skeleton Width="388" Height="220" CornerRadius="10" />
+              <ctl:Skeleton Width="388" Height="220" CornerRadius="10" />
+              <ctl:Skeleton Width="388" Height="220" CornerRadius="10" />
+            </StackPanel>
           </StackPanel>
-          <Border Classes="skeleton" Height="14" Width="520" HorizontalAlignment="Left" />
-          <Border Classes="skeleton" Height="14" Width="440" HorizontalAlignment="Left" />
-          <Border Classes="skeleton" Height="14" Width="480" HorizontalAlignment="Left" />
+          <Grid ColumnDefinitions="*,24,340">
+            <Border Classes="card" Padding="24,20">
+              <StackPanel Spacing="12">
+                <ctl:Skeleton Width="120" Height="16" HorizontalAlignment="Left" />
+                <ctl:Skeleton Height="12" Margin="0,4,40,0" />
+                <ctl:Skeleton Height="12" Margin="0,0,10,0" />
+                <ctl:Skeleton Height="12" Margin="0,0,80,0" />
+                <ctl:Skeleton Height="12" Margin="0,0,30,0" />
+              </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Classes="card" Padding="22,18">
+              <StackPanel Spacing="12">
+                <ctl:Skeleton Width="80" Height="16" HorizontalAlignment="Left" />
+                <ctl:Skeleton Width="90" Height="10" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                <ctl:Skeleton Width="180" Height="12" HorizontalAlignment="Left" />
+                <ctl:Skeleton Width="70" Height="10" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                <ctl:Skeleton Width="140" Height="12" HorizontalAlignment="Left" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+
+        <!-- Trailers: the picture, and a play button that opens the video in the browser -->
+        <StackPanel x:Name="Trailers" Spacing="12" IsVisible="{Binding HasTrailers}">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Text="Trailers" Classes="section" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left"
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll the trailers left">
+              <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
+            </Button>
+            <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right"
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll the trailers right">
+              <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
+            </Button>
+          </Grid>
+          <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding TrailerItems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TrailerItem">
+                  <!-- Sized from the listing, like the screenshots, so nothing moves when the picture arrives. -->
+                  <Button Classes="card" Width="{Binding ButtonWidth}" Padding="0" Margin="0,0,12,0" Cursor="Hand" VerticalAlignment="Top"
+                          AutomationProperties.Name="{Binding AccessibleName}" ToolTip.Tip="Opens in your browser"
+                          Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).PlayTrailerCommand}" CommandParameter="{Binding}">
+                    <StackPanel>
+                      <Border CornerRadius="9,9,0,0" ClipToBounds="True" Height="{x:Static vm:AppDetailsViewModel.TrailerHeight}">
+                        <Panel>
+                          <ctl:Picture Source="{Binding ImageUrl}" DecodeWidth="{Binding DecodeWidth}" Stretch="UniformToFill" />
+                          <Border Width="52" Height="52" CornerRadius="26" Background="#99000000" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource Icon.Play}" Width="20" Height="20" Foreground="White" Margin="3,0,0,0" />
+                          </Border>
+                        </Panel>
+                      </Border>
+                      <TextBlock Text="{Binding Title}" Classes="strong" FontSize="13" Margin="12,8,12,10" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
         </StackPanel>
 
         <!-- Screenshots -->
         <StackPanel Spacing="12" IsVisible="{Binding HasScreenshots}">
           <Grid ColumnDefinitions="*,Auto,Auto">
             <TextBlock Text="Screenshots" Classes="section" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left">
+            <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left"
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll the screenshots left">
               <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
             </Button>
-            <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right">
+            <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right"
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll the screenshots right">
               <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
             </Button>
           </Grid>
           <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-            <ItemsControl ItemsSource="{Binding Screenshots}">
+            <ItemsControl ItemsSource="{Binding ScreenshotItems}">
               <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
+                <!-- Pictures off to the side aren't fetched until scrolled to. -->
+                <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <Button Classes="card" Height="220" MinWidth="120" Padding="0" Cursor="Hand"
-                          Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).ShowScreenshotCommand}" CommandParameter="{Binding}">
+                <DataTemplate x:DataType="vm:ScreenshotItem">
+                  <!-- Each box takes the picture's own shape from the Store's listing, before it arrives. -->
+                  <Button Classes="card" Width="{Binding ButtonWidth}" Height="220" Padding="0" Margin="0,0,12,0" Cursor="Hand" AutomationProperties.Name="{Binding AccessibleName}"
+                          Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).ShowScreenshotCommand}" CommandParameter="{Binding Url}">
                     <Border CornerRadius="9" ClipToBounds="True">
-                      <Image svc:Img.Url="{Binding}" svc:Img.DecodeWidth="400" Stretch="Uniform" Height="218" />
+                      <ctl:Picture Source="{Binding Url}" DecodeWidth="{Binding DecodeWidth}" Stretch="Uniform" Height="218" />
                     </Border>
                   </Button>
                 </DataTemplate>
@@ -195,11 +356,13 @@
         <!-- About + details -->
         <Grid x:Name="Columns" ColumnDefinitions="*,24,340" RowDefinitions="Auto,Auto" IsVisible="{Binding HasDetails}">
           <StackPanel x:Name="Main" Spacing="16">
-            <Border Classes="card" Padding="24,20">
+            <Border Classes="card" Padding="24,20" IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
               <StackPanel Spacing="10">
                 <TextBlock Text="Description" Classes="section" />
-                <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" LineHeight="22" MaxLines="10" x:Name="DescriptionText" />
-                <Button Classes="link" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left">
+                <!-- Folded to a few lines ending in "…"; Show more appears only when there is more
+                     to show. AppDetailsView.axaml.cs measures it and sets the text. -->
+                <SelectableTextBlock TextWrapping="Wrap" LineHeight="22" MaxLines="10" TextTrimming="WordEllipsis" x:Name="DescriptionText" />
+                <Button x:Name="ShowMore" Classes="link" IsVisible="False" Command="{Binding ToggleDescriptionCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DescriptionToggleName}">
                   <Panel>
                     <TextBlock Text="Show more" IsVisible="{Binding !DescriptionExpanded}" FontWeight="SemiBold" />
                     <TextBlock Text="Show less" IsVisible="{Binding DescriptionExpanded}" FontWeight="SemiBold" />
@@ -230,9 +393,41 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+
+            <!-- System requirements: a line that sums them up, then each one, met or not on this PC -->
+            <Border x:Name="RequirementsCard" Classes="card" Padding="24,20" IsVisible="{Binding HasRequirements}">
+              <!-- The card's own data one level down: an element's x:DataType covers its own bindings too. -->
+              <Panel DataContext="{Binding Requirements}">
+                <StackPanel Spacing="14" x:DataType="vm:RequirementsCard">
+                  <TextBlock Text="System requirements" Classes="section" />
+                  <Grid ColumnDefinitions="Auto,*">
+                    <Panel VerticalAlignment="Top" Margin="0,1,10,0">
+                      <PathIcon Data="{StaticResource Icon.CheckmarkCircleFilled}" Width="18" Height="18" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding AllMet}" />
+                      <PathIcon Data="{StaticResource Icon.Warning}" Width="18" Height="18" Foreground="{DynamicResource WarningBrush}" IsVisible="{Binding FallsShort}" />
+                    </Panel>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock x:Name="RequirementsSummary" Text="{Binding Summary}" Classes="strong" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding NotChecked}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNotChecked}" />
+                    </StackPanel>
+                  </Grid>
+                  <!-- Always side by side: this column is at its narrowest in a wide window, still
+                       about 270 pixels each, and a narrow window gives it the whole width. -->
+                  <Grid x:Name="RequirementLevels" ColumnDefinitions="*,28,*">
+                    <StackPanel x:Name="MinimumLevel" Spacing="10" IsVisible="{Binding HasMinimum}">
+                      <TextBlock Text="Minimum" Classes="strong" AutomationProperties.HeadingLevel="3" />
+                      <ItemsControl ItemsSource="{Binding Minimum}" ItemTemplate="{StaticResource RequirementRowTemplate}" />
+                    </StackPanel>
+                    <StackPanel x:Name="RecommendedLevel" Grid.Column="2" Spacing="10" IsVisible="{Binding HasRecommended}">
+                      <TextBlock Text="Recommended" Classes="strong" AutomationProperties.HeadingLevel="3" />
+                      <ItemsControl ItemsSource="{Binding Recommended}" ItemTemplate="{StaticResource RequirementRowTemplate}" />
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Panel>
+            </Border>
           </StackPanel>
 
-          <StackPanel x:Name="Side" Grid.Column="2" Spacing="16">
+          <StackPanel x:Name="Side" Spacing="16">
             <Border Classes="card" Padding="22,18">
               <StackPanel Spacing="12">
                 <TextBlock Text="Details" Classes="section" />
@@ -269,8 +464,63 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+
+            <!-- Age rating: who rated it, for what ages, and why -->
+            <Border x:Name="AgeRatingCard" Classes="card" Padding="22,18" IsVisible="{Binding HasAgeRatingCard}">
+              <Panel DataContext="{Binding AgeRatingCard}">
+                <StackPanel Spacing="10" x:DataType="vm:AgeRatingCard">
+                  <TextBlock Text="Age rating" Classes="section" />
+                  <Grid ColumnDefinitions="Auto,*">
+                    <!-- A fixed box, so the text doesn't move when the logo arrives. -->
+                    <ctl:Picture Width="44" Height="44" Margin="0,0,12,0" VerticalAlignment="Top" Source="{Binding LogoUrl}" DecodeWidth="44" Stretch="Uniform"
+                                 IsVisible="{Binding HasLogo}" AutomationProperties.Name="{Binding LogoName}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Value}" Classes="strong" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Subtitle}" Classes="caption" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock Text="{Binding Descriptors}" TextWrapping="Wrap" IsVisible="{Binding HasDescriptors}" />
+                  <TextBlock Text="{Binding InteractiveElements}" Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding HasInteractiveElements}" />
+                </StackPanel>
+              </Panel>
+            </Border>
+
+            <!-- Languages: a few, then "and 12 more" until Show all -->
+            <Border x:Name="LanguagesCard" Classes="card" Padding="22,18" IsVisible="{Binding HasLanguages}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Languages" Classes="section" />
+                <TextBlock x:Name="LanguagesText" Text="{Binding LanguagesText}" TextWrapping="Wrap" LineHeight="20" />
+                <Button x:Name="LanguagesToggle" Classes="link" HorizontalAlignment="Left" IsVisible="{Binding HasMoreLanguages}"
+                        Command="{Binding ToggleLanguagesCommand}" AutomationProperties.Name="{Binding LanguagesToggleName}">
+                  <TextBlock Text="{Binding LanguagesToggleText}" FontWeight="SemiBold" />
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <!-- Warnings the Store shows with it, such as the photosensitive seizure warning -->
+            <Border x:Name="WarningsCard" Classes="card" Padding="22,18" IsVisible="{Binding HasWarnings}">
+              <ItemsControl ItemsSource="{Binding Warnings}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:WarningItem">
+                    <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,4">
+                      <PathIcon Data="{StaticResource Icon.Warning}" Width="18" Height="18" VerticalAlignment="Top" Margin="0,2,12,0" Foreground="{DynamicResource WarningBrush}" />
+                      <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="{Binding Header}" Classes="section" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                        <Button Classes="link" HorizontalAlignment="Left" Content="Learn more" IsVisible="{Binding HasLink}" Margin="0,2,0,0"
+                                AutomationProperties.Name="{Binding LinkName}"
+                                Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).OpenWarningCommand}" CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
           </StackPanel>
         </Grid>
+
+        <!-- Ratings and reviews: asked for once the rest of the page is showing -->
+        <v:RatingsView DataContext="{Binding Reviews}" />
       </StackPanel>
     </Panel>
   </ScrollViewer>

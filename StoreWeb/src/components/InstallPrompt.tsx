@@ -68,7 +68,7 @@ export const InstallPrompt = () => {
 
     return (
         <div className="animate-fade-in fixed bottom-4 left-4 right-4 z-50 md:left-auto md:right-4 md:w-80" role="dialog" aria-labelledby="install-title">
-            <div className="rounded-lg border border-border bg-popover p-4 shadow-lg">
+            <div className="rounded-lg border border-border bg-popover p-4 shadow-flyout">
                 <div className="flex items-start gap-3">
                     <LogoMark size={36} />
                     <div className="min-w-0 flex-1">

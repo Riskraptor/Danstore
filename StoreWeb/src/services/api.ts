@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { isRateLimited, rateLimitRemainingSeconds, setRateLimited } from '@/lib/rateLimit';
 import type { Region } from '@/lib/region';
 
@@ -13,19 +12,77 @@ export class RateLimitedError extends Error {
   }
 }
 
-// Helper to ensure correct API URL format
-const getBaseUrl = () => {
-  // Always use relative path to route through Vercel/Vite proxy
-  // This hides the actual backend URL from the client
-  return '/api';
+/**
+ * A request that failed: the server answered with an error status, or no
+ * answer came (offline, timed out). `response` has the same shape the UI
+ * already reads (`error.response?.status`, `error.response?.data`).
+ */
+export class ApiError extends Error {
+  readonly response?: { status: number; data: unknown };
+  constructor(message: string, response?: { status: number; data: unknown }) {
+    super(message);
+    this.name = 'ApiError';
+    this.response = response;
+  }
+}
+
+// Always a relative path, so requests go through the Vercel/Vite proxy and
+// the backend's own address stays hidden.
+const API_BASE = '/api';
+const TIMEOUT_MS = 60000;
+
+type Params = Record<string, string | number | boolean | null | undefined>;
+
+/** `/api<path>?<params>`, leaving out empty values. */
+export const apiUrl = (path: string, params: Params = {}) => {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) query.append(key, String(value));
+  }
+  const qs = query.toString();
+  return `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
 };
 
-const API_BASE = getBaseUrl();
+/** The body as JSON when it is JSON, otherwise as text. */
+const readBody = async (res: Response): Promise<unknown> => {
+  const text = await res.text();
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
-const api = axios.create({
-  baseURL: API_BASE,
-  timeout: 60000,
-});
+/**
+ * GET a JSON endpoint. While the server's rate-limit window is still open it
+ * fails fast instead of sending a request that is certain to be rejected:
+ * this stops a burst of retries from each producing its own error and keeps
+ * the countdown honest. The server remains the enforcement point.
+ */
+const get = async <T,>(path: string, params?: Params): Promise<T> => {
+  if (isRateLimited()) throw new RateLimitedError(rateLimitRemainingSeconds());
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path, params), { headers: { Accept: 'application/json' }, signal: controller.signal });
+  } catch {
+    throw new ApiError(controller.signal.aborted ? `timeout of ${TIMEOUT_MS}ms exceeded` : 'Network Error');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const data = await readBody(res).catch(() => undefined);
+  if (!res.ok) {
+    if (res.status === 429) {
+      setRateLimited((data as { retryAfter?: number } | undefined)?.retryAfter ?? 60);
+    }
+    throw new ApiError(`Request failed with status code ${res.status}`, { status: res.status, data });
+  }
+  return data as T;
+};
 
 // ============================================
 // Error helpers
@@ -50,8 +107,10 @@ export const getApiError = (err: unknown): ApiErrorShape => {
       retryAfter: err.retryAfter,
     };
   }
-  if (axios.isAxiosError(err)) {
-    const data = err.response?.data as { message?: string; error?: string; retryAfter?: number } | undefined;
+  if (err instanceof ApiError) {
+    const data = (typeof err.response?.data === 'object' ? err.response.data : undefined) as
+      | { message?: string; error?: string; retryAfter?: number }
+      | undefined;
     const status = err.response?.status;
     // Never surface raw 5xx server messages to users: they can contain
     // internal details (config, infrastructure) that mean nothing to a
@@ -76,32 +135,6 @@ export const getApiError = (err: unknown): ApiErrorShape => {
   }
   return { message: 'Unknown error' };
 };
-
-// While the server's rate-limit window is still open, fail fast instead of
-// sending a request that is certain to be rejected. This stops a burst of
-// retries from each producing its own error, and keeps the countdown honest.
-// The server remains the enforcement point; this only avoids pointless traffic.
-api.interceptors.request.use((config) => {
-  if (isRateLimited()) {
-    const retryAfter = rateLimitRemainingSeconds();
-    return Promise.reject(
-      new RateLimitedError(retryAfter)
-    ) as unknown as typeof config;
-  }
-  return config;
-});
-
-// Global Error Handler
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (axios.isAxiosError(error) && error.response?.status === 429) {
-      const data = error.response.data as { retryAfter?: number } | undefined;
-      setRateLimited(data?.retryAfter ?? 60);
-    }
-    return Promise.reject(error);
-  }
-);
 
 // ============================================
 // TYPE DEFINITIONS
@@ -399,10 +432,7 @@ export const searchProducts = async (
   cursor?: string | null,
   region?: Region
 ): Promise<SearchResponse> => {
-  const { data } = await api.get('/search', {
-    params: { query, environment, packageFamily, cursor: cursor || undefined, ...regionParams(region) }
-  });
-  return data;
+  return get('/search', { query, environment, packageFamily, cursor: cursor || undefined, ...regionParams(region) });
 };
 
 /**
@@ -415,10 +445,7 @@ export const getChart = async (
   size = 24,
   region?: Region
 ): Promise<ChartResponse> => {
-  const { data } = await api.get('/charts', {
-    params: { chart, media, size, ...regionParams(region) }
-  });
-  return data;
+  return get('/charts', { chart, media, size, ...regionParams(region) });
 };
 
 /**
@@ -430,10 +457,7 @@ export const getProduct = async (
   environment?: Environment,
   region?: Region
 ): Promise<Product> => {
-  const { data } = await api.get('/query', {
-    params: { id, type, environment, ...regionParams(region) }
-  });
-  return data;
+  return get('/query', { id, type, environment, ...regionParams(region) });
 };
 
 /**
@@ -445,20 +469,14 @@ export const getPackages = async (
   environment: Environment = 'Production',
   region?: Region
 ): Promise<PackagesResponse> => {
-  const { data } = await api.get('/packages', {
-    params: { id, type, environment, ...regionParams(region) }
-  });
-  return data;
+  return get('/packages', { id, type, environment, ...regionParams(region) });
 };
 
 /**
  * Get addons/DLCs for a product
  */
 export const getAddons = async (id: string, environment?: Environment, region?: Region): Promise<AddonsResponse> => {
-  const { data } = await api.get('/addons', {
-    params: { id, environment, ...regionParams(region) }
-  });
-  return data;
+  return get('/addons', { id, environment, ...regionParams(region) });
 };
 
 /**
@@ -468,15 +486,11 @@ export const convertId = async (
   id: string,
   type: IdType = 'ProductId'
 ): Promise<ConvertResponse> => {
-  const { data } = await api.get('/convert', {
-    params: { id, type }
-  });
-  return data;
+  return get('/convert', { id, type });
 };
 
 export const getDonationConfig = async (): Promise<DonationConfigResponse> => {
-  const { data } = await api.get('/donate');
-  return data;
+  return get('/donate');
 };
 
 /**
@@ -488,10 +502,7 @@ export const getDonationSupporters = async (
   since?: string,
   limit = 12
 ): Promise<DonationSupportersResponse> => {
-  const { data } = await api.get('/donate/supporters', {
-    params: { since, limit },
-  });
-  return data;
+  return get('/donate/supporters', { since, limit });
 };
 
 // ============================================

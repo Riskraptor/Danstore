@@ -44,6 +44,38 @@ public class LiveStoreTests
     }
 
     [Fact]
+    public async Task The_update_service_answers_the_copy_sent_over_a_new_http_1_1_connection()
+    {
+        if (!Enabled) return;
+        // Every HTTP/2 request to Windows Update is held back, so each answer has to come from the HTTP/1.1 copy.
+        var holdBack = new HoldBackHttp2ToWindowsUpdate(StoreHttp.CreateHandler());
+        using var http = new StoreHttp(holdBack);
+        var product = await new CatalogClient(http).GetProductAsync("9N0DX20HK701", Market, CancellationToken.None);
+        Assert.NotNull(product?.WuCategoryId);
+
+        var fe3 = new Fe3Client(http) { HedgeAfter = TimeSpan.FromMilliseconds(200) };
+        var files = await fe3.GetFilesAsync(product.WuCategoryId, CancellationToken.None);
+
+        Assert.Contains(files, f => f.PackageFullName.StartsWith("Microsoft.WindowsTerminal_", StringComparison.Ordinal));
+        // GetCookie and SyncUpdates both came back over HTTP/1.1.
+        Assert.True(holdBack.Http11Answers >= 2, $"{holdBack.Http11Answers} HTTP/1.1 answers");
+    }
+
+    private sealed class HoldBackHttp2ToWindowsUpdate(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public int Http11Answers;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Version == System.Net.HttpVersion.Version20 && request.RequestUri!.Host.StartsWith("fe3", StringComparison.OrdinalIgnoreCase))
+                await Task.Delay(Timeout.Infinite, ct);
+            var response = await base.SendAsync(request, ct);
+            if (response.Version == System.Net.HttpVersion.Version11) Interlocked.Increment(ref Http11Answers);
+            return response;
+        }
+    }
+
+    [Fact]
     public async Task Terminal_resolves_to_signed_download_links()
     {
         if (!Enabled) return;
@@ -62,6 +94,48 @@ public class LiveStoreTests
         var url = await fe3.GetDownloadUrlAsync(plan.Main, CancellationToken.None);
         Assert.Contains("microsoft.com", url.Host);
         Assert.NotEqual(99, url.OriginalString.Length);
+    }
+
+    [Fact]
+    public async Task To_do_bundle_is_listed_checked_and_sliced_without_installing()
+    {
+        if (!Enabled) return;
+        using var http = new StoreHttp();
+        var product = await new CatalogClient(http).GetProductAsync("9NBLGGH5R558", Market, CancellationToken.None);
+        Assert.NotNull(product?.WuCategoryId);
+        var fe3 = new Fe3Client(http);
+        var plan = PackagePlanner.Plan(await fe3.GetFilesAsync(product.WuCategoryId, CancellationToken.None), product, "x64", new Version(10, 0, 22631, 0), (_, _) => null);
+        Assert.True(plan.Main.IsBundle);
+        var url = await fe3.GetDownloadUrlAsync(plan.Main, CancellationToken.None);
+
+        // Microsoft's real signature, checked against the pinned roots; one or two range requests.
+        using var slicer = new Core.Packages.BundleSlicer();
+        var bundle = await slicer.ReadAsync(url, plan.Main.Size, null, null, CancellationToken.None);
+        Assert.Equal("Microsoft.Todos", bundle.Manifest.Identity.Name);
+        Assert.True(bundle.Requests <= 2, $"{bundle.Requests} requests");
+
+        var slice = Core.Packages.BundleSlicer.Plan(bundle, new Core.Packages.DeviceProfile("x64", [125], ["en-US"], new Version(10, 0, 22631, 0)));
+        Assert.NotNull(slice);
+        Assert.Equal("x64", slice.Application.Package.Architecture);
+        Assert.Equal(["split.scale-125", "split.scale-150"], slice.Resources.Select(r => r.Package.ResourceId));
+        Assert.True(slice.Size < plan.Main.Size / 2, $"{slice.Size:N0} of {plan.Main.Size:N0}");
+
+        // Each part downloads by range and passes the complete check.
+        var dir = Path.Combine(Path.GetTempPath(), "danstore-live", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var downloader = new Core.Downloads.Downloader();
+            foreach (var part in slice.Parts)
+            {
+                var path = Path.Combine(dir, part.FileName);
+                await downloader.DownloadAsync(new Core.Downloads.DownloadRequest(url, path) { Offset = part.Package.Offset, ExpectedSize = part.Package.Size }, null, CancellationToken.None);
+                slicer.VerifyPackage(path, part.Package, bundle.Manifest.Identity);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
     }
 
     [Fact]

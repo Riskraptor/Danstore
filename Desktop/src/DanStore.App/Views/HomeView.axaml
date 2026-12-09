@@ -1,25 +1,40 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DanStore.App.ViewModels"
-             xmlns:svc="using:DanStore.App.Services"
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
   <ScrollViewer>
     <StackPanel Margin="36,28,36,48" Spacing="34">
+      <!-- Home has no title to see, but screen readers and the focus need one. -->
+      <TextBlock Classes="title unseen" Text="Home" Margin="0,0,0,-34" />
 
-      <!-- Featured -->
-      <Border Classes="skeleton" Height="340" CornerRadius="14" IsVisible="{Binding ShowHeroSkeleton}" />
-      <Panel Height="340" IsVisible="{Binding HasHero}">
+      <!-- Featured. While it loads: a placeholder shaped like the banner. -->
+      <Panel Height="340" IsVisible="{Binding ShowHeroSkeleton}" IsHitTestVisible="False">
+        <ctl:Skeleton CornerRadius="14" />
+        <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="40,0,40,36" Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="14">
+            <ctl:Skeleton Width="56" Height="56" CornerRadius="12" />
+            <StackPanel VerticalAlignment="Center" Spacing="8">
+              <ctl:Skeleton Width="240" Height="26" />
+              <ctl:Skeleton Width="120" Height="12" HorizontalAlignment="Left" />
+            </StackPanel>
+          </StackPanel>
+          <ctl:Skeleton Width="400" Height="14" HorizontalAlignment="Left" />
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+            <ctl:Skeleton Width="120" Height="36" />
+            <ctl:Skeleton Width="104" Height="36" />
+          </StackPanel>
+        </StackPanel>
+      </Panel>
+      <!-- Holds still while the pointer is over it or focus is inside it (see HomeView.axaml.cs). -->
+      <Panel x:Name="HeroArea" Height="340" IsVisible="{Binding HasHero}">
         <Border CornerRadius="14" ClipToBounds="True" BoxShadow="{DynamicResource CardHoverShadow}" Background="#101318">
-          <TransitioningContentControl Content="{Binding Hero}">
-            <TransitioningContentControl.PageTransition>
-              <CrossFade Duration="0:0:0.45" />
-            </TransitioningContentControl.PageTransition>
+          <TransitioningContentControl Classes="hero" Content="{Binding Hero}">
             <TransitioningContentControl.ContentTemplate>
               <DataTemplate x:DataType="vm:HeroItem">
                 <Panel>
-                  <Image svc:Img.Url="{Binding HeroUrl}" svc:Img.DecodeWidth="1200" Stretch="UniformToFill" />
+                  <ctl:Picture Source="{Binding HeroUrl}" DecodeWidth="1200" Stretch="UniformToFill" />
                   <Border>
                     <Border.Background>
                       <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
@@ -30,24 +45,29 @@
                     </Border.Background>
                   </Border>
                   <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="40,0,40,36" MaxWidth="540" Spacing="14">
-                    <StackPanel Orientation="Horizontal" Spacing="14">
-                      <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56" Source="{Binding App.IconUrl}" Title="{Binding App.Title}" />
-                      <StackPanel VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{Binding App.Title}" FontSize="30" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding App.Publisher}" Foreground="#CCFFFFFF" />
+                    <!-- A long name ends in "…" within the banner's text column. -->
+                    <Grid ColumnDefinitions="Auto,*">
+                      <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56"
+                                   Source="{Binding App.IconUrl}" ProductId="{Binding App.ProductId}" Title="{Binding App.Title}" />
+                      <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="HeroTitle" Text="{Binding App.Title}" FontSize="30" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding App.Publisher}" Foreground="#CCFFFFFF" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
-                    </StackPanel>
+                    </Grid>
                     <TextBlock Text="{Binding Tagline}" Foreground="#EBFFFFFF" FontSize="16" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
                       <Button Classes="accent" Height="36" MinWidth="120" HorizontalContentAlignment="Center"
-                              Content="{Binding App.ActionText}" Command="{Binding App.ActCommand}" IsVisible="{Binding App.ShowAction}" />
-                      <Border IsVisible="{Binding App.IsBusy}" Background="#33FFFFFF" CornerRadius="6" Height="36" Padding="14,0">
+                              Content="{Binding App.ActionText}" Command="{Binding App.ActCommand}" IsVisible="{Binding App.ShowAction}"
+                              AutomationProperties.Name="{Binding App.ActionName}" />
+                      <Border IsVisible="{Binding App.IsBusy}" Background="#33FFFFFF" CornerRadius="6" Height="36" Padding="14,0"
+                              AutomationProperties.HelpText="{Binding App.Job.SpokenProgress, FallbackValue={x:Null}}">
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                           <ctl:ProgressRing Width="18" Height="18" Value="{Binding App.Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding App.Job.IsIndeterminate, FallbackValue=True}" />
                           <TextBlock Text="{Binding App.Job.StatusText, FallbackValue=''}" Foreground="White" VerticalAlignment="Center" />
                         </StackPanel>
                       </Border>
-                      <Button Classes="glass" Height="36" Content="See details" Command="{Binding App.OpenCommand}" />
+                      <Button Classes="glass" Height="36" Content="See details" Command="{Binding App.OpenCommand}"
+                              AutomationProperties.Name="{Binding App.Title, StringFormat='See details for {0}'}" />
                     </StackPanel>
                   </StackPanel>
                 </Panel>
@@ -66,18 +86,23 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:HeroItem">
                 <Button Classes="dot" Classes.current="{Binding IsCurrent}" Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ShowHeroCommand}" CommandParameter="{Binding}"
-                        ToolTip.Tip="{Binding App.Title}" />
+                        ToolTip.Tip="{Binding App.Title}" AutomationProperties.Name="{Binding App.Title, StringFormat='Show {0}'}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <Button Classes="glass round" Width="32" Height="32" Command="{Binding PreviousHeroCommand}" ToolTip.Tip="Previous">
+          <Button Classes="glass round" Width="32" Height="32" Command="{Binding PreviousHeroCommand}"
+                  ToolTip.Tip="Previous featured app" AutomationProperties.Name="Previous featured app">
             <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" Foreground="White" />
           </Button>
-          <Button Classes="glass round" Width="32" Height="32" Command="{Binding NextHeroCommand}" ToolTip.Tip="Next">
+          <Button Classes="glass round" Width="32" Height="32" Command="{Binding NextHeroCommand}"
+                  ToolTip.Tip="Next featured app" AutomationProperties.Name="Next featured app">
             <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" Foreground="White" />
           </Button>
         </StackPanel>
       </Panel>
+
+      <!-- Showing what DanStore saw last time -->
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StaleNote}" />
 
       <!-- Couldn't load -->
       <Border Classes="card" Padding="24" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -85,7 +110,7 @@
           <PathIcon Data="{StaticResource Icon.Globe}" Width="28" Height="28" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
           <StackPanel Grid.Column="1" Margin="16,0" Spacing="2" VerticalAlignment="Center">
             <TextBlock Text="The Store didn't answer" Classes="section" />
-            <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
           </StackPanel>
           <Button Grid.Column="2" Classes="accent" Content="Try again" Command="{Binding RetryCommand}" VerticalAlignment="Center" />
         </Grid>
@@ -97,13 +122,14 @@
           <TextBlock Classes="section" Text="Set up a PC in one click" />
           <TextBlock Classes="caption" Text="Hand-picked packs of free apps. DanStore installs the ones you don't have yet." />
         </StackPanel>
-        <ItemsControl ItemsSource="{Binding StarterPacks}">
+        <ItemsControl ItemsSource="{Binding StarterPacks}" ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Starter packs">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><ctl:TileGrid MinItemWidth="240" MaxColumns="4" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:StarterPack">
-              <Button Classes="card" Height="156" HorizontalAlignment="Stretch"
+              <!-- Tall enough for two lines of description, so a long one ends in "…" instead of being cut off. -->
+              <Button Classes="card" Height="168" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding AccessibleName}"
                       Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenPackCommand}" CommandParameter="{Binding}">
                 <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="18,16">
                   <ItemsControl ItemsSource="{Binding Icons}" Height="38">
@@ -111,15 +137,15 @@
                       <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
+                      <DataTemplate x:DataType="vm:PackIcon">
                         <Border Width="36" Height="36" Margin="0,0,6,0" CornerRadius="10" Padding="4" Background="{DynamicResource FlyoutBrush}" BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1">
-                          <ctl:AppIcon Source="{Binding}" Title="?" DecodeWidth="32" CornerRadius="7" />
+                          <ctl:AppIcon Source="{Binding Url}" ProductId="{Binding ProductId}" DecodeWidth="26" CornerRadius="7" />
                         </Border>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Grid.Row="1" Text="{Binding Title}" Classes="section" Margin="0,12,0,0" />
-                  <TextBlock Grid.Row="2" Text="{Binding Description}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                  <TextBlock Grid.Row="1" Text="{Binding Title}" Classes="section" Margin="0,12,0,0" AutomationProperties.HeadingLevel="3" />
+                  <TextBlock Grid.Row="2" Text="{Binding Description}" Classes="caption" TextWrapping="Wrap" MaxLines="2" LineHeight="16" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                   <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
                     <TextBlock Text="{Binding CountText}" Classes="caption tertiary" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
@@ -136,8 +162,8 @@
 
       <!-- Charts -->
       <StackPanel Spacing="10" IsVisible="{Binding ShowRowsSkeleton}">
-        <Border Classes="skeleton" Width="200" Height="18" HorizontalAlignment="Left" />
-        <StackPanel Orientation="Horizontal">
+        <ctl:Skeleton Width="200" Height="18" HorizontalAlignment="Left" />
+        <StackPanel Orientation="Horizontal" ClipToBounds="True">
           <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
           <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
           <ContentControl ContentTemplate="{StaticResource TileSkeleton}" Content="{Binding}" />
@@ -148,29 +174,39 @@
       </StackPanel>
 
       <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemsPanel>
+          <!-- Rows below the fold are made as they scroll in, so they don't slow the first frame. -->
+          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:AppRow">
             <StackPanel Spacing="12" Margin="0,0,0,22">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                 <TextBlock Text="{Binding Title}" Classes="section" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Classes="link" Margin="0,0,14,0" VerticalAlignment="Center"
+                        AutomationProperties.Name="{Binding Title, StringFormat='See all: {0}'}"
                         Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenRowCommand}" CommandParameter="{Binding}">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <TextBlock Text="See all" FontWeight="SemiBold" />
                     <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="9" Height="9" Foreground="{DynamicResource AccentTextBrush}" />
                   </StackPanel>
                 </Button>
-                <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollRowBack" ToolTip.Tip="Scroll left">
+                <!-- For the mouse: the keyboard moves along a row with the arrow keys, so these aren't tab stops. -->
+                <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollRowBack" KeyboardNavigation.IsTabStop="False"
+                        ToolTip.Tip="Scroll left" AutomationProperties.Name="{Binding Title, StringFormat='Scroll {0} left'}">
                   <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
                 </Button>
-                <Button Grid.Column="3" Classes="subtle icon" Width="30" Height="30" Click="ScrollRowForward" ToolTip.Tip="Scroll right">
+                <Button Grid.Column="3" Classes="subtle icon" Width="30" Height="30" Click="ScrollRowForward" KeyboardNavigation.IsTabStop="False"
+                        ToolTip.Tip="Scroll right" AutomationProperties.Name="{Binding Title, StringFormat='Scroll {0} right'}">
                   <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
                 </Button>
               </Grid>
               <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="-4,-4,0,0" Padding="4,4,0,0">
-                <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppTile}">
+                <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppTile}" ctl:ArrowKeys.Mode="Row"
+                              AutomationProperties.Name="{Binding Title}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    <!-- Only the tiles in view are made: a row has 24. -->
+                    <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </ScrollViewer>

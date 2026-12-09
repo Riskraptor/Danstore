@@ -1,6 +1,6 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { toast } from 'sonner';
+import { notify } from './notify';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -17,7 +17,7 @@ export async function copyToClipboard(text: string, successMessage = 'Copied to 
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
-      toast.success(successMessage);
+      notify.success(successMessage);
       return true;
     }
   } catch {
@@ -36,12 +36,12 @@ export async function copyToClipboard(text: string, successMessage = 'Copied to 
     const successful = document.execCommand('copy');
     document.body.removeChild(textArea);
     if (successful) {
-      toast.success(successMessage);
+      notify.success(successMessage);
       return true;
     }
   } catch {
     // Fall through to the error toast.
   }
-  toast.error('Could not copy. Select the text and copy it manually.');
+  notify.error('Could not copy. Select the text and copy it manually.');
   return false;
 }

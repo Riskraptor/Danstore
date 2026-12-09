@@ -24,6 +24,12 @@
 #define AppName "DanStore"
 #define AppExe "DanStore.exe"
 #define AppUrl "https://danstore.kavangi.co.ke"
+; Must match WindowsDesktop.AppUserModelId in the app: Windows shows an
+; unpackaged app's notifications only when a Start menu shortcut carries it.
+#define AppUserModelId "DanStore.DanStore"
+; Must match WindowsDesktop.StoreLinkProgId: the app reads whether the user
+; chose it for Microsoft Store links.
+#define StoreLinkProgId "DanStore.StoreLink"
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise an existing install.
@@ -45,6 +51,10 @@ DisableDirPage=auto
 DisableReadyPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; Held while setup runs. DanStore checks for it as it starts, so a setup
+; still finishing isn't taken for one that stopped (AppUpdater.SetupMutexName),
+; and two setups at once (the daily check and a click) can't run over each other.
+SetupMutex=DanStoreSetup
 MinVersion=10.0.17763
 #if Arch == "arm64"
 ArchitecturesAllowed=arm64
@@ -61,6 +71,13 @@ UninstallDisplayName={#AppName}
 WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
+#ifdef SignCode
+; package.ps1 defines the "danstore" sign tool (scripts/sign-code.ps1) when a
+; code-signing certificate is set up: the setup and its uninstaller are signed.
+SignTool=danstore
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerDir}
+#endif
 LZMAUseSeparateProcess=yes
 CloseApplications=yes
 CloseApplicationsFilter={#AppExe}
@@ -78,8 +95,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,*.dbg"
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Registry]
 ; danstore:// links (from the website's "Open in DanStore" buttons) open the app.
@@ -104,18 +121,59 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".appxbundle"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 
+; Microsoft Store links (ms-windows-store:) can open in DanStore: it is offered
+; in Default apps, without taking over. The choice itself (UserChoice) is the
+; user's and Windows guards it, so it is never written here.
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}"; ValueType: string; ValueName: ""; ValueData: "URL:Microsoft Store link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
+Root: HKA; Subkey: "Software\Classes\{#StoreLinkProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\{#AppName}"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Get apps from the Microsoft Store"
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\{#AppExe}"",0"
+Root: HKA; Subkey: "Software\{#AppName}\Capabilities\URLAssociations"; ValueType: string; ValueName: "ms-windows-store"; ValueData: "{#StoreLinkProgId}"
+; The value's name is the page the app's Settings button asks Windows for
+; (ms-settings:defaultapps?registeredAppUser=DanStore).
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\{#AppName}\Capabilities"; Flags: uninsdeletevalue
+
+; The app adds this itself ("Finish unfinished downloads when I sign in") and
+; removes it when nothing is left; never created here, only cleaned up.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
+
+; The name Windows shows on DanStore's notifications (and lets them show
+; even if the Start menu shortcut is removed).
+Root: HKA; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+
 [Run]
-; A normal install offers to start DanStore; a self-update starts it again.
+; A normal install offers to start DanStore; a self-update starts it again,
+; unless it ran in the background (/BACKGROUND=1) while DanStore was closed.
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsSelfUpdate and WizardSilent
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsSelfUpdate and WizardSilent and not IsBackgroundUpdate
+
+[UninstallRun]
+; While "Keep apps up to date" is on, the app keeps a Task Scheduler task of
+; this user's that runs it daily and after sign-in. It goes with DanStore:
+; the app removes it itself, before its files are deleted.
+Filename: "{app}\{#AppExe}"; Parameters: "--remove-update-schedule"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveUpdateSchedule"
 
 [Code]
-function IsSelfUpdate: Boolean;
+function HasParam(const Name: String): Boolean;
 var
   I: Integer;
 begin
   Result := False;
   for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/UPDATE=1') = 0 then
+    if CompareText(ParamStr(I), Name) = 0 then
       Result := True;
+end;
+
+function IsSelfUpdate: Boolean;
+begin
+  Result := HasParam('/UPDATE=1');
+end;
+
+function IsBackgroundUpdate: Boolean;
+begin
+  Result := HasParam('/BACKGROUND=1');
 end;

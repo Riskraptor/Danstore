@@ -56,6 +56,9 @@ public class CoreLogicTests
     public void Market_codes_are_validated(string? market, string? language, string expectedMarket, string expectedLanguage) =>
         Assert.Equal(new StoreMarket(expectedMarket, expectedLanguage), StoreMarket.Parse(market, language));
 
+    private static InstallerOutcome Exit(int code, Win32Installer installer, bool silent = false) =>
+        InstallManager.InterpretExit(code, installer, "Sample", silent);
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(3010, true)]
@@ -63,16 +66,28 @@ public class CoreLogicTests
     [InlineData(1602, false)]
     [InlineData(5, false)]
     public void Exit_codes(int code, bool success) =>
-        Assert.Equal(success, InstallManager.InterpretExitCode(code, Installer()) is null);
+        Assert.Equal(success, Exit(code, Installer()).Succeeded);
 
     [Fact]
     public void Manifest_return_codes_explain_failures()
     {
         var installer = Installer([42], new() { [2] = "cancelledByUser", [7] = "packageInUse", [9] = "alreadyInstalled" });
-        Assert.Null(InstallManager.InterpretExitCode(42, installer));
-        Assert.Null(InstallManager.InterpretExitCode(9, installer));
-        Assert.Equal("The installer was cancelled.", InstallManager.InterpretExitCode(2, installer));
-        Assert.Contains("Close it", InstallManager.InterpretExitCode(7, installer));
+        Assert.Equal(InstallerEnding.Installed, Exit(42, installer).Ending);
+        Assert.Equal(InstallerEnding.Installed, Exit(9, installer).Ending);
+        // With a window: some installers say "cancelled" when anything goes wrong, so it's said both ways.
+        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", Exit(2, installer).Message);
+        Assert.Equal("Sample is running. Close it, then select Retry.", Exit(7, installer).Message);
+    }
+
+    [Fact]
+    public void Installer_codes_are_never_shown_as_raw_words()
+    {
+        // "The installer stopped: contactSupport (code 1)." used to reach the screen, then "(error code 3)".
+        var installer = Installer(codes: new() { [1] = "contactSupport", [3] = "someNewReason" });
+        Assert.Equal("The installer stopped and asks you to contact the app's maker for help.", Exit(1, installer).Message);
+        Assert.Equal("Sample's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.", Exit(3, installer).Message);
+        Assert.True(Exit(3, installer).OffersWebsite);
+        Assert.DoesNotContain("3", Exit(3, installer).Message!);
     }
 
     [Theory]
@@ -84,6 +99,16 @@ public class CoreLogicTests
     [InlineData("1.0", null, false)]
     public void Lenient_version_compare(string latest, string? current, bool newer) =>
         Assert.Equal(newer, UpdateChecker.IsNewer(latest, current));
+
+    [Theory]
+    [InlineData(null, null, true)]            // an unsigned copy takes what the release key vouches for
+    [InlineData(null, "DanStore Ltd", true)]
+    [InlineData("DanStore Ltd", "DanStore Ltd", true)]
+    [InlineData("DanStore Ltd", "danstore ltd", true)]
+    [InlineData("DanStore Ltd", null, false)]   // a signed copy never runs an unsigned setup
+    [InlineData("DanStore Ltd", "Someone Else", false)]
+    public void A_signed_DanStore_only_runs_a_setup_from_the_same_publisher(string? running, string? setup, bool runs) =>
+        Assert.Equal(runs, SelfUpdate.AcceptsPublisher(running, setup));
 
     [Fact]
     public void Self_update_offers_only_newer_https_builds()

@@ -14,7 +14,20 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     public string Title => Update.Title;
     public string? Publisher => Update.Publisher;
     public string? IconUrl => iconOverride ?? Update.IconUrl;
-    public string VersionText => Update.InstalledVersion is { } from ? $"{from}  →  {Update.NewVersion}" : $"Version {Update.NewVersion}";
+    public string VersionText => Update.InstalledVersion is { } from ? $"{from} → {NewVersion}" : $"Version {NewVersion}";
+
+    /// <summary>The version this update installs (see <see cref="AppUpdate.VersionWith"/>).</summary>
+    public string NewVersion => Update.VersionWith(PlannedVersion);
+
+    /// <summary>The version Windows Update offers this PC, from the plan found ahead of time or the update's own.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionText), nameof(NewVersion))]
+    private string? _plannedVersion;
+
+    /// <summary>Shows the version the plan being found ahead of time installs, once it is ready.</summary>
+    public async Task ShowPlannedVersionAsync(InstallManager installs)
+    {
+        if (await installs.PlannedVersionAsync(Update.ProductId) is { } version) PlannedVersion = version;
+    }
     public string SizeText => Update.DownloadSize > 0 ? Fmt.Size(Update.DownloadSize) : "";
     public string KindText => Update.IsWin32 ? "Desktop app" : "Store app";
 
@@ -22,20 +35,52 @@ public sealed partial class UpdateItemViewModel(AppUpdate update, string? iconOv
     [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ShowUpdate))]
     private InstallJob? _job;
 
-    public bool IsBusy => Job is { CanCancel: true };
+    public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowUpdate => !IsBusy;
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
     {
         if (oldValue is not null) oldValue.PropertyChanged -= OnJob;
         if (newValue is not null) newValue.PropertyChanged += OnJob;
+        if (newValue?.Version is { } version) PlannedVersion = version;
     }
 
     private void OnJob(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(InstallJob.Version) && Job?.Version is { } version) PlannedVersion = version;
         if (e.PropertyName != nameof(InstallJob.State)) return;
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(ShowUpdate));
+    }
+}
+
+/// <summary>Every update under way as one line at the top of the page: "Updating 5 apps · 180 MB of 420 MB · 3 min left".</summary>
+public sealed partial class UpdatesOverallViewModel : ObservableObject
+{
+    [ObservableProperty] private bool _isVisible;
+    [ObservableProperty] private string _text = "";
+    /// <summary>The line in words, for screen readers: "Updating 5 apps, 43 percent, 180 MB of 420 MB".</summary>
+    [ObservableProperty] private string _spoken = "";
+    [ObservableProperty] private double _fraction;
+    [ObservableProperty] private bool _isIndeterminate;
+    [ObservableProperty] private bool _canPause;
+    [ObservableProperty] private bool _canResume;
+
+    private int _count;
+
+    public void Refresh(IReadOnlyCollection<InstallJob> updates)
+    {
+        var summary = ProgressSummary.Of(updates);
+        IsVisible = summary.Active > 0 || summary.Paused > 0;
+        if (!IsVisible) return;
+        Text = summary.Active == 0 ? $"{summary.Text("Updating")} · paused" : summary.Text("Updating");
+        Spoken = summary.Active == 0 ? $"{summary.Spoken("Updating")}, paused" : summary.Spoken("Updating");
+        // Only forward while the same updates are under way.
+        Fraction = summary.Count == _count ? Math.Max(Fraction, summary.Fraction) : summary.Fraction;
+        _count = summary.Count;
+        IsIndeterminate = summary.Active > 0 && !summary.IsKnown;
+        CanPause = updates.Any(j => j.CanPause);
+        CanResume = summary.Active == 0 && summary.Paused > 0;
     }
 }
 
@@ -67,7 +112,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public bool HasItems => Items.Count > 0;
     public bool HasIgnored => Ignored.Count > 0;
     public bool IsUpToDate => Items.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null;
-    public string IgnoredText => $"Ignored ({Ignored.Count})";
+    public string IgnoredText => $"Skipped ({Ignored.Count})";
     public string UpdateAllText => Items.Count(i => !i.IsBusy) is var n and > 0 ? $"Update all ({n})" : "Update all";
     public bool CanUpdateAll => Items.Any(i => !i.IsBusy);
 
@@ -75,21 +120,70 @@ public sealed partial class UpdatesViewModel : PageViewModel
         : Services.State.LastChecked is { } at ? $"Last checked {Fmt.Relative(at.ToUniversalTime())}"
         : "Not checked yet";
 
+    public UpdatesOverallViewModel Overall { get; } = new();
+
     public override void OnActivated()
     {
         base.OnActivated();
         Rebuild();
         Services.State.Changed += Rebuild;
         Services.Installs.JobFinished += OnJobFinished;
+        Services.Installs.Overall.PropertyChanged += OnOverallChanged;
+        RefreshOverall();
+        // The update check already started finding their files; this catches any it hasn't.
+        foreach (var item in UpdateOrder.Order(Items.Where(i => !i.IsBusy), i => i.Update)) Services.Installs.Prefetch(item.Update.ProductId);
     }
 
     public override void OnDeactivated()
     {
         Services.State.Changed -= Rebuild;
         Services.Installs.JobFinished -= OnJobFinished;
+        Services.Installs.Overall.PropertyChanged -= OnOverallChanged;
     }
 
     private void OnJobFinished(InstallJob job) => Rebuild();
+
+    private void OnOverallChanged(object? sender, PropertyChangedEventArgs e) => RefreshOverall();
+
+    private List<InstallJob> UpdateJobs => Services.Installs.Batch.Where(j => j.Kind == JobKind.Update).ToList();
+
+    private void RefreshOverall() => Overall.Refresh(UpdateJobs);
+
+    [RelayCommand]
+    private void PauseAll()
+    {
+        foreach (var job in UpdateJobs) Services.Installs.Pause(job);
+    }
+
+    [RelayCommand]
+    private void ResumeAll()
+    {
+        foreach (var job in UpdateJobs.Where(j => j.State == JobState.Paused)) Services.Installs.Resume(job);
+    }
+
+    [RelayCommand]
+    private void CancelAll()
+    {
+        foreach (var job in UpdateJobs.Where(j => j.CanCancel)) Services.Installs.Cancel(job);
+    }
+
+    [RelayCommand]
+    private void PauseOne(UpdateItemViewModel item)
+    {
+        if (item.Job is { } job) Services.Installs.Pause(job);
+    }
+
+    [RelayCommand]
+    private void ResumeOne(UpdateItemViewModel item)
+    {
+        if (item.Job is { } job) Services.Installs.Resume(job);
+    }
+
+    [RelayCommand]
+    private void CancelOne(UpdateItemViewModel item)
+    {
+        if (item.Job is { } job) Services.Installs.Cancel(job);
+    }
 
     protected override async Task LoadAsync()
     {
@@ -100,10 +194,12 @@ public sealed partial class UpdatesViewModel : PageViewModel
     {
         Items.Clear();
         Ignored.Clear();
-        foreach (var update in Services.State.Updates.OrderBy(u => u.Title, StringComparer.CurrentCultureIgnoreCase))
+        // In the order Update all takes them: frameworks, then the smallest.
+        foreach (var update in UpdateOrder.Order(Services.State.Updates))
         {
             var icon = update.Installed.LogoPath;
             var item = new UpdateItemViewModel(update, icon) { Job = Services.Installs.FindActive(update.ProductId) };
+            _ = item.ShowPlannedVersionAsync(Services.Installs);
             if (Services.State.IsIgnored(update)) Ignored.Add(item);
             else Items.Add(item);
         }
@@ -124,7 +220,8 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public void UpdateAll()
     {
         if (Items.Count == 0) Rebuild();
-        foreach (var item in Items.Where(i => !i.IsBusy)) Start(item);
+        // Frameworks first, then the smallest: most apps are done soonest. Each starts downloading as soon as its files are known.
+        foreach (var item in UpdateOrder.Order(Items.Where(i => !i.IsBusy), i => i.Update)) Start(item);
         OnPropertyChanged(nameof(UpdateAllText));
         OnPropertyChanged(nameof(CanUpdateAll));
     }
@@ -148,7 +245,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     {
         Services.State.Ignore(item.Update);
         Rebuild();
-        Main.Toast(ToastKind.Info, $"Ignoring {item.Title} {item.Update.NewVersion}", "You'll hear about the next version.");
+        Main.Toast(ToastKind.Info, $"Skipping {item.Title} {item.Update.NewVersion}", "You'll hear about the next version.");
     }
 
     [RelayCommand]

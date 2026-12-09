@@ -11,11 +11,11 @@
           <TextBlock Text="Updates" Classes="title" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" IsVisible="{Binding IsChecking}" />
-            <TextBlock Text="{Binding StatusText}" Classes="secondary" />
+            <TextBlock x:Name="Status" Text="{Binding StatusText}" Classes="secondary" AutomationProperties.LiveSetting="Polite" />
           </StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-          <Button Command="{Binding CheckCommand}" IsEnabled="{Binding !IsChecking}">
+          <Button Command="{Binding CheckCommand}" IsEnabled="{Binding !IsChecking}" AutomationProperties.Name="Check for updates">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource Icon.ArrowSync}" Width="14" Height="14" />
               <TextBlock Text="Check for updates" />
@@ -25,11 +25,12 @@
         </StackPanel>
       </Grid>
 
-      <Border Classes="card" Padding="18,14" IsVisible="{Binding CheckError, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <PathIcon Data="{StaticResource Icon.Warning}" Width="18" Height="18" Foreground="{DynamicResource WarningBrush}" />
-          <TextBlock Text="{Binding CheckError}" TextWrapping="Wrap" VerticalAlignment="Center" />
-        </StackPanel>
+      <!-- A long message wraps inside the card instead of running off its edge. -->
+      <Border x:Name="CheckErrorCard" Classes="card" Padding="18,14" IsVisible="{Binding CheckError, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="Auto,*">
+          <PathIcon Data="{StaticResource Icon.Warning}" Width="18" Height="18" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Top" Margin="0,1,12,0" />
+          <TextBlock Grid.Column="1" Text="{Binding CheckError}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+        </Grid>
       </Border>
 
       <!-- All good -->
@@ -43,12 +44,28 @@
         </StackPanel>
       </Border>
 
+      <!-- Every update under way, as one line -->
+      <Border Classes="card" Padding="16,12" IsVisible="{Binding Overall.IsVisible}">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+          <TextBlock Text="{Binding Overall.Text}" Classes="strong" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0">
+            <Button Content="Pause all" Command="{Binding PauseAllCommand}" IsVisible="{Binding Overall.CanPause}" />
+            <Button Content="Resume all" Command="{Binding ResumeAllCommand}" IsVisible="{Binding Overall.CanResume}" />
+            <Button Content="Cancel all" Command="{Binding CancelAllCommand}" />
+          </StackPanel>
+          <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0" Minimum="0" Maximum="100"
+                       ctl:SmoothProgress.Value="{Binding Overall.Fraction}" IsIndeterminate="{Binding Overall.IsIndeterminate}"
+                       AutomationProperties.Name="Progress of all updates" AutomationProperties.HelpText="{Binding Overall.Spoken}" />
+        </Grid>
+      </Border>
+
       <ItemsControl ItemsSource="{Binding Items}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:UpdateItemViewModel">
             <Border Classes="row">
               <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                <Button Classes="subtle" Padding="0" Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).OpenAppCommand}" CommandParameter="{Binding}">
+                <Button Classes="subtle" Padding="0" Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).OpenAppCommand}" CommandParameter="{Binding}"
+                        ToolTip.Tip="View in DanStore" AutomationProperties.Name="{Binding Title, StringFormat='View {0} in DanStore'}">
                   <ctl:AppIcon Width="42" Height="42" CornerRadius="9" DecodeWidth="42" Source="{Binding IconUrl}" Title="{Binding Title}" />
                 </Button>
                 <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center" Spacing="2">
@@ -58,13 +75,34 @@
                 </StackPanel>
                 <TextBlock Grid.Column="2" Text="{Binding SizeText}" Classes="caption" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding ShowUpdate}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <StackPanel Width="200" Spacing="6" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="caption" TextTrimming="CharacterEllipsis" />
-                    <ProgressBar Minimum="0" Maximum="1" Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+                  <StackPanel Width="260" Spacing="6" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
+                    <!-- Two lines, so "Installing… If the installer opens a window, finish setup there." is read in full; the row is taller than that while busy anyway. -->
+                    <TextBlock Text="{Binding Job.StatusText, FallbackValue=''}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Job.StatusText, FallbackValue=''}" />
+                    <!-- In place of Cancel while the app's own installer runs. -->
+                    <TextBlock Text="{Binding Job.StopHint, FallbackValue=''}" Classes="caption tertiary" TextWrapping="Wrap" MaxLines="2" IsVisible="{Binding Job.HasStopHint, FallbackValue=False}" />
+                    <ProgressBar Minimum="0" Maximum="100" ctl:SmoothProgress.Value="{Binding Job.Progress, FallbackValue=0}" IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}"
+                                 AutomationProperties.Name="{Binding Title, StringFormat='{}{0} progress'}"
+                                 AutomationProperties.HelpText="{Binding Job.SpokenProgress, FallbackValue={x:Null}}" />
                   </StackPanel>
-                  <Button Classes="accent" Content="Update" MinWidth="90" HorizontalContentAlignment="Center" IsVisible="{Binding ShowUpdate}"
+                  <Button Classes="subtle icon" ToolTip.Tip="Pause" IsVisible="{Binding Job.CanPause, FallbackValue=False}" AutomationProperties.Name="{Binding Title, StringFormat='Pause {0}'}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).PauseOneCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Pause}" Width="12" Height="12" />
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="{Binding Job.State, Converter={x:Static ctl:JobStates.ResumeTip}, FallbackValue=Resume}"
+                          IsVisible="{Binding Job.CanResume, FallbackValue=False}" AutomationProperties.Name="{Binding Job.ResumeName, FallbackValue=Resume}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).ResumeOneCommand}" CommandParameter="{Binding}">
+                    <Panel>
+                      <PathIcon Data="{StaticResource Icon.Play}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsPaused}, FallbackValue=True}" />
+                      <PathIcon Data="{StaticResource Icon.ArrowClockwise}" Width="12" Height="12" IsVisible="{Binding Job.State, Converter={x:Static ctl:JobStates.IsNotPaused}, FallbackValue=False}" />
+                    </Panel>
+                  </Button>
+                  <Button Classes="subtle icon" ToolTip.Tip="Cancel" IsVisible="{Binding Job.CanCancel, FallbackValue=False}" AutomationProperties.Name="{Binding Title, StringFormat='Cancel updating {0}'}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).CancelOneCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource Icon.Dismiss}" Width="11" Height="11" />
+                  </Button>
+                  <Button Classes="accent" Content="Update" MinWidth="90" HorizontalContentAlignment="Center" IsVisible="{Binding ShowUpdate}" AutomationProperties.Name="{Binding Title, StringFormat='Update {0}'}"
                           Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).UpdateOneCommand}" CommandParameter="{Binding}" />
-                  <Button Classes="subtle icon" ToolTip.Tip="More" IsVisible="{Binding ShowUpdate}">
+                  <Button Classes="subtle icon" ToolTip.Tip="More options" IsVisible="{Binding ShowUpdate}" AutomationProperties.Name="{Binding Title, StringFormat='More options for {0}'}">
                     <PathIcon Data="{StaticResource Icon.MoreHorizontal}" />
                     <Button.Flyout>
                       <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -82,9 +120,9 @@
 
       <!-- Skipped versions -->
       <StackPanel Spacing="10" IsVisible="{Binding HasIgnored}">
-        <ToggleButton Classes="subtle" IsChecked="{Binding ShowIgnored}" Background="Transparent" BorderThickness="0" Padding="6,4">
+        <ToggleButton x:Name="SkippedToggle" Classes="subtle expander" IsChecked="{Binding ShowIgnored}" Padding="6,4" AutomationProperties.Name="{Binding IgnoredText}">
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <PathIcon Data="{StaticResource Icon.ChevronDownSmall}" Width="10" Height="10" />
+            <PathIcon Classes="chevron" Data="{StaticResource Icon.ChevronDownSmall}" Width="10" Height="10" />
             <TextBlock Text="{Binding IgnoredText}" Classes="strong" />
           </StackPanel>
         </ToggleButton>
@@ -95,10 +133,11 @@
                 <Grid ColumnDefinitions="Auto,*,Auto">
                   <ctl:AppIcon Width="32" Height="32" CornerRadius="7" DecodeWidth="32" Source="{Binding IconUrl}" Title="{Binding Title}" />
                   <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}" Classes="strong" />
-                    <TextBlock Text="{Binding VersionText}" Classes="caption" />
+                    <TextBlock Text="{Binding Title}" Classes="strong" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding VersionText}" Classes="caption" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
-                  <Button Grid.Column="2" Content="Stop skipping" Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).UnignoreCommand}" CommandParameter="{Binding}" />
+                  <Button Grid.Column="2" Content="Stop skipping" Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).UnignoreCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Title, StringFormat='Stop skipping {0}'}" />
                 </Grid>
               </Border>
             </DataTemplate>

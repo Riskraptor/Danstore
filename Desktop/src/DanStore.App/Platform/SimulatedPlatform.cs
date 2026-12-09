@@ -66,6 +66,26 @@ public sealed class SimulatedPlatform : IPlatform
     public string OsDescription => "Windows 11 (build 26100) · x64 · preview";
     public bool IsElevated => false;
     public bool CanInstall => false;
+    public string DeviceFamily { get; set; } = PcProfile.Desktop;
+
+    /// <summary>The pretend PC's memory: 16 GB, change it to preview what the requirements card says.</summary>
+    public long? InstalledMemory { get; set; } = 16L << 30;
+
+    /// <summary>
+    /// The pretend PC's drivers (an AMD graphics card and Realtek audio);
+    /// replace them to preview what DanStore says about driver-bound apps.
+    /// Null means "couldn't read the drivers".
+    /// </summary>
+    public List<InstalledDriver>? Drivers { get; set; } =
+    [
+        new(InstalledDriver.ConstraintNameFor("Advanced Micro Devices, Inc.", "UWPPair.inf"), "Advanced Micro Devices, Inc.", "UWPPair.inf", new Version(32, 2520, 0, 0), new DateTime(2025, 3, 5), "AMD-UWP Version Control"),
+        new(InstalledDriver.ConstraintNameFor("Realtek", "RealtekRS5HSA.inf"), "Realtek", "RealtekRS5HSA.inf", new Version(12, 0, 6000, 399), new DateTime(2026, 11, 3), "Realtek Hardware Support Application"),
+    ];
+
+    public IReadOnlyList<InstalledDriver>? GetInstalledDrivers()
+    {
+        lock (_gate) return Drivers?.ToList();
+    }
 
     public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct)
     {
@@ -113,10 +133,23 @@ public sealed class SimulatedPlatform : IPlatform
         }
     }
 
+    /// <summary>When set, an app's own installer runs until this completes (to preview or test what shows meanwhile).</summary>
+    public TaskCompletionSource? InstallerGate { get; set; }
+
+    /// <summary>What an app's own installer exits with (3010: installed, restart to finish).</summary>
+    public int InstallerExitCode { get; set; }
+
     public async Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct)
     {
         await Task.Delay(1500, ct);
-        return 0;
+        if (InstallerGate is { } gate) await gate.Task.WaitAsync(ct);
+        // Its program shows up in Installed apps, as a real installer's does.
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        lock (_gate)
+        {
+            if (!_apps.Any(a => a.Name == name)) _apps.Add(Program(name, "", "1.0", 0, machine: false));
+        }
+        return InstallerExitCode;
     }
 
     public async Task UninstallAsync(InstalledApp app, CancellationToken ct)
@@ -126,6 +159,14 @@ public sealed class SimulatedPlatform : IPlatform
     }
 
     public Task LaunchAsync(InstalledApp app) => Task.CompletedTask;
+
+    /// <summary>The pretend PC's running programs, by full path (none unless a test opens some).</summary>
+    public List<string> Running { get; } = [];
+
+    public IReadOnlyList<string>? GetRunningPrograms()
+    {
+        lock (_gate) return Running.ToList();
+    }
 
     /// <summary>Settings the pretend PC has turned off, for previews and tests of "Check this PC".</summary>
     public HashSet<WindowsFix> TurnedOff { get; } = [];
@@ -165,7 +206,14 @@ public sealed class SimulatedPlatform : IPlatform
 
     public void OpenFolder(string path) => Open(path);
 
-    public void OpenUri(string uri) => Open(uri);
+    public void OpenUri(string uri)
+    {
+        if (Opening is { } opening) opening(uri);
+        else Open(uri);
+    }
+
+    /// <summary>When set, given each link instead of opening it, so a test can check where a button goes without anything launching.</summary>
+    public Action<string>? Opening { get; set; }
 
     private static void Open(string target)
     {

@@ -5,6 +5,9 @@ namespace DanStore.Core.Settings;
 
 public enum ThemeChoice { System, Light, Dark }
 
+/// <summary>How search results are laid out: tiles like the Apps page, or one app per line.</summary>
+public enum ResultsLayout { Tiles, List }
+
 public sealed class AppSettings
 {
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
@@ -17,7 +20,14 @@ public sealed class AppSettings
     /// <summary>Total download speed limit in KB/s; 0 for none.</summary>
     public int SpeedLimitKBps { get; set; }
     public bool CheckUpdatesAutomatically { get; set; } = true;
-    public bool InstallUpdatesAutomatically { get; set; }
+    /// <summary>
+    /// Updates install by themselves, also while DanStore is closed. On for
+    /// new installs. Older versions of DanStore always wrote this down, off
+    /// unless turned on, so a saved "off" can't be told apart from a choice:
+    /// whatever the file says is kept, and only a file without it (none at
+    /// all, for a new install) gets the new default.
+    /// </summary>
+    public bool InstallUpdatesAutomatically { get; set; } = true;
     /// <summary>Prefer per-user installers for classic apps (no admin prompt).</summary>
     public bool PreferUserScope { get; set; } = true;
     /// <summary>Install Store apps for every account on this PC (asks for admin).</summary>
@@ -26,11 +36,21 @@ public sealed class AppSettings
     /// <summary>When Windows refuses an install because a service or policy is turned off, put it back (one admin prompt) and retry.</summary>
     public bool RepairWindowsAutomatically { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;
+    /// <summary>Closing the window while apps download or install hides DanStore in the tray until they finish.</summary>
+    public bool KeepRunningInTray { get; set; } = true;
+    /// <summary>Downloads left unfinished when DanStore closes carry on, quietly, at the next sign-in.</summary>
+    public bool FinishAtSignIn { get; set; }
+    /// <summary>On a metered connection, new downloads wait (each can still be started by hand).</summary>
+    public bool PauseOnMeteredConnections { get; set; } = true;
+    /// <summary>The one-time "still finishing in the background" note has been shown.</summary>
+    public bool ShownTrayNote { get; set; }
     public bool ShowFrameworksInLibrary { get; set; }
     /// <summary>Store market override ("US"); empty follows Windows.</summary>
     public string? Market { get; set; }
     public List<string> IgnoredUpdates { get; set; } = [];
     public List<string> RecentSearches { get; set; } = [];
+    /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
+    public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;
 }
 
 /// <summary>Where DanStore keeps its files: %LOCALAPPDATA%\DanStore on Windows.</summary>
@@ -38,17 +58,35 @@ public sealed class AppPaths
 {
     public AppPaths(string? root = null)
     {
-        Root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
+        // DANSTORE_DATA points a copy at its own folder (timing runs, testing
+        // side by side) without touching the everyday one.
+        var custom = Environment.GetEnvironmentVariable("DANSTORE_DATA") is { Length: > 0 } folder ? folder : null;
+        Root = root
+               ?? custom
+               ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
+        SideBySide = root is null && custom is not null;
         Directory.CreateDirectory(Root);
     }
 
     public string Root { get; }
+
+    /// <summary>
+    /// A copy pointed at its own folder with DANSTORE_DATA. It leaves the
+    /// sign-in start and the daily update task alone: each user has one of
+    /// each, they belong to the everyday copy, and they couldn't carry this
+    /// folder anyway (they'd start this copy on the everyday files).
+    /// </summary>
+    public bool SideBySide { get; init; }
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string LibraryFile => Path.Combine(Root, "library.json");
     public string QueueFile => Path.Combine(Root, "jobs.json");
     public string DefaultDownloads => Path.Combine(Root, "Downloads");
     public string ImageCache => Path.Combine(Root, "Cache", "Images");
+    /// <summary>The Windows Update session cookie, kept so a fresh start can skip asking for one.</summary>
+    public string Fe3SessionFile => Path.Combine(Root, "Cache", "fe3-session.json");
     public string LogFile => Path.Combine(Root, "danstore.log");
+    /// <summary>DanStore's own update, written down as its setup starts (see <see cref="UpdateAttempt"/>).</summary>
+    public string UpdateAttemptFile => Path.Combine(Root, "update-attempt.txt");
 
     public string DownloadsFor(AppSettings settings) =>
         string.IsNullOrWhiteSpace(settings.DownloadFolder) ? DefaultDownloads : settings.DownloadFolder!;

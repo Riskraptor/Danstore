@@ -46,9 +46,13 @@ internal static class Json
     public static bool Bool(this JsonElement e, string name) =>
         e.Prop(name) is { ValueKind: JsonValueKind.True };
 
+    /// <summary>
+    /// A date, or null when there's none worth showing: the Store writes
+    /// "no date" as one far in the future (30 December 9998) or long past.
+    /// </summary>
     public static DateTime? Date(this JsonElement e, string name) =>
         DateTime.TryParse(e.Str(name), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)
-        && d.Year > 1990
+        && d.Year is > 1990 and < 9000
             ? d
             : null;
 

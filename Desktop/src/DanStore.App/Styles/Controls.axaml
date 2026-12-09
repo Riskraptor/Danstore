@@ -11,9 +11,15 @@
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LineHeight" Value="42" />
   </Style>
+  <!-- A page's title is its heading. The focus moves to it after going to the page
+       (MainWindow.axaml.cs), so a screen reader says where you are and Tab goes on
+       from there; it isn't a Tab stop itself. -->
   <Style Selector="TextBlock.title">
     <Setter Property="FontSize" Value="28" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="1" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="KeyboardNavigation.IsTabStop" Value="False" />
   </Style>
   <Style Selector="TextBlock.subtitle">
     <Setter Property="FontSize" Value="20" />
@@ -22,6 +28,7 @@
   <Style Selector="TextBlock.section">
     <Setter Property="FontSize" Value="17" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="2" />
   </Style>
   <Style Selector="TextBlock.strong">
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -39,6 +46,17 @@
   <Style Selector="TextBlock.accent">
     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
   </Style>
+  <!-- In the accessibility tree, but not seen: live regions, and a heading for a page
+       whose look doesn't need one (Home). -->
+  <Style Selector="TextBlock.announcer, TextBlock.unseen">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
 
   <!-- Surfaces -->
   <Style Selector="Border.card">
@@ -55,6 +73,24 @@
   <Style Selector="Border.chip > TextBlock">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <!-- A chip that opens something (a category): the same look, lighting up under the pointer. -->
+  <Style Selector="Button.chip">
+    <Setter Property="Background" Value="{DynamicResource SubtleBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="10,3" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="Button.chip:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
   </Style>
   <Style Selector="Border.badge">
     <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -195,14 +231,17 @@
   <Style Selector="Button.card:pressed">
     <Setter Property="RenderTransform" Value="translateY(0px)" />
   </Style>
-  <!-- Tiles keep a fixed size in scrolling rows and stretch to fill a TileGrid. -->
+  <!-- Tiles keep a fixed size in scrolling rows and stretch to fill a TileGrid. Tiles
+       made by an ItemsControl belong to it, not to its TileGrid, so that ItemsControl
+       carries the "tiles" class (without it they kept the fixed size, short of the grid). -->
   <Style Selector=":is(Control).tile">
     <Setter Property="Width" Value="178" />
     <Setter Property="Margin" Value="0,0,12,12" />
   </Style>
-  <Style Selector="ctl|TileGrid :is(Control).tile">
+  <Style Selector="ctl|TileGrid :is(Control).tile, ItemsControl.tiles :is(Control).tile">
     <Setter Property="Width" Value="NaN" />
     <Setter Property="Margin" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
   </Style>
   <Style Selector="Button.card:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
@@ -276,6 +315,18 @@
     <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
+  <!-- A segment with an icon for its word (tiles or a list): as tall as the word ones. -->
+  <Style Selector="RadioButton.segment.icon /template/ Border#Back">
+    <Setter Property="Padding" Value="9,7" />
+  </Style>
+  <Style Selector="RadioButton.segment.icon PathIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="RadioButton.segment.icon:checked PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
 
   <!-- Inputs -->
   <Style Selector="TextBox.search">
@@ -285,6 +336,11 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeBrush}" />
+  </Style>
+
+  <!-- A hint too long for a narrow box ends in "…" rather than being cut off mid-word. -->
+  <Style Selector="TextBox.hinted /template/ TextBlock#PART_Watermark">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
   </Style>
 
   <Style Selector="ProgressBar">
@@ -397,21 +453,20 @@
     <Setter Property="Background" Value="White" />
   </Style>
 
-  <!-- Destructive confirmation -->
+  <!-- Destructive confirmation. Solid colours in every state (no fading), so the
+       label keeps at least 4.5:1: white on red in light mode, dark on pink in dark mode. -->
   <Style Selector="Button.danger /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
   <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="Opacity" Value="0.9" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
   </Style>
   <Style Selector="Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="Opacity" Value="0.8" />
+    <Setter Property="Background" Value="{DynamicResource DangerFillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
   </Style>
   <Style Selector="Button.danger">
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -442,7 +497,8 @@
     <Setter Property="Background" Value="Transparent" />
   </Style>
 
-  <!-- Rows in Library / Updates / Downloads -->
+  <!-- Rows in Library / Updates / Downloads. A row itself isn't clickable (its
+       buttons are), so it doesn't light up under the pointer; its buttons do. -->
   <Style Selector="Border.row">
     <Setter Property="Background" Value="{DynamicResource CardBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
@@ -450,14 +506,66 @@
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="16,12" />
     <Setter Property="Margin" Value="0,0,0,6" />
+  </Style>
+
+  <!-- A page with nothing to list (Controls/EmptyState.cs) -->
+  <Style Selector="ctl|EmptyState">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Spacing="10" MaxWidth="460">
+          <PathIcon Data="{TemplateBinding Icon}" Width="40" Height="40" Foreground="{DynamicResource TextTertiaryBrush}"
+                    IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <TextBlock Text="{TemplateBinding Title}" Classes="subtitle" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+          <TextBlock Text="{TemplateBinding Message}" Classes="secondary" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                     IsVisible="{TemplateBinding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Name="PART_Action" Content="{TemplateBinding ActionText}" Command="{TemplateBinding Command}" HorizontalAlignment="Center" Margin="0,6,0,0"
+                  IsVisible="{TemplateBinding ActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- A heading that opens and closes a list under it ("Skipped (2)"): plain like a
+       subtle button in every state, open or not, with a chevron that turns over. -->
+  <Style Selector="ToggleButton.subtle">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource ControlRadius}" />
+  </Style>
+  <Style Selector="ToggleButton.subtle /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.subtle:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.subtle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.subtle:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.subtle:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ToggleButton.expander PathIcon.chevron">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Border.row:pointerover">
-    <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+  <Style Selector="ToggleButton.expander:checked PathIcon.chevron">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
   </Style>
 
   <!-- Overlays -->
@@ -468,7 +576,7 @@
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="BoxShadow" Value="{DynamicResource FlyoutShadow}" />
   </Style>
-  <Style Selector="Border.toast">
+  <Style Selector="Window:not(.reduce-motion) Border.toast">
     <Style.Animations>
       <Animation Duration="0:0:0.22" Easing="CubicEaseOut" FillMode="Forward">
         <KeyFrame Cue="0%">
@@ -482,7 +590,7 @@
       </Animation>
     </Style.Animations>
   </Style>
-  <Style Selector="Border.pop">
+  <Style Selector="Window:not(.reduce-motion) Border.pop">
     <Style.Animations>
       <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Forward">
         <KeyFrame Cue="0%">
@@ -499,16 +607,43 @@
     </Style.Animations>
   </Style>
 
-  <!-- Placeholder blocks while content loads -->
-  <Style Selector="Border.skeleton">
-    <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+  <!-- Placeholder blocks shaped like the content on its way, with a moving highlight -->
+  <Style Selector="ctl|Skeleton">
+    <Setter Property="Background" Value="{DynamicResource SkeletonBrush}" />
+    <Setter Property="Highlight" Value="{DynamicResource SkeletonHighlightBrush}" />
     <Setter Property="CornerRadius" Value="6" />
-    <Style.Animations>
-      <Animation Duration="0:0:1.4" IterationCount="Infinite" PlaybackDirection="Alternate">
-        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.45" /></KeyFrame>
-        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
-      </Animation>
-    </Style.Animations>
+  </Style>
+  <Style Selector="ctl|Skeleton.still">
+    <Setter Property="IsAnimated" Value="False" />
+  </Style>
+
+  <!-- Lines in the search box's suggestions; the highlighted one follows the arrow keys -->
+  <Style Selector="Button.suggestion">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.suggestion /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+  </Style>
+  <Style Selector="Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+  </Style>
+
+  <!-- Page and banner changes cross-fade -->
+  <Style Selector="TransitioningContentControl.page">
+    <Setter Property="PageTransition" Value="{StaticResource PageTransition}" />
+  </Style>
+  <Style Selector="TransitioningContentControl.hero">
+    <Setter Property="PageTransition">
+      <CrossFade Duration="0:0:0.45" />
+    </Setter>
   </Style>
 
   <!-- Progress ring -->
@@ -552,5 +687,24 @@
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="16,12" />
     <Setter Property="MinHeight" Value="64" />
+  </Style>
+
+  <!--
+    Windows "Animation effects" off (Services/Motion.cs puts reduce-motion on
+    the window): nothing slides, lifts, cross-fades or shimmers. Last in the
+    file, so these win over the styles above.
+  -->
+  <Style Selector="Window.reduce-motion ctl|Skeleton">
+    <Setter Property="IsAnimated" Value="False" />
+  </Style>
+  <Style Selector="Window.reduce-motion TransitioningContentControl">
+    <Setter Property="PageTransition" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Window.reduce-motion Button.card, Window.reduce-motion Button.card:pointerover, Window.reduce-motion Button.card:pressed">
+    <Setter Property="Transitions" Value="{x:Null}" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Window.reduce-motion Button.dot, Window.reduce-motion ToggleButton.expander PathIcon.chevron">
+    <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
 </Styles>

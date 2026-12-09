@@ -37,6 +37,10 @@ public sealed partial class AppCardViewModel : ObservableObject
     public string? IconUrl => Card.IconUrl;
     public string? Category => Card.Category;
     public string? Description => Card.Description;
+
+    /// <summary>The description's opening line, for the hover card and search rows, not the whole text.</summary>
+    public string? Teaser => _teaser ??= Fmt.Teaser(Card.Description);
+    private string? _teaser;
     public string RatingText => Fmt.Rating(Card.Rating);
     public bool HasRating => Card.Rating is > 0;
     public string? RatingCount => string.IsNullOrEmpty(Card.RatingCount) ? null : $"({Card.RatingCount})";
@@ -44,28 +48,85 @@ public sealed partial class AppCardViewModel : ObservableObject
     public string Subtitle => string.Join(" · ", new[] { Card.Publisher, Card.Category }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ActionText), nameof(ShowAction))]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ActionText), nameof(ShowAction), nameof(AccessibleName), nameof(ActionName), nameof(CancelName), nameof(CanStop), nameof(ShowRingOnly))]
     private InstallJob? _job;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
     private bool _isInstalled;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
     private bool _hasUpdate;
 
-    public bool IsBusy => Job is { CanCancel: true };
-    public bool ShowAction => !IsBusy;
-    public bool IsActionAccent => !IsInstalled || HasUpdate;
+    /// <summary>
+    /// Why only the Microsoft Store can install it, when that's already known
+    /// without asking the Store anything: from its page opened earlier, or a
+    /// search for its files this session (see <see cref="Sync"/>).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStoreOnly), nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName))]
+    private string? _storeOnlyReason;
 
-    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : Card.IsFree ? "Get" : PriceText;
+    public bool IsBusy => Job is { IsUnderway: true };
+    public bool ShowAction => !IsBusy;
+    /// <summary>Busy, and DanStore can stop it (not while an app's own installer runs).</summary>
+    public bool CanStop => Job is { CanCancel: true };
+    /// <summary>Busy with nothing DanStore can stop: the progress ring alone, saying why on hover.</summary>
+    public bool ShowRingOnly => IsBusy && !CanStop;
+    public bool IsStoreOnly => StoreOnlyReason is not null && Card.IsFree && !IsInstalled && !HasUpdate;
+    public bool IsActionAccent => (!IsInstalled && !IsStoreOnly) || HasUpdate;
+
+    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsStoreOnly ? "Store only" : Card.IsFree ? "Get" : PriceText;
+
+    /// <summary>
+    /// What a screen reader says for the card: "Spotify, Spotify AB. 4.4 stars.
+    /// Free. Installed". It follows the app's state (installing, installed,
+    /// update available) but not every bit of progress.
+    /// </summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(4)
+            {
+                string.IsNullOrWhiteSpace(Publisher) ? Title : $"{Title}, {Publisher}",
+            };
+            if (HasRating) parts.Add($"{RatingText} stars");
+            parts.Add(PriceText);
+            var state = Job is { IsUnderway: true } job ? SpokenText.Brief(job.State, job.Kind)
+                : HasUpdate ? "Update available"
+                : IsInstalled ? "Installed"
+                : IsStoreOnly ? "Only the Microsoft Store can install it"
+                : null;
+            if (state is not null) parts.Add(state);
+            return SpokenText.Sentences([.. parts]);
+        }
+    }
+
+    /// <summary>The card's button, named for what it does: "Get Spotify", "Open Spotify", "Buy Spotify, $9.99".</summary>
+    public string ActionName => HasUpdate ? $"Update {Title}"
+        : IsInstalled ? $"Open {Title}"
+        : IsStoreOnly ? $"See why only the Microsoft Store can install {Title}"
+        : Card.IsFree ? $"Get {Title}"
+        : Card.DisplayPrice is { } price ? $"Buy {Title}, {price}" : $"Buy {Title}";
+
+    /// <summary>The stop button shown while it installs: "Cancel installing Spotify"; why there's none while its own installer runs.</summary>
+    public string CancelName => Job?.StopHint ?? Job?.Kind switch
+    {
+        JobKind.Update => $"Cancel updating {Title}",
+        JobKind.Download => $"Cancel downloading {Title}",
+        _ => $"Cancel installing {Title}",
+    };
 
     public void Sync(AppServices services)
     {
         Job = services.Installs.FindActive(ProductId);
         IsInstalled = services.State.IsInstalled(ProductId);
         HasUpdate = services.State.UpdateFor(ProductId) is not null;
+        // Only what's already in memory: no request to the Store for a card.
+        var searched = services.Installs.TryGetPlanOutcome(ProductId, out var blocked);
+        StoreOnlyReason = StoreOnly.Reason(services.Details.TryGet(ProductId, out var details) ? details : null, blocked, searched && blocked is null);
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
@@ -80,6 +141,13 @@ public sealed partial class AppCardViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(IsBusy));
             OnPropertyChanged(nameof(ShowAction));
+            OnPropertyChanged(nameof(AccessibleName));
+        }
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.StopHint))
+        {
+            OnPropertyChanged(nameof(CanStop));
+            OnPropertyChanged(nameof(ShowRingOnly));
+            OnPropertyChanged(nameof(CancelName));
         }
     }
 

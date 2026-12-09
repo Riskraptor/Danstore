@@ -1,6 +1,9 @@
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DanStore.Core;
 using DanStore.Core.Jobs;
 using DanStore.Core.Store;
 
@@ -12,12 +15,20 @@ public sealed partial class DownloadsViewModel : PageViewModel
     public DownloadsViewModel(MainViewModel main) : base(main)
     {
         main.Services.Installs.Jobs.CollectionChanged += OnJobsChanged;
+        foreach (var job in Jobs) job.PropertyChanged += OnJobChanged;
+        Arrange();
     }
 
     public override string Title => "Downloads";
     public override NavItem Nav => NavItem.Downloads;
 
-    public System.Collections.ObjectModel.ObservableCollection<InstallJob> Jobs => Services.Installs.Jobs;
+    public ObservableCollection<InstallJob> Jobs => Services.Installs.Jobs;
+
+    /// <summary>
+    /// The jobs as the page lists them: the line first (running and waiting,
+    /// the next to start at the top), then the finished ones, the latest first.
+    /// </summary>
+    public ObservableCollection<InstallJob> Lines { get; } = [];
 
     [ObservableProperty] private string _linkText = "";
 
@@ -31,17 +42,48 @@ public sealed partial class DownloadsViewModel : PageViewModel
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(HasFinished));
         if (e.NewItems is not null)
-        {
-            foreach (InstallJob job in e.NewItems)
-            {
-                job.PropertyChanged += (_, args) =>
-                {
-                    if (args.PropertyName == nameof(InstallJob.State)) OnPropertyChanged(nameof(HasFinished));
-                };
-            }
-        }
+            foreach (InstallJob job in e.NewItems) job.PropertyChanged += OnJobChanged;
+        if (e.OldItems is not null)
+            foreach (InstallJob job in e.OldItems) job.PropertyChanged -= OnJobChanged;
+        Arrange();
     }
 
+    private void OnJobChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(InstallJob.State)) OnPropertyChanged(nameof(HasFinished));
+        if (e.PropertyName is nameof(InstallJob.State) or nameof(InstallJob.QueuePosition) or nameof(InstallJob.FinishedAt)) Arrange();
+    }
+
+    /// <summary>Puts the list in order with as few moves as it takes (a move shows at once; rows that stay aren't rebuilt).</summary>
+    private void Arrange() => Lines.SyncTo(InstallManager.ListOrder(Jobs), ReferenceEquals, j => j);
+
+    [RelayCommand] private void MoveToTop(InstallJob job) => Move(job, QueueMove.ToTop);
+    [RelayCommand] private void MoveUp(InstallJob job) => Move(job, QueueMove.Up);
+    [RelayCommand] private void MoveDown(InstallJob job) => Move(job, QueueMove.Down);
+
+    /// <summary>
+    /// Moves a waiting download in the line, and tells screen readers where it
+    /// is now ("Spotify moved up, 2 of 4"), or that it can't go further.
+    /// </summary>
+    public bool Move(InstallJob job, QueueMove move)
+    {
+        if (!Services.Installs.Move(job, move))
+        {
+            if (job.IsWaiting) Main.Announce(move == QueueMove.Down ? $"{job.Title} is already last" : $"{job.Title} is already first");
+            return false;
+        }
+        var line = Services.Installs.Waiting();
+        var place = $"{line.ToList().IndexOf(job) + 1} of {line.Count}";
+        Main.Announce(move switch
+        {
+            QueueMove.ToTop => $"{job.Title} moved to the top, {place}",
+            QueueMove.Up => $"{job.Title} moved up, {place}",
+            _ => $"{job.Title} moved down, {place}",
+        });
+        return true;
+    }
+
+    [RelayCommand] private void DownloadAnyway(InstallJob job) => Services.Installs.DownloadAnyway(job);
     [RelayCommand] private void Pause(InstallJob job) => Services.Installs.Pause(job);
     [RelayCommand] private void Resume(InstallJob job) => Services.Installs.Resume(job);
     [RelayCommand] private void Cancel(InstallJob job) => Services.Installs.Cancel(job);
@@ -58,7 +100,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         {
             var result = await Services.Installs.RepairAndRetryAsync(job);
             if (!result.Succeeded) Main.Toast(ToastKind.Error, "Couldn't fix it", result.Message);
-            else if (result.NeedsRestart) Main.Toast(ToastKind.Info, "Restart to finish", result.Message);
+            else if (result.NeedsRestart) Main.Toast(ToastKind.Info, "Restart your PC to finish", result.Message);
         }
         catch (Exception ex)
         {
@@ -71,6 +113,13 @@ public sealed partial class DownloadsViewModel : PageViewModel
     private async Task Open(InstallJob job)
     {
         if (job.ProductId is { } id) await Main.LaunchProductAsync(id, job.Title);
+    }
+
+    /// <summary>The publisher's website, for a desktop app whose installer only they can help with.</summary>
+    [RelayCommand]
+    private void OpenWebsite(InstallJob job)
+    {
+        if (job.Website is { } site) Services.Platform.OpenUri(site);
     }
 
     [RelayCommand]
@@ -110,6 +159,6 @@ public sealed partial class DownloadsViewModel : PageViewModel
             Main.InstallPackageFile(path);
             count++;
         }
-        if (count == 0) Main.Toast(ToastKind.Error, "Nothing to install", "Drop .msix, .msixbundle, .appx or .appxbundle files.");
+        if (count == 0) Main.Toast(ToastKind.Error, "Nothing to install", "Drop app files here (.msix, .msixbundle, .appx or .appxbundle).");
     }
 }
