@@ -197,6 +197,30 @@ export const WINDOWS_COMPARISON = {
       microsoftStore: { has: 'yes' },
     },
     {
+      id: 'auto-update',
+      feature: 'Keeps your apps up to date while it is closed',
+      danStore: { has: 'yes', note: 'At sign-in and once a day; an app you have open is updated another time' },
+      microsoftStore: { has: 'yes' },
+    },
+    {
+      id: 'categories',
+      feature: 'Browse apps by category and games by genre',
+      danStore: { has: 'yes' },
+      microsoftStore: { has: 'yes' },
+    },
+    {
+      id: 'reviews',
+      feature: 'Ratings and reviews on each app’s page',
+      danStore: { has: 'yes', note: 'Most helpful or newest first' },
+      microsoftStore: { has: 'yes' },
+    },
+    {
+      id: 'requirements',
+      feature: 'Checks your PC against an app’s requirements before you install it',
+      danStore: { has: 'yes' },
+      microsoftStore: { has: 'yes' },
+    },
+    {
       id: 'screen-readers',
       feature: 'Screen readers can name every app in a list',
       danStore: { has: 'yes' },
