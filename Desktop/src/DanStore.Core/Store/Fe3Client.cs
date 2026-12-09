@@ -159,6 +159,8 @@ public sealed record Fe3File
     public bool IsBundle { get; init; }
     public IReadOnlyList<string> BundledArchitectures { get; init; } = [];
     public Version? MinWindowsVersion { get; init; }
+    /// <summary>Drivers, Windows version and device families the package needs (from its ApplicabilityBlob).</summary>
+    public PackageRequirements Requirements { get; init; } = PackageRequirements.None;
 
     public bool IsEncrypted => Extension is "eappx" or "emsix" or "eappxbundle" or "emsixbundle";
 
@@ -223,7 +225,7 @@ public static class Fe3UpdateParser
             if (!seen.Add(fullName + "|" + digest)) continue;
 
             var blob = appx is null ? null : Descendants(appx, "ApplicabilityBlob").FirstOrDefault()?.InnerText;
-            ReadBlob(blob, out var bundled, out var minVersion);
+            ReadBlob(blob, out var bundled, out var minVersion, out var requirements);
             var extension = ExtensionOf(ext.File.GetAttribute("FileName"));
 
             results.Add(new Fe3File
@@ -244,36 +246,24 @@ public static class Fe3UpdateParser
                            || (extension?.EndsWith("bundle", StringComparison.Ordinal) ?? false),
                 BundledArchitectures = bundled,
                 MinWindowsVersion = minVersion,
+                Requirements = requirements,
             });
         }
         return results;
     }
 
-    private static void ReadBlob(string? json, out IReadOnlyList<string> bundledArchitectures, out Version? minWindowsVersion)
+    private static void ReadBlob(string? json, out IReadOnlyList<string> bundledArchitectures, out Version? minWindowsVersion, out PackageRequirements requirements)
     {
-        bundledArchitectures = [];
-        minWindowsVersion = null;
-        if (string.IsNullOrWhiteSpace(json)) return;
-        try
-        {
-            using var blob = JsonDocument.Parse(json);
-            var root = blob.RootElement;
-            bundledArchitectures = root.Strings("content.bundledPackages")
-                .Select(p => PackageNames.TryParseFullName(p, out _, out _, out var arch, out _) ? arch : "neutral")
-                .Where(a => a != "neutral")
-                .Distinct()
-                .ToList();
-            ulong lowest = 0;
-            foreach (var platform in root.Items("content.targetPlatforms"))
-            {
-                if (platform.ULong("platform.minVersion") is { } value and > 0 && (lowest == 0 || value < lowest)) lowest = value;
-            }
-            minWindowsVersion = PackageNames.DecodeVersion(lowest);
-        }
-        catch (JsonException)
-        {
-            // A malformed blob only costs these optional details.
-        }
+        // Same JSON as the catalog's PlatformDependencyXmlBlob; a malformed
+        // blob only costs these optional details.
+        var blob = ApplicabilityBlob.Parse(json);
+        bundledArchitectures = blob.BundledPackages
+            .Select(p => PackageNames.TryParseFullName(p, out _, out _, out var arch, out _) ? arch : "neutral")
+            .Where(a => a != "neutral")
+            .Distinct()
+            .ToList();
+        minWindowsVersion = blob.Requirements.MinWindowsVersion;
+        requirements = blob.Requirements;
     }
 
     private static string? ExtensionOf(string? fileName)

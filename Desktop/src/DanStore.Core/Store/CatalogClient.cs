@@ -124,19 +124,10 @@ public sealed class CatalogClient(StoreHttp http)
         var platforms = pkg.Items("PlatformDependencies").Select(d => d.Str("PlatformName")).OfType<string>().ToList();
         if (platforms.Count > 0 && !platforms.Any(n => n is "Windows.Desktop" or "Windows.Universal")) return null;
 
-        var bundled = new List<string>();
-        if (pkg.Str("PlatformDependencyXmlBlob") is { } blob)
-        {
-            try
-            {
-                using var blobDoc = JsonDocument.Parse(blob);
-                bundled.AddRange(blobDoc.RootElement.Strings("content.bundledPackages"));
-            }
-            catch (JsonException)
-            {
-                // Only costs the per-architecture versions of a bundle.
-            }
-        }
+        // The blob holds what Windows checks before installing: drivers,
+        // Windows versions, device families (the package-level
+        // DriverDependencies field is always empty), and a bundle's packages.
+        var blob = ApplicabilityBlob.Parse(pkg.Str("PlatformDependencyXmlBlob"));
 
         var minOs = pkg.Items("PlatformDependencies")
             .Where(d => d.Str("PlatformName") is "Windows.Desktop" or "Windows.Universal")
@@ -153,14 +144,17 @@ public sealed class CatalogClient(StoreHttp http)
                 .Select(d => d.Str("PackageIdentity") is { } name ? new FrameworkDependency(name, PackageNames.DecodeVersion(d.ULong("MinVersion") ?? 0)) : null)
                 .OfType<FrameworkDependency>()
                 .ToList(),
-            bundled,
+            blob.BundledPackages,
             pkg.Str("Hash"),
             pkg.Str("HashAlgorithm"),
             pkg.Long("MaxDownloadSizeInBytes") ?? 0,
             pkg.Long("MaxInstallSizeInBytes") ?? 0,
             PackageNames.DecodeVersion(minOs),
             (int)(pkg.Long("PackageRank") ?? 0),
-            pkg.Strings("Capabilities"));
+            pkg.Strings("Capabilities"))
+        {
+            Requirements = blob.Requirements,
+        };
     }
 }
 
@@ -181,6 +175,9 @@ public sealed record CatalogPackage(
     int Rank,
     IReadOnlyList<string> Capabilities)
 {
+    /// <summary>Drivers, Windows version and device families this package needs (from its applicability blob).</summary>
+    public PackageRequirements Requirements { get; init; } = PackageRequirements.None;
+
     public bool IsBundle =>
         Format?.EndsWith("bundle", StringComparison.OrdinalIgnoreCase) == true || BundledFullNames.Count > 0;
 
