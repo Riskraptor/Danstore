@@ -18,6 +18,15 @@ public sealed record DownloadRequest(Uri Url, string Path)
     public string? DigestAlgorithm { get; init; }
     /// <summary>Gets a fresh link when the signed one has expired.</summary>
     public Func<CancellationToken, Task<Uri>>? RefreshUrl { get; init; }
+    /// <summary>
+    /// Download only part of the remote file: the <see cref="ExpectedSize"/>
+    /// bytes starting here (one package out of a bundle). The server must
+    /// honour ranges; one that doesn't fails the download instead of sending
+    /// the wrong bytes.
+    /// </summary>
+    public long? Offset { get; init; }
+
+    internal bool IsSlice => Offset is not null;
 }
 
 public readonly record struct DownloadProgress(long Received, long Total, double BytesPerSecond)
@@ -80,6 +89,8 @@ public sealed class Downloader : IDisposable
 
     public async Task DownloadAsync(DownloadRequest request, IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
+        if (request.IsSlice && (request.Offset < 0 || request.ExpectedSize is not > 0))
+            throw new ArgumentException("A partial download needs a starting point and a size.", nameof(request));
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(request.Path))!);
         if (File.Exists(request.Path))
         {
@@ -124,13 +135,17 @@ public sealed class Downloader : IDisposable
 
         if (state is null)
         {
-            (var total, var ranges, url) = await ProbeAsync(url, request, progress, ct).ConfigureAwait(false);
+            // A slice's size is known and its server takes ranges (or the download fails): nothing to probe.
+            (var total, var ranges, url) = request.IsSlice
+                ? (request.ExpectedSize!.Value, true, url)
+                : await ProbeAsync(url, request, progress, ct).ConfigureAwait(false);
             if (total <= 0 && request.ExpectedSize is > 0) total = request.ExpectedSize.Value;
             state = new DownloadState
             {
                 Total = total,
                 Sha256 = request.Sha256,
                 Digest = request.Digest,
+                Offset = request.Offset,
                 Segments = ranges && total > 0 ? Split(total, Math.Clamp(Connections, 1, 16)) : [new SegmentState { Start = 0, End = total > 0 ? total - 1 : -1 }],
             };
             if (File.Exists(part)) File.Delete(part);
@@ -220,7 +235,9 @@ public sealed class Downloader : IDisposable
             {
                 using var message = new HttpRequestMessage(HttpMethod.Get, current);
                 var from = segment.Start + segment.Done;
-                if (segment.End >= 0) message.Headers.Range = new RangeHeaderValue(from, segment.End);
+                // Positions in the remote file are shifted for a slice; the local file starts at 0.
+                var shift = request.Offset ?? 0;
+                if (segment.End >= 0) message.Headers.Range = new RangeHeaderValue(shift + from, shift + segment.End);
                 else if (from > 0) message.Headers.Range = new RangeHeaderValue(from, null);
                 using var response = await _client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
@@ -242,6 +259,13 @@ public sealed class Downloader : IDisposable
                 if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) throw new RestartException();
                 if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException($"The download server answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
+                if (request.IsSlice
+                    && (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange is not { } range
+                        || range.From != shift + from || range.To != shift + segment.End))
+                {
+                    // Anything but exactly the bytes asked for would be the wrong file.
+                    throw new DownloadFailedException("The download server can't send part of a file.");
+                }
                 if (from > 0 && response.StatusCode != HttpStatusCode.PartialContent)
                 {
                     // The server ignored the range: start this part over.
@@ -409,7 +433,7 @@ public sealed class Downloader : IDisposable
             if (state is null || state.Segments.Count == 0) return null;
             // Only resume the very same file.
             if (request.ExpectedSize is > 0 && state.Total != request.ExpectedSize) return null;
-            if (request.Sha256 != state.Sha256 || request.Digest != state.Digest) return null;
+            if (request.Sha256 != state.Sha256 || request.Digest != state.Digest || request.Offset != state.Offset) return null;
             if (state.Total > 0 && new FileInfo(part).Length != state.Total) return null;
             return state;
         }
@@ -486,6 +510,8 @@ public sealed class DownloadState
     public long Total { get; set; }
     public string? Sha256 { get; set; }
     public string? Digest { get; set; }
+    /// <summary>Where a slice starts in the remote file; null for a whole file.</summary>
+    public long? Offset { get; set; }
     public List<SegmentState> Segments { get; set; } = [];
 
     public long Received => Segments.Sum(s => Interlocked.Read(ref s.DoneField));
