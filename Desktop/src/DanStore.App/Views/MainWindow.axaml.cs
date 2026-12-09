@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using DanStore.App.ViewModels;
 
 namespace DanStore.App.Views;
@@ -24,8 +25,15 @@ public partial class MainWindow : Window
         SearchBox.LostFocus += (_, _) => SearchHint.IsVisible = string.IsNullOrEmpty(SearchBox.Text);
         SearchBox.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBox.TextProperty && !SearchBox.IsFocused) SearchHint.IsVisible = string.IsNullOrEmpty(SearchBox.Text);
+            if (e.Property != TextBox.TextProperty) return;
+            if (!SearchBox.IsFocused) SearchHint.IsVisible = string.IsNullOrEmpty(SearchBox.Text);
+            // Only typing asks for suggestions, not the box being filled in by a page.
+            else Vm?.Suggestions.TextChanged(SearchBox.Text);
         };
+        // Ahead of the box itself, so the arrows move through the list instead of the caret.
+        SearchBox.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
+        SearchBox.LostFocus += (_, _) => Vm?.Suggestions.Close();
+        Deactivated += (_, _) => Vm?.Suggestions.Close();
         Opened += (_, _) => UseBackdropFallbackIfNeeded();
     }
 
@@ -75,8 +83,29 @@ public partial class MainWindow : Window
         BeginMoveDrag(e);
     }
 
+    /// <summary>
+    /// Keys in the search box: the suggestions take the arrows, Enter and
+    /// Escape while they are open; otherwise Enter runs the search.
+    /// </summary>
+    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm || e.KeyModifiers != KeyModifiers.None) return;
+        if (vm.Suggestions.HandleKey(e.Key))
+        {
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            vm.SearchCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
     private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // A click anywhere but the box closes its suggestions (clicks in the list don't come here).
+        if (Vm?.Suggestions.IsOpen == true && e.Source is Visual clicked && !clicked.GetSelfAndVisualAncestors().Contains(SearchBox))
+            Vm.Suggestions.Close();
         var props = e.GetCurrentPoint(this).Properties;
         if (props.IsXButton1Pressed)
         {

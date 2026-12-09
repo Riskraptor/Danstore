@@ -4,7 +4,8 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.SearchView"
              x:DataType="vm:SearchViewModel">
-  <ScrollViewer>
+  <!-- Scrolling near the end asks for the next page (SearchView.axaml.cs). -->
+  <ScrollViewer x:Name="Scroller">
     <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100" HorizontalAlignment="Stretch">
       <StackPanel Spacing="4">
         <TextBlock Text="{Binding Title}" Classes="title" TextTrimming="CharacterEllipsis" />
@@ -23,11 +24,12 @@
         </StackPanel>
       </Grid>
 
-      <StackPanel Spacing="8" IsVisible="{Binding IsLoading}">
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
-        <Border Classes="skeleton" Height="84" CornerRadius="10" />
+      <StackPanel IsVisible="{Binding IsLoading}">
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
+        <ContentControl ContentTemplate="{StaticResource ListItemSkeleton}" Content="{Binding}" />
       </StackPanel>
 
       <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -40,7 +42,12 @@
         <TextBlock Text="Try a different spelling, fewer words, or paste the app's Store link." Classes="secondary" HorizontalAlignment="Center" />
       </StackPanel>
 
-      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}" />
+      <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource AppListItem}">
+        <ItemsControl.ItemsPanel>
+          <!-- Only the rows in view are made, however many pages have come in. -->
+          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
 
       <Button HorizontalAlignment="Center" IsVisible="{Binding CanLoadMore}" Command="{Binding LoadMoreCommand}" MinWidth="160" HorizontalContentAlignment="Center">
         <StackPanel Orientation="Horizontal" Spacing="8">

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DanStore.Core;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
@@ -9,9 +10,15 @@ public enum SearchFilter { All, Apps, Games }
 
 public sealed partial class SearchViewModel : PageViewModel
 {
+    /// <summary>How many of the first results get their pages fetched ahead, for a quick open.</summary>
+    public const int PrefetchCount = 3;
+
     private readonly List<AppCardViewModel> _all = [];
+    private CancellationTokenSource _cts = new();
     private string? _cursor;
     private bool _received;
+    private bool _interrupted;
+    private bool _moreFailed;
 
     public SearchViewModel(MainViewModel main, string query) : base(main)
     {
@@ -48,9 +55,27 @@ public sealed partial class SearchViewModel : PageViewModel
         Main.SearchText = Query;
         Sync();
         Services.State.Changed += Sync;
+        // Left before the answer came: ask again now that the page is back.
+        if (_interrupted && !IsLoading)
+        {
+            _interrupted = false;
+            _ = SafeLoadAsync();
+        }
     }
 
-    public override void OnDeactivated() => Services.State.Changed -= Sync;
+    /// <summary>Another search or page replaced this one: its requests are no longer wanted.</summary>
+    public override void OnDeactivated()
+    {
+        Services.State.Changed -= Sync;
+        _cts.Cancel();
+        _cts.Dispose();
+        _cts = new CancellationTokenSource();
+    }
+
+    public override void OnNetworkRestored()
+    {
+        if (NeedsRetry && !_received) _ = SafeLoadAsync();
+    }
 
     private void Sync()
     {
@@ -59,21 +84,46 @@ public sealed partial class SearchViewModel : PageViewModel
 
     protected override async Task LoadAsync()
     {
-        var page = await Services.Store.SearchAsync(Query, null, CancellationToken.None);
-        Add(page);
+        var ct = _cts.Token;
+        try
+        {
+            Add(await Services.Store.SearchAsync(Query, null, ct));
+            foreach (var r in _all.Take(PrefetchCount)) Services.Details.Prefetch(r.ProductId);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _interrupted = true;
+        }
     }
 
+    /// <summary>
+    /// The list was scrolled near its end: the next page, unless the last try
+    /// failed (then only "Show more results" asks again, so errors don't repeat).
+    /// </summary>
+    public void ScrolledNearEnd()
+    {
+        if (!_moreFailed && CanLoadMore && !IsLoadingMore) LoadMoreCommand.Execute(null);
+    }
+
+    /// <summary>The next page of results.</summary>
     [RelayCommand]
     private async Task LoadMore()
     {
         if (_cursor is null || IsLoadingMore) return;
         IsLoadingMore = true;
+        var ct = _cts.Token;
         try
         {
-            Add(await Services.Store.SearchAsync(Query, _cursor, CancellationToken.None));
+            Add(await Services.Store.SearchAsync(Query, _cursor, ct));
+            _moreFailed = false;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
+            _moreFailed = true;
+            Log.Warn($"More results for \"{Query}\": {ex.Message}");
             Main.Toast(ToastKind.Error, "Couldn't load more results", Describe(ex));
         }
         finally
@@ -99,14 +149,12 @@ public sealed partial class SearchViewModel : PageViewModel
 
     private void Apply()
     {
-        Results.Clear();
-        foreach (var r in _all)
-        {
-            if (Filter == SearchFilter.Apps && r.Card.Kind != ProductKind.App) continue;
-            if (Filter == SearchFilter.Games && r.Card.Kind != ProductKind.Game) continue;
-            if (FreeOnly && !r.Card.IsFree) continue;
-            Results.Add(r);
-        }
+        var visible = _all.Where(r =>
+            (Filter != SearchFilter.Apps || r.Card.Kind == ProductKind.App) &&
+            (Filter != SearchFilter.Games || r.Card.Kind == ProductKind.Game) &&
+            (!FreeOnly || r.Card.IsFree)).ToList();
+        // A new page only adds to the end; a filter change only removes or restores rows.
+        Results.SyncTo(visible, ReferenceEquals, r => r);
         IsEmpty = _received && Results.Count == 0;
         OnPropertyChanged(nameof(CountText));
     }

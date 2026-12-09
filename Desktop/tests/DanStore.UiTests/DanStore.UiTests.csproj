@@ -23,4 +23,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- A real chart answer, for tests that play the Store offline. -->
+  <ItemGroup>
+    <None Include="..\DanStore.Tests\Fixtures\sf-topfree.json" Link="Fixtures\sf-topfree.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

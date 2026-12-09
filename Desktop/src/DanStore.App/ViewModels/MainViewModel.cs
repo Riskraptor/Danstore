@@ -31,6 +31,15 @@ public sealed partial class MainViewModel : ObservableObject
         Downloads = new DownloadsViewModel(this);
         Settings = new SettingsViewModel(this);
 
+        Suggestions = new SuggestionsViewModel(
+            services.Store.SuggestAsync,
+            app => OpenApp(app.ProductId, new AppCard(app.ProductId, app.Title, null, app.IconUrl, null, null, null, null, app.Kind, null, null, StoreIds.IsWin32ProductId(app.ProductId))),
+            term =>
+            {
+                SearchText = term;
+                Search();
+            },
+            highlighted: app => services.Details.Prefetch(app.ProductId));
         // Back online: the page on screen tries again if it couldn't reach the Store.
         services.Connectivity.Restored += () => CurrentPage.OnNetworkRestored();
 
@@ -58,6 +67,9 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsPreview => !Services.Platform.CanInstall;
 
     public ObservableCollection<ToastViewModel> Toasts { get; } = [];
+
+    /// <summary>The list under the search box while typing.</summary>
+    public SuggestionsViewModel Suggestions { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack))]
@@ -130,6 +142,7 @@ public sealed partial class MainViewModel : ObservableObject
             _ => Home,
         };
         // Leaving for a rail page ends the search, so the box shouldn't keep the old query.
+        Suggestions.Close();
         SearchText = "";
         NavigateTo(page);
     }
@@ -174,6 +187,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void Search()
     {
+        Suggestions.Close();
         var text = SearchText.Trim();
         if (text.Length == 0) return;
         if (StoreIds.AsDirectProductId(text) is { } id)
