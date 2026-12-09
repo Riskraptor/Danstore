@@ -191,7 +191,9 @@ jobs:
           # bug: a broken rewrite pattern silently 404s all deep links.
           FAILED_ROUTES=""
           for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /downloads/windows/latest.json.sig /product/9WZDNCRFJ3TJ; do
-            ROUTE_STATUS=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")
+            # -L: an old address that redirects on purpose (/donation -> /donate
+            # in vercel.json) passes when the page it lands on loads.
+            ROUTE_STATUS=$(curl -sSL -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")
             echo "$SITE_URL$ROUTE -> HTTP $ROUTE_STATUS"
             [ "$ROUTE_STATUS" != "200" ] && FAILED_ROUTES="$FAILED_ROUTES $ROUTE"
           done
