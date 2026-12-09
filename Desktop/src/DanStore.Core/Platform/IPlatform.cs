@@ -53,6 +53,15 @@ public interface IPlatform
     bool IsElevated { get; }
     /// <summary>The real thing, rather than the simulation used for previews and tests.</summary>
     bool CanInstall { get; }
+    /// <summary>"Windows.Desktop" on PCs: the device family packages target.</summary>
+    string DeviceFamily { get; }
+
+    /// <summary>
+    /// The drivers installed for this PC's devices, named as app packages
+    /// depend on them, or null when they can't be read (then Windows alone
+    /// decides at install time). Read without administrator rights.
+    /// </summary>
+    IReadOnlyList<InstalledDriver>? GetInstalledDrivers();
 
     Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct);
 
