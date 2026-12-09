@@ -408,6 +408,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (_windowAway == away) return;
         _windowAway = away;
         foreach (var toast in Toasts) toast.SetAway(away);
+        // Back from Windows Settings, where the choice of app for Store links is made.
+        if (!away && ReferenceEquals(CurrentPage, Settings)) Settings.ReadStoreLinkChoice();
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, string primary, string? secondary = "Cancel", bool danger = false)
@@ -437,7 +439,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// Handles what Windows passes in: package files ("Open with DanStore"),
-    /// danstore:// links, Store links and product IDs.
+    /// danstore:// links, Microsoft Store links and product IDs.
     /// </summary>
     public void HandleActivation(IReadOnlyList<string> args)
     {
@@ -458,8 +460,71 @@ public sealed partial class MainViewModel : ObservableObject
                 HandleLink(uri);
                 continue;
             }
+            if (StoreLinks.Parse(arg) is { } link)
+            {
+                OpenStoreLink(link);
+                continue;
+            }
             if (StoreIds.FindProductId(arg) is { } id) OpenApp(id);
         }
+    }
+
+    /// <summary>
+    /// A Microsoft Store link (DanStore can be the app Windows opens them
+    /// with) goes where the Store would have gone.
+    /// </summary>
+    private void OpenStoreLink(StoreLink link)
+    {
+        switch (link.Target)
+        {
+            case StoreLinkTarget.App:
+                OpenApp(link.Value!);
+                break;
+            case StoreLinkTarget.Family:
+                _ = OpenFamilyAsync(link.Value!);
+                break;
+            case StoreLinkTarget.Search:
+                SearchText = link.Value!;
+                Search();
+                break;
+            case StoreLinkTarget.Updates:
+                Navigate(NavItem.Updates);
+                break;
+            case StoreLinkTarget.Library:
+                Navigate(NavItem.Library);
+                break;
+            default:
+                Navigate(NavItem.Home);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A link that names an app by its package family: its listing is found
+    /// the way the update check finds one (the saved answer, else the
+    /// catalog). Without one, DanStore searches for the app's name.
+    /// </summary>
+    private async Task OpenFamilyAsync(string family)
+    {
+        var id = Services.Library.TryGetProductForFamily(family, out var known) && known.Length > 0 ? known : null;
+        if (id is null)
+        {
+            try
+            {
+                id = (await Services.Store.Catalog.LookupByFamilyNameAsync(family, Services.Store.Market, CancellationToken.None))?.ProductId;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or StoreServiceException or TaskCanceledException)
+            {
+                Log.Warn($"Lookup of {family} failed: {ex.Message}");
+            }
+        }
+        if (id is not null)
+        {
+            OpenApp(id);
+            return;
+        }
+        SearchText = StoreLinks.FamilySearchWords(family);
+        Search();
     }
 
     private void HandleLink(Uri uri)
