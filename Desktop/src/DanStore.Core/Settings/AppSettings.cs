@@ -75,6 +75,8 @@ public sealed class AppPaths
     /// <summary>The Windows Update session cookie, kept so a fresh start can skip asking for one.</summary>
     public string Fe3SessionFile => Path.Combine(Root, "Cache", "fe3-session.json");
     public string LogFile => Path.Combine(Root, "danstore.log");
+    /// <summary>DanStore's own update, written down as its setup starts (see <see cref="UpdateAttempt"/>).</summary>
+    public string UpdateAttemptFile => Path.Combine(Root, "update-attempt.txt");
 
     public string DownloadsFor(AppSettings settings) =>
         string.IsNullOrWhiteSpace(settings.DownloadFolder) ? DefaultDownloads : settings.DownloadFolder!;

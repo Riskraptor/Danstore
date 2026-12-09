@@ -27,6 +27,12 @@ public sealed record DownloadRequest(Uri Url, string Path)
     /// </summary>
     public long? Offset { get; init; }
 
+    /// <summary>
+    /// Which download this file is part of (an app's files share one): when
+    /// the drive is full, its own other files aren't "the other downloads".
+    /// </summary>
+    public string? Group { get; init; }
+
     internal bool IsSlice => Offset is not null;
 }
 
@@ -39,9 +45,47 @@ public readonly record struct DownloadProgress(long Received, long Total, double
 
     /// <summary>Waiting because the PC has no internet: the download carries on when it's back, however long that takes.</summary>
     public bool Offline { get; init; }
+
+    /// <summary>Waiting because the network answers with a web page (a Wi-Fi sign-in page) instead of the file: it carries on once the file comes through.</summary>
+    public bool SignInNeeded { get; init; }
 }
 
-public sealed class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner);
+public class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// The drive hasn't room for a download, counting what the other downloads
+/// on it will still write.
+/// </summary>
+public sealed class NotEnoughSpaceException(string drive, long shortfall, bool otherDownloads)
+    : DownloadFailedException(Text(drive, "this download", shortfall, otherDownloads))
+{
+    /// <summary>"drive C:".</summary>
+    public string Drive { get; } = drive;
+    /// <summary>How much to free up.</summary>
+    public long Shortfall { get; } = shortfall;
+    /// <summary>Other downloads on the same drive count in what's needed.</summary>
+    public bool OtherDownloads { get; } = otherDownloads;
+
+    /// <summary>The message, naming the app: "There isn't enough free space on drive C: for Spotify and the other downloads. Free up 1.2 GB, then select Retry."</summary>
+    public string For(string app) => Text(Drive, app, Shortfall, OtherDownloads);
+
+    private static string Text(string drive, string what, long shortfall, bool others) =>
+        $"There isn't enough free space on {drive} for {what}{(others ? " and the other downloads" : "")}. Free up {Store.PackageNames.FormatSize(shortfall)}, then select Retry.";
+}
+
+/// <summary>Another DanStore (the command line beside the window) is downloading the same file into the same folder.</summary>
+public sealed class AlreadyDownloadingException() : DownloadFailedException("This file is already downloading in another DanStore window.")
+{
+    /// <summary>The message, naming the app.</summary>
+    public static string For(string app) => $"{app} is already downloading in another DanStore window. Select Retry once it has finished.";
+}
+
+/// <summary>
+/// The network answered with a web page instead of the file: on hotel or
+/// airport Wi-Fi before signing in, the sign-in page comes back for every
+/// plain http link.
+/// </summary>
+public sealed class SignInPageException(string detail) : IOException(detail);
 
 /// <summary>
 /// Downloads big files fast and safely: several ranges in parallel, resume
@@ -98,6 +142,18 @@ public sealed class Downloader : IDisposable
     /// <summary>Free bytes on the drive that holds a path, or null when unknown. Replaceable for tests.</summary>
     internal Func<string, long?> FreeSpace { get; set; } = DiskSpace.FreeBytes;
 
+    /// <summary>How long to wait before trying again a file another program has open (antivirus checking it).</summary>
+    internal TimeSpan LockedFileRetry { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>How many times a step on a file another program has open is tried before giving up (about 10 s in all).</summary>
+    internal const int LockedFileAttempts = 5;
+
+    /// <summary>What the line says when the network sends a sign-in page and the download has stopped waiting for the file.</summary>
+    public const string SignInPage = "Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser, sign in, then select Retry.";
+
+    /// <summary>A little room left on a drive so it isn't filled to the last byte.</summary>
+    private const long Headroom = 64L * 1024 * 1024;
+
     public Downloader(HttpMessageHandler? handler = null)
     {
         _client = new HttpClient(handler ?? Store.StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
@@ -134,17 +190,22 @@ public sealed class Downloader : IDisposable
     {
         if (request.IsSlice && (request.Offset < 0 || request.ExpectedSize is not > 0))
             throw new ArgumentException("A partial download needs a starting point and a size.", nameof(request));
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(request.Path))!);
-        if (File.Exists(request.Path))
+        var folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(request.Path))!;
+        await OnDiskAsync(() => Directory.CreateDirectory(folder), request.Path, ct).ConfigureAwait(false);
+        using var hold = await HoldAsync(request, ct).ConfigureAwait(false);
+        var reused = await OnDiskAsync(async () =>
         {
+            if (!File.Exists(request.Path)) return false;
             var length = new FileInfo(request.Path).Length;
             if ((request.ExpectedSize is null || request.ExpectedSize == length) && HasVerification(request) && await VerifyAsync(request, request.Path, ct).ConfigureAwait(false))
             {
                 progress?.Report(new DownloadProgress(length, length, 0));
-                return;
+                return true;
             }
             File.Delete(request.Path);
-        }
+            return false;
+        }, request.Path, ct).ConfigureAwait(false);
+        if (reused) return;
 
         // Windows Update gives each file's size, so the ranges can be asked for
         // without first asking the server how big the file is.
@@ -194,6 +255,8 @@ public sealed class Downloader : IDisposable
         if (state is not null)
             Log.Info($"{name}: resuming at {state.Received:N0} of {state.Total:N0} bytes");
 
+        // A resumed file already has its full size on disk: it is on the drive's list, with nothing more to take.
+        var claimed = 0L;
         if (state is null)
         {
             long total;
@@ -217,13 +280,18 @@ public sealed class Downloader : IDisposable
                 Offset = request.Offset,
                 Segments = ranges && total > 0 && !onePiece ? Split(total, Math.Clamp(Connections, 1, 16)) : [new SegmentState { Start = 0, End = total > 0 ? total - 1 : -1 }],
             };
-            if (File.Exists(part)) File.Delete(part);
-            EnsureSpace(request.Path, total);
+            await OnDiskAsync(() =>
+            {
+                if (File.Exists(part)) File.Delete(part);
+            }, request.Path, ct).ConfigureAwait(false);
+            claimed = total;
         }
+        var claim = ClaimSpace(request, claimed);
 
         var watch = Stopwatch.StartNew();
         var speed = new SpeedMeter();
         var waiting = new StrongBox<int>(0);
+        var signIn = new StrongBox<int>(0);
         using var reportCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reporter = Task.Run(async () =>
         {
@@ -235,7 +303,13 @@ public sealed class Downloader : IDisposable
                 var received = state.Received;
                 var rate = speed.Sample(received);
                 var stalled = Volatile.Read(ref waiting.Value) > 0 && rate <= 0;
-                progress?.Report(new DownloadProgress(received, state.Total, rate) { WaitingForNetwork = stalled, Offline = stalled && !Internet.IsOnline });
+                var offline = stalled && !Internet.IsOnline;
+                progress?.Report(new DownloadProgress(received, state.Total, rate)
+                {
+                    WaitingForNetwork = stalled,
+                    Offline = offline,
+                    SignInNeeded = stalled && !offline && Volatile.Read(ref signIn.Value) != 0,
+                });
                 if (watch.ElapsedMilliseconds - lastSave > 1500)
                 {
                     lastSave = watch.ElapsedMilliseconds;
@@ -246,10 +320,12 @@ public sealed class Downloader : IDisposable
 
         try
         {
-            using (var handle = File.OpenHandle(part, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, FileOptions.Asynchronous))
+            using (var handle = await OnDiskAsync(() => File.OpenHandle(part, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, FileOptions.Asynchronous), request.Path, ct).ConfigureAwait(false))
             {
+                // Setting the size takes the space on the drive: from here on the free space counts this file.
                 if (state.Total > 0 && RandomAccess.GetLength(handle) != state.Total) RandomAccess.SetLength(handle, state.Total);
-                var transfer = new Transfer(name, handle, new StrongBox<Uri>(url), new SemaphoreSlim(1, 1), request, waiting, state, started, sizeKnown);
+                Allocated(claim);
+                var transfer = new Transfer(name, handle, new StrongBox<Uri>(url), new SemaphoreSlim(1, 1), request, waiting, signIn, state, started, sizeKnown);
                 using var workers = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 await Task.WhenAll(Enumerable.Range(0, WorkerCount(state, onePiece)).Select(_ => WorkerAsync(transfer, workers))).ConfigureAwait(false);
                 if (state.Total <= 0) state.Total = state.Segments.Sum(s => s.Done);
@@ -268,45 +344,193 @@ public sealed class Downloader : IDisposable
             // Whatever stopped it, what arrived so far is kept for next time.
             SaveState(stateFile, state);
             if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
-            if (ex is HttpRequestException or IOException or OperationCanceledException) throw new DownloadFailedException(Describe(ex), ex);
+            if (ex is HttpRequestException or IOException or OperationCanceledException or UnauthorizedAccessException)
+            {
+                if (LocalFileProblem.IsLocal(ex)) Log.Warn($"{name}: {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
+                throw new DownloadFailedException(Describe(ex, request.Path), ex);
+            }
             throw;
         }
         finally
         {
+            Release(claim);
             await reportCts.CancelAsync().ConfigureAwait(false);
             await reporter.ConfigureAwait(false);
         }
 
         progress?.Report(new DownloadProgress(state.Total, state.Total, speed.Sample(state.Total)));
-        if (!await VerifyAsync(request, part, ct).ConfigureAwait(false)) return Outcome.Damaged;
-        File.Move(part, request.Path, overwrite: true);
+        if (!await OnDiskAsync(() => VerifyAsync(request, part, ct), request.Path, ct).ConfigureAwait(false)) return Outcome.Damaged;
+        await OnDiskAsync(() => File.Move(part, request.Path, overwrite: true), request.Path, ct).ConfigureAwait(false);
         TryDelete(stateFile);
         return Outcome.Done;
     }
 
-    private void EnsureSpace(string path, long bytes)
+    // ---- Space on the drive ----
+
+    /// <summary>
+    /// A download running on a drive, and the space it still needs there.
+    /// Until its file is set to its full size, that is the whole file; once it
+    /// is, Windows counts the whole file as used, so the drive's free space
+    /// already leaves room for the rest of it and nothing more is counted.
+    /// </summary>
+    private sealed class SpaceClaim(string drive, long bytes, string? group)
     {
-        if (bytes <= 0 || FreeSpace(path) is not { } free) return;
-        // A little headroom so the disk isn't filled to the last byte.
-        var needed = bytes + 64L * 1024 * 1024;
-        if (free >= needed) return;
-        var drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path))?.TrimEnd('\\', '/');
-        throw new DownloadFailedException(
-            $"There isn't enough free space on {(string.IsNullOrEmpty(drive) ? "the drive" : drive)}: this download needs {Store.PackageNames.FormatSize(needed)} and {Store.PackageNames.FormatSize(free)} is free. Free up some space or choose another download folder in Settings.");
+        public string Drive { get; } = drive;
+        public string? Group { get; } = group;
+        /// <summary>Bytes still to be taken from the free space (0 once the file has its full size).</summary>
+        public long Bytes { get; set; } = bytes;
+    }
+
+    private readonly List<SpaceClaim> _claims = [];
+
+    /// <summary>
+    /// Checks the drive has room for <paramref name="bytes"/> more, on top of
+    /// what every other download starting on the same drive will still take
+    /// (those that have set their file's size already count in the free
+    /// space), and keeps that room for this one until its file is that size.
+    /// The download stays on the list while it runs, so a download that can't
+    /// fit knows whether other downloads are sharing the drive.
+    /// </summary>
+    private SpaceClaim ClaimSpace(DownloadRequest request, long bytes)
+    {
+        var drive = DriveKey(request.Path);
+        lock (_claims)
+        {
+            if (bytes > 0 && FreeSpace(request.Path) is { } free)
+            {
+                var others = _claims.Where(c => c.Drive == drive).ToList();
+                var needed = bytes + others.Sum(c => c.Bytes) + Headroom;
+                if (free < needed)
+                {
+                    var otherDownloads = others.Any(c => c.Group is null || c.Group != request.Group);
+                    Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: {Store.PackageNames.FormatSize(needed)} needed on {drive} " +
+                             $"({others.Count} other file(s) downloading there), {Store.PackageNames.FormatSize(free)} free");
+                    throw new NotEnoughSpaceException(LocalFileProblem.DriveOf(request.Path), needed - free, otherDownloads);
+                }
+            }
+            var claim = new SpaceClaim(drive, Math.Max(0, bytes), request.Group);
+            _claims.Add(claim);
+            return claim;
+        }
+    }
+
+    /// <summary>The file has its full size on disk: the free space counts it from now on.</summary>
+    private void Allocated(SpaceClaim claim)
+    {
+        lock (_claims) claim.Bytes = 0;
+    }
+
+    private void Release(SpaceClaim claim)
+    {
+        lock (_claims) _claims.Remove(claim);
+    }
+
+    private static string DriveKey(string path)
+    {
+        try
+        {
+            return (System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path)) ?? "").TrimEnd('\\', '/').ToUpperInvariant();
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return "";
+        }
+    }
+
+    // ---- Files on this PC ----
+
+    /// <summary>
+    /// A step on the files of a download: a file another program has open for
+    /// a moment (antivirus checking a new file) is tried again for about ten
+    /// seconds; anything else on this PC that stops it is said in plain words.
+    /// </summary>
+    private async Task<T> OnDiskAsync<T>(Func<Task<T>> step, string path, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await step().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (LocalFileProblem.Classify(ex) is var kind && kind != LocalFileKind.None)
+            {
+                if (kind == LocalFileKind.Locked && attempt < LockedFileAttempts)
+                {
+                    Log.Info($"{System.IO.Path.GetFileName(path)}: another program has the file open ({ex.Message}); trying again in {LockedFileRetry.TotalSeconds:0.#} s");
+                    await Task.Delay(LockedFileRetry, ct).ConfigureAwait(false);
+                    continue;
+                }
+                Log.Warn($"{System.IO.Path.GetFileName(path)}: {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
+                throw new DownloadFailedException(LocalFileProblem.Describe(ex, FolderOf(path))!, ex);
+            }
+        }
+    }
+
+    private Task<T> OnDiskAsync<T>(Func<T> step, string path, CancellationToken ct) => OnDiskAsync(() => Task.FromResult(step()), path, ct);
+
+    private Task OnDiskAsync(Action step, string path, CancellationToken ct) => OnDiskAsync(() =>
+    {
+        step();
+        return true;
+    }, path, ct);
+
+    private static string FolderOf(string path) => System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)) ?? path;
+
+    /// <summary>
+    /// Holds a file next to the download's for as long as it runs, so a second
+    /// DanStore (the command line beside the window) downloading the same file
+    /// into the same folder is told so, instead of both writing into it.
+    /// </summary>
+    private async Task<IDisposable> HoldAsync(DownloadRequest request, CancellationToken ct)
+    {
+        var path = request.Path + ".lock";
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException ex) when (LocalFileProblem.Classify(ex) == LocalFileKind.Locked)
+            {
+                // Held for a whole download, not a moment: after a second look, another DanStore has it.
+                if (attempt >= 3)
+                {
+                    Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: another DanStore is downloading this file");
+                    throw new AlreadyDownloadingException();
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (LocalFileProblem.IsLocal(ex))
+            {
+                Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
+                throw new DownloadFailedException(LocalFileProblem.Describe(ex, FolderOf(path))!, ex);
+            }
+        }
     }
 
     /// <summary>One download in progress: what every connection working on it shares.</summary>
     private sealed class Transfer(string name, SafeFileHandle handle, StrongBox<Uri> url, SemaphoreSlim urlLock, DownloadRequest request,
-        StrongBox<int> waiting, DownloadState state, long started, bool sizeKnown)
+        StrongBox<int> waiting, StrongBox<int> signIn, DownloadState state, long started, bool sizeKnown)
     {
         private int _firstBytes;
+        private int _toldSignIn;
         public string Name { get; } = name;
         public SafeFileHandle Handle { get; } = handle;
         public StrongBox<Uri> Url { get; } = url;
         public SemaphoreSlim UrlLock { get; } = urlLock;
         public DownloadRequest Request { get; } = request;
         public StrongBox<int> Waiting { get; } = waiting;
+        /// <summary>1 while the last answer was a web page instead of the file.</summary>
+        public StrongBox<int> SignIn { get; } = signIn;
         public DownloadState State { get; } = state;
+
+        /// <summary>Logs the first web page that came back instead of the file.</summary>
+        public void NoteSignInPage(Exception ex)
+        {
+            Volatile.Write(ref SignIn.Value, 1);
+            if (Interlocked.Exchange(ref _toldSignIn, 1) == 0)
+                Log.Warn($"{Name}: the network answered with a web page instead of the file ({ex.Message}); a Wi-Fi sign-in page? Trying again.");
+        }
 
         public void NoteFirstBytes()
         {
@@ -369,7 +593,7 @@ public sealed class Downloader : IDisposable
                 // Positions in the remote file are shifted for a slice; the local file starts at 0.
                 // (A slice's size is known, so its segments always have an end.)
                 var shift = request.Offset ?? 0;
-                using var connection = await ConnectHedgedAsync(current, shift + from, end >= 0 ? shift + end : -1, transfer.Name, ct).ConfigureAwait(false);
+                using var connection = await ConnectHedgedAsync(current, shift + from, end >= 0 ? shift + end : -1, request, ct).ConfigureAwait(false);
                 var response = connection.Response;
 
                 if (IsExpiredLink(response.StatusCode) && request.RefreshUrl is not null && refreshes < MaxRefreshesInARow)
@@ -425,6 +649,7 @@ public sealed class Downloader : IDisposable
                     await RandomAccess.WriteAsync(transfer.Handle, buffer.AsMemory(0, keep), position, ct).ConfigureAwait(false);
                     segment.Done += keep;
                     transfer.NoteFirstBytes();
+                    Volatile.Write(ref transfer.SignIn.Value, 0);
                     failures = 0;
                     refreshes = 0;
                     lastProgress = Stopwatch.GetTimestamp();
@@ -446,6 +671,8 @@ public sealed class Downloader : IDisposable
             }
             catch (Exception ex) when (IsRetryable(ex, ct))
             {
+                // A sign-in page waits like a lost connection: once the user signs in, the file comes through.
+                if (ex is SignInPageException) transfer.NoteSignInPage(ex);
                 var offline = !Internet.IsOnline;
                 if (!offline && Stopwatch.GetElapsedTime(lastProgress) > Patience)
                 {
@@ -498,10 +725,11 @@ public sealed class Downloader : IDisposable
     /// server), a second request races the first and whichever answers first
     /// is kept; the other is called off.
     /// </summary>
-    private async Task<Connection> ConnectHedgedAsync(Uri url, long from, long end, string name, CancellationToken ct)
+    private async Task<Connection> ConnectHedgedAsync(Uri url, long from, long end, DownloadRequest request, CancellationToken ct)
     {
+        var name = System.IO.Path.GetFileName(request.Path);
         var firstCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var first = ConnectAsync(url, from, end, firstCts.Token);
+        var first = ConnectAsync(url, from, end, request, firstCts.Token);
         Task<Connection>? second = null;
         CancellationTokenSource? secondCts = null;
         Task<Connection>? kept = null;
@@ -519,7 +747,7 @@ public sealed class Downloader : IDisposable
             ct.ThrowIfCancellationRequested();
             Log.Info($"{name}: no answer after {HedgeDelay.TotalSeconds:0.#} s, racing a second request for the same bytes");
             secondCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            second = ConnectAsync(url, from, end, secondCts.Token);
+            second = ConnectAsync(url, from, end, request, secondCts.Token);
 
             var winner = await Task.WhenAny(first, second).ConfigureAwait(false);
             if (!winner.IsCompletedSuccessfully)
@@ -560,8 +788,10 @@ public sealed class Downloader : IDisposable
     /// One request for a range, up to its first bytes. No answer within
     /// <see cref="HeaderTimeout"/> counts as a dropped connection, so it is
     /// retried instead of waiting on a connection that will never answer.
+    /// A web page where the file should be (a Wi-Fi sign-in page) is turned
+    /// away before a byte of it is written: see <see cref="SignInPageException"/>.
     /// </summary>
-    private async Task<Connection> ConnectAsync(Uri url, long from, long end, CancellationToken ct)
+    private async Task<Connection> ConnectAsync(Uri url, long from, long end, DownloadRequest request, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(HeaderTimeout);
@@ -579,14 +809,34 @@ public sealed class Downloader : IDisposable
                 throw new IOException("The download server didn't answer in time.", ex);
             }
         }
+        if ((int)response.StatusCode == 511)
+        {
+            response.Dispose();
+            throw new SignInPageException("The network asks to sign in (HTTP 511).");
+        }
         if (!response.IsSuccessStatusCode) return new Connection(response);
         Stream? stream = null;
         try
         {
+            if (NotTheFile(request, response) is { } why) throw new SignInPageException(why);
             stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             var buffer = new byte[BufferSize];
-            var want = end >= 0 ? (int)Math.Min(buffer.Length, end - from + 1) : buffer.Length;
-            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Max(1, want)), timeout.Token).ConfigureAwait(false);
+            var want = Math.Max(1, end >= 0 ? (int)Math.Min(buffer.Length, end - from + 1) : buffer.Length);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, want), timeout.Token).ConfigureAwait(false);
+            // The start of the file (or a whole file sent instead of a range): a web page can't be it.
+            if ((from == 0 || response.StatusCode == HttpStatusCode.OK) && !ExpectsWebPage(request))
+            {
+                // Enough of it to tell, unless that's all there is. A whole answer to a range
+                // (a sign-in page ignores ranges) can be read past the range: only the range is kept.
+                var limit = response.StatusCode == HttpStatusCode.OK ? buffer.Length : want;
+                while (read > 0 && read < Math.Min(PageSniff, limit))
+                {
+                    var more = await stream.ReadAsync(buffer.AsMemory(read, limit - read), timeout.Token).ConfigureAwait(false);
+                    if (more == 0) break;
+                    read += more;
+                }
+                if (StartsLikeWebPage(buffer.AsSpan(0, read))) throw new SignInPageException("The answer starts like a web page.");
+            }
             // From here on, only the stall timeout applies.
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
             return new Connection(response, stream, buffer, read);
@@ -613,7 +863,7 @@ public sealed class Downloader : IDisposable
         {
             try
             {
-                using var connection = await ConnectHedgedAsync(url, 0, 0, System.IO.Path.GetFileName(request.Path), ct).ConfigureAwait(false);
+                using var connection = await ConnectHedgedAsync(url, 0, 0, request, ct).ConfigureAwait(false);
                 var response = connection.Response;
                 if (response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.Length is { } length)
                     return (length, true, url);
@@ -631,7 +881,9 @@ public sealed class Downloader : IDisposable
             catch (Exception ex) when (IsRetryable(ex, ct) && (!Internet.IsOnline || Stopwatch.GetElapsedTime(started) < Patience))
             {
                 var offline = !Internet.IsOnline;
-                progress?.Report(new DownloadProgress(0, request.ExpectedSize ?? 0, 0) { WaitingForNetwork = true, Offline = offline });
+                if (ex is SignInPageException && failures == 0)
+                    Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: the network answered with a web page instead of the file ({ex.Message}); a Wi-Fi sign-in page? Trying again.");
+                progress?.Report(new DownloadProgress(0, request.ExpectedSize ?? 0, 0) { WaitingForNetwork = true, Offline = offline, SignInNeeded = !offline && ex is SignInPageException });
                 if (offline)
                 {
                     // As for a download under way: no time limit while there's no internet.
@@ -646,16 +898,53 @@ public sealed class Downloader : IDisposable
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException || ex is OperationCanceledException && !ct.IsCancellationRequested)
             {
-                throw new DownloadFailedException(Describe(ex), ex);
+                throw new DownloadFailedException(Describe(ex, request.Path), ex);
             }
         }
+    }
+
+    // ---- A web page instead of the file ----
+
+    /// <summary>How many bytes of an answer are looked at to tell a web page from the file.</summary>
+    private const int PageSniff = 64;
+
+    /// <summary>Why an answer's headers show it isn't the file asked for (a sign-in page), or null.</summary>
+    private static string? NotTheFile(DownloadRequest request, HttpResponseMessage response)
+    {
+        if (ExpectsWebPage(request)) return null;
+        var type = response.Content.Headers.ContentType?.MediaType;
+        if (type is not null && (type.Equals("text/html", StringComparison.OrdinalIgnoreCase) || type.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase)))
+            return $"The answer is a web page ({type}).";
+        // The whole file sent: it has the size Windows Update gave for it.
+        if (response.StatusCode == HttpStatusCode.OK && !request.IsSlice && request.ExpectedSize is > 0 && response.Content.Headers.ContentLength is { } length && length != request.ExpectedSize)
+            return $"The answer is {length:N0} bytes, not the {request.ExpectedSize:N0} bytes the file has.";
+        return null;
+    }
+
+    /// <summary>The file asked for is itself a web page (DanStore never downloads one, but then a page is no surprise).</summary>
+    private static bool ExpectsWebPage(DownloadRequest request) =>
+        System.IO.Path.GetExtension(request.Path).ToLowerInvariant() is ".htm" or ".html" or ".xhtml";
+
+    /// <summary>Starts with "&lt;!DOCTYPE" or "&lt;html", in any case, after a byte order mark or white space.</summary>
+    internal static bool StartsLikeWebPage(ReadOnlySpan<byte> start)
+    {
+        if (start.StartsWith("﻿"u8)) start = start[3..];
+        start = start.TrimStart(" \t\r\n"u8);
+        return StartsWithIgnoringCase(start, "<!doctype"u8) || StartsWithIgnoringCase(start, "<html"u8);
+
+        static bool StartsWithIgnoringCase(ReadOnlySpan<byte> text, ReadOnlySpan<byte> prefix) =>
+            text.Length >= prefix.Length && System.Text.Ascii.EqualsIgnoreCase(text[..prefix.Length], prefix);
     }
 
     private static bool IsExpiredLink(HttpStatusCode code) =>
         code is HttpStatusCode.Forbidden or HttpStatusCode.Gone or HttpStatusCode.NotFound or HttpStatusCode.Unauthorized;
 
-    /// <summary>Errors worth waiting out: no network, dropped or stalled connections, timeouts, busy servers.</summary>
-    private static bool IsRetryable(Exception ex, CancellationToken ct) => !ct.IsCancellationRequested && ex switch
+    /// <summary>
+    /// Errors worth waiting out: no network, dropped or stalled connections,
+    /// timeouts, busy servers, a sign-in page. Not a problem with files on this
+    /// PC: trying again only repeats it.
+    /// </summary>
+    private static bool IsRetryable(Exception ex, CancellationToken ct) => !ct.IsCancellationRequested && !LocalFileProblem.IsLocal(ex) && ex switch
     {
         HttpRequestException { StatusCode: { } code } => (int)code >= 500 || code is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests,
         HttpRequestException or IOException => true,
@@ -784,12 +1073,12 @@ public sealed class Downloader : IDisposable
         TryDelete(path + ".dstate");
     }
 
-    private static string Describe(Exception ex) => ex switch
+    /// <summary>What stopped a download, in plain words: a problem with files on this PC first, then the network's.</summary>
+    private static string Describe(Exception ex, string path) => LocalFileProblem.Describe(ex, FolderOf(path)) ?? ex switch
     {
+        SignInPageException => SignInPage,
         HttpRequestException { StatusCode: { } code } => $"The download server answered HTTP {(int)code}.",
         HttpRequestException => "Couldn't reach the download server. Check your internet connection, then resume the download.",
-        IOException io when io.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) || io.Message.Contains("space", StringComparison.OrdinalIgnoreCase)
-            => "There isn't enough free disk space for this download.",
         IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Resume the download to carry on where it stopped.",
         IOException => "The connection kept dropping. Resume the download to carry on where it stopped.",
         OperationCanceledException => "The download server stopped answering. Resume the download to carry on where it stopped.",

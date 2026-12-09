@@ -150,7 +150,8 @@ public sealed partial class InstallManager
     {
         Fe3CallException f => f.Problem is Fe3Problem.Unreachable or Fe3Problem.TimedOut,
         HttpRequestException h => h.StatusCode is null,
-        IOException io => io.HResult is not (unchecked((int)0x80070070) or unchecked((int)0x80070027)),
+        // A dropped connection or a sign-in page, not a file on this PC (locked, full drive, no access).
+        IOException io => !LocalFileProblem.IsLocal(io),
         OperationCanceledException => true,
         _ => false,
     };
@@ -190,6 +191,39 @@ public sealed partial class InstallManager
     public event Action<InstallJob>? JobFinished;
 
     public int ActiveCount => Jobs.Count(j => j.IsActive);
+
+    /// <summary>The app Windows is installing right now, if any.</summary>
+    public InstallJob? InstallingNow => Jobs.ToArray().FirstOrDefault(j => j.State == JobState.Installing);
+
+    /// <summary>
+    /// Returns once no app is being installed: DanStore's own update waits for
+    /// that, as closing DanStore halfway through an install would leave it
+    /// unrecorded (or, for an app's own installer, running unwatched).
+    /// <paramref name="waiting"/> is told each app it waits for.
+    /// </summary>
+    public async Task WaitForInstallsAsync(Action<InstallJob> waiting, CancellationToken ct)
+    {
+        while (InstallingNow is { } job)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChanged(object? sender, PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName == nameof(InstallJob.State) && job.State != JobState.Installing) done.TrySetResult();
+            }
+            job.PropertyChanged += OnChanged;
+            try
+            {
+                if (job.State != JobState.Installing) continue;
+                waiting(job);
+                Log.Info($"Waiting for {job.Title} to finish installing.");
+                await done.Task.WaitAsync(ct).ConfigureAwait(true);
+            }
+            finally
+            {
+                job.PropertyChanged -= OnChanged;
+            }
+        }
+    }
 
     public InstallJob? FindActive(string productId) =>
         Jobs.FirstOrDefault(j => (j.IsActive || j.State == JobState.Paused) && string.Equals(j.ProductId, productId, StringComparison.OrdinalIgnoreCase));
@@ -994,6 +1028,12 @@ public sealed partial class InstallManager
         catch (Exception ex) when (ex is StoreServiceException or DownloadFailedException or HttpRequestException)
         {
             Log.Warn($"{job.Title}: {ex.Message}");
+            // Something on this PC, or a sign-in page: known for sure, no network check can say it better.
+            if (NotTheNetwork(job, ex, settings) is { } plain)
+            {
+                Fail(job, plain);
+                return;
+            }
             var message = ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection, then select Retry." : ex.Message;
             // A blocked server explains a failure better than "check your connection".
             if (await Network.ExplainAsync(CancellationToken.None).ConfigureAwait(false) is { } why)
@@ -1004,17 +1044,34 @@ public sealed partial class InstallManager
             }
             Fail(job, message);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Error($"{job.Title} failed", ex);
-            Fail(job, ex.Message);
-        }
         catch (Exception ex)
         {
+            // Never .NET's own words on the line: the whole error goes to the log.
             Log.Error($"{job.Title} failed", ex);
-            Fail(job, "Something went wrong: " + ex.Message);
+            var (folder, choice) = FolderFor(job, settings);
+            Fail(job, LocalFileProblem.Describe(ex, folder, choice) ?? LocalFileProblem.Unexpected);
         }
     }
+
+    /// <summary>
+    /// A download failure that isn't the network's: no room on the drive, a
+    /// file on this PC that can't be written, the same app downloading in
+    /// another DanStore, or a sign-in page. Null for anything else.
+    /// </summary>
+    private string? NotTheNetwork(InstallJob job, Exception ex, AppSettings settings)
+    {
+        if (ex is NotEnoughSpaceException space) return space.For(job.Title);
+        if (ex is AlreadyDownloadingException) return AlreadyDownloadingException.For(job.Title);
+        var (folder, choice) = FolderFor(job, settings);
+        if (LocalFileProblem.Describe(ex, folder, choice) is { } local) return local;
+        return ex is DownloadFailedException { InnerException: SignInPageException } ? Downloader.SignInPage : null;
+    }
+
+    /// <summary>The folder a job's files go to, as the user knows it, and where they would choose another.</summary>
+    private (string Folder, FolderChoice Choice) FolderFor(InstallJob job, AppSettings settings) =>
+        job.Kind == JobKind.Download && job.Request.TargetFolder is { } target
+            ? (target, FolderChoice.AppPage)
+            : (_paths.DownloadsFor(settings), FolderChoice.Settings);
 
     /// <summary>
     /// Runs a Windows install, and when Windows refuses for a reason DanStore
@@ -1124,13 +1181,15 @@ public sealed partial class InstallManager
     {
         _downloader.Connections = _settings().ConnectionsPerDownload;
         _downloader.SpeedLimit = _settings().SpeedLimitKBps * 1024L;
-        var requests = await DownloadRequestsForAsync(job, source, folder, ct).ConfigureAwait(false);
+        // An app's files are one download: when the drive is full, they aren't "the other downloads".
+        var requests = (await DownloadRequestsForAsync(job, source, folder, ct).ConfigureAwait(false)).Select(r => r with { Group = job.Id }).ToList();
 
         // What earlier attempts left on disk counts from the start, so a resumed bar doesn't drop back to zero.
         var received = requests.Select(Downloader.ReceivedSoFar).ToArray();
         var totals = requests.Select(r => r.ExpectedSize ?? 0).ToArray();
         var waiting = new bool[requests.Count];
         var offline = new bool[requests.Count];
+        var signIn = new bool[requests.Count];
         var lastPost = 0L;
         var clock = Stopwatch.StartNew();
         var estimator = new TransferEstimator();
@@ -1140,9 +1199,10 @@ public sealed partial class InstallManager
         {
             received[index] = p.Received;
             totals[index] = Math.Max(totals[index], p.Total);
-            var changedWaiting = waiting[index] != p.WaitingForNetwork || offline[index] != p.Offline;
+            var changedWaiting = waiting[index] != p.WaitingForNetwork || offline[index] != p.Offline || signIn[index] != p.SignInNeeded;
             waiting[index] = p.WaitingForNetwork;
             offline[index] = p.Offline;
+            signIn[index] = p.SignInNeeded;
             long got = received.Sum(), total = totals.Sum();
             if (got > startedWith && Interlocked.Exchange(ref firstBytes, 1) == 0)
                 Log.Info($"{job.Title}: first bytes {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalMilliseconds:0} ms after the click");
@@ -1159,6 +1219,7 @@ public sealed partial class InstallManager
             }
             var stalled = p.BytesPerSecond <= 0 && waiting.Any(w => w);
             var noInternet = stalled && offline.Any(o => o);
+            var signInPage = stalled && !noInternet && signIn.Any(s => s);
             Set(job, j =>
             {
                 j.Received = got;
@@ -1168,7 +1229,9 @@ public sealed partial class InstallManager
                 j.ProgressKnown = total > 0;
                 j.Progress = total > 0 ? Math.Clamp((double)got / total, 0, 1) : 0;
                 j.WaitingForInternet = noInternet;
-                j.StatusText = stalled ? ProgressText.Waiting(noInternet, got, total) : ProgressText.Downloading(got, total, speed, left);
+                j.StatusText = signInPage ? ProgressText.WaitingForSignIn
+                    : stalled ? ProgressText.Waiting(noInternet, got, total)
+                    : ProgressText.Downloading(got, total, speed, left);
             });
         }
 
@@ -1379,6 +1442,8 @@ public sealed partial class InstallManager
                     file = files[0];
                     args = choice.SilentArguments ?? "";
                 }
+                // Checked and saved a moment ago; antivirus may have taken it away since.
+                if (!File.Exists(files[0])) throw new InstallFailedException(LocalFileProblem.InstallerGone);
                 var startedAt = Clock.GetLocalNow();
                 var started = Clock.GetTimestamp();
                 int code;
@@ -1388,6 +1453,11 @@ public sealed partial class InstallManager
                     try
                     {
                         code = await _platform.RunInstallerAsync(file, args.Length == 0 ? null : args, choice.NeedsElevation, ct).ConfigureAwait(false);
+                    }
+                    catch (InstallFailedException ex) when (ex.Code is 2 or 3)
+                    {
+                        // Windows couldn't find the file it was asked to start: the installer went between the check and the start.
+                        throw new InstallFailedException(LocalFileProblem.InstallerGone, ex.Code, ex);
                     }
                     finally
                     {

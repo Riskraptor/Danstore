@@ -65,9 +65,13 @@ public sealed class DownloadsQueueTests : IDisposable
             progress(1);
         }
 
+        /// <summary>What Windows says instead of starting the installer.</summary>
+        public Exception? InstallerThrows { get; set; }
+
         public async Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct)
         {
             Installers.Enqueue((fileName, arguments));
+            if (InstallerThrows is { } fails) throw fails;
             if (InstallerGate is { } gate) await gate.Task.WaitAsync(ct).ConfigureAwait(false);
             return ExitCode;
         }
@@ -386,6 +390,42 @@ public sealed class DownloadsQueueTests : IDisposable
         Assert.DoesNotContain(said, s => s.Contains("installer window", StringComparison.Ordinal));
         // Which installer, when, how long and what it said, for the next failure to explain.
         Assert.Matches(@"Visual Studio Code: vscode-winsta11er-x64\.exe ran \d\d:\d\d:\d\d–\d\d:\d\d:\d\d \(190 s\) and exited with code 0", ReadLog(log));
+    }
+
+    [Fact]
+    public async Task An_installer_antivirus_took_away_before_it_ran_is_not_run_and_retry_downloads_it_again()
+    {
+        var settings = new AppSettings();
+        var platform = new FakePlatform();
+        var manager = Manager(platform, settings);
+        var job = await StartVsCode(manager, settings);
+        var removed = 0;
+        // Antivirus removes the downloaded installer just as it's about to run.
+        job.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(InstallJob.StatusText) && job.StatusText == ProgressText.OwnInstaller(TimeSpan.Zero) && Interlocked.Exchange(ref removed, 1) == 0)
+                foreach (var file in Directory.GetFiles(_dir, "vscode-winsta11er-x64.exe", SearchOption.AllDirectories)) File.Delete(file);
+        };
+
+        await Until(() => job.IsFinished);
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal("The downloaded installer isn't there any more, often because antivirus removed it. Select Retry to download it again.", job.Error);
+        Assert.Empty(platform.Installers);
+    }
+
+    [Fact]
+    public async Task An_installer_windows_cannot_find_when_starting_it_is_said_plainly()
+    {
+        var settings = new AppSettings();
+        var platform = new FakePlatform { InstallerThrows = new InstallFailedException("Windows couldn't find vscode-winsta11er-x64.exe to start it.", 2) };
+        var manager = Manager(platform, settings);
+
+        var job = await StartVsCode(manager, settings);
+        await Until(() => job.IsFinished);
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal(LocalFileProblem.InstallerGone, job.Error);
     }
 
     [Fact]

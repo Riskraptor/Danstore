@@ -1,14 +1,30 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using DanStore.Core;
 using DanStore.Core.Downloads;
+using DanStore.Core.Settings;
 
 namespace DanStore.App.Services;
+
+/// <summary>DanStore's own update couldn't go ahead; the message says why and what to do.</summary>
+public sealed class AppUpdateException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Keeps DanStore itself current, from the release list on the website.</summary>
 public sealed class AppUpdater(AppServices services)
 {
     /// <summary>Installed with the setup program (it leaves its uninstaller next to the app).</summary>
     public static bool IsInstalledCopy => OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+
+    /// <summary>Where the new setup is downloaded: Windows' temporary folder, cleaned at start-up (see <see cref="CleanOldSetups"/>).</summary>
+    public static string SetupFolder => Path.Combine(Path.GetTempPath(), "DanStoreUpdate");
+
+    /// <summary>Where to download DanStore by hand when its setup won't start.</summary>
+    public const string DownloadPage = "danstore.kavangi.co.ke/windows";
+
+    public const string SetupWontStart = "Windows wouldn't start DanStore's setup. You can download it from " + DownloadPage + " instead.";
+
+    /// <summary>Starts the setup; replaceable in tests, which never start one.</summary>
+    internal Func<ProcessStartInfo, Process?> StartProcess { get; set; } = Process.Start;
 
     public Task<AvailableRelease?> CheckAsync(CancellationToken ct) =>
         SelfUpdate.CheckAsync(services.Http, services.Platform.SystemArchitecture, ct);
@@ -21,12 +37,24 @@ public sealed class AppUpdater(AppServices services)
     /// </summary>
     public async Task<bool> InstallAsync(AvailableRelease release, IProgress<DownloadProgress>? progress, CancellationToken ct, bool background = false)
     {
+        if (await DownloadAsync(release, progress, ct) is not { } setup) return false;
+        StartSetup(release, setup, background);
+        return true;
+    }
+
+    /// <summary>
+    /// Downloads the new setup and checks it (the SHA-256 the signed release
+    /// list gives, and the publisher's signature); null when this copy isn't
+    /// an installed one, which gets the download page instead.
+    /// </summary>
+    public async Task<string?> DownloadAsync(AvailableRelease release, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    {
         if (!IsInstalledCopy)
         {
             services.Platform.OpenUri(AppInfo.Website + "/windows");
-            return false;
+            return null;
         }
-        var folder = Path.Combine(Path.GetTempPath(), "DanStoreUpdate");
+        var folder = SetupFolder;
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"DanStore-{release.Version}-setup.exe");
         await services.Downloader.DownloadAsync(new DownloadRequest(new Uri(release.File.Url), path)
@@ -44,14 +72,39 @@ public sealed class AppUpdater(AppServices services)
             throw new DanStore.Core.Store.StoreServiceException($"The new version isn't signed by {publisher}, who signed this copy of DanStore, so DanStore won't install it.");
         }
 #endif
+        return path;
+    }
+
+    /// <summary>
+    /// Starts the downloaded setup. The update is written down first, so if
+    /// the setup closes DanStore and then stops, the next start says so
+    /// (see <see cref="UpdateAttempt"/>). A setup Windows won't start is said
+    /// in plain words, and DanStore stays open.
+    /// </summary>
+    public void StartSetup(AvailableRelease release, string setup, bool background)
+    {
         Log.Info($"Starting DanStore {release.Version} setup");
         var arguments = background
             ? "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1 /BACKGROUND=1"
             : "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1";
-        Process.Start(new ProcessStartInfo(path, arguments)
+        var note = services.Paths.UpdateAttemptFile;
+        UpdateAttempt.Record(note, AppInfo.Version, release.Version, DateTime.UtcNow);
+        try
         {
-            UseShellExecute = true,
-        });
-        return true;
+            // No process back (the shell handed it on) still means it started, as before.
+            using var process = StartProcess(new ProcessStartInfo(setup, arguments)
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            UpdateAttempt.Forget(note);
+            Log.Error($"Couldn't start DanStore {release.Version} setup", ex);
+            throw new AppUpdateException(SetupWontStart, ex);
+        }
     }
+
+    /// <summary>Setups of earlier updates: gone at start-up (one still running stays).</summary>
+    public static void CleanOldSetups() => DownloadLeftovers.CleanOldFiles(SetupFolder, DateTime.UtcNow, TimeSpan.FromHours(1));
 }

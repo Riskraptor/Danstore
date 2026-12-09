@@ -59,10 +59,10 @@ public sealed class FastInstallTests : IDisposable
         public string Key => ResolvedPlanCache.Key(Id, StoreMarket.UnitedStates, "x64", Settings.PreferUserScope);
     }
 
-    private Setup Create(TimeSpan? chunkDelay = null, bool cdnMissing = false, InternetState? internet = null)
+    private Setup Create(TimeSpan? chunkDelay = null, bool cdnMissing = false, InternetState? internet = null, Action<Downloader>? tune = null, string? downloads = null)
     {
         var paths = new AppPaths(_dir);
-        var settings = new AppSettings();
+        var settings = new AppSettings { DownloadFolder = downloads };
         var platform = new FakePlatform();
         var store = new StoreRequests();
         var cdn = new FastDownloadTests.ScriptedServer(_data)
@@ -75,6 +75,7 @@ public sealed class FastInstallTests : IDisposable
         if (internet is not null) store.Offline = () => !internet.IsOnline;
         var service = new StoreService(new StoreHttp(store), platform, () => StoreMarket.UnitedStates);
         var downloader = internet is null ? new Downloader(cdn) : new Downloader(cdn) { Internet = internet, MaxRetryDelay = TimeSpan.FromMilliseconds(100) };
+        tune?.Invoke(downloader);
         var manager = new InstallManager(service, platform, downloader, new LibraryStore(paths), () => settings, paths, a => a())
         {
             InternetRecheck = TimeSpan.FromMilliseconds(100),
@@ -366,6 +367,136 @@ public sealed class FastInstallTests : IDisposable
         Assert.False(s.Platform.LastOptions!.ForceAppShutdown);
     }
 
+    // ---- Failures on this PC, and a sign-in page ----
+
+    /// <summary>A drive letter nothing is on.</summary>
+    private static string MissingDrive()
+    {
+        var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+        var letter = "QRSTUVWXYZ".First(c => !used.Contains(c));
+        return $@"{letter}:\DanStore downloads";
+    }
+
+    [Fact]
+    public async Task A_download_folder_on_a_drive_that_was_removed_is_not_called_a_network_problem()
+    {
+        var folder = MissingDrive();
+        var s = Create(downloads: folder);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal($"The download folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder in Settings.", job.Error);
+        Assert.False(job.WaitingForInternet);
+        Assert.Null(job.Fixes);
+    }
+
+    [Fact]
+    public async Task A_full_drive_names_the_app_and_how_much_to_free()
+    {
+        var s = Create(tune: d => d.FreeSpace = _ => 1000);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Matches(@"^There isn't enough free space on (drive [A-Z]:|the drive) for Contoso App\. Free up .+, then select Retry\.$", job.Error);
+    }
+
+    [Fact]
+    public async Task A_sign_in_page_shows_on_the_line_and_the_download_carries_on_once_signed_in()
+    {
+        var s = Create(tune: d => d.MaxRetryDelay = TimeSpan.FromMilliseconds(50));
+        var signedIn = false;
+        s.Cdn.SignInPage = () => !Volatile.Read(ref signedIn);
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Manager.JobFinished += j => done.TrySetResult(j);
+
+        var job = s.Manager.Enqueue(Install);
+        await WaitUntil(() => job.StatusText == ProgressText.WaitingForSignIn);
+        Assert.False(job.WaitingForInternet);
+        Assert.False(job.IsFinished);
+
+        Volatile.Write(ref signedIn, true);
+        var finished = await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(JobState.Completed, finished.State);
+        Assert.Equal(1, s.Platform.Installs);
+    }
+
+    [Fact]
+    public async Task A_sign_in_page_that_stays_fails_with_what_to_do_not_damaged()
+    {
+        var s = Create(tune: d =>
+        {
+            d.MaxRetryDelay = TimeSpan.FromMilliseconds(50);
+            d.Patience = TimeSpan.FromMilliseconds(300);
+        });
+        s.Cdn.SignInPage = () => true;
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal(Downloader.SignInPage, job.Error);
+        Assert.Equal(0, s.Platform.Installs);
+    }
+
+    [Fact]
+    public async Task A_file_another_program_holds_is_said_plainly()
+    {
+        var s = Create();
+        s.Platform.Fails = new IOException("The process cannot access the file because it is being used by another process.") { HResult = unchecked((int)0x80070020) };
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal("Another program is using the downloaded file, often antivirus checking it. Wait a moment, then select Retry.", job.Error);
+    }
+
+    [Fact]
+    public async Task Something_unexpected_is_said_without_dotnets_words()
+    {
+        var s = Create();
+        s.Platform.Fails = new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+
+        var job = await Finished(s.Manager, m => m.Enqueue(Install));
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal("Something unexpected stopped this. Select Retry. If it happens again, select Open log in Settings and send the log to us from danstore.kavangi.co.ke/contact.", job.Error);
+        Assert.DoesNotContain("Collection", job.Error);
+    }
+
+    [Fact]
+    public async Task Danstores_own_update_waits_for_an_app_being_installed()
+    {
+        var s = Create();
+        var install = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Platform.Installing = install.Task;
+        await s.Manager.Plans.GetAsync(s.Key, _ => Task.FromResult<InstallSource>(_source), CancellationToken.None);
+        var done = new TaskCompletionSource<InstallJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Manager.JobFinished += j => done.TrySetResult(j);
+        Assert.Null(s.Manager.InstallingNow);
+        await s.Manager.WaitForInstallsAsync(_ => Assert.Fail("nothing is installing"), CancellationToken.None);
+
+        var job = s.Manager.Enqueue(Install);
+        await WaitUntil(() => job.State == JobState.Installing);
+        Assert.Same(job, s.Manager.InstallingNow);
+        var waitedFor = new ConcurrentQueue<string>();
+        var waiting = s.Manager.WaitForInstallsAsync(j => waitedFor.Enqueue(j.Title), CancellationToken.None);
+        await Task.Delay(100);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(new[] { "Contoso App" }, waitedFor);
+
+        install.SetResult();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(JobState.Completed, (await done.Task.WaitAsync(TimeSpan.FromSeconds(30))).State);
+        Assert.Null(s.Manager.InstallingNow);
+    }
+
     [Theory]
     [InlineData("dns", true)]
     [InlineData("status", false)]
@@ -385,6 +516,16 @@ public sealed class FastInstallTests : IDisposable
             _ => new InstallBlockedException("Not for this PC."),
         };
         Assert.Equal(network, InstallManager.IsNetworkFailure(ex));
+    }
+
+    [Fact]
+    public void A_file_on_this_pc_or_a_sign_in_page_is_told_apart_from_no_internet()
+    {
+        Assert.False(InstallManager.IsNetworkFailure(new DownloadFailedException("locked", new IOException("in use") { HResult = unchecked((int)0x80070020) })));
+        Assert.False(InstallManager.IsNetworkFailure(new DownloadFailedException("gone", new DirectoryNotFoundException("no folder"))));
+        Assert.False(InstallManager.IsNetworkFailure(new DownloadFailedException("denied", new UnauthorizedAccessException())));
+        // Offline, a sign-in page waits for the internet like any lost connection.
+        Assert.True(InstallManager.IsNetworkFailure(new DownloadFailedException(Downloader.SignInPage, new SignInPageException("a web page"))));
     }
 
     private static async Task WaitUntil(Func<bool> condition)
@@ -430,13 +571,20 @@ public sealed class FastInstallTests : IDisposable
 
         public PackageInstallOptions? LastOptions { get; private set; }
 
-        public Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
+        /// <summary>Awaited while Windows "installs": holds a job in Installing.</summary>
+        public Task? Installing { get; set; }
+
+        /// <summary>Thrown by the install instead of installing.</summary>
+        public Exception? Fails { get; set; }
+
+        public async Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
         {
             Interlocked.Increment(ref Installs);
             LastOptions = options;
             progress(0.5);
+            if (Installing is { } installing) await installing.WaitAsync(ct);
+            if (Fails is { } fails) throw fails;
             progress(1);
-            return Task.CompletedTask;
         }
 
         public Task<int> RunInstallerAsync(string fileName, string? arguments, bool elevate, CancellationToken ct) => Task.FromResult(0);

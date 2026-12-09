@@ -30,6 +30,12 @@ public static class ProgressText
     public const string WaitingForInternet = "Waiting for the internet…";
 
     /// <summary>
+    /// The network answers with a sign-in page (hotel or airport Wi-Fi) instead
+    /// of the app: the download keeps trying and carries on once the user signs in.
+    /// </summary>
+    public const string WaitingForSignIn = "Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser and sign in; the download then carries on by itself.";
+
+    /// <summary>
     /// "Waiting for the internet… 48 MB of 120 MB downloaded so far" when the
     /// PC is offline, or "Waiting for the network…" when it's online and the
     /// download server isn't answering.
