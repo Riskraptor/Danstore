@@ -116,6 +116,10 @@ searches at once and real suggestions at the same 0.6 s.
 | Search results as tiles, with a switch to a list | #60 | done |
 | Code signing for the app, setup and uninstaller | #61 | ready; signs once the certificate's secrets are added (docs/code-signing.md) |
 | Downloads: one line per app, a queue you can reorder, honest installer words | #62 | done |
+| Visual Studio Code installs, and every desktop installer runs as its maker intends: no surprise restarts, no needless administrator prompt, never in a language you don't read | #63 | done |
+| App pages and browsing: requirements checked against this PC, trailers, ratings and reviews, "only the Microsoft Store" said before the click, categories and charts that keep going | #64 | done |
+| Apps kept up to date while DanStore is closed; downloads wait out a lost connection | #65 | done |
+| Every failure said plainly: open apps aren't closed for an update, a needed restart is said, a running installer isn't "cancelled", a locked file isn't a network problem, a Wi-Fi sign-in page isn't a "damaged" download, space for every download, leftovers cleaned, uninstalls in their own words, a failed self-update says so | #66 | in review |
 | 9. Release 1.1.0 | this document, then the release pull request | in progress |
 
 ### Still behind the Microsoft Store
