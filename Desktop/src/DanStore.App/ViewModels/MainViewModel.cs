@@ -227,7 +227,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             return; // The search itself asks again.
         }
-        foreach (var icon in SearchViewModel.IconsToFetchAhead(page)) _ = Services.Images.LoadAsync(icon, SearchViewModel.IconWidth);
+        // At the size of the view the results will show in, so each icon is fetched once.
+        var layout = Services.Settings.SearchLayout;
+        foreach (var icon in SearchViewModel.IconsToFetchAhead(page, layout)) _ = Services.Images.LoadAsync(icon, SearchViewModel.IconWidth(layout));
     }
 
     [RelayCommand]
