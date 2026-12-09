@@ -134,4 +134,21 @@ public class StoreLinkTests
     [InlineData("Facebook_8xx8rvfyw5nnt", "Facebook")]
     public void A_family_without_a_listing_searches_for_its_name(string family, string words) =>
         Assert.Equal(words, StoreLinks.FamilySearchWords(family));
+
+    [Theory]
+    [InlineData("ms-windows-store://pdp/?productid=9NKSQGP7F2NH", true)]
+    [InlineData("  MS-Windows-Store:home", true)]
+    [InlineData("https://apps.microsoft.com/detail/9nksqgp7f2nh", false)]
+    [InlineData("danstore://app/9NKSQGP7F2NH", false)]
+    [InlineData(null, false)]
+    public void Only_ms_windows_store_links_go_to_the_Store_app(string? link, bool storeLink) =>
+        Assert.Equal(storeLink, StoreLinks.IsStoreLink(link));
+
+    [Theory]
+    [InlineData("ms-windows-store://pdp/?productid=9NKSQGP7F2NH", "https://apps.microsoft.com/detail/9nksqgp7f2nh")]
+    [InlineData("ms-windows-store://search/?query=photo%20editor", "https://apps.microsoft.com/search?query=photo%20editor")]
+    [InlineData("ms-windows-store://downloadsandupdates", "https://apps.microsoft.com/")]
+    [InlineData("ms-windows-store:", "https://apps.microsoft.com/")]
+    public void Without_the_Store_app_a_link_opens_the_same_listing_on_the_web(string link, string page) =>
+        Assert.Equal(page, StoreLinks.WebPage(link));
 }

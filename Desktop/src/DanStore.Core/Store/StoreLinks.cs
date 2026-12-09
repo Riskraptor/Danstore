@@ -40,6 +40,21 @@ public static class StoreLinks
             : null;
     }
 
+    /// <summary>True for an ms-windows-store: link, the kind only the Microsoft Store app opens.</summary>
+    public static bool IsStoreLink(string? text) =>
+        text?.TrimStart().StartsWith(Scheme + ":", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// The Microsoft Store web page with what the link shows: the app's own
+    /// page for a link to an app, a search for a search, else the front page.
+    /// </summary>
+    public static string WebPage(string? link) => Parse(link) switch
+    {
+        { Target: StoreLinkTarget.App, Value: { } id } => StoreIds.StoreWebUrl(id),
+        { Target: StoreLinkTarget.Search, Value: { } words } => $"https://apps.microsoft.com/search?query={Uri.EscapeDataString(words)}",
+        _ => "https://apps.microsoft.com/",
+    };
+
     /// <summary>
     /// What to search for when a package family has no listing: its name, as
     /// words, without the publisher's code some names start with
