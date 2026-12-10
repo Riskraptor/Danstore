@@ -77,7 +77,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: PackageOpen,
     title: 'Open package files',
-    text: 'Double-click an .msix, .appx or .msixbundle file, or drag it onto the window, to install it.',
+    text: 'Double-click an app file you’ve downloaded (.msix, .appx or .msixbundle), or drag it onto the window.',
   },
   {
     icon: Link2,
@@ -92,7 +92,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: ShieldCheck,
     title: 'Keeps itself up to date',
-    text: 'There is nothing else to install first. DanStore updates itself, and only installs an update signed with DanStore’s own key.',
+    text: 'There is nothing else to install first, and it updates itself. DanStore only installs updates that really come from us.',
   },
 ];
 
@@ -118,7 +118,7 @@ const TOUR: { slot: ScreenshotSlot; title: string; text: string }[] = [
 
 const REQUIREMENTS: { term: string; detail: string }[] = [
   { term: 'Windows', detail: 'Windows 10 version 1809 or later, or Windows 11' },
-  { term: 'Processor', detail: 'x64 (Intel or AMD) or ARM64' },
+  { term: 'Processor', detail: 'x64 (Intel or AMD) or ARM64. If you’re not sure, choose x64.' },
   { term: 'Also needed', detail: 'Nothing else to install, and no Microsoft account' },
 ];
 
@@ -193,9 +193,10 @@ const Hero = () => (
       <p className="mt-3 flex gap-2 text-caption text-muted-foreground">
         <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
-          The installer isn’t signed with a publisher certificate yet, so Windows SmartScreen may warn you the first time you
-          run it. Select <strong className="font-semibold text-foreground">More info</strong>, then{' '}
-          <strong className="font-semibold text-foreground">Run anyway</strong>.
+          Windows may warn you the first time you run it, because DanStore doesn’t have a paid publisher certificate yet.
+          Choose <strong className="font-semibold text-foreground">More info</strong>, then{' '}
+          <strong className="font-semibold text-foreground">Run anyway</strong>. If you like, you can check the file is
+          genuine by comparing its SHA-256 code with the one under Verify download.
         </span>
       </p>
     </div>
