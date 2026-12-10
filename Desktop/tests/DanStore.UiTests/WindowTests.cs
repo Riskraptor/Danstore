@@ -307,33 +307,41 @@ public sealed class WindowTests
     {
         var log = new RequestLog();
         var (window, vm, services) = Open("Dark", new StoreHttp(log));
-        await vm.StartAsync([]);
+        try
+        {
+            await vm.StartAsync([]);
 
-        // A small, real Store package: VP9 Video Extensions is a couple of MB.
-        vm.OpenApp("9N4D0MSMP0PT");
-        var details = Assert.IsType<AppDetailsViewModel>(vm.CurrentPage);
-        await OnPage("VP9 Video Extensions", () => details.HasDetails, () => State(details), log);
-        Assert.False(details.IsInstalled);
+            // A small, real Store package: VP9 Video Extensions is a couple of MB.
+            vm.OpenApp("9N4D0MSMP0PT");
+            var details = Assert.IsType<AppDetailsViewModel>(vm.CurrentPage);
+            await OnPage("VP9 Video Extensions", () => details.HasDetails, () => State(details), log);
+            Assert.False(details.IsInstalled);
 
-        details.PrimaryCommand.Execute(null);
-        // Held here: the page lets go of the job once it finishes, which on a
-        // fast connection can be before the screenshots below are taken.
-        var job = details.Job;
-        Assert.NotNull(job);
-        await Shot(window, "11-installing-dark", 2500);
+            details.PrimaryCommand.Execute(null);
+            // Held here: the page lets go of the job once it finishes, which on a
+            // fast connection can be before the screenshots below are taken.
+            var job = details.Job;
+            Assert.NotNull(job);
+            await Shot(window, "11-installing-dark", 2500);
 
-        vm.Navigate(NavItem.Downloads);
-        await Shot(window, "12-downloads-dark", 1500);
+            vm.Navigate(NavItem.Downloads);
+            await Shot(window, "12-downloads-dark", 1500);
 
-        await Until(() => job.IsFinished, 240);
-        Assert.True(job.IsCompleted, job.Error);
-        Assert.NotNull(services.Library.Find("9N4D0MSMP0PT"));
-        await Until(() => services.State.FindProduct("9N4D0MSMP0PT") is not null);
-        await Shot(window, "13-downloads-done-dark", 1200);
+            await Until(() => job.IsFinished, 240);
+            Assert.True(job.IsCompleted, job.Error);
+            Assert.NotNull(services.Library.Find("9N4D0MSMP0PT"));
+            await Until(() => services.State.FindProduct("9N4D0MSMP0PT") is not null);
+            await Shot(window, "13-downloads-done-dark", 1200);
 
-        vm.Navigate(NavItem.Home);
-        await OnPage("Home", () => vm.Home.Rows.Count >= 3, () => $"{vm.Home.Rows.Count} rows, {State(vm.Home)}", log);
-        await Shot(window, "14-home-dark");
-        window.Close();
+            vm.Navigate(NavItem.Home);
+            await OnPage("Home", () => vm.Home.Rows.Count >= 3, () => $"{vm.Home.Rows.Count} rows, {State(vm.Home)}", log);
+            await Shot(window, "14-home-dark");
+        }
+        finally
+        {
+            // It opened dark: back to light even when a step fails, so the tests after this one aren't left dark.
+            DanStore.App.App.ApplyTheme(ThemeChoice.Light);
+            window.Close();
+        }
     }
 }
