@@ -210,7 +210,8 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton(FeedbackOptions.FromEnvironment(Environment.GetEnvironmentVariable));
 builder.Services.AddSingleton(_ => new FeedbackLimiter(TimeProvider.System));
 builder.Services.AddSingleton<IIssueTracker>(sp =>
-    new GitHubIssueTracker(new HttpClient(), sp.GetRequiredService<FeedbackOptions>(), TimeProvider.System));
+    new GitHubIssueTracker(new HttpClient(), sp.GetRequiredService<FeedbackOptions>(), TimeProvider.System,
+        sp.GetRequiredService<ILogger<GitHubIssueTracker>>()));
 
 // PERF: Brotli + Gzip at the fastest level: JSON payloads compress 5-10x,
 // which matters a lot on Render's constrained egress.
@@ -1973,6 +1974,10 @@ logger.LogInformation(
     kofiUsername ?? "(not configured)",
     string.IsNullOrEmpty(kofiVerificationToken) ? "not configured" : "configured",
     donations.IsPersistent ? donations.FilePath : "memory-only");
+
+// Said once, so a host without the settings is noticed. Names only, never values.
+if (!app.Services.GetRequiredService<FeedbackOptions>().IsConfigured)
+    logger.LogWarning("Reports are switched off: DANSTORE_FEEDBACK_REPO / DANSTORE_FEEDBACK_TOKEN not set");
 
 app.Run();
 

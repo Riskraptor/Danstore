@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using StoreAPI.Feedback;
 using Xunit;
@@ -33,13 +34,14 @@ public class FeedbackEndpointTests
 
     private static readonly FeedbackOptions Configured = new("owner/repo", "test-token-not-real");
 
-    private HttpClient Client(FakeTracker tracker, FeedbackOptions? options = null, FeedbackLimiter? limiter = null)
+    private HttpClient Client(IIssueTracker tracker, FeedbackOptions? options = null, FeedbackLimiter? limiter = null, LogCapture? log = null)
     {
         var factory = _fx.Factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
         {
-            s.AddSingleton<IIssueTracker>(tracker);
+            s.AddSingleton(tracker);
             s.AddSingleton(options ?? Configured);
             if (limiter is not null) s.AddSingleton(limiter);
+            if (log is not null) s.AddSingleton<ILoggerProvider>(log);
         }));
         var client = factory.CreateClient(new() { AllowAutoRedirect = false });
         client.DefaultRequestHeaders.Add("X-DanStore-Secret", "test-shared-secret");
@@ -132,6 +134,20 @@ public class FeedbackEndpointTests
         Assert.Equal("not-set-up", body.GetProperty("error").GetString());
         Assert.Equal("Reports can't be sent from here yet. Please try again later.", body.GetProperty("message").GetString());
         Assert.Empty(tracker.Filed);
+    }
+
+    [Fact]
+    public async Task Missing_settings_are_logged_once_at_start_up_and_again_when_a_report_is_turned_away()
+    {
+        var log = new LogCapture();
+        var client = Client(new FakeTracker(), new FeedbackOptions(null, null), log: log);
+
+        const string switchedOff = "Reports are switched off: DANSTORE_FEEDBACK_REPO / DANSTORE_FEEDBACK_TOKEN not set";
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Warning && e.Message == switchedOff);
+
+        var res = await client.PostAsJsonAsync("/api/feedback", Report());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("not-set-up"));
     }
 
     [Fact]

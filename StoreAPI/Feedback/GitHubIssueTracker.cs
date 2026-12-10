@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace StoreAPI.Feedback;
 
@@ -33,11 +34,14 @@ public interface IIssueTracker
 /// GitHub's REST API. A repeat of an open report becomes a comment on it
 /// instead of a new issue.
 /// </summary>
-public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions options, TimeProvider time) : IIssueTracker
+public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions options, TimeProvider time, ILogger? log = null) : IIssueTracker
 {
+    private readonly ILogger _log = log ?? NullLogger.Instance;
+
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
     private const int RememberedGroups = 2000;
+    private const int MaxLoggedMessage = 200;
     private const string ApiRoot = "https://api.github.com";
 
     // Group key -> the open issue and how many reports it holds so far.
@@ -172,6 +176,7 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(RequestTimeout);
 
+        var shown = Shown(path);
         HttpResponseMessage response;
         try
         {
@@ -179,22 +184,31 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            _log.LogWarning("GitHub didn't answer {Method} {Path} within {Seconds} seconds", method.Method, shown, RequestTimeout.TotalSeconds);
             throw new FeedbackDeliveryException(FeedbackDeliveryException.Down);
         }
         catch (HttpRequestException e)
         {
+            _log.LogWarning("Couldn't reach GitHub for {Method} {Path}: {Error}", method.Method, shown, e.Message);
             throw new FeedbackDeliveryException(FeedbackDeliveryException.Down, e);
         }
 
         if (response.IsSuccessStatusCode) return response;
         var status = response.StatusCode;
+        var said = await GitHubMessageAsync(response, ct);
         response.Dispose();
 
         // 404 or 410 on one issue (or its comments) means that issue is gone: GitHub answers
         // 410 Gone for a deleted issue. On anything else they mean the token can't see the
         // repository.
-        if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone && IssuePath().IsMatch(path))
-            throw new GitHubNotFoundException();
+        var gone = status is HttpStatusCode.NotFound or HttpStatusCode.Gone && IssuePath().IsMatch(path);
+
+        // Why GitHub said no, for whoever reads the logs: never the token or any header.
+        _log.Log(gone ? LogLevel.Information : LogLevel.Warning,
+            "GitHub answered {Status} to {Method} {Path}: {GitHubMessage}",
+            (int)status, method.Method, shown, said ?? "(no message)");
+
+        if (gone) throw new GitHubNotFoundException();
 
         throw new FeedbackDeliveryException(status switch
         {
@@ -204,7 +218,7 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         });
     }
 
-    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
+    private async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
     {
         try
         {
@@ -213,8 +227,39 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         }
         catch (JsonException e)
         {
+            _log.LogWarning("GitHub's answer to {Path} wasn't readable JSON: {Error}",
+                Shown(response.RequestMessage?.RequestUri?.AbsolutePath ?? ""), e.Message);
             throw new FeedbackDeliveryException(FeedbackDeliveryException.Down, e);
         }
+    }
+
+    /// <summary>GitHub's own explanation ("Bad credentials", "Validation Failed"), on one line and cut to 200 characters.</summary>
+    private static async Task<string?> GitHubMessageAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var text = await response.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("message", out var m) || m.ValueKind != JsonValueKind.String)
+                return null;
+            var message = string.Join(' ', (m.GetString() ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+            return message.Length <= MaxLoggedMessage ? message : message[..MaxLoggedMessage];
+        }
+        catch (Exception e) when (e is JsonException or HttpRequestException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The method's target as logged: the path after the repository, without the query.</summary>
+    private string Shown(string path)
+    {
+        var at = path.IndexOf('?');
+        var shown = at < 0 ? path : path[..at];
+        var repo = $"/repos/{options.Repo}";
+        if (shown.StartsWith(repo, StringComparison.Ordinal)) shown = shown[repo.Length..];
+        return shown.Length == 0 ? "/" : shown;
     }
 
     private bool TryGetKnown(string key, out (int Number, int Reports) value)

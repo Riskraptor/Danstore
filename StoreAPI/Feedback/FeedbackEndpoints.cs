@@ -40,7 +40,11 @@ public static class FeedbackEndpoints
             var (value, error) = FeedbackValidator.Validate(raw);
             if (value is null) return Invalid(error ?? "Please check what you wrote and try again.");
 
-            if (!options.IsConfigured) return NotDelivered("not-set-up");
+            if (!options.IsConfigured)
+            {
+                log.LogWarning("Report not delivered: not-set-up (DANSTORE_FEEDBACK_REPO / DANSTORE_FEEDBACK_TOKEN not set)");
+                return NotDelivered("not-set-up");
+            }
 
             // A repeat of a report we already handled (a double-click, or an
             // app re-sending after a timeout that did succeed) is answered

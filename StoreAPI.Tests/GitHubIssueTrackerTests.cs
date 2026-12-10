@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using StoreAPI.Feedback;
 using Xunit;
@@ -96,8 +97,39 @@ public class GitHubIssueTrackerTests
         Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
     }
 
-    private static GitHubIssueTracker Tracker(Handler h, FeedbackOptions? o = null) =>
-        new(new HttpClient(h), o ?? new FeedbackOptions("owner/repo", "not-a-real-token"), new FakeTimeProvider());
+    private static GitHubIssueTracker Tracker(Handler h, FeedbackOptions? o = null, LogCapture? log = null, TimeProvider? time = null) =>
+        new(new HttpClient(h), o ?? new FeedbackOptions("owner/repo", "not-a-real-token"), time ?? new FakeTimeProvider(),
+            log?.CreateLogger("GitHubIssueTracker"));
+
+    [Fact]
+    public async Task A_refusal_is_logged_with_its_status_path_and_message_but_never_the_token()
+    {
+        var log = new LogCapture();
+        var h = new Handler((_, _) => Json(HttpStatusCode.Unauthorized,
+            "{\"message\":\"Bad credentials\",\"documentation_url\":\"https://docs.github.com/rest\"}"));
+
+        var e = await Assert.ThrowsAsync<FeedbackDeliveryException>(() => Tracker(h, log: log).FileAsync(Suggestion(), default));
+
+        Assert.Equal("github-refused", e.Reason); // what the client gets back is unchanged
+        Assert.Contains(log.Entries, l => l.Level == LogLevel.Warning
+            && l.Message.Contains("401") && l.Message.Contains("GET /issues") && l.Message.Contains("Bad credentials"));
+        Assert.DoesNotContain("not-a-real-token", log.Text);
+        Assert.DoesNotContain("Bearer", log.Text);
+        Assert.DoesNotContain("labels=", log.Text); // the path, without its query
+    }
+
+    [Fact]
+    public async Task GitHubs_message_is_cut_to_200_characters_in_the_log()
+    {
+        var log = new LogCapture();
+        var said = new string('m', 199) + "Xtail" + new string('z', 300);
+        var h = new Handler((_, _) => Json(HttpStatusCode.UnprocessableEntity, JsonSerializer.Serialize(new { message = said })));
+
+        await Assert.ThrowsAsync<FeedbackDeliveryException>(() => Tracker(h, log: log).FileAsync(Suggestion(), default));
+
+        Assert.Contains(log.Entries, l => l.Message.Contains("422") && l.Message.Contains(new string('m', 199) + "X"));
+        Assert.DoesNotContain("Xt", log.Text);
+    }
 
     private static FeedbackIssue Suggestion(string name = "Notion") => FeedbackIssue.Compose(new FeedbackRequest
     {
