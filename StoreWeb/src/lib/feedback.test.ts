@@ -78,6 +78,19 @@ describe('sendReport', () => {
     expect(await sendReport(buildReport(appForm))).toEqual({ ok: false, reason: 'invalid', message: 'Please say a little more.' });
   });
 
+  it.each([
+    ['no answer at all', null],
+    ['an answer without a code', { message: 'The JSON value could not be converted to System.String.' }],
+    ['a code it doesn’t know', { error: 'Bad Request', message: 'One or more validation errors occurred.' }],
+  ])('treats a 400 with %s as something in the form, in its own words, not as the service being down', async (_what, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(body === null ? new Response('', { status: 400 }) : reply(400, body)));
+    expect(await sendReport(buildReport(appForm))).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: 'Something in the form isn’t right. Please check it and try again.',
+    });
+  });
+
   it('maps 429 to too-many with retryAfterSeconds', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(429, { error: 'too-many', retryAfterSeconds: 90, message: 'Too many.' }, { 'Retry-After': '90' })));
     expect(await sendReport(buildReport(appForm))).toMatchObject({ ok: false, reason: 'too-many', retryAfterSeconds: 90 });
