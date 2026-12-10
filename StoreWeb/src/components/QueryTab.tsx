@@ -271,7 +271,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
               className={`rounded-2xl border border-border bg-card ${hero ? '-mt-14 sm:-mt-16' : ''}`}
             />
             <div className="min-w-0 flex-1">
-              <Heading className="text-2xl tracking-[-0.02em] text-foreground sm:text-[1.75rem]">{title}</Heading>
+              <Heading className="text-2xl text-foreground sm:text-[1.75rem]">{title}</Heading>
               {(developer || publisher) && (
                 <p className="mt-1 text-sm text-muted-foreground">
                   {developer ?? publisher}

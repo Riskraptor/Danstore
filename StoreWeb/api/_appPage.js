@@ -118,7 +118,7 @@ const fact = (label, value) =>
   value ? `<div class="rounded-lg border border-border px-3 py-2"><dt class="text-xs text-muted-foreground">${escapeHtml(label)}</dt><dd class="text-sm">${escapeHtml(value)}</dd></div>` : '';
 
 const shell = (content) => `<div class="min-h-screen bg-background text-foreground">
-  <header class="border-b border-border bg-background"><div class="container flex h-14 items-center gap-2"><a href="/" class="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.02em]"><img src="/favicon.svg" alt="" width="26" height="26" class="h-[26px] w-[26px]">DanStore</a></div></header>
+  <header class="border-b border-border bg-background"><div class="container flex h-14 items-center gap-2"><a href="/" class="flex items-center gap-2 text-[15px] font-semibold"><img src="/favicon.svg" alt="" width="26" height="26" class="h-[26px] w-[26px]">DanStore</a></div></header>
   <main class="container py-6">${content}</main>
   <footer class="container border-t border-border py-6 text-xs text-muted-foreground">
     <nav class="flex flex-wrap gap-4"><a href="/">Search apps</a><a href="/packages">Package lookup</a><a href="/guides">Guides</a><a href="/about">About</a><a href="/privacy">Privacy</a></nav>
@@ -170,7 +170,7 @@ export const renderAppBody = (product, popular = []) => {
       <div class="flex items-center gap-4">
         ${icon ? `<img src="${escapeHtml(icon)}" alt="${escapeHtml(name)} icon" width="96" height="96" class="h-24 w-24 rounded-2xl border border-border">` : ''}
         <div>
-          <h1 class="text-2xl font-semibold tracking-tight">${escapeHtml(name)}</h1>
+          <h1 class="text-2xl font-semibold">${escapeHtml(name)}</h1>
           ${developer || publisher ? `<p class="text-sm text-muted-foreground">by ${escapeHtml(developer || publisher)}</p>` : ''}
         </div>
       </div>
@@ -191,7 +191,7 @@ export const renderAppBody = (product, popular = []) => {
 };
 
 export const renderMissingBody = (productId) =>
-  shell(`<h1 class="text-2xl font-semibold tracking-tight">App not found</h1>
+  shell(`<h1 class="text-2xl font-semibold">App not found</h1>
     <p class="mt-2 text-sm">No Microsoft Store app has the ID <code>${escapeHtml(productId)}</code>. <a href="/" class="text-primary hover:underline">Search for an app</a>.</p>`);
 
 /**

@@ -56,21 +56,21 @@ const Footer = () => {
   const year = useHydrated() ? new Date().getFullYear() : CONTENT_YEAR;
 
   return (
-    <footer className="mt-auto border-t border-border bg-card/60">
+    <footer className="mt-auto border-t border-divider bg-layer">
       <div className="container py-10 sm:py-12">
         <div className="grid gap-10 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
           <div className="max-w-xs">
             <div className="flex items-center gap-2">
               <LogoMark size={22} />
-              <span className="font-semibold tracking-[-0.02em]">{SITE.name}</span>
+              <span className="font-semibold">{SITE.name}</span>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            <p className="mt-3 text-body text-muted-foreground">
               A free tool for finding Microsoft Store apps and the package files behind them. Built and run by {SITE.author}.
             </p>
             <button
               type="button"
               onClick={() => openDonation()}
-              className="mt-4 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-3 rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Support this project
             </button>
@@ -79,7 +79,7 @@ const Footer = () => {
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:col-span-3">
             {COLUMNS.map((column) => (
               <div key={column.title}>
-                <h2 className="text-sm font-medium text-foreground">{column.title}</h2>
+                <h2 className="text-sm font-semibold text-foreground">{column.title}</h2>
                 <ul className="mt-3 space-y-2 text-sm">
                   {column.links.map((link) => (
                     <li key={link.to}>
@@ -94,8 +94,8 @@ const Footer = () => {
           </div>
         </div>
 
-        <div className="mt-10 border-t border-border pt-6">
-          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+        <div className="mt-10 border-t border-divider pt-6">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-caption">
             {LEGAL.map((link) => (
               <li key={link.to}>
                 <Link to={link.to} className={linkClass}>
@@ -106,8 +106,8 @@ const Footer = () => {
           </ul>
           {/* Microsoft independence statement: required wherever affiliation
               could be implied. */}
-          <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">{SITE.independence}</p>
-          <div className="mt-4 flex flex-col gap-2 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p className="mt-4 max-w-3xl text-caption text-muted-foreground">{SITE.independence}</p>
+          <div className="mt-4 flex flex-col gap-2 text-caption text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
             <span>© {year} {SITE.name}</span>
             <a href={SITE.whatsappUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
               Contact on WhatsApp

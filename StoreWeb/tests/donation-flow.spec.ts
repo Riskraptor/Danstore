@@ -71,7 +71,7 @@ const mockBackend = async (page: Page, options: { confirmAfterPolls?: number } =
 };
 
 const openPopup = async (page: Page) => {
-  await page.getByRole('button', { name: /support danstore/i }).first().click();
+  await page.getByRole('banner').getByRole('link', { name: /support danstore/i }).click();
   const dialog = page.getByRole('dialog', { name: /support danstore/i });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -242,7 +242,7 @@ test.describe('Support popup', () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/');
 
-    const donateButton = page.getByRole('button', { name: /support danstore/i }).first();
+    const donateButton = page.getByRole('banner').getByRole('link', { name: /support danstore/i });
     await expect(donateButton).toBeVisible();
     const box = await donateButton.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);

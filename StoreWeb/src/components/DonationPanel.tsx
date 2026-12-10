@@ -116,7 +116,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
         <div className="px-5 pt-5 sm:px-6 sm:pt-6">
           {showIntro && (
             <>
-              <h2 id="donation-panel-title" className="text-lg font-semibold tracking-[-0.015em] text-foreground">
+              <h2 id="donation-panel-title" className="text-lg font-semibold text-foreground">
                 Support DanStore
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">

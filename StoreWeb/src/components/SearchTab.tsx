@@ -44,7 +44,7 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
   const isInstaller = product.isWin32 || isWin32ProductId(product.productId);
 
   return (
-    <article className="fluent-card lift group relative flex gap-4 p-4">
+    <article className="fluent-card group relative flex gap-4 p-4 transition-colors hover:bg-card-hover">
       <AppIcon src={product.thumbnail} size={60} className="rounded-lg" />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -222,7 +222,7 @@ const SearchTab = () => {
     <div className="space-y-6">
       <div className="max-w-3xl">
         <div className="flex gap-2">
-          <div className="relative flex flex-1 items-center rounded-md border border-input bg-control shadow-card transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20">
+          <div className="relative flex flex-1 items-center rounded-md border border-input bg-control transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
             <Search className="ml-4 h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
             <Input
               ref={inputRef}
@@ -253,7 +253,7 @@ const SearchTab = () => {
           <Button
             type="button"
             variant="outline"
-            className={`h-12 w-12 shrink-0 rounded-md px-0 shadow-card ${showFilters ? 'bg-accent' : ''}`}
+            className={`h-12 w-12 shrink-0 rounded-md px-0 ${showFilters ? 'bg-accent' : ''}`}
             onClick={() => setShowFilters((v) => !v)}
             aria-expanded={showFilters}
             aria-label="Search filters"
@@ -323,7 +323,7 @@ const SearchTab = () => {
               </div>
               <ul className="flex flex-wrap gap-2">
                 {recent.map((r) => (
-                  <li key={r} className="flex items-center rounded-md border border-border bg-control text-[0.8125rem] shadow-card">
+                  <li key={r} className="flex items-center rounded-md border border-border bg-control text-[0.8125rem]">
                     <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
                       {r}
                     </button>
@@ -346,15 +346,7 @@ const SearchTab = () => {
             <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
           </div>
 
-          <section
-            aria-labelledby="windows-app-heading"
-            className="fluent-card relative isolate flex flex-col gap-4 overflow-hidden p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6"
-          >
-            {/* The accent glow the desktop app's hero has, kept faint. */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-24 -top-28 -z-10 h-72 w-72 bg-[radial-gradient(closest-side,hsl(var(--primary)/0.14),transparent)]"
-            />
+          <section aria-labelledby="windows-app-heading" className="fluent-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5">
             <LogoMark size={44} />
             <div className="min-w-0 flex-1">
               <h2 id="windows-app-heading" className="text-base font-semibold text-foreground">
@@ -381,13 +373,13 @@ const SearchTab = () => {
                 <li key={tool.to}>
                   <Link
                     to={tool.to}
-                    className="fluent-card lift group flex h-full flex-col p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="fluent-card group flex h-full flex-col p-4 transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className="flex items-center justify-between text-[0.9375rem] font-medium text-foreground">
+                    <span className="flex items-center justify-between text-body font-semibold text-foreground">
                       {tool.title}
-                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
+                      <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
                     </span>
-                    <span className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{tool.text}</span>
+                    <span className="mt-1 text-body text-muted-foreground">{tool.text}</span>
                   </Link>
                 </li>
               ))}

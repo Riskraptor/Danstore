@@ -225,7 +225,7 @@ const Line = ({ box, bar }: { box: string; bar: string }) => (
 const Loading = () => (
   <div>
     <span className="sr-only">Looking up the latest version…</span>
-    <Skeleton className="h-12 w-full sm:w-60" />
+    <Skeleton className="h-11 w-full sm:w-60" />
     {/* The facts line wraps to two lines on phones. */}
     <div className="mt-3 flex h-[2.625rem] flex-col justify-center gap-2.5 sm:h-[1.3125rem]">
       <Skeleton className="h-3 w-64 max-w-full" />

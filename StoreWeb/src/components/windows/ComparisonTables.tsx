@@ -96,7 +96,7 @@ const TimingAnswer = ({ value, ahead }: { value: string; ahead: boolean }) => (
   <>
     <span className={ahead ? 'font-semibold text-foreground' : 'text-foreground'}>{value}</span>
     {ahead && (
-      <span className="ml-1.5 inline-flex translate-y-[-1px] items-center rounded-full bg-success/10 px-1.5 text-[0.6875rem] font-semibold leading-[1.125rem] text-success">
+      <span className="ml-1.5 inline-flex translate-y-[-1px] items-center rounded-sm bg-success/10 px-1.5 text-[0.6875rem] font-semibold leading-[1.125rem] text-success">
         Better
       </span>
     )}

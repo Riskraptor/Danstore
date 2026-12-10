@@ -71,7 +71,7 @@ export default defineConfig(({ mode }) => {
         // The same colour as the page's own light theme-color (the header
         // over the page background), so an installed window's title bar
         // matches it.
-        theme_color: '#f3f5f9',
+        theme_color: '#f7f9fc',
         background_color: '#eef1f6',
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone'],

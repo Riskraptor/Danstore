@@ -104,7 +104,7 @@ const Index = () => {
     <div className="flex min-h-screen flex-col bg-background">
       <Header />
 
-      <main className={`container flex-1 ${isHome ? 'pb-16 pt-10 sm:pt-16' : 'pb-16 pt-8 sm:pt-10'}`}>
+      <main className={`container flex-1 ${isHome ? 'pb-16 pt-8 sm:pt-12' : 'pb-16 pt-8 sm:pt-10'}`}>
         {appPageId ? (
           <SEO title={meta.title} description={meta.description} path={appPath(appPageId)} />
         ) : (
@@ -112,18 +112,8 @@ const Index = () => {
             <SEO title={meta.title} description={meta.description} path={meta.path} />
             <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] xl:gap-12' : 'mb-8 max-w-2xl'}>
               <div>
-                <h1
-                  className={
-                    isHome
-                      ? 'text-[2rem] leading-[1.1] tracking-[-0.025em] text-foreground sm:text-[2.75rem]'
-                      : 'text-2xl tracking-[-0.02em] text-foreground sm:text-[1.75rem]'
-                  }
-                >
-                  {meta.h1}
-                </h1>
-                <p className={`mt-3 text-muted-foreground ${isHome ? 'text-base leading-relaxed sm:text-lg' : 'text-[0.9375rem] leading-relaxed'}`}>
-                  {meta.intro}
-                </p>
+                <h1 className="text-title text-foreground">{meta.h1}</h1>
+                <p className="mt-2 max-w-2xl text-body text-muted-foreground">{meta.intro}</p>
               </div>
               {isHome && <HowItWorks />}
             </div>

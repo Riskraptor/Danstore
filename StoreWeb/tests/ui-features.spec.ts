@@ -232,7 +232,7 @@ test.describe('Donation page accessibility', () => {
 
     // The popup is a labelled dialog that closes with Escape.
     await page.goto('/');
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    await page.getByRole('banner').getByRole('link', { name: /support danstore/i }).click();
     const dialog = page.getByRole('dialog', { name: /support danstore/i });
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
@@ -241,7 +241,7 @@ test.describe('Donation page accessibility', () => {
 
   test('exposes goal progress for assistive tech', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: /support danstore/i }).first().click();
+    await page.getByRole('banner').getByRole('link', { name: /support danstore/i }).click();
 
     const progress = page.getByRole('dialog').getByRole('progressbar');
     await expect(progress).toHaveAttribute('aria-valuenow', '40');

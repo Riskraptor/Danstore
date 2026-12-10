@@ -1,29 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Heart, Monitor, Moon, Search, Sun } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { Check, Monitor, Moon, Search, Sun } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useDonation } from '@/contexts/DonationContext';
-import { openCommandPalette } from '@/hooks/useKeyboardShortcuts';
 import { RegionPicker } from './RegionPicker';
 import { Logo } from './Logo';
 
-// `wide`: only in the full-width bar, from 1280px. Narrower bars have no room
-// for it; the footer and the home page link to it there.
-const NAV: { label: string; short: string; path: string; wide?: boolean }[] = [
-  { label: 'Search', short: 'Search', path: '/' },
-  { label: 'Packages', short: 'Packages', path: '/packages' },
-  { label: 'App details', short: 'Details', path: '/query' },
-  { label: 'ID converter', short: 'Convert', path: '/convert' },
-  { label: 'Guides', short: 'Guides', path: '/guides' },
-  { label: 'Windows app', short: 'Windows', path: '/windows', wide: true },
+// A few plain links, as in the Microsoft Store's header. The other tools are
+// on the home page and in the footer.
+const NAV: { label: string; path: string }[] = [
+  { label: 'Packages', path: '/packages' },
+  { label: 'Guides', path: '/guides' },
+  { label: 'Windows app', path: '/windows' },
 ];
 
-const isCurrent = (path: string, current: string) => {
-  if (path === '/') return current === '/';
-  // An app's own page is part of "App details".
-  if (path === '/query') return current.startsWith('/query') || current.startsWith('/product');
-  return current.startsWith(path);
-};
+const isCurrent = (path: string, current: string) => current === path || current.startsWith(`${path}/`);
 
 const THEMES = [
   { id: 'light' as const, label: 'Light', icon: Sun },
@@ -32,12 +23,51 @@ const THEMES = [
 ];
 
 const iconButton =
-  'flex h-9 w-9 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground active:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom';
+  'flex h-9 w-9 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom';
 
-/** The Windows 11 selection mark: a short accent pill under the current page's link. */
+/** A plain text link in the bar: no fill or border of its own, a subtle one on hover. */
+const barLink =
+  'relative flex items-center whitespace-nowrap rounded-sm px-2.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom';
+
+/** The Windows 11 selection mark: a short accent bar under the current page's link. */
 const CurrentMark = () => (
-  <span className="absolute bottom-1 left-1/2 h-[3px] w-4 -translate-x-1/2 rounded-full bg-primary" aria-hidden="true" />
+  <span className="absolute bottom-0.5 left-1/2 h-[3px] w-4 -translate-x-1/2 rounded-full bg-primary" aria-hidden="true" />
 );
+
+/**
+ * The Store's search box, centred in the bar. It searches on the home page,
+ * which has its own larger box, so it isn't shown there. A plain GET form,
+ * so it works before the page's script has started too.
+ */
+const HeaderSearch = () => {
+  const navigate = useNavigate();
+  const [value, setValue] = useState('');
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const q = value.trim();
+    navigate(q ? `/?q=${encodeURIComponent(q)}` : '/');
+  };
+
+  return (
+    <form role="search" action="/" method="get" onSubmit={submit} className="hidden w-72 lg:block xl:w-96">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <input
+          type="search"
+          name="q"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Search apps and games"
+          aria-label="Search apps"
+          enterKeyHint="search"
+          autoComplete="off"
+          className="h-9 w-full rounded-md border border-input bg-control pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
+        />
+      </div>
+    </form>
+  );
+};
 
 const ThemeMenu = () => {
   const { theme, setTheme, resolvedTheme } = useTheme();
@@ -103,92 +133,65 @@ const Header = () => {
   const { pathname } = useLocation();
   const { openDonation } = useDonation();
 
-  return (
-    <header className="acrylic sticky top-0 z-40 w-full border-b border-border">
-      <div className="container flex h-14 items-center gap-5">
-        <Link
-          to="/"
-          className="-ml-1 flex shrink-0 items-center rounded-sm px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="DanStore home"
-        >
-          <Logo />
-        </Link>
+  // A real link to /donate (for a new tab, or before the script starts); a
+  // plain click opens the same panel over the page instead.
+  const openSupport = (e: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openDonation();
+  };
 
-        <nav aria-label="Main" className="hidden md:flex">
-          <ul className="flex items-center gap-0.5">
-            {NAV.map((item) => {
-              const current = isCurrent(item.path, pathname);
-              return (
-                <li key={item.path} className={item.wide ? 'hidden xl:block' : undefined}>
-                  <Link
-                    to={item.path}
-                    aria-label={item.label}
-                    aria-current={current ? 'page' : undefined}
-                    className={`relative flex h-9 items-center whitespace-nowrap rounded-sm px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                      current
-                        ? 'bg-foreground/[0.06] font-medium text-foreground'
-                        : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
-                    }`}
-                  >
-                    {/* Tablets get the short names, so no link wraps onto two lines. */}
-                    <span className="lg:hidden">{item.short}</span>
-                    <span className="hidden lg:inline">{item.label}</span>
-                    {current && <CurrentMark />}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-
-        <div className="ml-auto flex items-center gap-1">
-          {pathname !== '/' && (
-            <button
-              type="button"
-              onClick={openCommandPalette}
-              className="mr-1 hidden h-9 w-56 items-center gap-2 rounded-md border border-input bg-control px-2.5 text-sm text-muted-foreground shadow-card transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
+  // Taller on phones, where they are a row of their own under the bar.
+  const links = (height: string) => (
+    <ul className="flex items-center gap-0.5">
+      {NAV.map((item) => {
+        const current = isCurrent(item.path, pathname);
+        return (
+          <li key={item.path} className="shrink-0">
+            <Link
+              to={item.path}
+              aria-current={current ? 'page' : undefined}
+              className={`${barLink} ${height} ${current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              <span className="flex-1 text-left">Find an app…</span>
-              <kbd className="rounded border border-border bg-muted px-1.5 py-px font-mono text-[0.6875rem]">Ctrl K</kbd>
-            </button>
-          )}
+              {item.label}
+              {current && <CurrentMark />}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  return (
+    <header className="sticky top-0 z-40 w-full border-b border-divider bg-layer">
+      <div className="container grid h-14 grid-cols-[1fr_auto] items-center gap-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="flex min-w-0 items-center gap-4">
+          <Link
+            to="/"
+            className="-ml-1 flex shrink-0 items-center rounded-sm px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="DanStore home"
+          >
+            <Logo />
+          </Link>
+          <nav aria-label="Main" className="hidden md:block">
+            {links('h-9')}
+          </nav>
+        </div>
+
+        {pathname !== '/' && <HeaderSearch />}
+
+        <div className="col-start-2 flex items-center justify-end gap-1 lg:col-start-3">
           <RegionPicker />
           <ThemeMenu />
-          <button
-            type="button"
-            onClick={() => openDonation()}
-            className="flex h-9 items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring no-tap-zoom sm:ml-1 sm:border-input sm:bg-control sm:px-3 sm:shadow-card"
-            title="Support DanStore"
-            aria-label="Support DanStore"
-          >
-            <Heart className="h-4 w-4 text-destructive" aria-hidden="true" />
-            <span className="hidden sm:inline">Support</span>
-          </button>
+          <a href="/donate" onClick={openSupport} aria-label="Support DanStore" className={`${barLink} h-9 text-muted-foreground hover:text-foreground`}>
+            Support
+          </a>
         </div>
       </div>
 
-      {/* Phones and small tablets: the same links as a scrollable row. */}
-      <nav aria-label="Main" className="border-t border-border/70 md:hidden">
-        <ul className="container scrollbar-none flex justify-between overflow-x-auto sm:justify-start sm:gap-1">
-          {NAV.filter((item) => !item.wide).map((item) => {
-            const current = isCurrent(item.path, pathname);
-            return (
-              <li key={item.path} className="shrink-0">
-                <Link
-                  to={item.path}
-                  aria-current={current ? 'page' : undefined}
-                  className={`relative flex h-11 items-center px-2.5 text-sm transition-colors ${
-                    current ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {item.short}
-                  {current && <CurrentMark />}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+      {/* Phones and small tablets: the same links in a row of their own. */}
+      <nav aria-label="Main" className="border-t border-divider md:hidden">
+        <div className="container scrollbar-none overflow-x-auto">{links('h-11')}</div>
       </nav>
     </header>
   );

@@ -48,7 +48,7 @@ const GuidesIndex = () => (
               <span className="sm:mt-1 sm:block">Updated {formatMonth(g.updated)}</span>
             </div>
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.015em] text-foreground transition-colors group-hover:text-primary">{g.title}</h2>
+              <h2 className="text-xl font-semibold text-foreground transition-colors group-hover:text-primary">{g.title}</h2>
               <p className="mt-1.5 text-[0.9375rem] leading-relaxed text-muted-foreground">{i === 0 ? g.description : g.excerpt}</p>
               <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">
                 Read guide
