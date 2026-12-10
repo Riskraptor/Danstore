@@ -434,16 +434,16 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         if (AgeRatingCard is { } rating) groups.Add(new AgeRatingGroup(rating));
         else Add("Age rating", Text(d.AgeRating));
         if (Warnings.Count > 0) groups.Add(new WarningsGroup(Warnings));
-        Add("Installs as", Text(KindText));
+        Add("Type", Text(KindText));
         Add("Works on", Text(d.Architectures.Count == 0 ? null
             : d.Architectures.Any(a => a.Equals("neutral", StringComparison.OrdinalIgnoreCase)) ? "Any PC"
             : string.Join(", ", d.Architectures.Select(PackagePlanner.DescribeArchitecture).Distinct())));
-        Add("This app can", d.Permissions.Select(p => new InfoRow(p)).ToArray());
+        Add("This app can use", d.Permissions.Select(p => new InfoRow(p)).ToArray());
         if (d.Languages.Count > 0) groups.Add(new LanguagesGroup());
         Add("Publisher info", Link("Publisher website", d.Website), Link("Support", d.SupportUrl));
         var license = string.IsNullOrWhiteSpace(d.LicenseTerms) ? null : d.LicenseTerms.Trim();
         var licenseLink = IsWebAddress(license);
-        Add("Additional terms", Link("Privacy policy", d.PrivacyUrl), licenseLink ? Link("License terms", license) : null);
+        Add("Privacy and licence", Link("Privacy policy", d.PrivacyUrl), licenseLink ? Link("License terms", license) : null);
         if (!licenseLink) Add("License terms", Text(Shorten(license, LicenseTextLength)));
         Add("Copyright", Text(d.Copyright));
         Add("Product ID", Text(d.ProductId));
@@ -756,7 +756,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
     }
 
-    /// <summary>Saves the installer files to a folder instead of installing.</summary>
+    /// <summary>Saves the app's files (its installer or package) to a folder instead of installing.</summary>
     public void DownloadTo(string folder)
     {
         Services.Installs.Enqueue(new JobRequest
@@ -822,9 +822,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [RelayCommand]
     private Task Share() => CopyAsync(ShareLink, "Link copied", "Couldn't copy the link");
 
-    /// <summary>"Copy product ID" in the "…" menu.</summary>
+    /// <summary>"Copy Product ID" in the "…" menu.</summary>
     [RelayCommand]
-    private Task CopyProductId() => CopyAsync(ProductId, "Product ID copied", "Couldn't copy the product ID");
+    private Task CopyProductId() => CopyAsync(ProductId, "Product ID copied", "Couldn't copy the Product ID");
 
     /// <summary>
     /// Puts <paramref name="text"/> on the clipboard and says so. Windows can

@@ -20,7 +20,7 @@ public enum FolderChoice
 {
     /// <summary>Settings' "Download folder".</summary>
     Settings,
-    /// <summary>"Download installer files…" on the app's page.</summary>
+    /// <summary>"Download the app's files…" on the app's page.</summary>
     AppPage,
     /// <summary>A folder of DanStore's own the user doesn't choose (where its own update goes).</summary>
     None,
@@ -113,13 +113,13 @@ public static class LocalFileProblem
         LocalFileKind.AccessDenied => choice switch
         {
             FolderChoice.Settings => $"DanStore can't save to {folder}. Choose another download folder in Settings, then select Retry.",
-            FolderChoice.AppPage => $"DanStore can't save to {folder}. Choose another folder with Download installer files on the app's page.",
+            FolderChoice.AppPage => $"DanStore can't save to {folder}. Choose another folder with \"Download the app's files\" on the app's page.",
             _ => $"DanStore can't save to {folder}. Check that your account may save files there, then try again.",
         },
         LocalFileKind.FolderMissing => choice switch
         {
             FolderChoice.Settings => $"The download folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder in Settings.",
-            FolderChoice.AppPage => $"The folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder with Download installer files on the app's page.",
+            FolderChoice.AppPage => $"The folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder with \"Download the app's files\" on the app's page.",
             _ => $"The folder {folder} isn't there any more. Try again in a moment.",
         },
         LocalFileKind.DiskFull => $"There isn't enough free space on {DriveOf(folder)}. Free up some space, then select Retry.",

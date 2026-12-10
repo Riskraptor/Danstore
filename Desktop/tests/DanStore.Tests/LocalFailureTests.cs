@@ -52,7 +52,7 @@ public sealed class LocalFailureTests : IDisposable
         const string expected = @"DanStore can't save to D:\Apps. Choose another download folder in Settings, then select Retry.";
         Assert.Equal(expected, LocalFileProblem.Describe(new UnauthorizedAccessException("Access to the path is denied."), @"D:\Apps"));
         Assert.Equal(expected, LocalFileProblem.Describe(Win32Error(0x80070005), @"D:\Apps"));
-        Assert.Contains("Download installer files", LocalFileProblem.Describe(new UnauthorizedAccessException(), @"D:\Apps", FolderChoice.AppPage));
+        Assert.Contains("\"Download the app's files\" on the app's page", LocalFileProblem.Describe(new UnauthorizedAccessException(), @"D:\Apps", FolderChoice.AppPage));
     }
 
     [Fact]

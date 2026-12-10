@@ -57,7 +57,7 @@ public sealed class AppPageTests
     private static bool Shows(Control view, string text) =>
         view.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == text);
 
-    private const string TrustLine = "From Microsoft's servers · checked before install · no sign-in";
+    private const string TrustLine = "Comes straight from Microsoft · checked before it installs · no sign-in needed";
 
     // ── Only the Microsoft Store can install it ─────────────────────────
 
@@ -439,8 +439,11 @@ public sealed class AppPageTests
 
         // What the Microsoft Store lists there, in plain words.
         var headings = page.AdditionalInfo.Select(g => g.Heading).ToList();
-        foreach (var heading in (string[])["Published by", "Release date", "Last updated", "Size", "Category", "Languages", "Publisher info", "Additional terms", "Copyright", "Product ID"])
+        foreach (var heading in (string[])["Published by", "Release date", "Last updated", "Size", "Category", "Type", "Languages", "Publisher info", "Privacy and licence", "Copyright", "Product ID"])
             Assert.Contains(heading, headings);
+        foreach (var old in (string[])["Installs as", "This app can", "Additional terms"])
+            Assert.DoesNotContain(old, headings);
+        Assert.All(headings.Where(h => h.StartsWith("This app can", StringComparison.Ordinal)), h => Assert.Equal("This app can use", h));
         Assert.Equal("Spotify ®", Assert.Single(page.AdditionalInfo.Single(g => g.Heading == "Copyright").Rows).Text);
         Assert.True(Shows(info, "Spotify ®"));
         Assert.True(Shows(info, "9NCBCSZSJRSB"));
@@ -602,16 +605,19 @@ public sealed class AppPageTests
         Assert.Equal(ToastKind.Error, toast.Kind);
         Assert.Equal("Couldn't copy the link", toast.Title);
 
-        // The "…" menu's Copy product ID does the same.
+        // The "…" menu's Copy Product ID does the same.
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Flyout is MenuFlyout && NameOf(b)!.StartsWith("More options"));
         var menu = (MenuFlyout)more.Flyout!;
         menu.ShowAt(more);
         await Settle(100);
-        var copyId = menu.Items.OfType<MenuItem>().Single(m => m.Header as string == "Copy product ID");
+        var copyId = menu.Items.OfType<MenuItem>().Single(m => m.Header as string == "Copy Product ID");
+        // "Product ID" as the row under Additional information and the site write it; the files in plain words.
+        Assert.Contains(menu.Items.OfType<MenuItem>(), m => m.Header as string == "Download the app's files…");
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), m => m.Header is string h && h.Contains("installer", StringComparison.OrdinalIgnoreCase));
         Assert.Same(page.CopyProductIdCommand, copyId.Command);
         menu.Hide();
         await page.CopyProductIdCommand.ExecuteAsync(null);
-        Assert.Contains(s.Vm.Toasts, t => t is { Kind: ToastKind.Error, Title: "Couldn't copy the product ID" });
+        Assert.Contains(s.Vm.Toasts, t => t is { Kind: ToastKind.Error, Title: "Couldn't copy the Product ID" });
         Assert.DoesNotContain(s.Vm.Toasts, t => t.Kind == ToastKind.Success);
 
         // And when the clipboard takes it, it says so.
@@ -650,7 +656,7 @@ public sealed class AppPageTests
         var spotify = Listing("sf-product-spotify.json");
         var (page, view) = await OpenPage(s, spotify with { LicenseTerms = "  https://example.com/terms \r\n", Website = "   " });
 
-        var terms = page.AdditionalInfo.Single(g => g.Heading == "Additional terms").Rows;
+        var terms = page.AdditionalInfo.Single(g => g.Heading == "Privacy and licence").Rows;
         var license = Assert.Single(terms, r => r.Text == "License terms");
         Assert.Equal("https://example.com/terms", license.Url);
         page.OpenLinkCommand.Execute(license);

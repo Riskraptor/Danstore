@@ -305,7 +305,7 @@ public partial class AppDetailsView : UserControl
     private async void DownloadFiles(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
-        var folder = await Pickers.FolderAsync($"Save {vm.DisplayTitle}'s installer files to");
+        var folder = await Pickers.FolderAsync($"Save {vm.DisplayTitle}'s files to");
         if (folder is not null) vm.DownloadTo(folder);
     }
 

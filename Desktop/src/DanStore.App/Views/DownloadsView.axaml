@@ -28,8 +28,8 @@
         <Grid ColumnDefinitions="Auto,*,Auto">
           <PathIcon Data="{StaticResource Icon.Link}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
           <!-- The hint fits on one line even in the narrowest window (and would end in "…" rather than be cut mid-word). -->
-          <TextBox x:Name="LinkBox" Grid.Column="1" Classes="hinted" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or product ID, like 9NKSQGP7F2NH"
-                   AutomationProperties.Name="Store link or product ID" AutomationProperties.HelpText="Paste a link to an app in the Microsoft Store, or its product ID, then press Enter to install it">
+          <TextBox x:Name="LinkBox" Grid.Column="1" Classes="hinted" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or Product ID, like 9NKSQGP7F2NH"
+                   AutomationProperties.Name="Store link or Product ID" AutomationProperties.HelpText="Paste a link to an app in the Microsoft Store, or its Product ID, then press Enter to install it">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding InstallFromLinkCommand}" />
             </TextBox.KeyBindings>

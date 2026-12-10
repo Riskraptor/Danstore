@@ -306,7 +306,7 @@
           <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10">
             <StackPanel>
               <TextBlock Text="Tell us what you think" />
-              <TextBlock Text="Something not working, an app you can't find, or a way to make DanStore better. It goes to the DanStore team; nothing is sent until you press Send." Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="Something not working, an app you can't find, or a way to make DanStore better. It goes to the DanStore team. Nothing is sent until you press Send." Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <WrapPanel x:Name="FeedbackButtons" Orientation="Horizontal">
               <Button Content="Report a problem" Command="{Binding ReportProblemCommand}" Margin="0,0,8,6" />

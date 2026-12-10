@@ -212,10 +212,10 @@
                         <MenuItem Header="Open" Command="{Binding OpenCommand}" IsVisible="{Binding ShowOpenSecondary}">
                           <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Open}" Width="14" Height="14" /></MenuItem.Icon>
                         </MenuItem>
-                        <MenuItem Header="Download installer files…" Click="DownloadFiles" IsVisible="{Binding CanDownloadFiles}">
+                        <MenuItem Header="Download the app's files…" Click="DownloadFiles" IsVisible="{Binding CanDownloadFiles}">
                           <MenuItem.Icon><PathIcon Data="{StaticResource Icon.DocumentArrowDown}" Width="14" Height="14" /></MenuItem.Icon>
                         </MenuItem>
-                        <MenuItem Header="Copy product ID" Command="{Binding CopyProductIdCommand}">
+                        <MenuItem Header="Copy Product ID" Command="{Binding CopyProductIdCommand}">
                           <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Copy}" Width="14" Height="14" /></MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="Open in Microsoft Store" Command="{Binding OpenInMicrosoftStoreCommand}">
@@ -278,7 +278,7 @@
 
                 <Grid ColumnDefinitions="Auto,*" Margin="2,2,0,0" IsVisible="{Binding !IsStoreOnly}">
                   <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,1,6,0" Foreground="{DynamicResource TextTertiaryBrush}" />
-                  <TextBlock Grid.Column="1" Text="From Microsoft's servers · checked before install · no sign-in" Classes="caption tertiary" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="Comes straight from Microsoft · checked before it installs · no sign-in needed" Classes="caption tertiary" FontSize="11" TextWrapping="Wrap" />
                 </Grid>
                 <!-- Only the Microsoft Store can install it: why, in the line above's place, said before anything is queued. -->
                 <Grid x:Name="StoreOnlyNote" ColumnDefinitions="Auto,*" Margin="2,2,0,0" IsVisible="{Binding IsStoreOnly}">

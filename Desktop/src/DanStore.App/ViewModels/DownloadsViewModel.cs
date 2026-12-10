@@ -162,7 +162,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         }
         else
         {
-            Main.Toast(ToastKind.Error, "That isn't a Store link or product ID", "Try a link like apps.microsoft.com/detail/9NKSQGP7F2NH, or just the ID.");
+            Main.Toast(ToastKind.Error, "That isn't a Store link or Product ID", "Try a link like apps.microsoft.com/detail/9NKSQGP7F2NH, or just the ID.");
         }
     }
 

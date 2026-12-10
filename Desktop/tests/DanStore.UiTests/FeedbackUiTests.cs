@@ -410,6 +410,7 @@ public sealed class FeedbackUiTests
         await Settle(200);
         var view = ViewOf(s);
         Assert.True(Shows(view, "Send feedback"));
+        Assert.True(Shows(view, "Something not working, an app you can't find, or a way to make DanStore better. It goes to the DanStore team. Nothing is sent until you press Send."));
 
         foreach (var (name, kind, title) in new[]
                  {
