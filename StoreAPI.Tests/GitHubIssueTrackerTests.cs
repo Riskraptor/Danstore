@@ -1,0 +1,116 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
+using StoreAPI.Feedback;
+using Xunit;
+
+namespace StoreAPI.Tests;
+
+public class GitHubIssueTrackerTests
+{
+    private sealed class Handler(Func<HttpRequestMessage, string?, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<(HttpMethod Method, string Url, string? Body)> Calls { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            Calls.Add((request.Method, request.RequestUri!.PathAndQuery, body));
+            return respond(request, body);
+        }
+    }
+
+    private static HttpResponseMessage Json(HttpStatusCode code, string json) =>
+        new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static GitHubIssueTracker Tracker(Handler h, FeedbackOptions? o = null) =>
+        new(new HttpClient(h), o ?? new FeedbackOptions("owner/repo", "not-a-real-token"), new FakeTimeProvider());
+
+    private static FeedbackIssue Suggestion(string name = "Notion") => FeedbackIssue.Compose(new FeedbackRequest
+    {
+        ReportId = Guid.NewGuid().ToString(), Kind = "app-suggestion", AppName = name,
+        Message = "Please add this one.", Source = "web",
+    });
+
+    [Fact]
+    public async Task Creates_an_issue_when_nothing_matches()
+    {
+        var h = new Handler((r, _) => r.Method == HttpMethod.Get ? Json(HttpStatusCode.OK, "[]") : Json(HttpStatusCode.Created, "{\"number\":7}"));
+        var result = await Tracker(h).FileAsync(Suggestion(), default);
+
+        Assert.False(result.Grouped);
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Get && c.Url.Contains("labels=app-suggestion") && c.Url.Contains("per_page=100") && c.Url.Contains("since=1999-12-02T"));
+        var post = Assert.Single(h.Calls, c => c.Method == HttpMethod.Post);
+        Assert.Equal("/repos/owner/repo/issues", post.Url);
+        Assert.Contains("Suggest an app: Notion", post.Body);
+    }
+
+    [Fact]
+    public async Task Repeat_becomes_a_comment_and_counts_reports()
+    {
+        var first = Suggestion();
+        var marker = FeedbackIssue.Marker(first.GroupKey!);
+        var h = new Handler((r, _) =>
+            r.Method == HttpMethod.Get
+                ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(new[] { new { number = 12, comments = 2, body = "text\n" + marker + "\n" } }))
+                : Json(HttpStatusCode.Created, "{}"));
+        var tracker = Tracker(h);
+
+        Assert.True((await tracker.FileAsync(Suggestion(" notion"), default)).Grouped);
+        var comment = Assert.Single(h.Calls, c => c.Method == HttpMethod.Post);
+        Assert.Equal("/repos/owner/repo/issues/12/comments", comment.Url);
+        Assert.Contains("Seen again (4 reports in all)", comment.Body);
+
+        // The second repeat is found in memory: no new search.
+        var searches = h.Calls.Count(c => c.Method == HttpMethod.Get);
+        Assert.True((await tracker.FileAsync(Suggestion("NOTION"), default)).Grouped);
+        Assert.Equal(searches, h.Calls.Count(c => c.Method == HttpMethod.Get));
+        Assert.Contains("Seen again (5 reports in all)", h.Calls[^1].Body);
+    }
+
+    [Fact]
+    public async Task A_quoted_marker_in_the_middle_of_a_body_is_not_a_match()
+    {
+        var key = Suggestion().GroupKey!;
+        var h = new Handler((r, _) => r.Method == HttpMethod.Get
+            ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(new[] { new { number = 3, comments = 0, body = FeedbackIssue.Marker(key) + "\nmore text after" } }))
+            : Json(HttpStatusCode.Created, "{\"number\":9}"));
+        Assert.False((await Tracker(h).FileAsync(Suggestion(), default)).Grouped);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "github-refused")]
+    [InlineData(HttpStatusCode.Forbidden, "github-refused")]
+    [InlineData(HttpStatusCode.InternalServerError, "github-down")]
+    [InlineData(HttpStatusCode.BadGateway, "github-down")]
+    public async Task Maps_github_failures_to_a_reason(HttpStatusCode status, string reason)
+    {
+        var h = new Handler((_, _) => Json(status, "{}"));
+        var e = await Assert.ThrowsAsync<FeedbackDeliveryException>(() => Tracker(h).FileAsync(Suggestion(), default));
+        Assert.Equal(reason, e.Reason);
+    }
+
+    [Fact]
+    public async Task A_network_failure_is_github_down()
+    {
+        var h = new Handler((_, _) => throw new HttpRequestException("offline"));
+        var e = await Assert.ThrowsAsync<FeedbackDeliveryException>(() => Tracker(h).FileAsync(Suggestion(), default));
+        Assert.Equal("github-down", e.Reason);
+    }
+
+    [Fact]
+    public async Task Check_reports_each_state_and_sends_the_headers_without_leaking_the_token()
+    {
+        var h = new Handler((r, _) =>
+        {
+            Assert.Equal("2022-11-28", r.Headers.GetValues("X-GitHub-Api-Version").Single());
+            Assert.Contains("application/vnd.github+json", r.Headers.Accept.ToString());
+            return Json(HttpStatusCode.OK, "[]");
+        });
+        Assert.Equal("ok", await Tracker(h).CheckAsync(default));
+        Assert.Equal("not-set-up", await Tracker(h, new FeedbackOptions("owner/repo", null)).CheckAsync(default));
+        Assert.Equal("github-refused", await Tracker(new Handler((_, _) => Json(HttpStatusCode.Unauthorized, "{}"))).CheckAsync(default));
+        Assert.DoesNotContain("not-a-real-token", new FeedbackOptions("o/r", "not-a-real-token").ToString());
+    }
+}
