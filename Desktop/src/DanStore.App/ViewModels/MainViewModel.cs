@@ -698,9 +698,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void HandleLink(Uri uri)
     {
-        // danstore://app/9NKSQGP7F2NH, danstore://install/<id>, danstore://search/<words>, danstore://updates
-        var target = uri.Host.ToLowerInvariant();
-        var value = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'));
+        // danstore://app/9NKSQGP7F2NH, danstore://install/<id>, danstore://search/<words>, danstore://updates,
+        // danstore://downloads, danstore://library. Any case, with or without a trailing "/", and also
+        // without the "//" (danstore:downloads), where the page name is the path rather than the host.
+        var path = $"{uri.Host}/{uri.AbsolutePath}".Trim('/');
+        var slash = path.IndexOf('/');
+        var target = (slash < 0 ? path : path[..slash]).ToLowerInvariant();
+        var value = slash < 0 ? "" : Uri.UnescapeDataString(path[(slash + 1)..].Trim('/'));
         switch (target)
         {
             case "app" when StoreIds.FindProductId(value) is { } id:

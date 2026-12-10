@@ -106,6 +106,37 @@ public sealed class StoreLinkUiTests
         Assert.Empty(s.Vm.Toasts);
     }
 
+    // The site's "Open in DanStore" and the update toast send these, with or without the
+    // trailing slash browsers like to add, in any case.
+    [AvaloniaTheory]
+    [InlineData("danstore://downloads/", NavItem.Downloads)]
+    [InlineData("danstore://downloads", NavItem.Downloads)]
+    [InlineData("DANSTORE://Downloads/", NavItem.Downloads)]
+    [InlineData("danstore://downloads//", NavItem.Downloads)]
+    [InlineData("danstore:downloads", NavItem.Downloads)]
+    [InlineData("danstore:/downloads/", NavItem.Downloads)]
+    [InlineData("danstore://updates/", NavItem.Updates)]
+    [InlineData("danstore://Library/", NavItem.Library)]
+    public void Downloads_link_with_trailing_slash_opens_downloads(string link, NavItem page)
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Settings);
+        s.Vm.HandleActivation([link]);
+        Assert.Equal(page, s.Vm.CurrentPage.Nav);
+        Assert.Equal(1, s.Activations);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("danstore://app/9NKSQGP7F2NH/", "9NKSQGP7F2NH")]
+    [InlineData("DANSTORE://APP/9nksqgp7f2nh", "9NKSQGP7F2NH")]
+    [InlineData("danstore:app/9NKSQGP7F2NH", "9NKSQGP7F2NH")]
+    public void App_links_open_the_app_with_any_slashes_or_case(string link, string productId)
+    {
+        using var s = Open();
+        s.Vm.HandleActivation([link]);
+        Assert.Equal(productId, AppShown(s));
+    }
+
     [AvaloniaFact]
     public async Task A_package_family_link_opens_the_app_the_store_lists_for_it()
     {
