@@ -26,7 +26,7 @@
                            IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Text="{Binding ErrorCode}" Classes="caption tertiary" TextWrapping="Wrap"
                            IsVisible="{Binding ErrorCode, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <TextBlock Text="This goes with your message." Classes="caption" Margin="0,4,0,0" />
+                <TextBlock Text="We'll send this error along with your message so we can see what happened." Classes="caption" TextWrapping="Wrap" Margin="0,4,0,0" />
               </StackPanel>
             </Grid>
           </Border>
@@ -48,7 +48,7 @@
           <StackPanel Spacing="6" IsVisible="{Binding AsksForAppName}">
             <TextBlock Text="App name" Classes="strong" />
             <TextBox x:Name="FeedbackAppName" Text="{Binding AppName}" MaxLength="200"
-                     Watermark="As the Store or its maker calls it" AutomationProperties.Name="App name" />
+                     Watermark="The app's name, as it appears in the Store" AutomationProperties.Name="App name" />
           </StackPanel>
 
           <StackPanel Spacing="6">
@@ -67,33 +67,41 @@
           </StackPanel>
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Email (only if you'd like a reply)" Classes="strong" />
+            <TextBlock Text="Your email (only if you'd like a reply)" Classes="strong" />
             <TextBox x:Name="FeedbackContact" Text="{Binding Contact}" MaxLength="200"
-                     AutomationProperties.Name="Email (only if you'd like a reply)" />
+                     AutomationProperties.Name="Your email (only if you'd like a reply)" />
           </StackPanel>
 
-          <!-- The log: ticked for a failed download; shown exactly as it will go -->
+          <!-- The technical details (the end of the log): ticked for a failed download; shown exactly as they will go -->
           <StackPanel Spacing="4">
-            <CheckBox x:Name="FeedbackIncludeLog" IsChecked="{Binding IncludeLog}" Content="Include DanStore's log"
-                      AutomationProperties.HelpText="What DanStore did just before. Your user name is taken out." />
-            <TextBlock Text="What DanStore did just before, which helps us see what went wrong. Your user name is taken out."
+            <CheckBox x:Name="FeedbackIncludeLog" IsChecked="{Binding IncludeLog}" Content="Include technical details"
+                      AutomationProperties.HelpText="A short note of what DanStore did just before the problem. It helps us find the cause. Your Windows user name is removed." />
+            <TextBlock Text="A short note of what DanStore did just before the problem. It helps us find the cause. Your Windows user name is removed."
                        Classes="caption" TextWrapping="Wrap" Margin="32,0,0,0" />
-            <Button x:Name="FeedbackShowLog" Classes="link" Content="{Binding ShowLogText}" Command="{Binding ToggleLogCommand}"
-                    IsVisible="{Binding IncludeLog}" Margin="32,2,0,0" />
+            <ToggleButton x:Name="FeedbackShowLog" Classes="subtle expander" IsChecked="{Binding IsLogShown}" IsVisible="{Binding IncludeLog}"
+                          Padding="6,4" Margin="26,2,0,0" HorizontalAlignment="Left" AutomationProperties.Name="What will be sent">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Classes="chevron" Data="{StaticResource Icon.ChevronDownSmall}" Width="10" Height="10" />
+                <TextBlock Text="What will be sent" Classes="strong" />
+              </StackPanel>
+            </ToggleButton>
             <TextBox x:Name="FeedbackLogPreview" Text="{Binding ShownLog, Mode=OneWay}" IsReadOnly="True" IsVisible="{Binding IsLogPreviewShown}"
                      TextWrapping="NoWrap" Height="180" Margin="0,4,0,0" FontSize="11" FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
-                     AutomationProperties.Name="The log, as it will be sent" />
+                     AutomationProperties.Name="What will be sent" />
           </StackPanel>
 
-          <!-- The site's own words when it couldn't take the report -->
-          <TextBlock x:Name="FeedbackStatus" Text="{Binding Status}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
-                     IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <!-- What went wrong sending (the site's own words, or ours), and the website's form when sending from here won't do -->
+          <StackPanel Spacing="4" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock x:Name="FeedbackStatus" Text="{Binding Status}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
+            <Button x:Name="FeedbackPageLink" Classes="link" Content="Open the feedback page" Command="{Binding OpenFeedbackPageCommand}"
+                    IsVisible="{Binding OffersFeedbackPage}" HorizontalAlignment="Left" />
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
 
       <Border Grid.Row="1" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="24,14">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="Sent to the DanStore team, with the versions of DanStore and Windows." Classes="caption tertiary" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
+          <TextBlock Text="This goes to the DanStore team, along with which versions of DanStore and Windows you use." Classes="caption tertiary" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
             <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" IsVisible="{Binding IsSending}" VerticalAlignment="Center" Margin="0,0,4,0" />
             <Button x:Name="FeedbackCancel" Content="Cancel" Command="{Binding CancelCommand}" MinWidth="96" HorizontalContentAlignment="Center" />

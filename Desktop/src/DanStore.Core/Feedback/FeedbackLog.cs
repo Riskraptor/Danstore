@@ -18,8 +18,14 @@ public static class FeedbackLog
     // "Dan-PC" or "Dan.Smith"), though a full stop ending a sentence is fine.
     private const string EndOfName = @"(?![\w-]|\.\w)";
 
-    /// <summary>The log at <paramref name="logPath"/>, ready to show and to send; "" when there is none.</summary>
-    public static string ForSending(string logPath) => HideUser(Read(logPath));
+    /// <summary>Shown in place of the log when it is there but couldn't be read; the report then goes without it.</summary>
+    public const string CouldNotRead = "DanStore's log couldn't be read just now.";
+
+    /// <summary>
+    /// The log at <paramref name="logPath"/>, ready to show and to send; "" when there is none;
+    /// null when it is there but couldn't be read (see <see cref="CouldNotRead"/>).
+    /// </summary>
+    public static string? ForSending(string logPath) => HideUser(Read(logPath));
 
     /// <summary>Other words that go with a report (a failed download's error, which can name a folder), the same way.</summary>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
@@ -45,8 +51,11 @@ public static class FeedbackLog
         return FeedbackReport.LastCharacters(text, FeedbackReport.MaxLog);
     }
 
-    /// <summary>The last <see cref="MaxBytes"/> of the file from the first whole line, with \n line endings.</summary>
-    internal static string Read(string path)
+    /// <summary>
+    /// The last <see cref="MaxBytes"/> of the file from the first whole line, with \n line
+    /// endings; "" when there is no file; null when it couldn't be read.
+    /// </summary>
+    internal static string? Read(string path)
     {
         try
         {
@@ -61,9 +70,14 @@ public static class FeedbackLog
             if (start > 0 && text.IndexOf('\n') is var newline and >= 0) text = text[(newline + 1)..];
             return text.Replace("\r\n", "\n").Replace('\r', '\n');
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't read the log to send with a report: {ex.GetType().Name} 0x{ex.HResult:X8}");
+            return null;
         }
     }
 }

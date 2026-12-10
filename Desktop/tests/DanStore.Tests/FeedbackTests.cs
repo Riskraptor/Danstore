@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using DanStore.Core;
 using DanStore.Core.Feedback;
+using DanStore.Core.Serialization;
+using DanStore.Core.Settings;
 
 namespace DanStore.Tests;
 
@@ -325,6 +327,44 @@ public sealed class FeedbackTests : IDisposable
         var site = new FakeSite { Answer = () => Json(HttpStatusCode.BadRequest, $$"""{"error":"invalid","message":"{{words}}"}""") };
         Assert.Equal(new FeedbackSendResult.Invalid(words),
             await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
+    }
+
+    /// <summary>What can be done about each answer, as a word: <c>sent</c>, <c>invalid</c> (fix it), <c>too-many</c> (wait),
+    /// <c>later</c> (kept and tried again) or <c>rejected</c> (it never will go from here).</summary>
+    private static string WhatToDo(FeedbackSendResult result) => result switch
+    {
+        FeedbackSendResult.Sent => "sent",
+        FeedbackSendResult.Invalid => "invalid",
+        FeedbackSendResult.TooMany => "too-many",
+        FeedbackSendResult.Later => "later",
+        FeedbackSendResult.Rejected => "rejected",
+        _ => result.GetType().Name,
+    };
+
+    [Theory]
+    [InlineData(200, "sent")]
+    [InlineData(400, "invalid")]
+    [InlineData(429, "too-many")]
+    // Never going to work from here: the address is gone, or this copy isn't let in.
+    [InlineData(401, "rejected")]
+    [InlineData(403, "rejected")]
+    [InlineData(404, "rejected")]
+    [InlineData(405, "rejected")]
+    [InlineData(410, "rejected")]
+    [InlineData(413, "rejected")]
+    [InlineData(422, "rejected")]
+    // Might well work in a while.
+    [InlineData(408, "later")]
+    [InlineData(500, "later")]
+    [InlineData(502, "later")]
+    [InlineData(503, "later")]
+    [InlineData(504, "later")]
+    public async Task Each_answer_maps_to_what_can_be_done_about_it(int status, string expected)
+    {
+        var site = new FakeSite { Answer = () => Json((HttpStatusCode)status, status == 200 ? """{"ok":true}""" : "") };
+        var result = await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None);
+        Assert.Equal(expected, WhatToDo(result));
+        if (result is FeedbackSendResult.Rejected rejected) Assert.Equal($"http-{status}", rejected.Reason);
     }
 
     [Fact]
@@ -660,12 +700,151 @@ public sealed class FeedbackTests : IDisposable
     }
 
     [Fact]
-    public async Task A_broken_outbox_file_is_an_empty_outbox()
+    public async Task A_report_the_site_will_never_take_from_here_is_let_go()
     {
-        File.WriteAllText(Path.Combine(_dir, "feedback-outbox.json"), "{ not json");
-        var (_, _, outbox) = Outbox();
+        var (site, time, outbox) = Outbox(GithubDown);
+        var dropped = 0;
+        outbox.Dropped += () => dropped++;
+        await outbox.SubmitAsync(Problem());
+        site.Answer = () => Json(HttpStatusCode.Forbidden, "");
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(1, dropped);
+
+        // Sent from the form: not kept, the form says so.
+        Assert.Equal(new FeedbackSendResult.Rejected("http-403"), await outbox.SubmitAsync(Problem()));
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task Letting_go_of_saved_reports_is_told_once_a_flush_however_many_went()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        var dropped = 0;
+        outbox.Dropped += () => dropped++;
+        await outbox.SubmitAsync(Problem("The first report, which waits a fortnight."));
+        await outbox.SubmitAsync(Problem("The second report, which waits a fortnight."));
+        Assert.Equal(2, outbox.Pending);
+
+        // Tries that only keep them waiting let nothing go.
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(0, dropped);
+
+        // 14 days on, both are too old: one word of it, not two.
+        time.Now += TimeSpan.FromDays(14);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(1, dropped);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(1, dropped);
+
+        // One turned down and one never let in, in the same flush: once again.
+        site.Answer = GithubDown;
+        await outbox.SubmitAsync(Problem("A third report, which the site will turn down."));
+        await outbox.SubmitAsync(Problem("A fourth report, which the site won't let in."));
+        var answers = new Queue<HttpResponseMessage>([
+            Json(HttpStatusCode.BadRequest, """{"error":"invalid","message":"Please tell us the name of the app."}"""),
+            Json(HttpStatusCode.Gone, ""),
+        ]);
+        site.Answer = answers.Dequeue;
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(2, dropped);
+    }
+
+    [Fact]
+    public async Task A_report_that_can_be_neither_sent_nor_saved_is_not_said_to_be_saved()
+    {
+        // Something stands where the outbox is written (a folder in place of its .tmp file).
+        Directory.CreateDirectory(Path.Combine(_dir, "feedback-outbox.json.tmp"));
+        var (_, time, outbox) = Outbox(GithubDown);
+
+        Assert.Equal(new FeedbackSendResult.NotSaved("github-down"), await outbox.SubmitAsync(Problem()));
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(0, time.Timers);
+        Assert.False(File.Exists(Path.Combine(_dir, "feedback-outbox.json")));
+
+        // Sent, it needs no saving.
+        var (site, _, sending) = Outbox();
+        Assert.Equal(new FeedbackSendResult.Sent(false), await sending.SubmitAsync(Problem()));
+        Assert.Single(site.Posts);
+    }
+
+    [Fact]
+    public void Saving_says_whether_it_worked()
+    {
+        var path = Path.Combine(_dir, "settings.json");
+        Assert.True(JsonFile.TrySave(path, new FeedbackOutboxFile(), CoreJson.Default.FeedbackOutboxFile));
+        Assert.True(File.Exists(path));
+        Directory.CreateDirectory(path + "x.tmp");
+        Assert.False(JsonFile.TrySave(path + "x", new FeedbackOutboxFile(), CoreJson.Default.FeedbackOutboxFile));
+    }
+
+    [Fact]
+    public async Task A_broken_outbox_file_is_moved_aside_not_written_over()
+    {
+        var file = Path.Combine(_dir, "feedback-outbox.json");
+        File.WriteAllText(file, "{ not json");
+        var (site, time, outbox) = Outbox(GithubDown);
         Assert.Equal(0, outbox.Pending);
         Assert.Equal(0, await outbox.FlushAsync());
+
+        // Kept as it was, beside it, with the time it was found.
+        var aside = Path.Combine(_dir, "feedback-outbox.json.bad-20261210-090000");
+        Assert.Equal(aside, Assert.Single(Directory.GetFiles(_dir, "feedback-outbox.json.bad*")));
+        Assert.Equal("{ not json", File.ReadAllText(aside));
+
+        // New reports still wait and go.
+        var report = Problem();
+        Assert.Equal(new FeedbackSendResult.Later("github-down"), await outbox.SubmitAsync(report));
+        Assert.Equal(1, outbox.Pending);
+        Assert.Equal("{ not json", File.ReadAllText(aside));
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(1, await outbox.FlushAsync());
+        Assert.Equal([report.ReportId, report.ReportId], site.PostedIds);
+    }
+
+    [Fact]
+    public void At_most_three_broken_outbox_files_are_kept()
+    {
+        var file = Path.Combine(_dir, "feedback-outbox.json");
+        var (site, time, _) = Outbox();
+        for (var i = 0; i < 5; i++)
+        {
+            File.WriteAllText(file, $"broken {i}");
+            time.Now += TimeSpan.FromMinutes(1);
+            Assert.Equal(0, new FeedbackOutbox(file, new FeedbackClient(new HttpClient(site)), time).Pending);
+        }
+
+        // The newest three.
+        Assert.Equal(["broken 2", "broken 3", "broken 4"],
+            Directory.GetFiles(_dir, "feedback-outbox.json.bad*").Order(StringComparer.Ordinal).Select(File.ReadAllText));
+    }
+
+    [Fact]
+    public async Task An_outbox_file_that_cant_be_read_just_now_is_never_written_over()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Only Windows keeps others out of an open file.
+        var file = Path.Combine(_dir, "feedback-outbox.json");
+        File.WriteAllText(file, """{"items":[]}""");
+        var (_, _, outbox) = Outbox(GithubDown);
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            // Can't be read, nor moved aside: so nothing is saved over it.
+            Assert.Equal(new FeedbackSendResult.NotSaved("github-down"), await outbox.SubmitAsync(Problem()));
+            Assert.Equal(0, outbox.Pending);
+        }
+        Assert.Equal("""{"items":[]}""", File.ReadAllText(file));
+        Assert.Empty(Directory.GetFiles(_dir, "feedback-outbox.json.bad*"));
+
+        // Free again: it's moved aside first, then the report is saved.
+        Assert.Equal(new FeedbackSendResult.Later("github-down"), await outbox.SubmitAsync(Problem()));
+        Assert.Equal(1, outbox.Pending);
+        Assert.Equal("""{"items":[]}""", File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "feedback-outbox.json.bad*"))));
     }
 
     // ── The log that goes with a report ─────────────────────────────────
@@ -705,6 +884,7 @@ public sealed class FeedbackTests : IDisposable
 
         var log = FeedbackLog.ForSending(path);
 
+        Assert.NotNull(log);
         Assert.InRange(log.Length, 1, 65_536);
         Assert.StartsWith("2026-12-10 09:00:00.000 INFO Line ", log);
         Assert.Contains("Line 2999 wrote %USERPROFILE%", log);
@@ -721,5 +901,27 @@ public sealed class FeedbackTests : IDisposable
         using (new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
             Assert.Equal(log, FeedbackLog.ForSending(path));
         Assert.Equal("", FeedbackLog.ForSending(Path.Combine(_dir, "missing.log")));
+    }
+
+    [Fact]
+    public void A_log_that_is_there_but_cant_be_read_is_told_apart_from_no_log()
+    {
+        // None at all, nor its folder: nothing to send, which is fine.
+        Assert.Equal("", FeedbackLog.ForSending(Path.Combine(_dir, "missing.log")));
+        Assert.Equal("", FeedbackLog.ForSending(Path.Combine(_dir, "no-folder", "danstore.log")));
+
+        // Something there that can't be read (here a folder by its name): no log, and the form says why.
+        var folder = Path.Combine(_dir, "danstore.log");
+        Directory.CreateDirectory(folder);
+        Assert.Null(FeedbackLog.ForSending(folder));
+        Assert.Equal("DanStore's log couldn't be read just now.", FeedbackLog.CouldNotRead);
+
+        // Held by another program that lets no one read it (only Windows keeps others out).
+        if (!OperatingSystem.IsWindows()) return;
+        var held = Path.Combine(_dir, "held.log");
+        File.WriteAllText(held, "2026-12-10 09:00:00.000 INFO Started\n");
+        using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Null(FeedbackLog.ForSending(held));
+        Assert.Equal("2026-12-10 09:00:00.000 INFO Started\n", FeedbackLog.ForSending(held));
     }
 }

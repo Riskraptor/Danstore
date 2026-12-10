@@ -32,10 +32,10 @@ public sealed class FeedbackUiTests
 
     private const string Accepted = """{"ok":true,"grouped":false}""";
 
-    private static Session OpenWith(BrowsingUiTests.FakeStore store, ThemeChoice theme = ThemeChoice.Light)
+    private static Session OpenWith(BrowsingUiTests.FakeStore store, ThemeChoice theme = ThemeChoice.Light, TimeProvider? time = null)
     {
         var root = BrowsingUiTests.TempRoot();
-        var services = BrowsingUiTests.Services(root, store);
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), http: new DanStore.Core.Store.StoreHttp(store), time: time);
         services.Settings.Theme = theme;
         DanStore.App.App.ApplyTheme(theme);
         var vm = new MainViewModel(services);
@@ -112,7 +112,7 @@ public sealed class FeedbackUiTests
         Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("Microsoft To Do", StringComparison.Ordinal) == true);
         var reasons = view.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible).ToList();
         Assert.Equal(form.Reasons.Select(r => r.Label), reasons.Select(r => NameOf(r)));
-        Assert.Equal("Email (only if you'd like a reply)", NameOf(Named<TextBox>(view, "FeedbackContact")));
+        Assert.Equal("Your email (only if you'd like a reply)", NameOf(Named<TextBox>(view, "FeedbackContact")));
         Assert.Empty(Unnamed(view));
 
         // The focus is in the form, and Tab goes round it.
@@ -156,7 +156,7 @@ public sealed class FeedbackUiTests
         var view = await Form(s);
         var send = Named<Button>(view, "FeedbackSend");
         var message = Named<TextBox>(view, "FeedbackMessage");
-        const string atLeast = "Write at least 10 characters.";
+        const string atLeast = "Please write at least 10 characters.";
         Assert.False(send.IsEffectivelyEnabled);
         Assert.False(Shows(view, atLeast));
 
@@ -209,7 +209,7 @@ public sealed class FeedbackUiTests
         // Sent: the form closes with thanks, and the site got the report.
         await Click(s, send);
         await Until(() => s.Vm.Feedback is null);
-        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your report is on its way");
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your message is on its way.");
         var report = Assert.Single(Reports(store));
         Assert.Equal("app-report", report.GetProperty("kind").GetString());
         Assert.Equal("wont-install", report.GetProperty("reason").GetString());
@@ -270,9 +270,19 @@ public sealed class FeedbackUiTests
 
         // What goes with it, shown as it will be sent: the error, and the log without this PC's profile folder.
         var view = await Form(s);
-        Assert.True(Named<CheckBox>(view, "FeedbackIncludeLog").IsChecked);
+        var includeLog = Named<CheckBox>(view, "FeedbackIncludeLog");
+        Assert.True(includeLog.IsChecked);
+        Assert.Equal("Include technical details", includeLog.Content);
+        const string about = "A short note of what DanStore did just before the problem. It helps us find the cause. Your Windows user name is removed.";
+        Assert.Equal(about, Avalonia.Automation.AutomationProperties.GetHelpText(includeLog));
+        Assert.True(Shows(view, about));
         Assert.True(Shows(view, form.ErrorText!));
-        await Click(s, Named<Button>(view, "FeedbackShowLog"));
+        Assert.True(Shows(view, "We'll send this error along with your message so we can see what happened."));
+        Assert.True(Shows(view, "This goes to the DanStore team, along with which versions of DanStore and Windows you use."));
+        var showLog = Named<Button>(view, "FeedbackShowLog");
+        Assert.Equal("What will be sent", NameOf(showLog));
+        Assert.True(Shows(view, "What will be sent"));
+        await Click(s, showLog);
         var preview = Named<TextBox>(view, "FeedbackLogPreview");
         Assert.True(preview.IsEffectivelyVisible);
         Assert.True(preview.IsReadOnly);
@@ -304,6 +314,32 @@ public sealed class FeedbackUiTests
         Assert.Equal(form.ErrorText, sent.GetProperty("errorText").GetString());
         if (form.ErrorCode is { } code) Assert.Equal(code, sent.GetProperty("errorCode").GetString());
         Assert.Equal(form.LogPreview, sent.GetProperty("log").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task A_log_that_cant_be_read_is_said_and_the_report_goes_without_it()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        using var s = OpenWith(store);
+        // Something that can't be read stands where the log is.
+        var logFile = s.Services.Paths.LogFile;
+        if (File.Exists(logFile)) File.Delete(logFile);
+        Directory.CreateDirectory(logFile);
+
+        s.Vm.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill(IncludeLogByDefault: true));
+        var form = s.Vm.Feedback!;
+        var view = await Form(s);
+        await Click(s, Named<Button>(view, "FeedbackShowLog"));
+        var preview = Named<TextBox>(view, "FeedbackLogPreview");
+        await Until(() => preview.IsEffectivelyVisible);
+        Assert.Equal("DanStore's log couldn't be read just now.", preview.Text);
+
+        form.Message = "The window went blank after an update.";
+        form.SendCommand.Execute(null);
+        await Until(() => s.Vm.Feedback is null);
+        var sent = Assert.Single(Reports(store));
+        Assert.False(sent.TryGetProperty("log", out _));
     }
 
     [AvaloniaFact]
@@ -446,7 +482,7 @@ public sealed class FeedbackUiTests
         store.Online = false;
         form.SendCommand.Execute(null);
         await Until(() => s.Vm.Feedback is null);
-        Assert.Contains(s.Vm.Toasts, t => t.Title == "We'll send it as soon as we can");
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "We'll send it as soon as we can" && t.Message == "It's saved on this PC and will go on its own as soon as it can.");
         Assert.Equal(1, s.Services.FeedbackOutbox.Pending);
         Assert.Contains(store.Requests, r => r == AppInfo.Website + "/api/feedback");
 
@@ -475,9 +511,9 @@ public sealed class FeedbackUiTests
 
         // ...but what answers the person's own Send shows, and is said: sent,
         await SendIdea("A way to pin apps to the Home page would be great.");
-        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your report is on its way");
-        Assert.Equal("Thanks, your report is on its way", s.Vm.PoliteAnnouncement);
-        await Until(() => Shows(s.Window, "Thanks, your report is on its way"));
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your message is on its way.");
+        Assert.Equal("Thanks, your message is on its way.", s.Vm.PoliteAnnouncement);
+        await Until(() => Shows(s.Window, "Thanks, your message is on its way."));
 
         // or kept to send later.
         store.Online = false;
@@ -524,6 +560,112 @@ public sealed class FeedbackUiTests
         Assert.Same(form, s.Vm.Feedback);
         Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
     }
+
+    private const string FeedbackPage = AppInfo.Website + "/feedback";
+
+    [AvaloniaFact]
+    public async Task A_report_the_site_wont_take_from_here_points_to_the_feedback_page()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Answers["/api/feedback"] = (System.Net.HttpStatusCode.Forbidden, "");
+        using var s = OpenWith(store);
+        var opened = new List<string>();
+        ((SimulatedPlatform)s.Services.Platform).Opening = opened.Add;
+        s.Vm.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
+        var form = s.Vm.Feedback!;
+        var view = await Form(s);
+        var link = Named<Button>(view, "FeedbackPageLink");
+        Assert.False(link.IsEffectivelyVisible);
+        form.Message = "Apps for drawing, please.";
+
+        // Trying again from here won't help: the form stays, says so, and offers the website's page.
+        form.SendCommand.Execute(null);
+        const string useThePage = "We couldn't send that. Please use the feedback page on the DanStore website.";
+        await Until(() => form.Status == useThePage);
+        Assert.Same(form, s.Vm.Feedback);
+        Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
+        await Settle(100);
+        Assert.True(Shows(view, useThePage));
+        Assert.True(link.IsEffectivelyVisible);
+        Assert.Equal("Open the feedback page", NameOf(link));
+        await Click(s, link);
+        Assert.Equal([FeedbackPage], opened);
+        Assert.Same(form, s.Vm.Feedback);
+
+        // Taken on another go: the link goes with the words, and the form closes with thanks.
+        store.Answers.Clear();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        form.SendCommand.Execute(null);
+        await Until(() => s.Vm.Feedback is null);
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your message is on its way.");
+    }
+
+    [AvaloniaFact]
+    public async Task A_report_that_can_be_neither_sent_nor_saved_keeps_the_form_open()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        using var s = OpenWith(store);
+        var opened = new List<string>();
+        ((SimulatedPlatform)s.Services.Platform).Opening = opened.Add;
+        // Something stands where the outbox is written.
+        Directory.CreateDirectory(Path.Combine(s.Services.Paths.Root, "feedback-outbox.json.tmp"));
+        s.Vm.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
+        var form = s.Vm.Feedback!;
+        var view = await Form(s);
+        form.Message = "A way to pin apps to the Home page would be great.";
+
+        store.Online = false;
+        form.SendCommand.Execute(null);
+        const string couldntSave = "We couldn't save it on this PC. Please try again in a moment, or use the feedback page on the DanStore website.";
+        await Until(() => form.Status == couldntSave);
+
+        // Nothing says it's saved, because it isn't: the message is still here to try again.
+        Assert.Same(form, s.Vm.Feedback);
+        Assert.False(form.IsSending);
+        Assert.Equal("A way to pin apps to the Home page would be great.", form.Message);
+        Assert.DoesNotContain(s.Vm.Toasts, t => t.Title == "We'll send it as soon as we can");
+        Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
+        await Settle(100);
+        Assert.True(Shows(view, couldntSave));
+        var link = Named<Button>(view, "FeedbackPageLink");
+        Assert.True(link.IsEffectivelyVisible);
+        await Click(s, link);
+        Assert.Equal([FeedbackPage], opened);
+    }
+
+    [AvaloniaFact]
+    public async Task Saved_reports_that_are_let_go_are_told_once_with_the_feedback_page()
+    {
+        var clock = new PretendClock();
+        var store = BrowsingUiTests.ChartsStore();
+        using var s = OpenWith(store, time: clock);
+        // An error: shown even with notifications off.
+        s.Services.Settings.ShowNotifications = false;
+        var opened = new List<string>();
+        ((SimulatedPlatform)s.Services.Platform).Opening = opened.Add;
+        store.Online = false;
+        foreach (var idea in new[] { "A way to pin apps to the Home page would be great.", "Apps for drawing, please, and plenty of them." })
+            Assert.IsType<FeedbackSendResult.Later>(await s.Services.FeedbackOutbox.SubmitAsync(FeedbackReport.Create(FeedbackKind.Idea, idea)));
+        Assert.Equal(2, s.Services.FeedbackOutbox.Pending);
+
+        // Two weeks without the internet: both are let go, and that's said once.
+        clock.Now += TimeSpan.FromDays(14);
+        await s.Services.FeedbackOutbox.FlushAsync();
+        const string title = "A report you saved couldn't be sent.";
+        await Until(() => s.Vm.Toasts.Any(t => t.Title == title));
+        await Settle(200);
+        var toast = Assert.Single(s.Vm.Toasts, t => t.Title == title);
+        Assert.Equal(ToastKind.Error, toast.Kind);
+        Assert.Equal("You can send it on the feedback page of the DanStore website.", toast.Message);
+        Assert.Equal("Open the feedback page", toast.ActionText);
+        Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
+        Assert.True(Shows(s.Window, title));
+        Assert.Empty(opened);
+
+        toast.ActCommand.Execute(null);
+        Assert.Equal([FeedbackPage], opened);
+    }
+
     /// <summary>
     /// The keyboard focus ring on the form's radios and its checkbox goes round
     /// the whole label: it used to cover the last letter ("It won't instal").

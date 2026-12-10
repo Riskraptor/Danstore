@@ -61,6 +61,8 @@ public sealed partial class MainViewModel : ObservableObject
         // Reports that couldn't go when they were written go once the internet is back.
         _wasOnline = services.Desktop.IsOnline ? 1 : 0;
         services.Desktop.NetworkChanged += OnNetworkChanged;
+        // A saved report that can't go any more is never let go without a word.
+        services.FeedbackOutbox.Dropped += () => AppServices.Post(SavedReportDropped);
 
         services.Installs.JobFinished += OnJobFinished;
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;
@@ -301,6 +303,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (online && !wasOnline && Services.FeedbackOutbox.Pending > 0) _ = SendSavedReportsAsync();
     }
 
+    /// <summary>
+    /// Saved reports were let go (two weeks old, or ones the site won't take): one error
+    /// note however many, shown with notifications off too, offering the website's form.
+    /// </summary>
+    private void SavedReportDropped() =>
+        Toast(ToastKind.Error, "A report you saved couldn't be sent.", "You can send it on the feedback page of the DanStore website.",
+            "Open the feedback page", () => Services.Platform.OpenUri(FeedbackViewModel.FeedbackPage));
+
     /// <summary>Sends the reports that waited, away from the window's thread.</summary>
     private Task SendSavedReportsAsync() => Task.Run(async () =>
     {
@@ -537,7 +547,8 @@ public sealed partial class MainViewModel : ObservableObject
         while (Toasts.Count > 3) Toasts.RemoveAt(0);
         toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
         // Said as it appears; an error interrupts, anything else waits for a pause.
-        Announce(string.IsNullOrWhiteSpace(message) ? title : $"{title}. {message}", urgent: kind == ToastKind.Error);
+        var said = string.IsNullOrWhiteSpace(message) ? title : title.EndsWith('.') || title.EndsWith('?') ? $"{title} {message}" : $"{title}. {message}";
+        Announce(said, urgent: kind == ToastKind.Error);
     }
 
     /// <summary>The last words for screen readers to say when they get a moment (see <see cref="Announce"/>).</summary>

@@ -30,8 +30,11 @@ public sealed partial class FeedbackViewModel : ObservableObject
     public const int MinMessage = 10;
     public const int MaxMessage = 4000;
 
+    /// <summary>The DanStore website's own form, for a report the app can't send or keep.</summary>
+    public const string FeedbackPage = AppInfo.Website + "/feedback";
+
     private readonly MainViewModel _main;
-    private readonly Lazy<string> _log;
+    private readonly Lazy<string?> _log;
 
     public FeedbackViewModel(MainViewModel main, FeedbackKind kind, FeedbackPrefill prefill)
     {
@@ -47,7 +50,7 @@ public sealed partial class FeedbackViewModel : ObservableObject
         _includeLog = prefill.IncludeLogByDefault;
         var logFile = main.Services.Paths.LogFile;
         // Read once, the first time it's wanted: what the preview shows is what is sent.
-        _log = new Lazy<string>(() => FeedbackLog.ForSending(logFile));
+        _log = new Lazy<string?>(() => FeedbackLog.ForSending(logFile));
         Reasons = kind == FeedbackKind.AppReport
             ?
             [
@@ -81,11 +84,11 @@ public sealed partial class FeedbackViewModel : ObservableObject
         _ => "What would make DanStore better for you?",
     };
 
+    /// <summary>The same words as the website's form.</summary>
     public string MessageLabel => Kind switch
     {
-        FeedbackKind.AppReport => "What happened",
-        FeedbackKind.Problem => "What went wrong",
-        FeedbackKind.AppSuggestion => "Why you'd like it",
+        FeedbackKind.AppReport or FeedbackKind.Problem => "What happened?",
+        FeedbackKind.AppSuggestion => "Why would you like it?",
         _ => "Your idea",
     };
 
@@ -125,7 +128,7 @@ public sealed partial class FeedbackViewModel : ObservableObject
     /// </summary>
     public string? MessageHint => MessageLength switch
     {
-        > 0 and < MinMessage => $"Write at least {MinMessage} characters.",
+        > 0 and < MinMessage => $"Please write at least {MinMessage} characters.",
         > MaxMessage => $"Please keep your message under {MaxMessage:N0} characters (you have {MessageLength:N0}).",
         _ => null,
     };
@@ -141,21 +144,30 @@ public sealed partial class FeedbackViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShownLog), nameof(IsLogPreviewShown))]
     private bool _includeLog;
 
+    /// <summary>"What will be sent" is open.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShownLog), nameof(IsLogPreviewShown), nameof(ShowLogText))]
+    [NotifyPropertyChangedFor(nameof(ShownLog), nameof(IsLogPreviewShown))]
     private bool _isLogShown;
 
-    public string ShowLogText => IsLogShown ? "Hide what's sent" : "Show what's sent";
     public bool IsLogPreviewShown => IncludeLog && IsLogShown;
 
-    /// <summary>The log as it will be sent: the end of danstore.log, without your user name.</summary>
-    public string LogPreview => _log.Value;
+    /// <summary>
+    /// The log as it will be sent: the end of danstore.log, without your user name. Null when
+    /// it is there but couldn't be read: then the report goes without it.
+    /// </summary>
+    public string? LogPreview => _log.Value;
 
     /// <summary>The preview's text, read only once it is shown.</summary>
-    public string? ShownLog => IsLogPreviewShown ? (LogPreview.Length > 0 ? LogPreview : "The log is empty.") : null;
+    public string? ShownLog => !IsLogPreviewShown ? null
+        : LogPreview is null ? FeedbackLog.CouldNotRead
+        : LogPreview.Length > 0 ? LogPreview
+        : "The log is empty.";
 
-    /// <summary>What went wrong sending (the site's own words), said on the form.</summary>
+    /// <summary>What went wrong sending (the site's own words, or ours), said on the form.</summary>
     [ObservableProperty] private string? _status;
+
+    /// <summary>Sending from here won't do just now: the form offers the website's feedback page with the words.</summary>
+    [ObservableProperty] private bool _offersFeedbackPage;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(CancelCommand))]
@@ -170,13 +182,14 @@ public sealed partial class FeedbackViewModel : ObservableObject
     private bool CanCancel => !IsSending;
 
     [RelayCommand]
-    private void ToggleLog() => IsLogShown = !IsLogShown;
+    private void OpenFeedbackPage() => _main.Services.Platform.OpenUri(FeedbackPage);
 
     [RelayCommand(CanExecute = nameof(CanSend))]
     private async Task SendAsync()
     {
         IsSending = true;
         Status = null;
+        OffersFeedbackPage = false;
         try
         {
             var log = IncludeLog ? await Task.Run(() => LogPreview) : null;
@@ -187,11 +200,11 @@ public sealed partial class FeedbackViewModel : ObservableObject
                 // These answer the person's Send: shown even with notifications off.
                 case FeedbackSendResult.Sent:
                     _main.CloseFeedback(this);
-                    _main.Acknowledge(ToastKind.Success, "Thanks, your report is on its way");
+                    _main.Acknowledge(ToastKind.Success, "Thanks, your message is on its way.");
                     break;
                 case FeedbackSendResult.Later:
                     _main.CloseFeedback(this);
-                    _main.Acknowledge(ToastKind.Info, "We'll send it as soon as we can", "It's saved on this PC and goes by itself when DanStore can reach the internet.");
+                    _main.Acknowledge(ToastKind.Info, "We'll send it as soon as we can", "It's saved on this PC and will go on its own as soon as it can.");
                     break;
                 case FeedbackSendResult.Invalid invalid:
                     Say(invalid.Message);
@@ -199,12 +212,19 @@ public sealed partial class FeedbackViewModel : ObservableObject
                 case FeedbackSendResult.TooMany tooMany:
                     Say(tooMany.Message);
                     break;
+                // Nothing is kept of these, so the form stays with what was written.
+                case FeedbackSendResult.Rejected:
+                    Say("We couldn't send that. Please use the feedback page on the DanStore website.", offerPage: true);
+                    break;
+                case FeedbackSendResult.NotSaved:
+                    Say("We couldn't save it on this PC. Please try again in a moment, or use the feedback page on the DanStore website.", offerPage: true);
+                    break;
             }
         }
         catch (Exception ex)
         {
             Log.Error("Couldn't send a report", ex);
-            Say("Something went wrong sending this. Please try again.");
+            Say("We couldn't send that. Please try again in a moment.");
         }
         finally
         {
@@ -212,9 +232,10 @@ public sealed partial class FeedbackViewModel : ObservableObject
         }
     }
 
-    private void Say(string text)
+    private void Say(string text, bool offerPage = false)
     {
         Status = text;
+        OffersFeedbackPage = offerPage;
         _main.Announce(text, urgent: true);
     }
 

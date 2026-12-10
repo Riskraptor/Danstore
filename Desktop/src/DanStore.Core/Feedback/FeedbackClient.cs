@@ -36,6 +36,20 @@ public abstract record FeedbackSendResult
         /// </summary>
         public bool Unanswered => Reason is Offline or Timeout;
     }
+
+    /// <summary>
+    /// The site will never take it from here, however often it's tried (401, 403, 404, 405,
+    /// 410, 413 or 422: the address has gone, or this copy of DanStore isn't let in), so it
+    /// isn't kept. <paramref name="Reason"/>: "http-403", say.
+    /// </summary>
+    public sealed record Rejected(string Reason) : FeedbackSendResult;
+
+    /// <summary>
+    /// From <see cref="FeedbackOutbox.SubmitAsync"/> only: it couldn't go now (as
+    /// <see cref="Later"/>, for <paramref name="Reason"/>), and it couldn't be kept on this
+    /// PC to go later either. Nothing of it is kept, so the form must stay open.
+    /// </summary>
+    public sealed record NotSaved(string Reason) : FeedbackSendResult;
 }
 
 /// <summary>The site's answer, as it writes it.</summary>
@@ -103,6 +117,11 @@ public sealed class FeedbackClient(HttpClient http)
             case HttpStatusCode.TooManyRequests:
                 var wait = RetryAfter(response) ?? (answer?.RetryAfterSeconds is int seconds and > 0 ? TimeSpan.FromSeconds(seconds) : TimeSpan.FromHours(1));
                 return new FeedbackSendResult.TooMany(wait, Words(answer?.Message) ?? "You've sent a lot of reports. Please try again later.");
+            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed
+                or HttpStatusCode.Gone or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnprocessableEntity:
+                // The address has gone or this copy isn't let in: trying again would only be turned away again.
+                Log.Warn($"The DanStore site won't take a report from here: HTTP {status}");
+                return new FeedbackSendResult.Rejected($"http-{status}");
             default:
                 // not-set-up, github-refused, github-down, any other trouble at the site's end.
                 var reason = status >= 500 && Words(answer?.Error) is { } error ? error : $"http-{status}";

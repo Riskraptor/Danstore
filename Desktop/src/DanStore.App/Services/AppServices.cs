@@ -22,9 +22,11 @@ public sealed class AppServices : IDisposable
 
     /// <param name="desktop">The desktop integration; a given (test) platform gets the simulated one, so tests never touch the real system.</param>
     /// <param name="http">The Store connection; tests pass one with a fake server behind it.</param>
-    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null)
+    /// <param name="time">The clock for waits counted in hours and days (saved reports); tests pass one they move.</param>
+    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null, TimeProvider? time = null)
     {
         Paths = paths;
+        Time = time ?? TimeProvider.System;
         Log.Initialize(paths.LogFile);
         Settings = JsonFile.LoadSettings(paths);
         Desktop = desktop ?? (platform is null ? CreateDesktop() : new SimulatedDesktop());
@@ -50,7 +52,7 @@ public sealed class AppServices : IDisposable
         Updates = new UpdateChecker(Store, Platform, Library);
         Images = new ImageLoader(paths.ImageCache);
         // Reports go to the DanStore site only, over the same connection as the Store's.
-        FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), new FeedbackClient(Http.Client), TimeProvider.System);
+        FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), new FeedbackClient(Http.Client), Time);
         State = new InstalledState(this);
         _current = this;
         _ = Task.Run(Images.Trim);
@@ -58,6 +60,9 @@ public sealed class AppServices : IDisposable
     }
 
     public AppPaths Paths { get; }
+
+    /// <summary>The clock for waits counted in hours and days (see the constructor).</summary>
+    public TimeProvider Time { get; }
     public AppSettings Settings { get; }
     public IPlatform Platform { get; }
     public IDesktop Desktop { get; }

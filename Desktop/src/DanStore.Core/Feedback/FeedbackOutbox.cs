@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DanStore.Core.Serialization;
 using DanStore.Core.Settings;
 
@@ -46,8 +47,14 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     /// </summary>
     public static readonly TimeSpan DueLeeway = TimeSpan.FromSeconds(30);
 
+    /// <summary>Broken outbox files kept beside it (the newest), for someone to look at.</summary>
+    public const int BadFilesKept = 3;
+
     private readonly Lock _gate = new();
     private List<FeedbackOutboxItem>? _items;
+
+    /// <summary>The file was there but couldn't be read, and isn't moved aside yet: nothing may be saved over it.</summary>
+    private bool _unreadable;
 
     /// <summary>Set while a flush runs; done when it ends.</summary>
     private TaskCompletionSource? _flushing;
@@ -55,9 +62,19 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     /// <summary>Another flush was asked for while one ran: it goes round once more.</summary>
     private bool _again;
 
+    /// <summary>Reports the flush running has let go of (too old, or turned down for good).</summary>
+    private int _dropped;
+
     /// <summary>The hourly try, running only while reports wait.</summary>
     private ITimer? _timer;
     private bool _disposed;
+
+    /// <summary>
+    /// Raised, on the flush's thread, at the end of a flush that let go of any saved report
+    /// (14 days old, or one the site will never take), once however many went: the person
+    /// can still send it from the feedback page on the DanStore website.
+    /// </summary>
+    public event Action? Dropped;
 
     /// <summary>How many reports are waiting.</summary>
     public int Pending
@@ -68,22 +85,46 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         }
     }
 
-    /// <summary>Sends it now; when it can't go now, keeps it to send later and says so.</summary>
+    /// <summary>
+    /// Sends it now; when it can't go now, keeps it to send later and says so. When it can't
+    /// be kept either, <see cref="FeedbackSendResult.NotSaved"/>: nothing of it is kept.
+    /// </summary>
     public async Task<FeedbackSendResult> SubmitAsync(FeedbackReport report, CancellationToken ct = default)
     {
         var tried = time.GetUtcNow();
         var result = await client.SendAsync(report, ct).ConfigureAwait(false);
-        if (result is FeedbackSendResult.Later later)
+        switch (result)
         {
-            lock (_gate)
-            {
-                var item = Items.Find(i => i.Report.ReportId == report.ReportId);
-                if (item is null) Items.Add(item = new FeedbackOutboxItem { Report = report, CreatedAt = time.GetUtcNow() });
-                item.NextTry = Next(later, tried);
-                Save();
-                KeepTrying();
-            }
-            Log.Info($"A report waits to be sent later ({later.Reason}).");
+            case FeedbackSendResult.Later later:
+                lock (_gate)
+                {
+                    var item = Items.Find(i => i.Report.ReportId == report.ReportId);
+                    var added = item is null;
+                    if (item is null) Items.Add(item = new FeedbackOutboxItem { Report = report, CreatedAt = time.GetUtcNow() });
+                    item.NextTry = Next(later, tried);
+                    if (!Save() && added)
+                    {
+                        // Not on disk, so it would be lost when DanStore closes: the form says so instead.
+                        Items.Remove(item);
+                        KeepTrying();
+                        Log.Error($"A report couldn't be sent ({later.Reason}) or saved on this PC.");
+                        return new FeedbackSendResult.NotSaved(later.Reason);
+                    }
+                    KeepTrying();
+                }
+                Log.Info($"A report waits to be sent later ({later.Reason}).");
+                break;
+            case FeedbackSendResult.Rejected:
+                // Sent again from the form while a copy waited: that copy would only be turned away too.
+                lock (_gate)
+                {
+                    if (Items.RemoveAll(i => i.Report.ReportId == report.ReportId) > 0)
+                    {
+                        Save();
+                        KeepTrying();
+                    }
+                }
+                break;
         }
         return result;
     }
@@ -101,7 +142,11 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         {
             running = _flushing?.Task;
             if (running is not null) _again = true;
-            else _flushing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            else
+            {
+                _flushing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _dropped = 0;
+            }
         }
         if (running is not null)
         {
@@ -111,6 +156,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
 
         var sent = 0;
         var done = false;
+        var dropped = 0;
         try
         {
             while (!done)
@@ -124,7 +170,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                     else
                     {
                         done = true;
-                        EndFlush();
+                        dropped = EndFlush();
                     }
                 }
             }
@@ -134,21 +180,28 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
             // Stopped short (DanStore is closing): those waiting are let go.
             if (!done)
             {
-                lock (_gate) EndFlush();
+                lock (_gate) dropped = EndFlush();
             }
+            if (dropped > 0) Dropped?.Invoke();
         }
         if (sent > 0) Log.Info(sent == 1 ? "Sent a saved report." : $"Sent {sent} saved reports.");
         return sent;
     }
 
-    /// <summary>The flush running is over: those waiting for it go on. Called holding the gate.</summary>
-    private void EndFlush()
+    /// <summary>
+    /// The flush running is over: those waiting for it go on. Returns how many reports it
+    /// let go of. Called holding the gate.
+    /// </summary>
+    private int EndFlush()
     {
         var finished = _flushing!;
         _flushing = null;
         _again = false;
+        var dropped = _dropped;
+        _dropped = 0;
         finished.TrySetResult();
         KeepTrying();
+        return dropped;
     }
 
     /// <summary>Stops the hourly try (DanStore is closing).</summary>
@@ -175,9 +228,10 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         lock (_gate)
         {
             now = time.GetUtcNow();
-            if (Items.RemoveAll(i => now - i.CreatedAt >= KeepFor) > 0)
+            if (Items.RemoveAll(i => now - i.CreatedAt >= KeepFor) is var old and > 0)
             {
-                Log.Info("Let go of a report that couldn't be sent for 14 days.");
+                Log.Warn(old == 1 ? "Let go of a report that couldn't be sent for 14 days." : $"Let go of {old} reports that couldn't be sent for 14 days.");
+                _dropped += old;
                 Save();
             }
             due = Items.Where(i => i.NextTry is not { } next || next <= now + DueLeeway).ToList();
@@ -198,7 +252,13 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                     case FeedbackSendResult.Invalid invalid:
                         // It will never be taken; keeping it would only ask again and again.
                         Items.Remove(item);
+                        _dropped++;
                         Log.Warn($"The DanStore site turned down a saved report: {invalid.Message}");
+                        break;
+                    case FeedbackSendResult.Rejected rejected:
+                        Items.Remove(item);
+                        _dropped++;
+                        Log.Warn($"The DanStore site won't take a saved report from here ({rejected.Reason}).");
                         break;
                     case FeedbackSendResult.TooMany tooMany:
                         // The site's wait runs from its answer, and is over only when it has all passed:
@@ -252,7 +312,68 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     /// </summary>
     private static DateTimeOffset? Next(FeedbackSendResult.Later later, DateTimeOffset tried) => later.Unanswered ? null : tried + RetryEvery;
 
-    private List<FeedbackOutboxItem> Items => _items ??= JsonFile.Load(path, CoreJson.Default.FeedbackOutboxFile, () => new FeedbackOutboxFile()).Items;
+    private List<FeedbackOutboxItem> Items => _items ??= Load();
 
-    private void Save() => JsonFile.Save(path, new FeedbackOutboxFile { Items = Items }, CoreJson.Default.FeedbackOutboxFile);
+    /// <summary>
+    /// What the file holds. A file that is there but can't be read (broken, or held open by
+    /// another program) is moved aside first, so the reports in it are never written over.
+    /// </summary>
+    private List<FeedbackOutboxItem> Load()
+    {
+        try
+        {
+            if (!File.Exists(path)) return [];
+            var file = JsonSerializer.Deserialize(File.ReadAllText(path), CoreJson.Default.FeedbackOutboxFile);
+            return file?.Items?.Where(i => i?.Report is not null).ToList() ?? [];
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            Log.Error($"Couldn't read {Path.GetFileName(path)}", ex);
+            _unreadable = true;
+            MoveAside();
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Moves the unreadable file to feedback-outbox.json.bad-{when}, keeping the newest
+    /// <see cref="BadFilesKept"/>. If it can't be moved yet, nothing is saved over it.
+    /// </summary>
+    private void MoveAside()
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                var aside = $"{path}.bad-{time.GetUtcNow():yyyyMMdd-HHmmss}";
+                for (var n = 2; File.Exists(aside); n++) aside = $"{path}.bad-{time.GetUtcNow():yyyyMMdd-HHmmss}-{n}";
+                File.Move(path, aside);
+                Log.Error($"Moved the outbox that couldn't be read aside, to {Path.GetFileName(aside)}.");
+            }
+            _unreadable = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"Couldn't move {Path.GetFileName(path)} aside; nothing is saved over it until it can be", ex);
+            return;
+        }
+
+        try
+        {
+            var folder = Path.GetDirectoryName(path)!;
+            var old = Directory.GetFiles(folder, Path.GetFileName(path) + ".bad-*").Order(StringComparer.Ordinal).ToList();
+            foreach (var extra in old.Take(Math.Max(0, old.Count - BadFilesKept))) File.Delete(extra);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't tidy away old broken outbox files: {ex.Message}");
+        }
+    }
+
+    /// <summary>Writes the reports waiting to the file; false when they couldn't be. Called holding the gate.</summary>
+    private bool Save()
+    {
+        if (_unreadable) MoveAside();
+        return !_unreadable && JsonFile.TrySave(path, new FeedbackOutboxFile { Items = Items }, CoreJson.Default.FeedbackOutboxFile);
+    }
 }
