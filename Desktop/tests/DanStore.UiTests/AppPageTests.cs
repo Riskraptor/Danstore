@@ -351,7 +351,17 @@ public sealed class AppPageTests
         await Until(() => page.ShowCompactBar && bar.IsEffectivelyVisible);
         await Settle(300);
         Assert.Equal(0, Top(bar, view), 1);
-        Assert.Equal(view.Bounds.Width, bar.Bounds.Width, 1);
+        // Across the page, ending where the page's scroll bar begins, so the bar never covers it.
+        var scrollBar = scroller.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+            .Single(b => b.Orientation == Avalonia.Layout.Orientation.Vertical && ReferenceEquals(b.TemplatedParent, scroller));
+        Assert.True(scrollBar.IsEffectivelyVisible && scrollBar.Bounds.Width > 0, "the page should have a scroll bar here");
+        var barRight = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), view)!.Value.X;
+        var scrollBarLeft = scrollBar.TranslatePoint(default, view)!.Value.X;
+        Assert.Equal(scrollBarLeft, barRight, 1);
+        Assert.Equal(view.Bounds.Width - scrollBar.Bounds.Width, bar.Bounds.Width, 1);
+        // So the top of the scroll bar is the scroll bar's, not the bar's.
+        var top = new Point(scrollBarLeft + scrollBar.Bounds.Width / 2, bar.Bounds.Height / 2);
+        Assert.Contains(scrollBar, Avalonia.Input.InputExtensions.GetInputElementsAt(view, top).OfType<Visual>().SelectMany(v => v.GetSelfAndVisualAncestors()));
         var mirror = Named<Button>(view, "CompactPrimary");
         Assert.Equal(page.PrimaryText, mirror.Content);
         Assert.Same(page.PrimaryCommand, mirror.Command);

@@ -189,6 +189,12 @@ public partial class AppDetailsView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>How wide the page's own vertical scroll bar is; 0 without one.</summary>
+    private double PageScrollBarWidth() =>
+        PageScroller.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+            .FirstOrDefault(b => b.Orientation == Avalonia.Layout.Orientation.Vertical && ReferenceEquals(b.TemplatedParent, PageScroller))
+            is { IsVisible: true } bar ? bar.Bounds.Width : 0;
+
     /// <summary>The compact bar shows once a single column has scrolled past the panel, and goes when it comes back.</summary>
     private void UpdateCompactBar()
     {
@@ -200,6 +206,8 @@ public partial class AppDetailsView : UserControl
         _hideBar = null;
         if (show)
         {
+            // The page's scroll bar sits over the page's right edge: the bar stops short of it.
+            CompactBar.Margin = new Thickness(0, 0, PageScrollBarWidth(), 0);
             CompactBar.IsVisible = true;
             // A moment later, so it slides down from above rather than appearing in place.
             if (Motion.IsReduced) CompactBar.Classes.Set("shown", true);
