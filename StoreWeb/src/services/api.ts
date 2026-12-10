@@ -242,6 +242,8 @@ export interface Product {
   supportUrl?: string | null;
   privacyUrl?: string | null;
   isWin32?: boolean;
+  /** The colour the Store tints the app's page with: "#RRGGBB", nearly always "#FFFFFF" (none). */
+  backgroundColor?: string | null;
   // Extended Details
   lastModified?: string;
   productType?: string;

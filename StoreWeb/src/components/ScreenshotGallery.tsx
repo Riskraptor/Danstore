@@ -65,7 +65,8 @@ const Thumb = ({ shot, label, onOpen, onGone }: { shot: Shot; label: string; onO
       onClick={onOpen}
       aria-label={label}
       className={cn(
-        'group block h-40 cursor-zoom-in overflow-hidden rounded-md border border-border ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-52',
+        // Flat, as in the Store: the picture stays put on hover; the pointer says it opens.
+        'block h-40 cursor-zoom-in overflow-hidden rounded-md border border-border bg-muted ring-offset-background transition-colors hover:border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-52',
         !loaded && 'shimmer',
       )}
       // Reserve the screenshot's shape so the row doesn't jump as images arrive.
@@ -80,10 +81,7 @@ const Thumb = ({ shot, label, onOpen, onGone }: { shot: Shot; label: string; onO
         draggable={false}
         onLoaded={() => setLoaded(true)}
         onUnavailable={onGone}
-        className={cn(
-          'h-full transition-transform duration-300 group-hover:scale-[1.03]',
-          ratio ? 'w-full object-cover' : 'w-auto max-w-none',
-        )}
+        className={cn('h-full', ratio ? 'w-full object-cover' : 'w-auto max-w-none')}
       />
     </button>
   );
@@ -308,7 +306,7 @@ export const ScreenshotGallery = ({ shots, title }: ScreenshotGalleryProps) => {
 
   return (
     <div className="relative">
-      <ul ref={strip} onScroll={updateEdges} className="scrollbar-none -mx-5 flex snap-x scroll-px-5 gap-3 overflow-x-auto px-5 pb-1">
+      <ul ref={strip} onScroll={updateEdges} className="scrollbar-none flex snap-x gap-3 overflow-x-auto pb-1">
         {visible.map((shot, i) => (
           <li key={shot.src} className="shrink-0 snap-start">
             <Thumb
@@ -321,12 +319,12 @@ export const ScreenshotGallery = ({ shots, title }: ScreenshotGalleryProps) => {
         ))}
       </ul>
       {!edges.start && (
-        <button type="button" onClick={() => scrollStrip(-1)} className={`${arrow} -left-2`} aria-label="Scroll screenshots left">
+        <button type="button" onClick={() => scrollStrip(-1)} className={`${arrow} left-2`} aria-label="Scroll screenshots left">
           <ChevronLeft className="h-5 w-5" aria-hidden="true" />
         </button>
       )}
       {!edges.end && (
-        <button type="button" onClick={() => scrollStrip(1)} className={`${arrow} -right-2`} aria-label="Scroll screenshots right">
+        <button type="button" onClick={() => scrollStrip(1)} className={`${arrow} right-2`} aria-label="Scroll screenshots right">
           <ChevronRight className="h-5 w-5" aria-hidden="true" />
         </button>
       )}

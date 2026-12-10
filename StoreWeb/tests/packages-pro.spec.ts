@@ -433,7 +433,9 @@ test.describe('App details', () => {
     const identifiers = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Identifiers' }) });
     await expect(identifiers.getByText('Legacy Windows Store Product ID')).toBeVisible();
     await expect(page.getByRole('link', { name: /get packages/i })).toHaveAttribute('href', '/packages/9N0DX20HK701?type=ProductId');
-    await expect(page.getByRole('link', { name: /microsoft store/i })).toHaveAttribute('href', 'https://apps.microsoft.com/detail/9N0DX20HK701');
+    // The Store's own page is in the "…" menu, as in the Microsoft Store.
+    await page.getByRole('button', { name: 'More options' }).click();
+    await expect(page.getByRole('menuitem', { name: /microsoft store/i })).toHaveAttribute('href', 'https://apps.microsoft.com/detail/9N0DX20HK701');
     await expect(page.locator('main').getByText(/^0$/)).toHaveCount(0);
   });
 

@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 import { CopyButton } from './CopyButton';
 import { wingetCommand } from '@/lib/appSeo';
+import { WINGET_HELP } from '@/lib/appFacts';
 
 const onWindows = () => typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
@@ -9,12 +10,21 @@ const onWindows = () => typeof navigator !== 'undefined' && /Windows/i.test(navi
  * Win32 Store apps alike) and, on Windows, a link that opens the app's
  * page in the Microsoft Store app.
  */
-export const InstallOptions = ({ productId, className = '' }: { productId: string; className?: string }) => {
+export const InstallOptions = ({
+  productId,
+  className = '',
+  headingClassName = 'text-[0.9375rem] font-medium',
+}: {
+  productId: string;
+  className?: string;
+  /** The app page sets its section headings larger, as the Store does. */
+  headingClassName?: string;
+}) => {
   const command = wingetCommand(productId);
   return (
     <section aria-labelledby="install-heading" className={`fluent-card p-5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="install-heading" className="text-[0.9375rem] font-medium text-foreground">
+        <h2 id="install-heading" className={`${headingClassName} text-foreground`}>
           Install with winget
         </h2>
         {onWindows() && (
@@ -36,10 +46,7 @@ export const InstallOptions = ({ productId, className = '' }: { productId: strin
         </code>
         <CopyButton value={command} label="Copy winget command" />
       </div>
-      <p className="mt-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground">
-        Paste into Terminal or PowerShell on Windows 10 or 11. winget installs the app from the Microsoft Store and keeps it
-        updated.
-      </p>
+      <p className="mt-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground">{WINGET_HELP}</p>
     </section>
   );
 };

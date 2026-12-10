@@ -57,6 +57,47 @@ describe('app page pre-rendering', () => {
     expect(body).not.toContain('Broken');
   });
 
+  it('is laid out like the Store: Open in DanStore first, then the sections, then Report this app', () => {
+    const body = renderAppBody(
+      {
+        found: true,
+        productId: '9NKSQGP7F2NH',
+        title: 'WhatsApp',
+        publisher: 'WhatsApp Inc.',
+        rating: 4.4,
+        ratingCount: 2570894,
+        category: 'Social',
+        displayPrice: 'Free',
+        releaseDate: '2019-03-13T00:00:00Z',
+        description: 'Messages.',
+        images: [{ purpose: 'Screenshot', url: 'https://store-images.s-microsoft.com/image/shot' }],
+      },
+      [],
+    );
+    const order = ['Open in DanStore', 'Get packages', 'Share', '>Screenshots<', '>Description<', '>Install with winget<', '>Additional information<', 'Report this app'];
+    const at = order.map((text) => body.indexOf(text));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(body).toContain('href="danstore://app/9NKSQGP7F2NH"');
+    expect(body).toContain('href="/feedback?type=app&amp;id=9NKSQGP7F2NH&amp;name=WhatsApp"');
+    expect(body).toContain('>Release date</dt>');
+    expect(body).toContain('>13 Mar 2019</dd>');
+    expect(body).toContain('2.6M ratings');
+    expect(body).not.toMatch(/undefined|N\/A|NaN/);
+    // No visible breadcrumb: the page itself has none (the structured data keeps it).
+    expect(body).not.toContain('aria-label="Breadcrumb"');
+  });
+
+  it('tints the hero with a real colour and leaves white listings on the card surface', () => {
+    const tinted = renderAppBody({ found: true, productId: '9NKSQGP7F2NH', title: 'WhatsApp', backgroundColor: '#25D366' }, []);
+    expect(tinted).toMatch(/data-testid="app-hero"[^>]*style="background-color:#25D366;--foreground:[^"]+"/);
+    for (const colour of ['#FFFFFF', 'transparent', '#8025D366', 'red; background:url(x)', undefined]) {
+      const plain = renderAppBody({ found: true, productId: '9NKSQGP7F2NH', title: 'WhatsApp', backgroundColor: colour }, []);
+      expect(plain).not.toContain('background-color:');
+      expect(plain).toMatch(/data-testid="app-hero" class="[^"]*\bbg-card\b/);
+    }
+  });
+
   it('refuses a template that is not the built app', () => {
     expect(injectIntoTemplate('<html><body>hi</body></html>', '', '')).toBeNull();
     expect(injectIntoTemplate(null, '', '')).toBeNull();

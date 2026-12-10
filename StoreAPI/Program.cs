@@ -718,6 +718,7 @@ static object ShapeCatalogProduct(DisplayCatalogModel listing)
         lastUpdated = skuProps?.LastUpdateDate,
         websiteUrl = l?.PublisherWebsiteUri,
         supportUrl = l?.SupportUri,
+        backgroundColor = p.Properties?.PdpBackgroundColor,
         isWin32 = false,
     };
 }
@@ -753,6 +754,7 @@ static object ShapeStorefrontProduct(StorefrontProduct sp)
         websiteUrl = sp.WebsiteUrl,
         privacyUrl = sp.PrivacyUrl,
         installerType = sp.InstallerType,
+        backgroundColor = sp.BackgroundColor,
         isWin32 = true,
     };
 }
