@@ -215,7 +215,7 @@
                         <MenuItem Header="Download installer files…" Click="DownloadFiles" IsVisible="{Binding CanDownloadFiles}">
                           <MenuItem.Icon><PathIcon Data="{StaticResource Icon.DocumentArrowDown}" Width="14" Height="14" /></MenuItem.Icon>
                         </MenuItem>
-                        <MenuItem Header="Copy product ID" Click="CopyId">
+                        <MenuItem Header="Copy product ID" Command="{Binding CopyProductIdCommand}">
                           <MenuItem.Icon><PathIcon Data="{StaticResource Icon.Copy}" Width="14" Height="14" /></MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="Open in Microsoft Store" Command="{Binding OpenInMicrosoftStoreCommand}">
@@ -531,7 +531,7 @@
                   <Panel DataContext="{Binding $parent[UserControl].DataContext}">
                     <StackPanel Spacing="0" x:DataType="vm:AppDetailsViewModel" IsVisible="{Binding SizeInfo, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                       <TextBlock Text="Size" Classes="label" />
-                      <TextBlock Text="{Binding SizeInfo}" Classes="secondary" TextWrapping="Wrap" />
+                      <SelectableTextBlock Text="{Binding SizeInfo}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                     </StackPanel>
                   </Panel>
                 </DataTemplate>
@@ -564,7 +564,8 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:InfoRow">
                           <Panel Margin="0,0,0,3">
-                            <TextBlock Text="{Binding Text}" Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding IsText}" />
+                            <!-- Selectable, so a Product ID or a version can be copied. -->
+                            <SelectableTextBlock Text="{Binding Text}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" IsVisible="{Binding IsText}" />
                             <Button Classes="link" HorizontalAlignment="Left" IsVisible="{Binding IsLink}" ToolTip.Tip="{Binding Url}"
                                     AutomationProperties.Name="{Binding Text}"
                                     Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).OpenLinkCommand}" CommandParameter="{Binding}">

@@ -509,4 +509,81 @@ public sealed class AppPageTests
         Assert.Equal("https://danstore.kavangi.co.ke/product/9NCBCSZSJRSB", await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(s.Window.Clipboard!));
         Assert.Contains(s.Vm.Toasts, t => t.Title == "Link copied");
     }
+
+    [AvaloniaFact]
+    public async Task Share_and_Copy_product_ID_say_so_when_the_clipboard_refuses()
+    {
+        using var s = Open();
+        CatchLinks(s);
+        var (page, view) = await OpenPage(s, Listing("sf-product-spotify.json"));
+        // Windows refuses when another app has the clipboard open.
+        s.Vm.CopyText = _ => Task.FromException(new System.Runtime.InteropServices.ExternalException("OpenClipboard failed (test)"));
+
+        await page.ShareCommand.ExecuteAsync(null);
+        var toast = Assert.Single(s.Vm.Toasts);
+        Assert.Equal(ToastKind.Error, toast.Kind);
+        Assert.Equal("Couldn't copy the link", toast.Title);
+
+        // The "…" menu's Copy product ID does the same.
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Flyout is MenuFlyout && NameOf(b)!.StartsWith("More options"));
+        var menu = (MenuFlyout)more.Flyout!;
+        menu.ShowAt(more);
+        await Settle(100);
+        var copyId = menu.Items.OfType<MenuItem>().Single(m => m.Header as string == "Copy product ID");
+        Assert.Same(page.CopyProductIdCommand, copyId.Command);
+        menu.Hide();
+        await page.CopyProductIdCommand.ExecuteAsync(null);
+        Assert.Contains(s.Vm.Toasts, t => t is { Kind: ToastKind.Error, Title: "Couldn't copy the product ID" });
+        Assert.DoesNotContain(s.Vm.Toasts, t => t.Kind == ToastKind.Success);
+
+        // And when the clipboard takes it, it says so.
+        s.Vm.CopyText = _ => Task.CompletedTask;
+        await page.CopyProductIdCommand.ExecuteAsync(null);
+        Assert.Contains(s.Vm.Toasts, t => t is { Kind: ToastKind.Success, Title: "Product ID copied" });
+    }
+
+    [AvaloniaFact]
+    public async Task Additional_information_values_can_be_selected_to_copy()
+    {
+        using var s = Open();
+        CatchLinks(s);
+        var (page, view) = await OpenPage(s, Listing("sf-product-spotify.json"));
+        var info = Named<Control>(view, "AdditionalInfo");
+        await Settle(200);
+
+        var values = info.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
+        string[] wanted = ["9NCBCSZSJRSB", "Spotify ®", .. page.SizeInfo is { Length: > 0 } size ? [size] : Array.Empty<string>()];
+        foreach (var text in wanted)
+        {
+            var value = Assert.IsType<SelectableTextBlock>(values.Single(t => t.Text == text));
+            // Still the quieter colour of a value under its label.
+            Assert.True(value.TryFindResource("TextSecondaryBrush", value.ActualThemeVariant, out var secondary));
+            Assert.Same(secondary, value.Foreground);
+        }
+        // Labels stay plain text; links stay links.
+        Assert.IsNotType<SelectableTextBlock>(values.First(t => t.Text == "Product ID"));
+    }
+
+    [AvaloniaFact]
+    public async Task A_licence_link_with_spaces_round_it_is_a_link_and_a_blank_one_is_left_out()
+    {
+        using var s = Open();
+        var opened = CatchLinks(s);
+        var spotify = Listing("sf-product-spotify.json");
+        var (page, view) = await OpenPage(s, spotify with { LicenseTerms = "  https://example.com/terms \r\n", Website = "   " });
+
+        var terms = page.AdditionalInfo.Single(g => g.Heading == "Additional terms").Rows;
+        var license = Assert.Single(terms, r => r.Text == "License terms");
+        Assert.Equal("https://example.com/terms", license.Url);
+        page.OpenLinkCommand.Execute(license);
+        Assert.Equal("https://example.com/terms", opened[^1]);
+        // A web address that is only spaces is no link at all.
+        Assert.DoesNotContain(page.AdditionalInfo.SelectMany(g => g.Rows), r => r.Text == "Publisher website");
+
+        using var s2 = Open();
+        CatchLinks(s2);
+        var (blank, _) = await OpenPage(s2, spotify with { LicenseTerms = " \n " });
+        Assert.DoesNotContain(blank.AdditionalInfo.SelectMany(g => g.Rows), r => r.Text == "License terms");
+        Assert.DoesNotContain(blank.AdditionalInfo, g => g.Heading == "License terms");
+    }
 }

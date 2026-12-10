@@ -301,13 +301,6 @@ public partial class AppDetailsView : UserControl
         if (folder is not null) vm.DownloadTo(folder);
     }
 
-    private async void CopyId(object? sender, RoutedEventArgs e)
-    {
-        if (Vm is not { } vm) return;
-        await vm.Main.CopyText(vm.ProductId);
-        vm.Main.Toast(ToastKind.Success, "Product ID copied", vm.ProductId);
-    }
-
     private void ScrollBack(object? sender, RoutedEventArgs e) => HomeView.ScrollRow(sender, -1);
     private void ScrollForward(object? sender, RoutedEventArgs e) => HomeView.ScrollRow(sender, 1);
 }

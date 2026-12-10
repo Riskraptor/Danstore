@@ -418,7 +418,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             if (shown.Count > 0) groups.Add(new InfoGroup(heading, shown));
         }
         InfoRow? Text(string? text) => string.IsNullOrWhiteSpace(text) ? null : new InfoRow(text.Trim());
-        InfoRow? Link(string text, string? url) => url is null ? null : new InfoRow(text, url);
+        // A web address with spaces round it is still that address; one that is only spaces is none.
+        InfoRow? Link(string text, string? url) => string.IsNullOrWhiteSpace(url) ? null : new InfoRow(text, url.Trim());
 
         Add("Published by", Text(d.Publisher));
         if (d.Developer != d.Publisher) Add("Developed by", Text(d.Developer));
@@ -437,9 +438,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Add("This app can", d.Permissions.Select(p => new InfoRow(p)).ToArray());
         if (d.Languages.Count > 0) groups.Add(new LanguagesGroup());
         Add("Publisher info", Link("Publisher website", d.Website), Link("Support", d.SupportUrl));
-        var license = d.LicenseTerms;
+        var license = string.IsNullOrWhiteSpace(d.LicenseTerms) ? null : d.LicenseTerms.Trim();
         var licenseLink = IsWebAddress(license);
-        Add("Additional terms", Link("Privacy policy", d.PrivacyUrl), licenseLink ? new InfoRow("License terms", license) : null);
+        Add("Additional terms", Link("Privacy policy", d.PrivacyUrl), licenseLink ? Link("License terms", license) : null);
         if (!licenseLink) Add("License terms", Text(Shorten(license, LicenseTextLength)));
         Add("Copyright", Text(d.Copyright));
         Add("Product ID", Text(d.ProductId));
@@ -447,7 +448,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     }
 
     private static bool IsWebAddress(string? text) =>
-        Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+        Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
     private static string? Shorten(string? text, int length)
     {
@@ -803,10 +804,29 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string ShareLink => $"{AppInfo.Website}/product/{ProductId}";
 
     [RelayCommand]
-    private async Task Share()
+    private Task Share() => CopyAsync(ShareLink, "Link copied", "Couldn't copy the link");
+
+    /// <summary>"Copy product ID" in the "…" menu.</summary>
+    [RelayCommand]
+    private Task CopyProductId() => CopyAsync(ProductId, "Product ID copied", "Couldn't copy the product ID");
+
+    /// <summary>
+    /// Puts <paramref name="text"/> on the clipboard and says so. Windows can
+    /// refuse (another app has the clipboard open): that is a note, not a crash.
+    /// </summary>
+    private async Task CopyAsync(string text, string copied, string failed)
     {
-        await Main.CopyText(ShareLink);
-        Main.Toast(ToastKind.Success, "Link copied", ShareLink);
+        try
+        {
+            await Main.CopyText(text);
+        }
+        catch (Exception ex)
+        {
+            Core.Log.Warn($"Copying to the clipboard: {ex.GetType().Name}: {ex.Message}");
+            Main.Toast(ToastKind.Error, failed, "Another app may be using the clipboard. Try again in a moment.");
+            return;
+        }
+        Main.Toast(ToastKind.Success, copied, text);
     }
 
     /// <summary>Report this app: the feedback form, already about this app.</summary>
