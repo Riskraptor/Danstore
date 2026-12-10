@@ -100,6 +100,63 @@ public class FeedbackIssueTests
     }
 
     [Fact]
+    public void The_contact_arrives_byte_for_byte_inside_a_code_span()
+    {
+        var issue = FeedbackIssue.Compose(Base("problem") with { Contact = "dan.o+x@example.co.ke" });
+        Assert.Contains("**Contact:** `dan.o+x@example.co.ke`\n", issue.Body);
+        Assert.Equal("dan.o+x@example.co.ke", ContactSpan(issue.Body));
+    }
+
+    [Fact]
+    public void An_email_inside_the_message_is_untouched()
+    {
+        var issue = FeedbackIssue.Compose(Base("problem") with { Message = "Write to dan.o+x@example.co.ke or me_2@x.test please" });
+        Assert.Contains("> Write to dan.o+x@example.co.ke or me_2@x.test please\n", issue.Body);
+        Assert.DoesNotContain("‍", issue.Body);
+    }
+
+    [Theory]
+    [InlineData("@octocat please look at this")]
+    [InlineData("hi @octocat, please look")]
+    public void A_mention_in_the_message_is_still_defused(string message)
+    {
+        var issue = FeedbackIssue.Compose(Base("problem") with { Message = message });
+        Assert.Contains("@‍octocat", issue.Body);
+        Assert.DoesNotContain("@octocat", issue.Body);
+        Assert.DoesNotContain("@octocat", issue.Title);
+    }
+
+    [Theory]
+    [InlineData("a`b@x.test")]
+    [InlineData("`me@x.test`")]
+    [InlineData("x``y@z.test ` and ```")]
+    [InlineData("```")]
+    public void A_contact_with_backticks_is_still_one_code_span(string contact)
+    {
+        var issue = FeedbackIssue.Compose(Base("problem") with { Contact = contact });
+        Assert.Equal(contact, ContactSpan(issue.Body));
+    }
+
+    // Reads the contact line's code span as CommonMark does: an opening run of
+    // backticks, closed only by a run of the same length at the end of the line.
+    private static string ContactSpan(string body)
+    {
+        const string label = "**Contact:** ";
+        var line = body.Split('\n').Single(l => l.StartsWith(label, StringComparison.Ordinal));
+        var span = line[label.Length..];
+        var fence = span.TakeWhile(c => c == '`').Count();
+        Assert.True(fence > 0, "the contact is a code span: " + span);
+        var closing = new string('`', fence);
+        Assert.True(span.Length > 2 * fence && span.EndsWith(closing, StringComparison.Ordinal) && span[^(fence + 1)] != '`',
+            "one span, closed at the end of the line: " + span);
+        var inner = span[fence..^fence];
+        // A run of exactly that many backticks inside would close the span early.
+        Assert.DoesNotMatch($"(?<!`)`{{{fence}}}(?!`)", inner);
+        if (inner.Length >= 2 && inner[0] == ' ' && inner[^1] == ' ' && inner.Trim().Length > 0) inner = inner[1..^1];
+        return inner;
+    }
+
+    [Fact]
     public void Multi_line_error_text_stays_inside_its_table_row()
     {
         var issue = FeedbackIssue.Compose(Base("problem") with { ErrorText = "line one\nline | two\r\n\r\n# heading" });
