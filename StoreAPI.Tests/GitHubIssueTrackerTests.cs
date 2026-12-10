@@ -28,13 +28,22 @@ public class GitHubIssueTrackerTests
         JsonSerializer.Serialize(new { number = 12, state, updated_at = updatedAt });
 
     // Files one suggestion (creating issue 12), then returns the handler for a second, matching one.
-    private static async Task<(Handler H, GitHubIssueTracker T)> WithCachedIssue(string cachedIssueJson)
+    // Issue 12 then answers with cachedIssueJson, or with issueStatus / commentStatus when given.
+    private static async Task<(Handler H, GitHubIssueTracker T)> WithCachedIssue(
+        string cachedIssueJson, HttpStatusCode issueStatus = HttpStatusCode.OK, HttpStatusCode commentStatus = HttpStatusCode.Created)
     {
+        var filed = false;
         var h = new Handler((r, _) =>
-            r.Method == HttpMethod.Post && r.RequestUri!.AbsolutePath.EndsWith("/issues") ? Json(HttpStatusCode.Created, "{\"number\":12}")
-            : r.Method == HttpMethod.Post ? Json(HttpStatusCode.Created, "{}")
-            : r.RequestUri!.AbsolutePath.EndsWith("/issues/12") ? Json(HttpStatusCode.OK, cachedIssueJson)
-            : Json(HttpStatusCode.OK, "[]"));
+        {
+            var path = r.RequestUri!.AbsolutePath;
+            if (r.Method == HttpMethod.Post && path.EndsWith("/issues")) { var first = !filed; filed = true; return Json(HttpStatusCode.Created, first ? "{\"number\":12}" : "{\"number\":13}"); }
+            if (!filed) return Json(HttpStatusCode.OK, "[]");
+            if (r.Method == HttpMethod.Post && path.EndsWith("/issues/12/comments")) return Json(commentStatus, "{}");
+            if (r.Method == HttpMethod.Post) return Json(HttpStatusCode.Created, "{}");
+            if (path.EndsWith("/issues/12")) return Json(issueStatus, issueStatus == HttpStatusCode.OK ? cachedIssueJson : "{\"message\":\"gone\"}");
+            if (path.EndsWith("/issues/13")) return Json(HttpStatusCode.OK, cachedIssueJson);
+            return Json(HttpStatusCode.OK, "[]");
+        });
         var t = Tracker(h);
         Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
         h.Calls.Clear();
@@ -48,6 +57,34 @@ public class GitHubIssueTrackerTests
         Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
         Assert.DoesNotContain(h.Calls, c => c.Url.EndsWith("/comments"));
         Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+    }
+
+    // Someone deleted the grouped issue on GitHub: 404 or, for a deleted issue, 410 Gone.
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task A_cached_issue_that_was_deleted_is_forgotten_and_a_new_one_filed(HttpStatusCode status)
+    {
+        var (h, t) = await WithCachedIssue(OpenIssue("1999-12-31T00:00:00Z"), issueStatus: status);
+        Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
+        Assert.DoesNotContain(h.Calls, c => c.Url.EndsWith("/comments"));
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task An_issue_deleted_just_before_the_comment_is_forgotten_and_a_new_one_filed(HttpStatusCode status)
+    {
+        var (h, t) = await WithCachedIssue(OpenIssue("1999-12-31T00:00:00Z"), commentStatus: status);
+        Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues/12/comments");
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+
+        // The new issue is the one remembered now.
+        h.Calls.Clear();
+        await t.FileAsync(Suggestion(), default);
+        Assert.Contains(h.Calls, c => c.Url.StartsWith("/repos/owner/repo/issues/13"));
     }
 
     [Fact]

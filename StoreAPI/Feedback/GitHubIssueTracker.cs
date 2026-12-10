@@ -190,9 +190,10 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         var status = response.StatusCode;
         response.Dispose();
 
-        // 404 on one issue (or its comments) means that issue is gone; on anything else it means
-        // the token can't see the repository.
-        if (status == HttpStatusCode.NotFound && IssuePath().IsMatch(path))
+        // 404 or 410 on one issue (or its comments) means that issue is gone: GitHub answers
+        // 410 Gone for a deleted issue. On anything else they mean the token can't see the
+        // repository.
+        if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone && IssuePath().IsMatch(path))
             throw new GitHubNotFoundException();
 
         throw new FeedbackDeliveryException(status switch
