@@ -54,7 +54,7 @@ public static class FeedbackValidator
         if (message.Length > MaxMessage) return Fail("Please keep your message under 4,000 characters.");
 
         var contact = OneLine(raw.Contact);
-        if (contact is { Length: > 200 }) return Fail("That email address is too long. Please use fewer than 200 characters.");
+        if (contact is { Length: > 200 }) return Fail("That email address is too long. Please use 200 characters or fewer.");
 
         var appVersion = OneLine(raw.AppVersion);
         if (appVersion is { Length: > 40 }) return Fail(FormBroken);

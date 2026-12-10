@@ -31,6 +31,16 @@ test.describe('Site wording', () => {
     await expect(main.locator('strong', { hasText: 'More info' }).first()).toBeVisible();
     await expect(main.locator('strong', { hasText: 'Run anyway' }).first()).toBeVisible();
 
+    // The FAQ answer says the same as the note, in the same words.
+    const faq = main.locator('dt', { hasText: 'Why does Windows warn me the first time I run DanStore?' });
+    await expect(faq).toHaveCount(1);
+    await expect(faq.locator('xpath=following-sibling::dd[1]')).toHaveText(
+      'Windows may show “Windows protected your PC”, because DanStore doesn’t have a paid publisher certificate yet. ' +
+        'Choose More info, then Run anyway. If you like, you can check the file is genuine by comparing its SHA-256 code ' +
+        'with the one under Verify download.',
+    );
+    await expect(main).not.toContainText('SmartScreen');
+
     await expect(main).toContainText('x64 (Intel or AMD) or ARM64. If you’re not sure, choose x64.');
     await expect(main).toContainText('There is nothing else to install first, and it updates itself. DanStore only installs updates that really come from us.');
     await expect(main).toContainText('Double-click an app file you’ve downloaded (.msix, .appx or .msixbundle), or drag it onto the window.');

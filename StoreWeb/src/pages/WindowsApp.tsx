@@ -125,8 +125,9 @@ const REQUIREMENTS: { term: string; detail: string }[] = [
 // Plain-text answers feed the FAQ structured data; `more` adds on-page links.
 const FAQS: { q: string; a: string; more?: ReactNode }[] = [
   {
-    q: 'Why does Windows SmartScreen warn me about the installer?',
-    a: 'The installer isn’t signed with a publisher certificate yet, so SmartScreen may show “Windows protected your PC” the first time you run it. Select More info, then Run anyway. To make sure the file is the one published here, compare its SHA-256 checksum with the one under Verify download.',
+    // The same as the first-run note under the download button.
+    q: 'Why does Windows warn me the first time I run DanStore?',
+    a: 'Windows may show “Windows protected your PC”, because DanStore doesn’t have a paid publisher certificate yet. Choose More info, then Run anyway. If you like, you can check the file is genuine by comparing its SHA-256 code with the one under Verify download.',
   },
   {
     q: 'Do I need a Microsoft account?',

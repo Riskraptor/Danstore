@@ -62,7 +62,7 @@ public class FeedbackValidatorTests
     {
         var (value, error) = FeedbackValidator.Validate(Good() with { Contact = new string('a', 190) + "@example.com" });
         Assert.Null(value);
-        Assert.Equal("That email address is too long. Please use fewer than 200 characters.", error);
+        Assert.Equal("That email address is too long. Please use 200 characters or fewer.", error);
     }
 
     // The person can't edit an error message, so a long one is cut, not refused.
