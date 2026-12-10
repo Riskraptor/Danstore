@@ -226,6 +226,38 @@ public sealed class CategoriesAndReviewsUiTests
     // ── Categories ──
 
     [AvaloniaFact]
+    public async Task Genres_the_Store_lists_but_never_fills_are_not_shown()
+    {
+        // Seen on the live Store: Games lists Companion, Social and Video, and their charts are always empty.
+        const string empty = """{"Payload":{"Title":"Top free","Cards":[],"TotalItems":0}}""";
+        var store = new BrowsingUiTests.FakeStore
+        {
+            Routes =
+            {
+                ["/api/Reco/GetCollectionFiltersList?listName=TopFree&mediaType=Games"] = Answer(Fixture("web-categories-games.json")),
+                ["category=Companion"] = Answer(empty),
+                ["category=Social"] = Answer(empty),
+                ["category=Video"] = Answer(empty),
+                // A genre whose check came back blank stays.
+                ["category=Music"] = Answer(""),
+                ["category="] = Answer(Fixture("sf-chart-category.json")),
+                ["/recommendations/collections/"] = Answer(Fixture("sf-topfree.json")),
+            },
+        };
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => games.HasCategories && games.Categories.Count == 20);
+
+        Assert.DoesNotContain(games.Categories, c => c.Id is "Companion" or "Social" or "Video");
+        Assert.Contains(games.Categories, c => c.Id == "Music");
+        Assert.True(Asked(store, "/collections/TopFree?", "mediaType=Games", "pageSize=1&", "&category=Companion"));
+        await Settle(300);
+        var row = ViewOf(s).FindControl<ItemsControl>("CategoryRow")!;
+        Assert.DoesNotContain(row.GetVisualDescendants().OfType<Button>(), b => NameOf(b) is "Companion" or "Social" or "Video");
+    }
+
+    [AvaloniaFact]
     public async Task Apps_lists_the_categories_and_each_opens_its_top_free_top_paid_and_best_rated()
     {
         var store = new BrowsingUiTests.FakeStore
