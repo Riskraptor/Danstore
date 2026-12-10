@@ -143,11 +143,18 @@ public sealed record FeedbackReport
         _ => "other",
     };
 
-    /// <summary>An error code as it is sent: on one line, up to the site's 40 characters.</summary>
-    public static string? ErrorCodeAsSent(string? code) => Cap(OneLine(code), MaxErrorCode);
+    /// <summary>
+    /// An error code as it is sent: on one line, up to the site's 40 characters.
+    /// Doing it twice changes nothing, so what the form shows is what goes.
+    /// </summary>
+    public static string? ErrorCodeAsSent(string? code) => Cap(OneLine(code), MaxErrorCode)?.TrimEnd();
 
-    /// <summary>An error as it is sent: tidied like the message, up to the site's 1,000 characters.</summary>
-    public static string? ErrorTextAsSent(string? text) => Cap(Tidy(text), MaxErrorText);
+    /// <summary>
+    /// An error as it is sent: tidied like the message, up to the site's 1,000
+    /// characters. A cut that ends on a space drops it here, not when the report
+    /// is made, so what the form shows is what goes.
+    /// </summary>
+    public static string? ErrorTextAsSent(string? text) => Cap(Tidy(text), MaxErrorText)?.TrimEnd();
 
     /// <summary>The message as the site counts it: trimmed, with one kind of line ending.</summary>
     public static string? Tidy(string? text) =>

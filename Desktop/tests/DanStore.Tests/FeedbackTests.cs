@@ -192,6 +192,28 @@ public sealed class FeedbackTests : IDisposable
         Assert.Null(FeedbackReport.ErrorTextAsSent("   "));
     }
 
+    [Fact]
+    public void An_error_cut_where_a_space_falls_is_sent_exactly_as_the_form_shows_it()
+    {
+        // The 1,000th character (and the 40th of the code) is a space, so the cut ends on one.
+        var text = new string('e', 999) + " and the rest of the explanation";
+        var code = new string('C', 39) + " 0x80073CFD";
+
+        // The form shows these...
+        var shownText = FeedbackReport.ErrorTextAsSent(text)!;
+        var shownCode = FeedbackReport.ErrorCodeAsSent(code)!;
+        // ...and builds the report from them.
+        var report = FeedbackReport.Create(FeedbackKind.Problem, "It stopped halfway through.", errorCode: shownCode, errorText: shownText);
+
+        Assert.Equal(shownText, report.ErrorText);
+        Assert.Equal(shownCode, report.ErrorCode);
+        Assert.Equal(999, shownText.Length);
+        Assert.Equal(39, shownCode.Length);
+        // Showing it again changes nothing either.
+        Assert.Equal(shownText, FeedbackReport.ErrorTextAsSent(shownText));
+        Assert.Equal(shownCode, FeedbackReport.ErrorCodeAsSent(shownCode));
+    }
+
     [Theory]
     [InlineData('"')]      // two bytes each in the body: \"
     [InlineData('\u001b')] // six: \u001b (the colour codes some programs write)
