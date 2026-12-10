@@ -26,11 +26,10 @@ export function allowsWithoutOrigin(method, path, userAgent) {
     }
     if (!userAgent.startsWith(APP_USER_AGENT_PREFIX)) return false;
 
-    const bare = path.split('?')[0].split('#')[0];
-    // The proxy forwards the raw URL upstream, so refuse anything that could
-    // mean a different path once decoded or normalised, instead of trusting
-    // a string compare on it.
-    if (/%|\|\/\.{1,2}(\/|$)|\/\//.test(bare)) return false;
+    const bare = path.split('?')[0];
+    // Protection is the exact lookup below: only these two literal paths match,
+    // so anything with dot segments, backslashes, encoded characters or a
+    // trailing slash is refused because it is not in the list.
 
     const expected = ALLOWED[bare];
     return expected !== undefined && expected === method.toUpperCase();
