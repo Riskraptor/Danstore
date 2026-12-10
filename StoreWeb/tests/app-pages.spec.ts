@@ -626,6 +626,31 @@ test.describe('Screenshots', () => {
     await expect(viewer.getByRole('status')).toHaveCount(0);
   });
 
+  test('every screenshot is in the row, and the viewer fetches only the one shown and its neighbours', async ({ page }) => {
+    await stubApi(page, {
+      product: {
+        ...terminal,
+        images: Array.from({ length: 12 }, (_, i) => ({ purpose: 'Screenshot', url: `//store-images.s-microsoft.com/image/apps.shot${i + 1}`, width: 1920, height: 1080 })),
+      },
+    });
+    const fullSize = new Set<string>();
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (!url.hostname.endsWith('store-images.s-microsoft.com')) return;
+      const width = Number(url.searchParams.get('w'));
+      // The viewer asks for 960 pixels or more; the row 640 and the viewer's strip 160.
+      if (width >= 960) fullSize.add(url.pathname.split('.').pop()!);
+    });
+    await page.goto('/product/9N0DX20HK701');
+    await expect(page.locator('button[data-shot]')).toHaveCount(12);
+    await expect(page.getByRole('button', { name: 'Open screenshot 12 of 12' })).toBeAttached();
+
+    await page.getByRole('button', { name: 'Open screenshot 1 of 12' }).click();
+    await expect(page.getByTestId('screenshot-viewer').getByRole('img', { name: 'Windows Terminal screenshot 1' })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect([...fullSize].sort()).toEqual(['shot1', 'shot2']);
+  });
+
   test('Back closes the viewer and keeps the app page', async ({ page }) => {
     await page.goto('/about');
     await page.goto('/product/9N0DX20HK701');

@@ -340,8 +340,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
   const facts = appFacts(product);
   const screenshots: Shot[] = (product.images ?? [])
     .filter((i) => i.purpose?.toLowerCase() === 'screenshot' && !!safeImageUrl(i.url))
-    .map((i) => ({ src: i.url, width: i.width, height: i.height }))
-    .slice(0, 10);
+    .map((i) => ({ src: i.url, width: i.width, height: i.height }));
   const isGame = product.productKind?.toLowerCase() === 'game';
 
   return (
