@@ -143,7 +143,7 @@ test.describe('The DanStore app popup', () => {
     const popup = page.getByRole('dialog', { name: 'Open this app in DanStore' });
     await expect(popup).toBeVisible({ timeout: 1000 });
     await expect(popup.getByRole('link', { name: 'Open in DanStore' })).toHaveAttribute('href', 'danstore://app/9N0DX20HK701');
-    await expect(popup.getByRole('link', { name: 'Don’t have it? Get DanStore' })).toHaveAttribute('href', '/windows');
+    await expect(popup.getByRole('link', { name: 'Don’t have DanStore? Get it free' })).toHaveAttribute('href', '/windows');
     await expect(popup.getByRole('button', { name: 'Not now' })).toBeVisible();
   });
 

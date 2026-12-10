@@ -69,8 +69,8 @@ const Privacy = () => (
       <p>
         If you use the <Link to="/feedback">feedback form</Link>, {SITE.name} receives what you type: your message and,
         for a report about an app, which app it is and what is wrong. If you add an email address, that is sent too, so
-        we can reply. Nothing else is attached: the website sends no log or device details. Reports go to a private
-        place that only the {SITE.name} team can see, and they are kept there. To have yours removed, ask through the{' '}
+        we can reply. Nothing else is attached: the website sends no log or device details. Reports are stored privately
+        and only the {SITE.name} team can read them. They stay until you ask us to remove yours, which you can do on the{' '}
         <Link to="/contact">contact page</Link>. If sending fails, the form offers to open WhatsApp with the same text
         instead.
       </p>

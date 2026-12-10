@@ -224,7 +224,7 @@ export const AppPopup = () => {
             {productId && (
               <p className="mt-2.5 text-[0.8125rem]">
                 <Link to="/windows" onClick={() => remember('download')} className="text-primary-text hover:underline">
-                  Don’t have it? Get DanStore
+                  Don’t have DanStore? Get it free
                 </Link>
               </p>
             )}
