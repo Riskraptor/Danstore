@@ -23,6 +23,26 @@ public sealed record StorefrontSearchPage(IReadOnlyList<StorefrontCard> Results,
 /// <summary>An image of the product, with its size when the Store gives one (pages lay out each screenshot's box with it).</summary>
 public sealed record StorefrontImage(string Purpose, string Url, int? Width = null, int? Height = null);
 
+/// <summary>
+/// A trailer as the desktop app lists it (DanStore.Core's StorefrontClient.ParseTrailers): the
+/// same entries, in the same order, so trailer n on the website's watch page
+/// (/watch/{productId}/{n}) is the video the app's trailer n opens.
+/// </summary>
+public sealed record StorefrontTrailer(string Title, string VideoUrl, string ImageUrl, int Width, int Height)
+{
+    /// <summary>
+    /// The video as browsers play it, as the desktop app's Trailer.BrowserUrl gives it: the Store
+    /// lists a DASH manifest (.mpd), and Xbox's trailer servers keep the same video as HLS (.m3u8)
+    /// beside it. Any other link stays as it is.
+    /// </summary>
+    public string Hls =>
+        Uri.TryCreate(VideoUrl, UriKind.Absolute, out var uri)
+        && uri.Host.EndsWith("trailers.xboxservices.com", StringComparison.OrdinalIgnoreCase)
+        && uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase)
+            ? new UriBuilder(uri) { Path = uri.AbsolutePath[..^4] + ".m3u8" }.Uri.AbsoluteUri
+            : VideoUrl;
+}
+
 public sealed record StorefrontProduct(
     string ProductId,
     string Title,
@@ -42,6 +62,7 @@ public sealed record StorefrontProduct(
     string? PrivacyUrl,
     string? InstallerType,
     bool IsWin32,
+    IReadOnlyList<StorefrontTrailer> Trailers,
     // PdpBackgroundColor: the colour the Store tints the app's page with (nearly always "#FFFFFF").
     string? BackgroundColor = null);
 
@@ -232,7 +253,36 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
             Str(p, "PrivacyUrl"),
             installerType,
             StoreIds.IsWin32ProductId(id),
+            ParseTrailers(p, title),
             Str(p, "PdpBackgroundColor"));
+    }
+
+    // The desktop app's rules, kept the same so the numbering matches: an entry without an
+    // absolute video link or an absolute picture link is skipped, and so is a repeat of a video.
+    private static List<StorefrontTrailer> ParseTrailers(JsonElement p, string title)
+    {
+        var trailers = new List<StorefrontTrailer>();
+        if (!p.TryGetProperty("Trailers", out var list) || list.ValueKind != JsonValueKind.Array) return trailers;
+        foreach (var t in list.EnumerateArray())
+        {
+            if (t.ValueKind != JsonValueKind.Object) continue;
+            var image = t.TryGetProperty("Image", out var i) && i.ValueKind == JsonValueKind.Object ? i : (JsonElement?)null;
+            if (AbsoluteUrl(Str(t, "Url")) is not { } video || AbsoluteUrl(image is { } pic ? Str(pic, "Url") : null) is not { } picture) continue;
+            if (trailers.Any(x => x.VideoUrl == video)) continue;
+            var width = image is { } w ? Int(w, "Width") ?? 0 : 0;
+            var height = image is { } h ? Int(h, "Height") ?? 0 : 0;
+            trailers.Add(new StorefrontTrailer(Str(t, "Title")?.Trim() ?? $"{title.Trim()} trailer", video, picture, width, height));
+        }
+        return trailers;
+    }
+
+    /// <summary>As the desktop app reads links: scheme-relative ones ("//store-images...") get https.</summary>
+    private static string? AbsoluteUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        url = url.Trim();
+        if (url.StartsWith("//", StringComparison.Ordinal)) url = "https:" + url;
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri.AbsoluteUri : null;
     }
 
     public static Win32Manifest? ParseManifest(JsonElement? root)
