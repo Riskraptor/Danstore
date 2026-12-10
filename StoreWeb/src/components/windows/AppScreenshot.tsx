@@ -11,13 +11,13 @@ import {
 } from '@/content/windowsScreenshots';
 
 /**
- * A Windows 11 window around a screenshot: 10px corners, a hairline edge and
- * the deep shadow of a window that has focus.
+ * A screenshot in a plain frame, the way the Microsoft Store shows them:
+ * 8px corners and a hairline edge, no shadow.
  */
 export const WindowFrame = ({ children, className }: { children: ReactNode; className?: string }) => (
   <div
     className={cn(
-      'overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_6px_rgb(0_0_0/0.06),0_24px_48px_-12px_rgb(0_0_0/0.22)] dark:shadow-[0_2px_6px_rgb(0_0_0/0.3),0_24px_48px_-12px_rgb(0_0_0/0.6)]',
+      'overflow-hidden rounded-lg border border-border bg-card',
       className,
     )}
   >
@@ -66,7 +66,7 @@ const ScreenshotPlaceholder = ({ slot, label }: { slot: ScreenshotSlot; label: s
         <div className="flex flex-1 flex-col gap-[3.5%] p-[3.5%]">
           {layout === 'home' && (
             <>
-              <span className="block h-[44%] rounded-[1.2%/2%] bg-gradient-to-br from-primary/35 via-primary/15 to-primary/5" />
+              <span className="block h-[44%] rounded-[1.2%/2%] bg-primary/15" />
               <Bar className="h-[3.5%] w-[28%]" />
               <div className="grid flex-1 grid-cols-4 gap-[2.5%]">
                 {[0, 1, 2, 3].map((i) => (
@@ -78,7 +78,7 @@ const ScreenshotPlaceholder = ({ slot, label }: { slot: ScreenshotSlot; label: s
           {layout === 'app-page' && (
             <>
               <div className="flex h-[24%] items-center gap-[3%]">
-                <span className="block aspect-square h-full rounded-[18%] bg-gradient-to-br from-primary/45 to-primary/15" />
+                <span className="block aspect-square h-full rounded-[18%] bg-primary/25" />
                 <div className="flex h-full flex-1 flex-col justify-center gap-[8%]">
                   <Bar className="h-[16%] w-[45%] bg-foreground/15" />
                   <Bar className="h-[11%] w-[28%]" />
@@ -114,7 +114,7 @@ const ScreenshotPlaceholder = ({ slot, label }: { slot: ScreenshotSlot; label: s
         </div>
       </div>
       <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-        <span className="rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-flyout">
+        <span className="rounded-sm border border-border bg-card px-3 py-1.5 text-caption text-muted-foreground">
           Screenshot coming soon
         </span>
       </span>

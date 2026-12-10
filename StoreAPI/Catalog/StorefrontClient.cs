@@ -40,7 +40,9 @@ public sealed record StorefrontProduct(
     string? WebsiteUrl,
     string? PrivacyUrl,
     string? InstallerType,
-    bool IsWin32);
+    bool IsWin32,
+    // PdpBackgroundColor: the colour the Store tints the app's page with (nearly always "#FFFFFF").
+    string? BackgroundColor = null);
 
 public sealed record Win32Installer(
     string Url,
@@ -228,7 +230,8 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
             Str(p, "AppWebsiteUrl"),
             Str(p, "PrivacyUrl"),
             installerType,
-            StoreIds.IsWin32ProductId(id));
+            StoreIds.IsWin32ProductId(id),
+            Str(p, "PdpBackgroundColor"));
     }
 
     public static Win32Manifest? ParseManifest(JsonElement? root)

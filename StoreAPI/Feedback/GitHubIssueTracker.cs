@@ -1,0 +1,242 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+
+namespace StoreAPI.Feedback;
+
+/// <summary>What happened to a report: filed as a new issue, or added to an open one.</summary>
+public sealed record FileResult(bool Grouped);
+
+/// <summary>Thrown when a report could not be delivered; <see cref="Reason"/> is a short code.</summary>
+public sealed class FeedbackDeliveryException(string reason, Exception? inner = null)
+    : Exception($"Feedback delivery failed: {reason}", inner)
+{
+    public const string Refused = "github-refused";
+    public const string Down = "github-down";
+
+    public string Reason { get; } = reason;
+}
+
+/// <summary>Where reports end up. A fake stands in for it in tests.</summary>
+public interface IIssueTracker
+{
+    /// <summary>Files the report. Throws <see cref="FeedbackDeliveryException"/> when it can't.</summary>
+    Task<FileResult> FileAsync(FeedbackIssue issue, CancellationToken ct);
+
+    /// <summary>Checks the setup and answers with a status reason: ok, not-set-up, github-refused or github-down.</summary>
+    Task<string> CheckAsync(CancellationToken ct);
+}
+
+/// <summary>
+/// Files reports as issues in the private feedback repository through
+/// GitHub's REST API. A repeat of an open report becomes a comment on it
+/// instead of a new issue.
+/// </summary>
+public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions options, TimeProvider time) : IIssueTracker
+{
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
+    private const int RememberedGroups = 2000;
+    private const string ApiRoot = "https://api.github.com";
+
+    // Group key -> the open issue and how many reports it holds so far.
+    private readonly object _gate = new();
+    private readonly Dictionary<string, (int Number, int Reports)> _known = new();
+
+    public async Task<FileResult> FileAsync(FeedbackIssue issue, CancellationToken ct)
+    {
+        if (!options.IsConfigured) throw new FeedbackDeliveryException(FeedbackDeliveryException.Refused);
+
+        if (issue.GroupKey is { } key)
+        {
+            if (TryGetKnown(key, out var known))
+            {
+                var reports = known.Reports + 1;
+                // Only an issue that is still open and was active in the last
+                // 30 days counts; a closed or stale one must not keep growing.
+                if (await IsStillOpenAsync(known.Number, ct)
+                    && await CommentAsync(known.Number, issue, reports, ct))
+                {
+                    Remember(key, known.Number, reports);
+                    return new FileResult(true);
+                }
+                Forget(key); // closed, stale or gone: look again, or start a new one
+            }
+
+            if (await FindOpenAsync(issue, key, ct) is { } found)
+            {
+                var reports = found.Comments + 2;
+                if (await CommentAsync(found.Number, issue, reports, ct))
+                {
+                    Remember(key, found.Number, reports);
+                    return new FileResult(true);
+                }
+            }
+        }
+
+        var number = await CreateAsync(issue, ct);
+        if (issue.GroupKey is { } newKey) Remember(newKey, number, 1);
+        return new FileResult(false);
+    }
+
+    public async Task<string> CheckAsync(CancellationToken ct)
+    {
+        if (!options.IsConfigured) return "not-set-up";
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/repos/{options.Repo}/labels?per_page=1", null, ct);
+            return "ok";
+        }
+        catch (FeedbackDeliveryException e)
+        {
+            return e.Reason;
+        }
+    }
+
+    private async Task<int> CreateAsync(FeedbackIssue issue, CancellationToken ct)
+    {
+        var payload = JsonSerializer.Serialize(new { title = issue.Title, body = issue.Body, labels = issue.Labels });
+        using var response = await SendAsync(HttpMethod.Post, $"/repos/{options.Repo}/issues", payload, ct);
+        using var doc = await ReadJsonAsync(response, ct);
+        return doc.RootElement.TryGetProperty("number", out var n) && n.TryGetInt32(out var number) ? number : 0;
+    }
+
+    private async Task<bool> IsStillOpenAsync(int number, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/repos/{options.Repo}/issues/{number}", null, ct);
+            using var doc = await ReadJsonAsync(response, ct);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("state", out var state) || state.GetString() != "open") return false;
+            return root.TryGetProperty("updated_at", out var updated)
+                   && updated.TryGetDateTimeOffset(out var at)
+                   && at >= time.GetUtcNow() - LookBack;
+        }
+        catch (GitHubNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Adds the report to an open issue. False when that issue no longer exists.</summary>
+    private async Task<bool> CommentAsync(int number, FeedbackIssue issue, int reports, CancellationToken ct)
+    {
+        var body = $"Seen again ({reports} reports in all)\n\n{issue.DetailsOnly()}";
+        var payload = JsonSerializer.Serialize(new { body });
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Post, $"/repos/{options.Repo}/issues/{number}/comments", payload, ct);
+            return true;
+        }
+        catch (GitHubNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<(int Number, int Comments)?> FindOpenAsync(FeedbackIssue issue, string key, CancellationToken ct)
+    {
+        var since = (time.GetUtcNow() - LookBack).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss'Z'");
+        var label = Uri.EscapeDataString(issue.Labels[0]);
+        var url = $"/repos/{options.Repo}/issues?state=open&labels={label}&since={since}&per_page=100";
+        using var response = await SendAsync(HttpMethod.Get, url, null, ct);
+        using var doc = await ReadJsonAsync(response, ct);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+
+        // The marker is the last line of a body we wrote. Matching only there
+        // means a report that quotes a marker in its text can't hijack grouping.
+        var marker = FeedbackIssue.Marker(key);
+        foreach (var item in doc.RootElement.EnumerateArray())
+        {
+            if (item.TryGetProperty("pull_request", out _)) continue;
+            var body = item.TryGetProperty("body", out var b) ? b.GetString() : null;
+            if (body is null || !body.TrimEnd().EndsWith(marker, StringComparison.Ordinal)) continue;
+            if (!item.TryGetProperty("number", out var n) || !n.TryGetInt32(out var number)) continue;
+            var comments = item.TryGetProperty("comments", out var c) && c.TryGetInt32(out var count) ? count : 0;
+            return (number, comments);
+        }
+        return null;
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? json, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(method, ApiRoot + path);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        request.Headers.UserAgent.ParseAdd("DanStore-Feedback/1.0");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Token);
+        if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RequestTimeout);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new FeedbackDeliveryException(FeedbackDeliveryException.Down);
+        }
+        catch (HttpRequestException e)
+        {
+            throw new FeedbackDeliveryException(FeedbackDeliveryException.Down, e);
+        }
+
+        if (response.IsSuccessStatusCode) return response;
+        var status = response.StatusCode;
+        response.Dispose();
+
+        // 404 on one issue (or its comments) means that issue is gone; on anything else it means
+        // the token can't see the repository.
+        if (status == HttpStatusCode.NotFound && IssuePath().IsMatch(path))
+            throw new GitHubNotFoundException();
+
+        throw new FeedbackDeliveryException(status switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+                or HttpStatusCode.Gone or HttpStatusCode.UnprocessableEntity => FeedbackDeliveryException.Refused,
+            _ => FeedbackDeliveryException.Down,
+        });
+    }
+
+    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        }
+        catch (JsonException e)
+        {
+            throw new FeedbackDeliveryException(FeedbackDeliveryException.Down, e);
+        }
+    }
+
+    private bool TryGetKnown(string key, out (int Number, int Reports) value)
+    {
+        lock (_gate) return _known.TryGetValue(key, out value);
+    }
+
+    private void Remember(string key, int number, int reports)
+    {
+        lock (_gate)
+        {
+            if (_known.Count >= RememberedGroups && !_known.ContainsKey(key)) _known.Clear();
+            _known[key] = (number, reports);
+        }
+    }
+
+    private void Forget(string key)
+    {
+        lock (_gate) _known.Remove(key);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"/issues/\d+(/comments)?$")]
+    private static partial System.Text.RegularExpressions.Regex IssuePath();
+
+    private sealed class GitHubNotFoundException : Exception;
+}

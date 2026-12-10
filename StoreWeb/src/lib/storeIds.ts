@@ -42,12 +42,7 @@ export const detectIdType = (text: string): IdType | null => {
 
 /**
  * Display label for a catalog identifier type, acronyms kept together:
- * "LegacyWindowsStoreProductId" → "Legacy Windows Store Product ID",
- * "SRAProductId" → "SRA Product ID".
+ * "LegacyWindowsStoreProductId" → "Legacy Windows Store Product ID".
+ * Shared with the app page's server-rendered copy.
  */
-export const formatIdType = (type: string) =>
-  type
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/\bId\b/g, 'ID')
-    .trim();
+export { formatIdType } from './appFacts.js';

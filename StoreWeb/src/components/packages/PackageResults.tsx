@@ -194,7 +194,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold">
               {PRODUCT_ID_RE.test(data.productId) ? (
-                <Link to={appPath(data.productId)} className="hover:text-primary hover:underline" title="App details">
+                <Link to={appPath(data.productId)} className="hover:text-primary-text hover:underline" title="App details">
                   {productName}
                 </Link>
               ) : (
@@ -336,7 +336,7 @@ export const PackageResults = ({ data, refreshing, onRefresh }: PackageResultsPr
               targetArch && otherArchDeps > 0 ? (
                 <div className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
                   {allArchs ? 'Showing builds for every processor. ' : `Showing the ${targetArch} builds. `}
-                  <button type="button" onClick={() => setAllArchs((v) => !v)} className="font-medium text-primary hover:underline">
+                  <button type="button" onClick={() => setAllArchs((v) => !v)} className="font-medium text-primary-text hover:underline">
                     {allArchs ? `Only ${targetArch}` : `Show all processors (${otherArchDeps} more)`}
                   </button>
                 </div>

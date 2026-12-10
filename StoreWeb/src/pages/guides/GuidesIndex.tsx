@@ -44,15 +44,15 @@ const GuidesIndex = () => (
             className="group block py-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-6"
           >
             <div className="mb-2 flex gap-3 text-[0.8125rem] text-muted-foreground sm:mb-0 sm:block sm:pt-1">
-              {i === 0 && <span className="font-medium text-primary sm:block">Start here</span>}
+              {i === 0 && <span className="font-medium text-primary-text sm:block">Start here</span>}
               <span className="sm:mt-1 sm:block">Updated {formatMonth(g.updated)}</span>
             </div>
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.015em] text-foreground transition-colors group-hover:text-primary">{g.title}</h2>
+              <h2 className="text-xl font-semibold text-foreground transition-colors group-hover:text-primary-text">{g.title}</h2>
               <p className="mt-1.5 text-[0.9375rem] leading-relaxed text-muted-foreground">{i === 0 ? g.description : g.excerpt}</p>
-              <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">
+              <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary-text">
                 Read guide
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             </div>
           </Link>

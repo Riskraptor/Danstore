@@ -26,7 +26,7 @@ export const ToolExamples = ({ title, description, examples }: { title: string; 
           >
             <span className="min-w-0 flex-1 truncate text-sm text-foreground">{example.label}</span>
             <span className="hidden truncate font-mono text-xs text-muted-foreground sm:block">{example.value}</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           </Link>
         </li>
       ))}

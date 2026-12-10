@@ -17,7 +17,7 @@ const Donate = () => (
     />
 
     <div className="max-w-xl">
-      <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[2.125rem]">
+      <h1 className="text-title font-semibold text-foreground">
         Help keep {SITE.name} running
       </h1>
       <p className="mt-4 text-[0.9375rem] leading-7 text-muted-foreground">
