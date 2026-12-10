@@ -103,4 +103,52 @@ public sealed class ContrastTests
             Assert.True(ratio >= Contrast.Text, $"{name}: the accent button label on {key} is {ratio:0.00}:1");
         }
     }
+
+    /// <summary>Every colour an app's listing could tint its panel with: each channel in 16 steps, and the greys between.</summary>
+    private static IEnumerable<Color> Tints()
+    {
+        for (var r = 0; r < 256; r += 17)
+        for (var g = 0; g < 256; g += 17)
+        for (var b = 0; b < 256; b += 17)
+            yield return Color.FromRgb((byte)r, (byte)g, (byte)b);
+        for (var grey = 0; grey < 256; grey++) yield return Color.FromRgb((byte)grey, (byte)grey, (byte)grey);
+    }
+
+    /// <summary>
+    /// An app's colour behind its panel (HeroBackdrop.PaletteFor): every text
+    /// colour stays at least 4.5:1 on the colour and on the chips over it
+    /// (at rest, under the pointer and pressed), and the main button stands
+    /// out from the colour with a readable label, for any colour at all.
+    /// </summary>
+    [AvaloniaFact]
+    public void Every_text_colour_is_readable_on_any_app_colour_and_its_chips()
+    {
+        string[] texts = ["TextBrush", "TextSecondaryBrush", "TextTertiaryBrush", "AccentTextBrush", "AccentHoverBrush", "SuccessBrush", "WarningBrush"];
+        string[] chips = ["SubtleBrush", "SubtleHoverBrush", "SubtlePressedBrush"];
+        var failures = new List<string>();
+        foreach (var tint in Tints())
+        {
+            var palette = HeroBackdrop.PaletteFor(tint, HeroBackdrop.ColorOf);
+            Color Of(string key) => palette.Colors.TryGetValue(key, out var c) ? c : Get(key, palette.Variant);
+            Assert.All(palette.Colors.Keys, key => Assert.Contains(key, HeroBackdrop.TintedKeys));
+
+            var surfaces = chips.Select(chip => (chip, Contrast.Over(Of(chip), tint))).Prepend(("the colour", tint)).ToList();
+            foreach (var text in texts)
+            foreach (var (surface, behind) in surfaces)
+            {
+                var ratio = Contrast.Ratio(Contrast.Over(Of(text), behind), behind);
+                if (ratio < Contrast.Text) failures.Add($"{tint}: {text} on {surface} is {ratio:0.00}:1");
+            }
+
+            var accent = Contrast.Over(Of("AccentBrush"), tint);
+            var edge = Contrast.Ratio(accent, tint);
+            if (edge < Contrast.Large) failures.Add($"{tint}: the main button is {edge:0.00}:1 on the colour");
+            foreach (var fill in new[] { "AccentBrush", "AccentHoverBrush" })
+            {
+                var label = Contrast.Ratio(Of("OnAccentBrush"), Contrast.Over(Of(fill), tint));
+                if (label < Contrast.Text) failures.Add($"{tint}: the main button's label on {fill} is {label:0.00}:1");
+            }
+        }
+        Assert.True(failures.Count == 0, $"{failures.Count} problems, such as:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(15))}");
+    }
 }
