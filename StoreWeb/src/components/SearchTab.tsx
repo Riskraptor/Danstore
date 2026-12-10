@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
@@ -18,7 +18,6 @@ import { POPULAR_APPS, clearRecentSearches, forgetSearch, readRecentSearches, re
 import { appPath } from '@/lib/appSeo';
 import { ChartSection, ListPanel, ListRow } from './ChartSection';
 import { useBrowserState } from '@/lib/hydration';
-import { LogoMark } from './Logo';
 
 const isEnvironment = (v: string | null): v is Environment => !!v && ENVIRONMENTS.some((e) => e.id === v);
 const isFamily = (v: string | null): v is PackageFamily => !!v && PACKAGE_FAMILIES.some((f) => f.id === v);
@@ -116,19 +115,55 @@ const TOOLS = [
   {
     to: '/packages',
     title: 'Package files',
-    text: 'Every MSIX, APPX and dependency Microsoft publishes for an app, with SHA checksums and a PowerShell download script.',
+    text: 'Every file Microsoft publishes for an app, with checksums and a download script.',
   },
   {
     to: '/query',
     title: 'App details',
-    text: 'Publisher, system requirements, declared permissions, screenshots and the winget command for a Store app.',
+    text: 'Publisher, requirements, permissions, screenshots and the winget command.',
   },
   {
     to: '/convert',
     title: 'ID converter',
-    text: 'Turn a Product ID into a package family name, Windows Update category ID or legacy Store ID, and back.',
+    text: 'Turn one Store ID into the others, and back.',
   },
 ];
+
+// Whether the Store's charts were asked for during this visit, so they are
+// still there when the visitor comes back to the home page. A new visit
+// (or a reload) starts without them.
+let topAppsShown = false;
+
+/**
+ * The Store's top free apps and trending games, one click away: neither
+ * the charts nor their icons load until the visitor asks for them.
+ */
+const TopApps = () => {
+  const [shown, setShown] = useState(topAppsShown);
+  if (!shown) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            topAppsShown = true;
+            setShown(true);
+          }}
+        >
+          Show top apps
+        </Button>
+        <p className="text-[0.8125rem] text-muted-foreground">The most popular free apps and games in the Microsoft Store right now.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-6 sm:grid-cols-2">
+      <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
+      <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
+    </div>
+  );
+};
 
 const fold = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -314,7 +349,7 @@ const SearchTab = () => {
       </div>
 
       {!searchable && !linkedId && (
-        <div className="space-y-10 pt-2">
+        <div className="max-w-3xl space-y-8 pt-2">
           {recent.length > 0 && (
             <section aria-labelledby="recent-heading">
               <div className="mb-3 flex items-center gap-3">
@@ -345,45 +380,24 @@ const SearchTab = () => {
             </section>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
-            <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
-          </div>
-
-          <section aria-labelledby="windows-app-heading" className="fluent-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5">
-            <LogoMark size={44} />
-            <div className="min-w-0 flex-1">
-              <h2 id="windows-app-heading" className="text-base font-semibold text-foreground">
-                DanStore for Windows
-              </h2>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                A desktop app that installs and updates Store apps in one click, without a Microsoft account. Free, for Windows
-                10 and 11.
-              </p>
-            </div>
-            <Button asChild className="self-start sm:self-auto">
-              <Link to="/windows">
-                Get the app <ArrowRight aria-hidden="true" />
-              </Link>
-            </Button>
-          </section>
+          <TopApps />
 
           <section aria-labelledby="tools-heading">
             <h2 id="tools-heading" className="text-sm font-semibold text-foreground">
               More tools
             </h2>
-            <ul className="mt-3 grid gap-4 md:grid-cols-3">
+            <ul className="fluent-card mt-3 divide-y divide-border overflow-hidden">
               {TOOLS.map((tool) => (
                 <li key={tool.to}>
                   <Link
                     to={tool.to}
-                    className="fluent-card group flex h-full flex-col p-4 transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
-                    <span className="flex items-center justify-between text-body font-semibold text-foreground">
-                      {tool.title}
-                      <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-body font-semibold text-foreground">{tool.title}</span>
+                      <span className="mt-0.5 block text-[0.8125rem] text-muted-foreground">{tool.text}</span>
                     </span>
-                    <span className="mt-1 text-body text-muted-foreground">{tool.text}</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
                   </Link>
                 </li>
               ))}

@@ -395,6 +395,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
 
       {environment === 'Production' && (
         <div className="pt-4">
+          {/* Loaded only when the visitor scrolls down to it. */}
           <ChartSection
             id="related-apps"
             title={isGame ? 'Popular games on the Store' : 'Popular apps on the Store'}
@@ -403,6 +404,7 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
             excludeId={product.productId}
             limit={8}
             columns={2}
+            whenVisible
           />
         </div>
       )}

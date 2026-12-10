@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // App pages, the Store charts and the region picker, with the API stubbed.
 
@@ -60,6 +60,9 @@ const stubApi = async (page: Page, options: { chartsFail?: boolean; product?: ob
   return requested;
 };
 
+/** Related apps load once the visitor scrolls down to them. */
+const scrollToRelatedApps = (page: Page) => page.locator('section[aria-labelledby="related-apps"]').scrollIntoViewIfNeeded();
+
 test.describe('App page', () => {
   test('is the app’s own page: one heading, canonical address, structured data', async ({ page }) => {
     await stubApi(page);
@@ -93,6 +96,7 @@ test.describe('App page', () => {
   test('lists popular apps, leaving out the app itself', async ({ page }) => {
     const requested = await stubApi(page);
     await page.goto('/product/9N0DX20HK701');
+    await scrollToRelatedApps(page);
 
     const related = page.locator('section[aria-labelledby="related-apps"]');
     await expect(related.getByRole('link', { name: /WhatsApp/ })).toHaveAttribute('href', '/product/9NKSQGP7F2NH');
@@ -195,6 +199,7 @@ test.describe('Moving between pages', () => {
   test('an app picked at the bottom of a page opens at the top', async ({ page }) => {
     await stubApi(page);
     await page.goto('/product/9N0DX20HK701');
+    await scrollToRelatedApps(page);
     const link = page.locator('section[aria-labelledby="related-apps"]').getByRole('link', { name: /WhatsApp/ });
     await link.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
@@ -234,10 +239,14 @@ test.describe('Store app link', () => {
   });
 });
 
+/** The home page shows the Store's charts only when asked to. */
+const showTopApps = (page: Page) => page.getByRole('button', { name: 'Show top apps' }).click();
+
 test.describe('Home charts', () => {
   test('show the Store’s top free apps and trending games', async ({ page }) => {
     await stubApi(page);
     await page.goto('/');
+    await showTopApps(page);
     const top = page.locator('section[aria-labelledby="top-free-heading"]');
     await expect(top.getByRole('link', { name: /WhatsApp/ })).toHaveAttribute('href', '/product/9NKSQGP7F2NH');
     await expect(page.locator('section[aria-labelledby="trending-games-heading"]').getByRole('link', { name: /Minecraft Launcher/ })).toBeVisible();
@@ -246,6 +255,7 @@ test.describe('Home charts', () => {
   test('fall back to the curated list when the Store is unavailable', async ({ page }) => {
     await stubApi(page, { chartsFail: true });
     await page.goto('/');
+    await showTopApps(page);
     await expect(page.getByRole('heading', { name: 'Popular downloads' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('link', { name: /Windows Terminal/ })).toHaveAttribute('href', '/packages/9N0DX20HK701?type=ProductId');
   });
@@ -257,6 +267,7 @@ test.describe('Store region', () => {
   test('starts from the browser locale and follows the visitor’s choice', async ({ page }) => {
     const requested = await stubApi(page);
     await page.goto('/');
+    await showTopApps(page);
     await expect(page.locator('section[aria-labelledby="top-free-heading"]').getByRole('link').first()).toBeVisible();
     expect(requested.find((u) => u.startsWith('/api/charts'))).toContain('market=DE&lang=de');
 
@@ -274,6 +285,7 @@ test.describe('Store region', () => {
     requested.length = 0;
     await page.reload();
     await expect(page.getByRole('button', { name: /Store region: Kenya, English/ })).toBeVisible();
+    await showTopApps(page);
     await expect.poll(() => requested.find((u) => u.startsWith('/api/charts')) ?? '').toContain('market=KE&lang=en');
   });
 
