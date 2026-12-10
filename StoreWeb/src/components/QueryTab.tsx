@@ -131,7 +131,7 @@ const Description = ({ text }: { text?: string | null }) => {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium text-primary hover:underline"
+          className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium text-primary-text hover:underline"
           aria-expanded={expanded}
         >
           {expanded ? (
@@ -176,7 +176,7 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
                 <p className="truncate text-sm">{safeText(addon.title, 120) ?? addon.productId}</p>
                 <p className="font-mono text-xs text-muted-foreground">{addon.productId}</p>
               </div>
-              <Link to={appPath(addon.productId)} className="shrink-0 text-[0.8125rem] text-primary hover:underline">
+              <Link to={appPath(addon.productId)} className="shrink-0 text-[0.8125rem] text-primary-text hover:underline">
                 Details
               </Link>
             </li>
@@ -361,17 +361,17 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
         {(website || support || privacy) && (
           <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem]">
             {website && (
-              <a href={website} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
+              <a href={website} target="_blank" rel="noopener noreferrer nofollow" className="text-primary-text hover:underline">
                 Publisher website
               </a>
             )}
             {support && (
-              <a href={support} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
+              <a href={support} target="_blank" rel="noopener noreferrer nofollow" className="text-primary-text hover:underline">
                 Support
               </a>
             )}
             {privacy && (
-              <a href={privacy} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
+              <a href={privacy} target="_blank" rel="noopener noreferrer nofollow" className="text-primary-text hover:underline">
                 Privacy policy
               </a>
             )}

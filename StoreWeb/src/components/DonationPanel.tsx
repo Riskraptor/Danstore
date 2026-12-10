@@ -197,7 +197,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
                 <button
                   type="button"
                   onClick={() => config.refetch()}
-                  className="mt-3 text-xs text-primary underline"
+                  className="mt-3 text-xs text-primary-text underline"
                 >
                   Try again
                 </button>
@@ -243,7 +243,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={startCheckout}
-                className="mt-3 inline-flex items-center gap-1 text-xs text-primary underline"
+                className="mt-3 inline-flex items-center gap-1 text-xs text-primary-text underline"
               >
                 Reopen checkout
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />

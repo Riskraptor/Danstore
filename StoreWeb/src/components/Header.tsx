@@ -36,8 +36,8 @@ const CurrentMark = () => (
 
 /**
  * The Store's search box, centred in the bar. It searches on the home page,
- * which has its own larger box, so it isn't shown there. A plain GET form,
- * so it works before the page's script has started too.
+ * so it isn't shown there: the home page has its own large box. A plain GET
+ * form, so it works before the page's script has started too.
  */
 const HeaderSearch = () => {
   const navigate = useNavigate();
@@ -165,7 +165,9 @@ const Header = () => {
   return (
     <header className="sticky top-0 z-40 w-full border-b border-divider bg-layer">
       <div className="container grid h-14 grid-cols-[1fr_auto] items-center gap-4 lg:grid-cols-[1fr_auto_1fr]">
-        <div className="flex min-w-0 items-center gap-4">
+        {/* No min-w-0: this column must never be narrower than the logo and
+            links, or the search box (centred while there is room) runs over them. */}
+        <div className="flex items-center gap-4">
           <Link
             to="/"
             className="-ml-1 flex shrink-0 items-center rounded-sm px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

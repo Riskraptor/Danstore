@@ -92,14 +92,11 @@ const SupportAnswer = ({ support }: { support: Support }) => {
   );
 };
 
+// The quicker time is in bold with a plain "(better)" after it: words, not a badge.
 const TimingAnswer = ({ value, ahead }: { value: string; ahead: boolean }) => (
   <>
     <span className={ahead ? 'font-semibold text-foreground' : 'text-foreground'}>{value}</span>
-    {ahead && (
-      <span className="ml-1.5 inline-flex translate-y-[-1px] items-center rounded-sm bg-success/10 px-1.5 text-[0.6875rem] font-semibold leading-[1.125rem] text-success">
-        Better
-      </span>
-    )}
+    {ahead && <span className="text-muted-foreground"> (better)</span>}
   </>
 );
 

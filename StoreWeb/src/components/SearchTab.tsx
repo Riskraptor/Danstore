@@ -49,8 +49,12 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <h3 className="line-clamp-2 text-[0.9375rem] font-medium leading-snug" title={title}>
-          {/* The whole card opens the details page; the links below sit above this one. */}
-          <Link to={productPath(product.productId)} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
+          {/* The whole card opens the details page; the links below sit above this one.
+              Its focus ring is drawn round the whole card, like the tool cards'. */}
+          <Link
+            to={productPath(product.productId)}
+            className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          >
             {title}
           </Link>
         </h3>
@@ -77,7 +81,7 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
           <Button asChild variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground">
             <Link to={productPath(product.productId)}>Details</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-primary hover:text-primary">
+          <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-primary-text hover:text-primary-text">
             <Link to={packagesPath(product.productId)} aria-label={`Get packages for ${title}`}>
               <Download aria-hidden="true" />
               Packages
@@ -324,7 +328,7 @@ const SearchTab = () => {
               <ul className="flex flex-wrap gap-2">
                 {recent.map((r) => (
                   <li key={r} className="flex items-center rounded-md border border-border bg-control text-[0.8125rem]">
-                    <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
+                    <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary-text">
                       {r}
                     </button>
                     <button

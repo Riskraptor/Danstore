@@ -175,8 +175,8 @@ export const renderAppBody = (product, popular = []) => {
         </div>
       </div>
       <p class="flex flex-wrap gap-3 text-sm">
-        <a href="/packages/${escapeHtml(id)}" class="font-medium text-primary hover:underline">Get the package files</a>
-        <a href="${escapeHtml(storePageUrl(id))}" rel="noopener" class="text-primary hover:underline">Microsoft Store page</a>
+        <a href="/packages/${escapeHtml(id)}" class="font-medium text-primary-text hover:underline">Get the package files</a>
+        <a href="${escapeHtml(storePageUrl(id))}" rel="noopener" class="text-primary-text hover:underline">Microsoft Store page</a>
       </p>
       ${description ? `<section><h2 class="mb-2 text-lg font-semibold">About ${escapeHtml(name)}</h2><p class="whitespace-pre-line text-sm leading-relaxed">${escapeHtml(description)}</p></section>` : ''}
       ${facts ? `<section><h2 class="mb-2 text-lg font-semibold">Details</h2><dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">${facts}</dl></section>` : ''}
@@ -192,7 +192,7 @@ export const renderAppBody = (product, popular = []) => {
 
 export const renderMissingBody = (productId) =>
   shell(`<h1 class="text-2xl font-semibold">App not found</h1>
-    <p class="mt-2 text-sm">No Microsoft Store app has the ID <code>${escapeHtml(productId)}</code>. <a href="/" class="text-primary hover:underline">Search for an app</a>.</p>`);
+    <p class="mt-2 text-sm">No Microsoft Store app has the ID <code>${escapeHtml(productId)}</code>. <a href="/" class="text-primary-text hover:underline">Search for an app</a>.</p>`);
 
 /**
  * Puts the page's head tags and #root content into the app shell (the built

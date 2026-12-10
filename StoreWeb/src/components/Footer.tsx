@@ -70,7 +70,7 @@ const Footer = () => {
             <button
               type="button"
               onClick={() => openDonation()}
-              className="mt-3 rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-3 rounded-sm text-sm text-primary-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Support this project
             </button>

@@ -16,10 +16,10 @@ export const NotFoundHelp = ({ id, typeLabel }: { id: string; typeLabel?: string
       <span className="font-mono text-foreground">9NKSQGP7F2NH</span>. You can also paste the app’s Store link.
     </span>
     <span className="flex flex-wrap justify-center gap-x-4 gap-y-1">
-      <Link to="/" className="font-medium text-primary hover:underline">
+      <Link to="/" className="font-medium text-primary-text hover:underline">
         Search by name
       </Link>
-      <Link to="/guides/find-microsoft-store-product-id" className="font-medium text-primary hover:underline">
+      <Link to="/guides/find-microsoft-store-product-id" className="font-medium text-primary-text hover:underline">
         How to find a Product ID
       </Link>
     </span>

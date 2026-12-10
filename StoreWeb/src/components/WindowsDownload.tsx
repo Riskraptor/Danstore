@@ -84,7 +84,7 @@ const FileLink = ({ file, label }: { file: ReleaseFile; label: string }) => {
     <a
       href={file.url}
       download={file.fileName}
-      className="group inline-flex items-baseline gap-1.5 rounded-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group inline-flex items-baseline gap-1.5 rounded-sm text-primary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Download className="h-3.5 w-3.5 shrink-0 translate-y-0.5" aria-hidden="true" />
       <span className="font-medium underline-offset-4 group-hover:underline">{label}</span>
@@ -164,7 +164,7 @@ const Ready = ({ release, arch }: { release: WindowsRelease; arch: WindowsArch }
           </ul>
           <p className="mt-2 text-[0.8125rem] text-muted-foreground">
             Not sure which?{' '}
-            <Link to="/guides/x64-vs-arm64" className="font-medium text-primary underline-offset-4 hover:underline">
+            <Link to="/guides/x64-vs-arm64" className="font-medium text-primary-text underline-offset-4 hover:underline">
               Check your PC’s processor
             </Link>
           </p>
@@ -193,7 +193,7 @@ const ComingSoon = () => (
       The first release isn’t out yet. Check back here soon. Until then, the website finds the package files for any
       Store app.
     </p>
-    <Link to="/" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">
+    <Link to="/" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary-text underline-offset-4 hover:underline">
       Search the Microsoft Store
       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
     </Link>

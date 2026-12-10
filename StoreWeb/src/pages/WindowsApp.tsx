@@ -162,7 +162,7 @@ const FAQS: { q: string; a: string; more?: ReactNode }[] = [
 const section = 'mt-12 sm:mt-16';
 const h2 = 'text-subtitle font-semibold text-foreground';
 const lead = 'mt-1 max-w-2xl text-body text-muted-foreground';
-const textLink = 'rounded-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const textLink = 'rounded-sm text-primary-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 const HERO_SIZES = '(min-width: 1280px) 760px, (min-width: 1024px) calc(100vw - 30rem), calc(100vw - 2rem)';
 const TOUR_SIZES = '(min-width: 1280px) 740px, (min-width: 1024px) 60vw, calc(100vw - 2rem)';
@@ -317,7 +317,7 @@ const Details = () => (
         {FAQS.map((f) => (
           <div key={f.q} className="px-4 py-3.5">
             <dt className="text-body font-semibold text-foreground">{f.q}</dt>
-            <dd className="mt-1 text-body text-muted-foreground [&_a]:rounded-sm [&_a]:text-primary [&_a]:underline-offset-4 hover:[&_a]:underline">
+            <dd className="mt-1 text-body text-muted-foreground [&_a]:rounded-sm [&_a]:text-primary-text [&_a]:underline-offset-4 hover:[&_a]:underline">
               {f.a}
               {f.more}
             </dd>

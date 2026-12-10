@@ -20,7 +20,7 @@ export const InstallOptions = ({ productId, className = '' }: { productId: strin
         {onWindows() && (
           <a
             href={`ms-windows-store://pdp/?ProductId=${encodeURIComponent(productId.toUpperCase())}`}
-            className="flex items-center gap-1 text-[0.8125rem] font-medium text-primary hover:underline"
+            className="flex items-center gap-1 text-[0.8125rem] font-medium text-primary-text hover:underline"
           >
             Open in Store app
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

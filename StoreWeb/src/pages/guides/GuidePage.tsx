@@ -65,7 +65,7 @@ const GuidePage = () => {
             <li key={g.slug}>
               <Link
                 to={`/guides/${g.slug}`}
-                className="block h-full rounded-lg border border-border p-4 text-[0.9375rem] font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary"
+                className="block h-full rounded-lg border border-border p-4 text-[0.9375rem] font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary-text"
               >
                 {g.title}
               </Link>
