@@ -294,6 +294,59 @@ public sealed class CategoriesAndReviewsTests : IDisposable
         Assert.Equal(2, calls);
     }
 
+    /// <summary>What the Store sends for a chart that really has nothing in it: a page saying so.</summary>
+    private const string EmptyChart = """{"Payload":{"Title":"Best rated","Cards":[],"TotalItems":0}}""";
+
+    // A first page of nothing at all: a blank answer, "no content", or a 404 during a network drop.
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task A_first_page_the_Store_answers_with_nothing_is_asked_for_again(HttpStatusCode nothing)
+    {
+        var server = new FakeStore();
+        var calls = 0;
+        server.Routes["/recommendations/collections/"] = _ => ++calls == 1 ? (nothing, "") : (HttpStatusCode.OK, Fixture("sf-chart-category.json"));
+        var store = Store(server);
+
+        var page = await store.GetCollectionAsync("BestRated", ProductKind.Game, 60, "Music", 0, CancellationToken.None);
+
+        Assert.Equal(491, page.Total);
+        Assert.Equal(4, page.Apps.Count);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task A_chart_the_Store_twice_sends_nothing_for_is_an_error_not_an_empty_chart()
+    {
+        var server = new FakeStore();
+        server.Routes["/recommendations/collections/"] = _ => (HttpStatusCode.OK, "");
+        var store = Store(server);
+
+        var error = await Assert.ThrowsAsync<StoreServiceException>(() =>
+            store.GetCollectionAsync("BestRated", ProductKind.Game, 60, "Music", 0, CancellationToken.None));
+
+        Assert.Equal("The Store didn't send this chart. Try again in a moment.", error.Message);
+        Assert.Equal(2, server.Requests.Count);
+        // Nothing is saved to show next time either.
+        Assert.Null(await store.CachedCollectionAsync("BestRated", ProductKind.Game, 60, "Music"));
+    }
+
+    [Fact]
+    public async Task A_chart_that_is_really_empty_is_asked_for_once_and_not_saved()
+    {
+        var server = new FakeStore();
+        server.Routes["/recommendations/collections/"] = _ => (HttpStatusCode.OK, EmptyChart);
+        var store = Store(server);
+
+        var page = await store.GetCollectionAsync("BestRated", ProductKind.Game, 60, "Music", 0, CancellationToken.None);
+
+        Assert.Equal(0, page.Total);
+        Assert.Empty(page.Apps);
+        Assert.Single(server.Requests);
+        Assert.Null(await store.CachedCollectionAsync("BestRated", ProductKind.Game, 60, "Music"));
+    }
+
     [Fact]
     public async Task A_summary_the_Store_answers_with_no_content_is_asked_for_again()
     {

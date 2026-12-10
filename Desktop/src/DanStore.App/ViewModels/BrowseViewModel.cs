@@ -252,8 +252,7 @@ public sealed partial class BrowseViewModel : PageViewModel
             for (var page = 0; page < MaxQuietPages && chart.HasMore; page++)
             {
                 var next = await Services.Store.GetCollectionAsync(choice.Id, _kind, PageSize, category, chart.NextSkip, CancellationToken.None);
-                // The Store sometimes answers with nothing at all when asked too often: that isn't the end.
-                if (next.Total is null) throw new StoreServiceException("The Store didn't send the next page. Try again in a moment.");
+                // A page of nothing at all isn't the end: the Store client asks again, then throws.
                 // Skipped by what was asked for: a page leaves out apps that don't suit this PC.
                 chart.NextSkip += PageSize;
                 chart.Total = next.Total;

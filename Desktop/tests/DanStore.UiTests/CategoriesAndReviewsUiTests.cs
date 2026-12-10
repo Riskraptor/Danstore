@@ -132,6 +132,52 @@ public sealed class CategoriesAndReviewsUiTests
     }
 
     [AvaloniaFact]
+    public async Task A_chart_the_Store_sends_nothing_for_says_so_with_Try_again_not_nothing_in_this_chart()
+    {
+        // Games > Best rated during a network drop: blank answers, never a page saying the chart is empty.
+        var failing = true;
+        var store = new BrowsingUiTests.FakeStore
+        {
+            Routes = { ["/recommendations/collections/"] = _ => Task.FromResult(failing ? "" : Page(1, 20, 20)) },
+        };
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => !games.IsLoading && games.Error is not null);
+
+        Assert.Equal("The Store didn't send this chart. Try again in a moment.", games.Error);
+        Assert.False(games.IsEmpty);
+        // Asked twice, a moment apart, before giving up.
+        Assert.Equal(2, store.Requests.Count(r => r.Contains("mediaType=Games", StringComparison.Ordinal) && r.Contains("pageSize=60&", StringComparison.Ordinal)));
+        await Settle(100);
+        var view = (BrowseView)ViewOf(s);
+        Assert.False(view.FindControl<EmptyState>("Empty")!.IsEffectivelyVisible, "\"Nothing in this chart\" for a chart that never came");
+
+        failing = false;
+        games.TryAgainCommand.Execute(null);
+        await Until(() => games.Items.Count == 20);
+        Assert.Null(games.Error);
+        Assert.False(games.IsEmpty);
+    }
+
+    [AvaloniaFact]
+    public async Task A_chart_that_is_really_empty_says_so_after_one_request()
+    {
+        var store = new BrowsingUiTests.FakeStore
+        {
+            Routes = { ["/recommendations/collections/"] = Answer("""{"Payload":{"Title":"Best rated","Cards":[],"TotalItems":0}}""") },
+        };
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => !games.IsLoading && games.IsEmpty);
+
+        Assert.Null(games.Error);
+        Assert.Equal("Nothing in this chart right now", games.EmptyTitle);
+        Assert.Equal(1, store.Requests.Count(r => r.Contains("mediaType=Games", StringComparison.Ordinal) && r.Contains("pageSize=60&", StringComparison.Ordinal)));
+    }
+
+    [AvaloniaFact]
     public async Task A_page_that_doesnt_come_says_so_with_Try_again_and_isnt_asked_for_again_on_its_own()
     {
         var failing = true;
