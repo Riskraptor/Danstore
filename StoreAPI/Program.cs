@@ -767,7 +767,7 @@ static object ShapeStorefrontProduct(StorefrontProduct sp)
         productKind = "Application",
         rating = sp.AverageRating,
         ratingCount = sp.RatingCount,
-        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url }).ToList(),
+        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url, width = i.Width, height = i.Height }).ToList(),
         heroImage = hero,
         logoImage = logo,
         posterImage = logo,

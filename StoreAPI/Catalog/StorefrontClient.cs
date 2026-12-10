@@ -20,7 +20,8 @@ public sealed record StorefrontCard(
 
 public sealed record StorefrontSearchPage(IReadOnlyList<StorefrontCard> Results, string? NextCursor);
 
-public sealed record StorefrontImage(string Purpose, string Url);
+/// <summary>An image of the product, with its size when the Store gives one (pages lay out each screenshot's box with it).</summary>
+public sealed record StorefrontImage(string Purpose, string Url, int? Width = null, int? Height = null);
 
 public sealed record StorefrontProduct(
     string ProductId,
@@ -201,7 +202,7 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
                     "hero" or "superheroart" => "SuperHeroArt",
                     _ => type,
                 };
-                images.Add(new StorefrontImage(purpose, url));
+                images.Add(new StorefrontImage(purpose, url, Int(img, "Width"), Int(img, "Height")));
             }
         }
 
@@ -309,6 +310,15 @@ public sealed class StorefrontClient(MSHttpClient http, ILogger<StorefrontClient
             && !string.IsNullOrWhiteSpace(v.GetString())
             ? v.GetString()
             : null;
+
+    // A whole number, written as a number or as text ("1920"), as the Store writes sizes either way.
+    private static int? Int(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n)) return n;
+        if (v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return n;
+        return null;
+    }
 
     private static double? Num(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
