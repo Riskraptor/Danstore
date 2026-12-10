@@ -128,7 +128,7 @@ public sealed class FeedbackTests : IDisposable
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     private static HttpResponseMessage GithubDown() =>
-        Json(HttpStatusCode.ServiceUnavailable, """{"error":"github-down","message":"We couldn't send your report just now. Please try again in a little while."}""");
+        Json(HttpStatusCode.ServiceUnavailable, """{"error":"github-down","message":"We couldn't send your message just now. Please try again in a little while."}""");
 
     private static FeedbackReport Problem(string message = "The Downloads page froze after a failed install.") =>
         FeedbackReport.Create(FeedbackKind.Problem, message);
@@ -275,6 +275,15 @@ public sealed class FeedbackTests : IDisposable
     // ── How each answer is read ─────────────────────────────────────────
 
     [Fact]
+    public void It_waits_for_an_answer_longer_than_the_site_tries_to_file_one()
+    {
+        // The site's proxy gives a report one try of up to 55 s. Giving up before that ends would send it
+        // again while the first may still be filed, and after a restart the site might not know the second.
+        Assert.Equal(TimeSpan.FromSeconds(70), new FeedbackClient(new HttpClient()).Timeout);
+        Assert.True(new FeedbackClient(new HttpClient()).Timeout > TimeSpan.FromSeconds(55));
+    }
+
+    [Fact]
     public async Task Offline_maps_to_later()
     {
         var site = new FakeSite { Answer = () => throw new HttpRequestException("No network (test)") };
@@ -291,23 +300,30 @@ public sealed class FeedbackTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SendAsync(Problem(), cancelled.Token));
     }
 
+    /// <summary>The backend's one sentence for every 503 (not set up, GitHub refused, GitHub down).</summary>
+    private const string CouldntSendJustNow = "We couldn't send your message just now. Please try again in a little while.";
+
     [Theory]
-    [InlineData(503, """{"error":"not-set-up","message":"Reports can't be sent from here yet. Please try again later."}""", "not-set-up")]
-    [InlineData(503, """{"error":"github-refused","message":"Reports can't be received right now. Please try again later."}""", "github-refused")]
-    [InlineData(503, """{"error":"github-down","message":"We couldn't send your report just now."}""", "github-down")]
+    [InlineData(503, """{"error":"not-set-up","message":"We couldn't send your message just now. Please try again in a little while."}""", "not-set-up")]
+    [InlineData(503, """{"error":"github-refused","message":"We couldn't send your message just now. Please try again in a little while."}""", "github-refused")]
+    [InlineData(503, """{"error":"github-down","message":"We couldn't send your message just now. Please try again in a little while."}""", "github-down")]
     [InlineData(500, "", "http-500")]
     [InlineData(502, "<html>Bad gateway</html>", "http-502")]
     public async Task Server_trouble_maps_to_later(int status, string body, string reason)
     {
+        // Whatever the 503 says, the report is kept and tried again; the person is told so, not the site's words.
+        if (status == 503) Assert.Contains(CouldntSendJustNow, body);
         var site = new FakeSite { Answer = () => Json((HttpStatusCode)status, body) };
         Assert.Equal(new FeedbackSendResult.Later(reason), await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
     }
 
-    [Fact]
-    public async Task A_report_the_site_turns_down_gets_its_words()
+    [Theory]
+    [InlineData("Please tell us the name of the app.")]
+    [InlineData("That email address is too long. Please use 200 characters or fewer.")]
+    public async Task A_report_the_site_turns_down_gets_its_words(string words)
     {
-        var site = new FakeSite { Answer = () => Json(HttpStatusCode.BadRequest, """{"error":"invalid","message":"Please tell us the name of the app."}""") };
-        Assert.Equal(new FeedbackSendResult.Invalid("Please tell us the name of the app."),
+        var site = new FakeSite { Answer = () => Json(HttpStatusCode.BadRequest, $$"""{"error":"invalid","message":"{{words}}"}""") };
+        Assert.Equal(new FeedbackSendResult.Invalid(words),
             await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
     }
 
@@ -565,6 +581,71 @@ public sealed class FeedbackTests : IDisposable
         Assert.Equal(0, time.Timers);
         time.Advance(TimeSpan.FromHours(5));
         Assert.Equal(3, site.Posts.Count);
+    }
+
+    private static HttpResponseMessage TooManyFor(TimeSpan wait)
+    {
+        var answer = Json(HttpStatusCode.TooManyRequests,
+            $$"""{"error":"too-many","retryAfterSeconds":{{(int)wait.TotalSeconds}},"message":"You've sent a lot of reports. Please try again later."}""");
+        answer.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(wait);
+        return answer;
+    }
+
+    /// <summary>
+    /// A saved report tried again at 10:00, which the site takes two minutes to answer with
+    /// "too many, wait <paramref name="wait"/>". Returns when that answer came (10:02).
+    /// </summary>
+    private static async Task<DateTimeOffset> TooManyAfterASlowAnswer(FakeSite site, ManualTime time, FeedbackOutbox outbox, TimeSpan wait)
+    {
+        await outbox.SubmitAsync(Problem());
+        var slow = new TaskCompletionSource();
+        site.Hold = slow.Task;
+        site.Answer = () => TooManyFor(wait);
+        time.Advance(TimeSpan.FromHours(1));
+        await Until(() => site.Posts.Count == 2);
+        time.Now += TimeSpan.FromMinutes(2);
+        var answered = time.Now;
+        slow.SetResult();
+        Assert.Equal(0, await outbox.FlushAsync());
+        site.Hold = null;
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        Assert.Equal(1, outbox.Pending);
+        return answered;
+    }
+
+    [Fact]
+    public async Task A_too_many_wait_counts_from_the_sites_answer_and_is_never_cut_short()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        var answered = await TooManyAfterASlowAnswer(site, time, outbox, TimeSpan.FromHours(2));
+
+        // Two hours after that try began, the site's two hours (from its answer) aren't up yet.
+        time.Now = answered - TimeSpan.FromMinutes(2) + TimeSpan.FromHours(2);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+
+        // Nor 20 seconds before they are, though a report is otherwise due that close to its time.
+        time.Now = answered + TimeSpan.FromHours(2) - TimeSpan.FromSeconds(20);
+        Assert.True(TimeSpan.FromSeconds(20) < FeedbackOutbox.DueLeeway);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+
+        // Once they are, it goes.
+        time.Now = answered + TimeSpan.FromHours(2);
+        Assert.Equal(1, await outbox.FlushAsync());
+        Assert.Equal(3, site.Posts.Count);
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task A_short_too_many_wait_still_goes_on_the_next_hour()
+    {
+        // Two minutes' wait, long over by 11:00: the hourly try then sends it, as it would any answered report.
+        var (site, time, outbox) = Outbox(GithubDown);
+        await TooManyAfterASlowAnswer(site, time, outbox, TimeSpan.FromMinutes(2));
+        time.Advance(TimeSpan.FromMinutes(58));
+        await Until(() => site.Posts.Count == 3);
+        await Until(() => outbox.Pending == 0);
     }
 
     [Fact]

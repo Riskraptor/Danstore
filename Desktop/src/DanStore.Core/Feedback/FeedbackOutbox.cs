@@ -30,8 +30,10 @@ public sealed class FeedbackOutboxFile
 public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvider time) : IDisposable
 {
     /// <summary>
-    /// How often waiting reports are tried. The site files a report sent
-    /// again within a day once, so tries this far apart never make two.
+    /// How often waiting reports are tried. Every try carries the report's id, and the site
+    /// files an id once: it remembers the ids it filed, and after a restart looks for the id
+    /// on GitHub first. If that look-up fails it files the report anyway, so a rare second
+    /// copy is possible; trying only this often keeps such tries few.
     /// </summary>
     public static readonly TimeSpan RetryEvery = TimeSpan.FromHours(1);
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(14);
@@ -163,7 +165,8 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     /// <summary>
     /// One go through the reports that are due; how many were sent. The next
     /// try counts from when this go began, not from when a slow answer came,
-    /// so the hourly clock's next tick finds it due.
+    /// so the hourly clock's next tick finds it due. A wait the site asked for
+    /// counts from its answer, and is never cut short.
     /// </summary>
     private async Task<int> SendDueAsync(CancellationToken ct)
     {
@@ -198,7 +201,11 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                         Log.Warn($"The DanStore site turned down a saved report: {invalid.Message}");
                         break;
                     case FeedbackSendResult.TooMany tooMany:
-                        item.NextTry = now + (tooMany.RetryAfter > RetryEvery ? tooMany.RetryAfter : RetryEvery);
+                        // The site's wait runs from its answer, and is over only when it has all passed:
+                        // the leeway that lets a report go a moment early is added to it here.
+                        var answered = time.GetUtcNow();
+                        var asked = answered + tooMany.RetryAfter + DueLeeway;
+                        item.NextTry = asked > now + RetryEvery ? asked : now + RetryEvery;
                         break;
                     case FeedbackSendResult.Later later:
                         item.NextTry = Next(later, now);

@@ -58,8 +58,12 @@ public sealed class FeedbackClient(HttpClient http)
 
     public static string UserAgent => $"DanStore/{AppInfo.VersionText} (Windows)";
 
-    /// <summary>How long to wait for the site's answer before trying later.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// How long to wait for the site's answer before trying later. Longer than the one try
+    /// of up to 55 s the site's proxy gives a report, so a report still being filed isn't
+    /// sent again alongside it.
+    /// </summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(70);
 
     public async Task<FeedbackSendResult> SendAsync(FeedbackReport report, CancellationToken ct)
     {
