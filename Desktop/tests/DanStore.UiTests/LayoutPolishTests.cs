@@ -170,6 +170,7 @@ public sealed partial class LayoutPolishTests
         TextBlock? name = null;
         await Until(() => (name = ViewOf(s).GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "AppName" && t.Text == LongName && t.IsEffectivelyVisible)) is { Bounds.Width: > 0 });
         await Settle(300);
+        Assert.NotNull(name);
 
         var row = name!.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("row"));
         var line = (Grid)name.Parent!;
@@ -230,6 +231,7 @@ public sealed partial class LayoutPolishTests
         TextBlock? title = null;
         await Until(() => (title = ViewOf(s).GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "HeroTitle" && t.Text == LongName && t.IsEffectivelyVisible)) is { Bounds.Width: > 0 });
         await Settle(300);
+        Assert.NotNull(title);
 
         Assert.True(EndsInEllipsis(title!), "the banner's name should be cut short with …");
         var banner = ViewOf(s).FindControl<Panel>("HeroArea")!;
@@ -311,6 +313,7 @@ public sealed partial class LayoutPolishTests
         ToggleButton? toggle = null;
         await Until(() => (toggle = ViewOf(s).FindControl<ToggleButton>("SkippedToggle")) is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
         await Settle(200);
+        Assert.NotNull(toggle);
         var label = s.Vm.Updates.IgnoredText;
         var presenter = toggle!.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
         var chevron = toggle.GetVisualDescendants().OfType<PathIcon>().Single();
@@ -347,6 +350,7 @@ public sealed partial class LayoutPolishTests
         Border? card = null;
         await Until(() => (card = ViewOf(s).FindControl<Border>("CheckErrorCard")) is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
         await Settle(200);
+        Assert.NotNull(card);
 
         var text = card!.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == error);
         var box = BoundsIn(text, card);
@@ -595,7 +599,7 @@ public sealed partial class LayoutPolishTests
         await Until(() => (box = ViewOf(s).FindControl<TextBox>("LinkBox")) is { Bounds.Width: > 0 });
         await Settle(300);
 
-        var hint = box!.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == box.Watermark && t.IsEffectivelyVisible);
+        var hint = box!.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == box!.Watermark && t.IsEffectivelyVisible);
         Assert.True(hint.IsEffectivelyVisible);
         // Too long for a narrower box, it would end in "…", never stop mid-word.
         Assert.Equal(TextTrimming.CharacterEllipsis, hint.TextTrimming);
