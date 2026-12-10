@@ -251,6 +251,7 @@ public sealed partial class LayoutPolishTests
         var title = view.FindControl<StackPanel>("TitleBlock")!;
         var actions = view.FindControl<StackPanel>("Actions")!;
         Assert.Contains("narrow", header.Classes);
+        Assert.DoesNotContain("pinned", header.Classes);
 
         // The buttons sit under the title, as wide as it: the title keeps its room.
         Assert.True(actions.Bounds.Top >= title.Bounds.Bottom, $"buttons at {actions.Bounds.Top:0}, title down to {title.Bounds.Bottom:0}");
@@ -272,21 +273,25 @@ public sealed partial class LayoutPolishTests
         Assert.Equal(6, chips.Count);
         Assert.True(chips.Max(c => BoundsIn(c, title).Top) > chips.Min(c => BoundsIn(c, title).Top), "the chips should wrap");
 
-        // The details card goes under the description, as wide as the page.
-        var main = view.FindControl<StackPanel>("Main")!;
-        var side = view.FindControl<StackPanel>("Side")!;
-        Assert.True(side.Bounds.Top >= main.Bounds.Bottom);
-        Assert.Equal(main.Bounds.Left, side.Bounds.Left, 1);
-        Assert.Equal(main.Bounds.Width, side.Bounds.Width, 1);
+        // The additional information comes after everything else, as wide as the page, nothing running off.
+        var info = view.FindControl<ItemsControl>("AdditionalInfo")!;
+        var description = view.FindControl<SelectableTextBlock>("DescriptionText")!;
+        Assert.True(BoundsIn(info, view).Top > BoundsIn(description, view).Bottom);
+        Assert.InRange(BoundsIn(info, view).Left, BoundsIn(description, view).Left - 30, BoundsIn(description, view).Left + 1);
+        foreach (var cell in info.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Where(c => c.GetVisualParent() is InfoColumns))
+            Assert.True(BoundsIn(cell, view).Right <= view.Bounds.Width, $"a cell of the additional information runs to {BoundsIn(cell, view).Right:0}");
 
-        // A wide window keeps the wide layout: buttons 280 px wide beside the title.
+        // A wide window pins the panel at the left: icon, title and buttons one above the other, as in the Microsoft Store.
         s.Window.Width = 1400;
         await Settle(300);
         Assert.DoesNotContain("narrow", header.Classes);
-        Assert.Equal(280, actions.Bounds.Width, 1);
-        Assert.True(actions.Bounds.Left >= title.Bounds.Right, "the buttons should be beside the title");
-        Assert.True(actions.Bounds.Top < title.Bounds.Bottom);
-        Assert.True(side.Bounds.Left > main.Bounds.Right, "the details should be beside the description");
+        Assert.Contains("pinned", header.Classes);
+        var panel = view.FindControl<Border>("InfoPanel")!;
+        Assert.True(actions.Bounds.Top >= title.Bounds.Bottom, "the buttons should be under the title");
+        Assert.True(BoundsIn(actions, panel).Right <= panel.Bounds.Width, "the buttons run off the panel");
+        Assert.True(BoundsIn(title, panel).Right <= panel.Bounds.Width, "the title runs off the panel");
+        Assert.True(EndsInEllipsis(publisher), "the long publisher should still end in …");
+        Assert.True(BoundsIn(description, view).Left >= BoundsIn(panel, view).Right, "the description should be beside the panel");
     }
 
     // ── 4. Skipped versions ────────────────────────────────────────────

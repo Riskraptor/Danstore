@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DanStore.App.Platform;
 using DanStore.App.Services;
 using DanStore.App.ViewModels;
@@ -140,6 +141,57 @@ public sealed class WindowTests
         // Back walks the trail of pages.
         vm.GoBack();
         Assert.Same(vm.Settings, vm.CurrentPage);
+        window.Close();
+    }
+
+    /// <summary>
+    /// The app page in its other layouts: a narrow window (one column, then the
+    /// compact bar once scrolled), the foot of a wide page, and the panel tinted
+    /// with an app's colour in both themes. The live listings' colour is plain
+    /// white, so the tint is simulated: WhatsApp's green, set on the loaded page.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task App_page_narrow_scrolled_and_tinted()
+    {
+        var (window, vm, _) = Open();
+        await vm.StartAsync([]);
+
+        vm.OpenApp("9NKSQGP7F2NH");
+        var page = Assert.IsType<AppDetailsViewModel>(vm.CurrentPage);
+        await Until(() => page.HasDetails);
+        var view = window.GetVisualDescendants().OfType<AppDetailsView>().First(v => ReferenceEquals(v.DataContext, page));
+        var scroller = view.FindControl<ScrollViewer>("PageScroller")!;
+
+        // Wide (the window's usual 1280): the panel pinned at the left; then the foot of the page.
+        await Until(() => page.IsPanelPinned && page.HasRelated);
+        await Shot(window, "15-app-wide", 3000);
+        scroller.Offset = new Avalonia.Vector(0, scroller.Extent.Height);
+        await Shot(window, "16-app-wide-foot", 2500);
+        scroller.Offset = default;
+
+        // Narrow: one column, the panel at its head.
+        window.Width = 900;
+        await Until(() => !page.IsPanelPinned);
+        await Shot(window, "17-app-narrow", 3000);
+        scroller.Offset = new Avalonia.Vector(0, 1100);
+        await Until(() => page.ShowCompactBar);
+        await Shot(window, "18-app-narrow-scrolled", 1500);
+        scroller.Offset = default;
+
+        // Tinted (simulated): the listing given WhatsApp's green.
+        window.Width = 1280;
+        var listing = page.Details!;
+        page.Details = listing with { BackgroundColor = "#25D366" };
+        await Until(() => page.IsPanelPinned && page.UsesTint);
+        await Shot(window, "19-app-tinted-simulated", 2000);
+
+        DanStore.App.App.ApplyTheme(ThemeChoice.Dark);
+        await Shot(window, "20-app-tinted-dark-simulated", 2000);
+
+        page.Details = listing;
+        await Until(() => !page.UsesTint);
+        await Shot(window, "21-app-dark", 3000);
+        DanStore.App.App.ApplyTheme(ThemeChoice.Light);
         window.Close();
     }
 

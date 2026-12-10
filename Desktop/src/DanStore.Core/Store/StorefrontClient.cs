@@ -346,6 +346,8 @@ public sealed class StorefrontClient(StoreHttp http)
             HasAddOns = p.Bool("HasAddOns"),
             IsWin32 = StoreIds.IsWin32ProductId(id),
             BackgroundColor = p.Str("PdpBackgroundColor"),
+            LicenseTerms = p.Str("AdditionalLicenseTerms"),
+            Copyright = p.Str("PublisherCopyrightInformation"),
             Requirements = ParseRequirements(p.Prop("SystemRequirements")),
             Trailers = ParseTrailers(p, title),
             HasFreeTrial = p.Bool("HasFreeTrial"),

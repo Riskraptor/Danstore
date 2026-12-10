@@ -72,6 +72,12 @@ public sealed record AppDetails
     public bool IsWin32 { get; init; }
     public string? BackgroundColor { get; init; }
 
+    /// <summary>The publisher's licence terms: usually a link, sometimes the terms themselves.</summary>
+    public string? LicenseTerms { get; init; }
+
+    /// <summary>The publisher's copyright line ("© 2025 Microsoft Corporation and Mojang").</summary>
+    public string? Copyright { get; init; }
+
     /// <summary>What it needs to run, as the Store lists it.</summary>
     public SystemRequirements Requirements { get; init; } = SystemRequirements.None;
     public IReadOnlyList<Trailer> Trailers { get; init; } = [];

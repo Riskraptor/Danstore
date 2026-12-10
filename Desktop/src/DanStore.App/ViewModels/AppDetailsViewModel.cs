@@ -1,14 +1,38 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
+using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
 
-public sealed record DetailRow(string Label, string Value);
+/// <summary>A line of the additional information: some text, or a link ("Privacy policy") when it has an address.</summary>
+public sealed record InfoRow(string Text, string? Url = null)
+{
+    public bool IsLink => Url is not null;
+    public bool IsText => Url is null;
+}
+
+/// <summary>An item of the additional information, as the Microsoft Store lists it: "Published by", "Spotify AB".</summary>
+public record InfoGroup(string Heading, IReadOnlyList<InfoRow> Rows);
+
+/// <summary>The age rating in full: who rated it, for what ages and why.</summary>
+public sealed record AgeRatingGroup(AgeRatingCard Card) : InfoGroup("Age rating", []);
+
+/// <summary>The languages, a few and then "and 12 more" until Show all (its text is the page's, so the toggle keeps the focus).</summary>
+public sealed record LanguagesGroup() : InfoGroup("Languages", []);
+
+/// <summary>The download size, which changes once DanStore has worked out the part this PC needs.</summary>
+public sealed record SizeGroup() : InfoGroup("Size", []);
+
+/// <summary>Warnings the Store shows with it, such as the photosensitive seizure warning.</summary>
+public sealed record WarningsGroup(IReadOnlyList<WarningItem> Items) : InfoGroup("Warnings", []);
 
 /// <summary>A screenshot and the size of its box, known before the picture arrives.</summary>
 public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0, int Count = 0)
@@ -97,8 +121,14 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     /// <summary>Screenshot boxes are this tall; their width follows each picture's shape.</summary>
     public const double ScreenshotHeight = 218;
 
-    /// <summary>Trailer pictures are this tall, smaller than screenshots so both rows fit on screen.</summary>
-    public const double TrailerHeight = 160;
+    /// <summary>Trailers share the screenshots' row, so their pictures are as tall.</summary>
+    public const double TrailerHeight = ScreenshotHeight;
+
+    /// <summary>How many apps "People also like" shows.</summary>
+    public const int RelatedCount = 12;
+
+    /// <summary>Licence terms given as text rather than a link are cut to about this many characters.</summary>
+    public const int LicenseTextLength = 400;
 
     /// <summary>Languages listed before "and 12 more".</summary>
     public const int LanguagesShown = 5;
@@ -135,8 +165,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDetails), nameof(Description), nameof(ShortDescription), nameof(HeroUrl), nameof(Screenshots), nameof(HasScreenshots),
         nameof(RatingText), nameof(RatingCountText), nameof(HasRating), nameof(Categories), nameof(Features), nameof(HasFeatures), nameof(Permissions), nameof(HasPermissions),
-        nameof(WhatsNew), nameof(HasWhatsNew), nameof(Rows), nameof(IsFree), nameof(PriceText), nameof(IsWin32), nameof(KindText), nameof(SizeText), nameof(PrimaryText),
-        nameof(IsPaidOnly), nameof(CanInstall), nameof(InfoLine), nameof(HasWebsite), nameof(HasSupport), nameof(HasPrivacy), nameof(AgeRating), nameof(HasAgeRating))]
+        nameof(WhatsNew), nameof(HasWhatsNew), nameof(IsFree), nameof(PriceText), nameof(IsWin32), nameof(KindText), nameof(SizeText), nameof(SizeInfo), nameof(PrimaryText),
+        nameof(IsPaidOnly), nameof(CanInstall), nameof(InfoLine), nameof(AgeRating), nameof(HasAgeRating), nameof(Lead), nameof(HasLead),
+        nameof(HasGallery), nameof(GalleryTitle))]
     private AppDetails? _details;
 
     [ObservableProperty]
@@ -196,6 +227,18 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         OnPropertyChanged(nameof(ShowHeaderSkeleton));
     }
     public bool HasScreenshots => Screenshots.Count > 0;
+
+    /// <summary>The listing's one-line summary, above the description, unless the description starts with it anyway.</summary>
+    public string? Lead => Details is { ShortDescription: { } lead } d && !string.IsNullOrWhiteSpace(lead)
+                           && d.Description?.TrimStart().StartsWith(lead.Trim(), StringComparison.Ordinal) != true
+        ? lead.Trim()
+        : null;
+    public bool HasLead => Lead is not null;
+
+    /// <summary>Trailers, then screenshots, in one row.</summary>
+    public bool HasGallery => HasTrailers || HasScreenshots;
+    public IReadOnlyList<object> GalleryItems => [.. TrailerItems, .. ScreenshotItems];
+    public string GalleryTitle => HasTrailers && HasScreenshots ? "Trailers and screenshots" : HasTrailers ? "Trailers" : "Screenshots";
     public bool HasRating => Details?.Rating is > 0;
     public string RatingText => Fmt.Rating(Details?.Rating);
     public string RatingCountText => Details?.RatingCount is > 0 ? $"{Fmt.Count(Details.RatingCount)} ratings" : "";
@@ -214,7 +257,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string KindText => IsWin32 ? "Desktop app" : "Store app";
     /// <summary>What installing downloads on this PC, once worked out (see <see cref="MeasureSizeAsync"/>).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(InfoLine), nameof(Rows))]
+    [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(SizeInfo), nameof(InfoLine))]
     private DownloadSizes? _sizes;
 
     public string SizeText => Sizes is { Smaller: true } s ? Fmt.Size(s.ThisPc)
@@ -222,6 +265,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     /// <summary>"27.9 MB for this PC (the whole app is 86.8 MB)" when only part of it is downloaded.</summary>
     public string? SizeTip => Sizes is { Smaller: true } s ? $"{Fmt.Size(s.ThisPc)} for this PC (the whole app is {Fmt.Size(s.Full)})" : null;
     public string InfoLine => string.Join(" · ", new[] { PriceText, KindText, SizeText }.Where(s => !string.IsNullOrEmpty(s)));
+
+    /// <summary>The size in the additional information: "27.9 MB for this PC (the whole app is 86.8 MB)", or the listing's.</summary>
+    public string SizeInfo => SizeTip ?? SizeText;
 
     public bool IsInstalled => Installed is not null;
     public bool HasUpdate => Update is not null;
@@ -327,47 +373,133 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         AgeRatingCard = value?.AgeRatingDetails is { } rating ? new AgeRatingCard(rating) : null;
         Warnings = value?.Warnings.Select(w => new WarningItem(w.Header, w.Text, w.Url)).ToList() ?? [];
         TrailerItems = value?.Trailers.Select(t => new TrailerItem(t, ImageBox.WidthFor(t.Width, t.Height, TrailerHeight))).ToList() ?? [];
+        // High contrast keeps the system's own colours everywhere.
+        var tint = Avalonia.Application.Current is { } app && SystemTheme.IsHighContrast(app) ? null : HeroBackdrop.Tint(value?.BackgroundColor);
+        HeroTint = tint is { } c ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(c) : null;
+        AdditionalInfo = value is null ? [] : BuildAdditionalInfo(value);
         foreach (var name in (string[])[nameof(Requirements), nameof(HasRequirements), nameof(AgeRatingCard), nameof(HasAgeRatingCard), nameof(Warnings), nameof(HasWarnings),
                      nameof(TrailerItems), nameof(HasTrailers), nameof(HasInAppPurchases), nameof(HasFreeTrial), nameof(HasOfferChips),
-                     nameof(Languages), nameof(HasLanguages), nameof(HasMoreLanguages), nameof(LanguagesText), nameof(LanguagesToggleName)])
+                     nameof(Languages), nameof(HasLanguages), nameof(HasMoreLanguages), nameof(LanguagesText), nameof(LanguagesToggleName),
+                     nameof(HeroTint), nameof(UsesTint), nameof(AdditionalInfo), nameof(GalleryItems)])
         {
             OnPropertyChanged(name);
         }
         StoreOnlyChanged();
     }
 
-    public IReadOnlyList<DetailRow> Rows
+    // ── The Microsoft Store's layout ────────────────────────────────────
+
+    /// <summary>
+    /// The app's own colour from its listing, behind its panel, or null for
+    /// the page's own look (nearly every app: the Store gives most plain white).
+    /// </summary>
+    public IBrush? HeroTint { get; private set; }
+    public bool UsesTint => HeroTint is not null;
+
+    /// <summary>The panel with the name and the button stays at the left while the page scrolls (set by the view: a wide enough window).</summary>
+    [ObservableProperty] private bool _isPanelPinned;
+
+    /// <summary>A narrow window scrolled past the header: a bar at the top keeps the name and the button in reach (set by the view).</summary>
+    [ObservableProperty] private bool _showCompactBar;
+
+    /// <summary>"People also like": the Store website's related apps, or the top free in the app's category.</summary>
+    public ObservableCollection<AppCardViewModel> Related { get; } = [];
+    public bool HasRelated => Related.Count > 0;
+
+    /// <summary>What the Microsoft Store lists under "Additional information", in its order.</summary>
+    public IReadOnlyList<InfoGroup> AdditionalInfo { get; private set; } = [];
+
+    private IReadOnlyList<InfoGroup> BuildAdditionalInfo(AppDetails d)
     {
-        get
+        var groups = new List<InfoGroup>();
+        void Add(string heading, params InfoRow?[] rows)
         {
-            var d = Details;
-            if (d is null) return [];
-            var rows = new List<DetailRow>();
-            void Add(string label, string? value)
-            {
-                if (!string.IsNullOrWhiteSpace(value)) rows.Add(new DetailRow(label, value));
-            }
-            Add("Published by", d.Publisher);
-            if (d.Developer != d.Publisher) Add("Developed by", d.Developer);
-            Add("Version", d.Version);
-            Add("Last updated", d.LastUpdatedUtc is { } u ? Fmt.Date(u) : null);
-            Add("Release date", d.ReleasedUtc is { } r ? Fmt.Date(r) : null);
-            Add("Size", SizeTip ?? SizeText);
-            Add("Category", string.Join(", ", d.Categories));
-            // In full on its own card when the listing has the details.
-            if (d.AgeRatingDetails is null) Add("Age rating", d.AgeRating);
-            Add("Installs as", KindText);
-            Add("Works on", d.Architectures.Count == 0 ? null
-                : d.Architectures.Any(a => a.Equals("neutral", StringComparison.OrdinalIgnoreCase)) ? "Any PC"
-                : string.Join(", ", d.Architectures.Select(PackagePlanner.DescribeArchitecture).Distinct()));
-            Add("Product ID", d.ProductId);
-            return rows;
+            var shown = rows.OfType<InfoRow>().Where(r => !string.IsNullOrWhiteSpace(r.Text)).ToList();
+            if (shown.Count > 0) groups.Add(new InfoGroup(heading, shown));
         }
+        InfoRow? Text(string? text) => string.IsNullOrWhiteSpace(text) ? null : new InfoRow(text.Trim());
+        InfoRow? Link(string text, string? url) => url is null ? null : new InfoRow(text, url);
+
+        Add("Published by", Text(d.Publisher));
+        if (d.Developer != d.Publisher) Add("Developed by", Text(d.Developer));
+        Add("Release date", Text(d.ReleasedUtc is { } r ? Fmt.Date(r) : null));
+        Add("Last updated", Text(d.LastUpdatedUtc is { } u ? Fmt.Date(u) : null));
+        Add("Version", Text(d.Version));
+        if (!string.IsNullOrEmpty(SizeInfo) || !IsWin32 && IsFree) groups.Add(new SizeGroup());
+        Add("Category", Text(string.Join(", ", d.Categories)));
+        if (AgeRatingCard is { } rating) groups.Add(new AgeRatingGroup(rating));
+        else Add("Age rating", Text(d.AgeRating));
+        if (Warnings.Count > 0) groups.Add(new WarningsGroup(Warnings));
+        Add("Installs as", Text(KindText));
+        Add("Works on", Text(d.Architectures.Count == 0 ? null
+            : d.Architectures.Any(a => a.Equals("neutral", StringComparison.OrdinalIgnoreCase)) ? "Any PC"
+            : string.Join(", ", d.Architectures.Select(PackagePlanner.DescribeArchitecture).Distinct())));
+        Add("This app can", d.Permissions.Select(p => new InfoRow(p)).ToArray());
+        if (d.Languages.Count > 0) groups.Add(new LanguagesGroup());
+        Add("Publisher info", Link("Publisher website", d.Website), Link("Support", d.SupportUrl));
+        var license = d.LicenseTerms;
+        var licenseLink = IsWebAddress(license);
+        Add("Additional terms", Link("Privacy policy", d.PrivacyUrl), licenseLink ? new InfoRow("License terms", license) : null);
+        if (!licenseLink) Add("License terms", Text(Shorten(license, LicenseTextLength)));
+        Add("Copyright", Text(d.Copyright));
+        Add("Product ID", Text(d.ProductId));
+        return groups;
     }
 
-    public bool HasWebsite => Details?.Website is not null;
-    public bool HasSupport => Details?.SupportUrl is not null;
-    public bool HasPrivacy => Details?.PrivacyUrl is not null;
+    private static bool IsWebAddress(string? text) =>
+        Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    private static string? Shorten(string? text, int length)
+    {
+        var t = text?.Trim();
+        if (t is null || t.Length <= length) return t;
+        var cut = t.LastIndexOf(' ', length);
+        return t[..(cut > length / 2 ? cut : length)].TrimEnd(' ', ',', ';', '.') + "…";
+    }
+
+    [RelayCommand]
+    private void OpenLink(InfoRow? row)
+    {
+        if (row?.Url is { } url) Services.Platform.OpenUri(url);
+    }
+
+    private bool _relatedLoaded;
+    private bool _relatedLoading;
+
+    /// <summary>Fills "People also like" once the page is showing; leaving the page calls it off until it comes back.</summary>
+    private async Task LoadRelatedAsync()
+    {
+        if (_relatedLoaded || _relatedLoading || !_active || Details is not { } details) return;
+        _relatedLoading = true;
+        var ct = _cts.Token;
+        try
+        {
+            var cards = await RelatedApps.GetAsync(Services.Store, details, RelatedCount, ct);
+            if (ct.IsCancellationRequested) return;
+            Related.Clear();
+            foreach (var card in cards)
+            {
+                var vm = new AppCardViewModel(card);
+                vm.Sync(Services);
+                Related.Add(vm);
+            }
+            _relatedLoaded = true;
+            OnPropertyChanged(nameof(HasRelated));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            // Nothing to show: the row stays hidden.
+            _relatedLoaded = true;
+            Core.Log.Info($"{ProductId}: no related apps ({Core.Log.Causes(ex)})");
+        }
+        finally
+        {
+            _relatedLoading = false;
+        }
+    }
 
     public override void OnActivated()
     {
@@ -387,6 +519,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         else if (Reviews.IsStarted)
         {
             Reviews.Start();
+            _ = LoadRelatedAsync();
         }
     }
 
@@ -451,6 +584,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Update = Services.State.UpdateFor(ProductId);
         UpdateNote = Installed is null ? null : Services.State.NoteFor(ProductId);
         NotePlanOutcome();
+        foreach (var card in Related) card.Sync(Services);
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
@@ -485,8 +619,12 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             }
             Apply(details ?? throw new Core.Store.StoreServiceException("This app isn't available in your region, or it was removed from the Store."));
         }
-        // The page is showing: now the reviews, which nothing above waits for.
-        if (_active) Reviews.Start();
+        // The page is showing: now the reviews and the related apps, which nothing above waits for.
+        if (_active)
+        {
+            Reviews.Start();
+            _ = LoadRelatedAsync();
+        }
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;
@@ -613,24 +751,6 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     private void OpenInMicrosoftStore() => Services.Platform.OpenUri(StoreIds.StoreAppUrl(ProductId));
 
     [RelayCommand]
-    private void OpenWebsite()
-    {
-        if (Details?.Website is { } url) Services.Platform.OpenUri(url);
-    }
-
-    [RelayCommand]
-    private void OpenSupport()
-    {
-        if (Details?.SupportUrl is { } url) Services.Platform.OpenUri(url);
-    }
-
-    [RelayCommand]
-    private void OpenPrivacy()
-    {
-        if (Details?.PrivacyUrl is { } url) Services.Platform.OpenUri(url);
-    }
-
-    [RelayCommand]
     private void ShowScreenshot(string url) => Main.ShowScreenshots(Screenshots, Screenshots.ToList().IndexOf(url));
 
     /// <summary>Plays a trailer in the browser: DanStore has no video player of its own.</summary>
@@ -672,5 +792,17 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     protected override void ForgetFailure() => Services.Details.Forget(ProductId);
 
-    public string ShareLink => StoreIds.StoreWebUrl(ProductId);
+    /// <summary>DanStore's own page for the app, which opens it in DanStore or offers DanStore to people without it.</summary>
+    public string ShareLink => $"{AppInfo.Website}/product/{ProductId}";
+
+    [RelayCommand]
+    private async Task Share()
+    {
+        await Main.CopyText(ShareLink);
+        Main.Toast(ToastKind.Success, "Link copied", ShareLink);
+    }
+
+    /// <summary>Report this app: the feedback form, already about this app.</summary>
+    [RelayCommand]
+    private void Report() => Main.OpenFeedback(FeedbackKind.AppReport, new FeedbackPrefill(ProductId, DisplayTitle));
 }

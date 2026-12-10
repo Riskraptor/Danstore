@@ -77,6 +77,7 @@ public partial class MainWindow : Window
                 SearchBox.SelectAll();
             };
             vm.ActivateRequested += BringToFront;
+            vm.CopyText = text => Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
             vm.PropertyChanged += OnVmPropertyChanged;
         }
     }

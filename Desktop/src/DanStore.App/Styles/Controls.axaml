@@ -576,6 +576,36 @@
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="BoxShadow" Value="{DynamicResource FlyoutShadow}" />
   </Style>
+  <!-- An app's page in a narrow window: the bar that keeps the name and the button in reach
+       once the header has scrolled away. Slides down over 150 ms (AppDetailsView.axaml.cs). -->
+  <Style Selector="Border.compactbar">
+    <Setter Property="Background" Value="{DynamicResource FlyoutBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="BoxShadow" Value="{DynamicResource CardShadow}" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(-56px)" />
+  </Style>
+  <Style Selector="Border.compactbar.shown">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="none" />
+  </Style>
+  <Style Selector="Window:not(.reduce-motion) Border.compactbar">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- The softened artwork behind an app's page fades in once it is ready. -->
+  <Style Selector="Window:not(.reduce-motion) Image.backdrop">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.4" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
   <Style Selector="Window:not(.reduce-motion) Border.toast">
     <Style.Animations>
       <Animation Duration="0:0:0.22" Easing="CubicEaseOut" FillMode="Forward">

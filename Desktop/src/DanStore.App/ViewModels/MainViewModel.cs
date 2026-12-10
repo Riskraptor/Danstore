@@ -233,6 +233,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
+    /// <summary>The feedback form: a report about an app, a problem, or an idea (not built yet).</summary>
+    public void OpenFeedback(Core.Feedback.FeedbackKind kind, Core.Feedback.FeedbackPrefill prefill) { }
+
+    /// <summary>Puts text on the clipboard: the window's, once it is shown (see MainWindow).</summary>
+    public Func<string, Task> CopyText { get; set; } = Pickers.CopyAsync;
+
     /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
     public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
 
