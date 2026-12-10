@@ -10,7 +10,8 @@ namespace StoreAPI.Tests;
 
 public class GitHubIssueTrackerTests
 {
-    private sealed class Handler(Func<HttpRequestMessage, string?, HttpResponseMessage> respond) : HttpMessageHandler
+    /// <summary>A fake GitHub: records each call and answers with <paramref name="respond"/>.</summary>
+    internal sealed class Handler(Func<HttpRequestMessage, string?, HttpResponseMessage> respond) : HttpMessageHandler
     {
         public List<(HttpMethod Method, string Url, string? Body)> Calls { get; } = [];
 
@@ -22,8 +23,14 @@ public class GitHubIssueTrackerTests
         }
     }
 
-    private static HttpResponseMessage Json(HttpStatusCode code, string json) =>
+    internal static HttpResponseMessage Json(HttpStatusCode code, string json) =>
         new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    internal static bool IsSearch(HttpRequestMessage r) => r.RequestUri!.AbsolutePath == "/search/issues";
+
+    /// <summary>GitHub's search answer: how many issues mention the text.</summary>
+    internal static HttpResponseMessage Found(int count) =>
+        Json(HttpStatusCode.OK, JsonSerializer.Serialize(new { total_count = count, incomplete_results = false, items = Enumerable.Range(1, count).Select(i => new { number = i }) }));
 
     private static string OpenIssue(string updatedAt, string state = "open") =>
         JsonSerializer.Serialize(new { number = 12, state, updated_at = updatedAt });
@@ -131,11 +138,55 @@ public class GitHubIssueTrackerTests
         Assert.DoesNotContain("Xt", log.Text);
     }
 
-    private static FeedbackIssue Suggestion(string name = "Notion") => FeedbackIssue.Compose(new FeedbackRequest
+    private static FeedbackIssue Suggestion(string name = "Notion", string? reportId = null) => FeedbackIssue.Compose(new FeedbackRequest
     {
-        ReportId = Guid.NewGuid().ToString(), Kind = "app-suggestion", AppName = name,
+        ReportId = reportId ?? Guid.NewGuid().ToString(), Kind = "app-suggestion", AppName = name,
         Message = "Please add this one.", Source = "web",
     });
+
+    // After a restart the backend has forgotten which report ids it filed, so it asks GitHub.
+    [Fact]
+    public async Task A_report_whose_id_GitHub_already_has_is_not_filed_again()
+    {
+        var id = Guid.NewGuid().ToString();
+        var h = new Handler((r, _) => IsSearch(r) ? Found(1) : r.Method == HttpMethod.Get ? Json(HttpStatusCode.OK, "[]") : Json(HttpStatusCode.Created, "{\"number\":7}"));
+
+        await Tracker(h).FileAsync(Suggestion(reportId: id), default);
+
+        var search = Assert.Single(h.Calls, c => c.Url.StartsWith("/search/issues?", StringComparison.Ordinal));
+        Assert.Contains("q=repo:owner/repo+%22" + id + "%22+in:body,comments", search.Url);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task A_report_GitHub_has_never_seen_is_filed()
+    {
+        var id = Guid.NewGuid().ToString();
+        var h = new Handler((r, _) => IsSearch(r) ? Found(0) : r.Method == HttpMethod.Get ? Json(HttpStatusCode.OK, "[]") : Json(HttpStatusCode.Created, "{\"number\":7}"));
+
+        Assert.False((await Tracker(h).FileAsync(Suggestion(reportId: id), default)).Grouped);
+
+        Assert.Contains(h.Calls, c => c.Url.StartsWith("/search/issues?", StringComparison.Ordinal) && c.Url.Contains(id));
+        var post = Assert.Single(h.Calls, c => c.Method == HttpMethod.Post);
+        Assert.Equal("/repos/owner/repo/issues", post.Url);
+        Assert.Contains(id, post.Body); // the id is in the body, so the next search can find it
+    }
+
+    [Fact]
+    public async Task When_the_search_fails_the_report_is_filed_anyway_and_a_warning_logged()
+    {
+        var log = new LogCapture();
+        var id = Guid.NewGuid().ToString();
+        var h = new Handler((r, _) =>
+            IsSearch(r) ? Json(HttpStatusCode.Forbidden, "{\"message\":\"API rate limit exceeded\"}")
+            : r.Method == HttpMethod.Get ? Json(HttpStatusCode.OK, "[]")
+            : Json(HttpStatusCode.Created, "{\"number\":7}"));
+
+        Assert.False((await Tracker(h, log: log).FileAsync(Suggestion(reportId: id), default)).Grouped);
+
+        Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+        Assert.Contains(log.Entries, l => l.Level == LogLevel.Warning && l.Message.Contains(id) && l.Message.Contains("filing it anyway"));
+    }
 
     [Fact]
     public async Task Creates_an_issue_when_nothing_matches()
@@ -166,10 +217,11 @@ public class GitHubIssueTrackerTests
         Assert.Equal("/repos/owner/repo/issues/12/comments", comment.Url);
         Assert.Contains("Seen again (4 reports in all)", comment.Body);
 
-        // The second repeat is found in memory: no new search, just a check that the issue is still open.
-        var searches = h.Calls.Count(c => c.Method == HttpMethod.Get && c.Url.Contains("issues?"));
+        // The second repeat is found in memory: no new look through the open issues, just a check that
+        // the issue is still open. (Each new report id is still searched for once: see the search tests.)
+        var listings = h.Calls.Count(c => c.Method == HttpMethod.Get && c.Url.StartsWith("/repos/owner/repo/issues?", StringComparison.Ordinal));
         Assert.True((await tracker.FileAsync(Suggestion("NOTION"), default)).Grouped);
-        Assert.Equal(searches, h.Calls.Count(c => c.Method == HttpMethod.Get && c.Url.Contains("issues?")));
+        Assert.Equal(listings, h.Calls.Count(c => c.Method == HttpMethod.Get && c.Url.StartsWith("/repos/owner/repo/issues?", StringComparison.Ordinal)));
         Assert.Contains("Seen again (5 reports in all)", h.Calls[^1].Body);
     }
 

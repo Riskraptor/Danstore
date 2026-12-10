@@ -63,6 +63,9 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
     {
         if (!options.IsConfigured) throw new FeedbackDeliveryException(FeedbackDeliveryException.Refused);
 
+        // Already delivered (the first answer never reached the sender): nothing more to file.
+        if (issue.ReportId is { } reportId && await AlreadyFiledAsync(reportId, ct)) return new FileResult(false);
+
         if (issue.GroupKey is { } key)
         {
             if (TryGetKnown(key, out var known))
@@ -134,6 +137,35 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         lock (_checkGate)
             _lastCheck = (reason, time.GetUtcNow() + (reason == "ok" ? CheckKeptFor : FailedCheckKeptFor));
         return reason;
+    }
+
+    /// <summary>
+    /// Whether GitHub already has this report: its id is written in every issue body and every
+    /// "seen again" comment. The backend remembers ids only in memory, so after a restart an app
+    /// re-sending a report whose first answer it never got would otherwise file it twice. When
+    /// the search fails, the report is filed anyway: a rare duplicate is better than a lost report.
+    /// </summary>
+    private async Task<bool> AlreadyFiledAsync(string reportId, CancellationToken ct)
+    {
+        var query = $"repo:{options.Repo}+%22{Uri.EscapeDataString(reportId)}%22+in:body,comments";
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/search/issues?q={query}&per_page=1", null, ct);
+            using var doc = await ReadJsonAsync(response, ct);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("total_count", out var total) && total.TryGetInt32(out var count))
+            {
+                if (count > 0) _log.LogInformation("Report {ReportId} is already on GitHub; not filing it again", reportId);
+                return count > 0;
+            }
+            _log.LogWarning("GitHub's search for report {ReportId} gave no count; filing it anyway", reportId);
+            return false;
+        }
+        catch (FeedbackDeliveryException)
+        {
+            _log.LogWarning("Couldn't search GitHub for report {ReportId}; filing it anyway", reportId);
+            return false;
+        }
     }
 
     private async Task<int> CreateAsync(FeedbackIssue issue, CancellationToken ct)

@@ -94,6 +94,26 @@ public class FeedbackEndpointTests
         Assert.Single(tracker.Filed);
     }
 
+    // The app re-sends a report whose first answer it never got, and the backend restarted
+    // in between: its memory of report ids is empty, but GitHub already has the report.
+    [Fact]
+    public async Task A_report_GitHub_already_has_is_answered_ok_and_not_filed_again_after_a_restart()
+    {
+        var id = Guid.NewGuid().ToString();
+        var github = new GitHubIssueTrackerTests.Handler((r, _) =>
+            GitHubIssueTrackerTests.IsSearch(r) ? GitHubIssueTrackerTests.Found(1)
+            : GitHubIssueTrackerTests.Json(r.Method == HttpMethod.Get ? HttpStatusCode.OK : HttpStatusCode.Created,
+                r.Method == HttpMethod.Get ? "[]" : "{\"number\":7}"));
+        var tracker = new GitHubIssueTracker(new HttpClient(github), Configured, new FakeTimeProvider());
+
+        var res = await Client(tracker).PostAsJsonAsync("/api/feedback", Report(id));
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.True((await Json(res)).GetProperty("ok").GetBoolean());
+        Assert.Contains(github.Calls, c => c.Url.StartsWith("/search/issues?", StringComparison.Ordinal) && c.Url.Contains(id));
+        Assert.DoesNotContain(github.Calls, c => c.Method == HttpMethod.Post);
+    }
+
     [Fact]
     public async Task Failed_report_can_be_sent_again_with_the_same_id()
     {

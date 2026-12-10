@@ -10,7 +10,7 @@ namespace StoreAPI.Feedback;
 /// @mentions are defused, markup is escaped and the log sits in a fence the
 /// log itself cannot close.
 /// </summary>
-public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyList<string> Labels, string? GroupKey)
+public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyList<string> Labels, string? GroupKey, string? ReportId = null)
 {
     public const int MaxTitle = 120;
     /// <summary>GitHub refuses bodies over 65,536 characters; stay clearly under.</summary>
@@ -22,7 +22,10 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
     public static string Marker(string groupKey) =>
         MarkerPrefix + groupKey.Replace("<", "").Replace(">", "").Replace("--", "-") + " -->";
 
-    /// <summary>The details alone, without the hidden marker: what goes in a "seen again" comment.</summary>
+    /// <summary>
+    /// The details alone, without the hidden marker: what goes in a "seen again" comment.
+    /// They include the report id row, so a search for the id finds the comment too.
+    /// </summary>
     public string DetailsOnly()
     {
         if (GroupKey is null) return Body;
@@ -79,7 +82,7 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
         }
 
         sb.Append(marker);
-        return new FeedbackIssue(TitleFor(r), sb.ToString().TrimEnd() + "\n", labels, groupKey);
+        return new FeedbackIssue(TitleFor(r), sb.ToString().TrimEnd() + "\n", labels, groupKey, r.ReportId);
     }
 
     public static string? GroupKeyFor(FeedbackRequest r)
