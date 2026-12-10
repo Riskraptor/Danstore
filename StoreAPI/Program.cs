@@ -289,6 +289,21 @@ builder.Services.AddRateLimiter(options =>
             });
         }
 
+        // The feedback status check asks GitHub (at most every few minutes,
+        // see GitHubIssueTracker.CheckAsync); nobody needs it more than a
+        // few times a minute, so it has a small bucket of its own.
+        if (context.Request.Path.StartsWithSegments("/api/feedback/status"))
+        {
+            return RateLimitPartition.GetSlidingWindowLimiter("feedback-status:" + key, _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0,
+            });
+        }
+
         // Public donation endpoints: the donate page polls the supporters
         // feed every ~10s while a visitor is paying, so allow that comfortably
         // while still capping abuse well below the general limit.

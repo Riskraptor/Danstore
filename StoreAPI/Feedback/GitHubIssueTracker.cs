@@ -44,9 +44,17 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
     private const int MaxLoggedMessage = 200;
     private const string ApiRoot = "https://api.github.com";
 
+    private static readonly TimeSpan CheckKeptFor = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan FailedCheckKeptFor = TimeSpan.FromMinutes(1);
+
     // Group key -> the open issue and how many reports it holds so far.
     private readonly object _gate = new();
     private readonly Dictionary<string, (int Number, int Reports)> _known = new();
+
+    // The last status check, and the one in flight.
+    private readonly object _checkGate = new();
+    private (string Reason, DateTimeOffset Until)? _lastCheck;
+    private Task<string>? _checking;
 
     public async Task<FileResult> FileAsync(FeedbackIssue issue, CancellationToken ct)
     {
@@ -84,18 +92,45 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
         return new FileResult(false);
     }
 
-    public async Task<string> CheckAsync(CancellationToken ct)
+    /// <summary>
+    /// Whether reports can be filed. The answer is kept for 5 minutes (a
+    /// failure for 1), and callers who ask while a check is out share it, so
+    /// the status page can never use up the token's GitHub allowance.
+    /// </summary>
+    public Task<string> CheckAsync(CancellationToken ct)
     {
-        if (!options.IsConfigured) return "not-set-up";
+        if (!options.IsConfigured) return Task.FromResult("not-set-up");
+        Task<string> checking;
+        lock (_checkGate)
+        {
+            if (_lastCheck is { } last && time.GetUtcNow() < last.Until) return Task.FromResult(last.Reason);
+            if (_checking is null || _checking.IsCompleted) _checking = CheckNowAsync();
+            checking = _checking;
+        }
+        return checking.WaitAsync(ct);
+    }
+
+    private async Task<string> CheckNowAsync()
+    {
+        string reason;
         try
         {
-            using var response = await SendAsync(HttpMethod.Get, $"/repos/{options.Repo}/labels?per_page=1", null, ct);
-            return "ok";
+            // Not tied to one caller's request: others are waiting on this answer too.
+            using var response = await SendAsync(HttpMethod.Get, $"/repos/{options.Repo}/labels?per_page=1", null, CancellationToken.None);
+            reason = "ok";
         }
         catch (FeedbackDeliveryException e)
         {
-            return e.Reason;
+            reason = e.Reason;
         }
+        catch (Exception e)
+        {
+            _log.LogWarning(e, "The GitHub status check failed unexpectedly");
+            reason = FeedbackDeliveryException.Down;
+        }
+        lock (_checkGate)
+            _lastCheck = (reason, time.GetUtcNow() + (reason == "ok" ? CheckKeptFor : FailedCheckKeptFor));
+        return reason;
     }
 
     private async Task<int> CreateAsync(FeedbackIssue issue, CancellationToken ct)

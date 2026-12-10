@@ -203,6 +203,62 @@ public class GitHubIssueTrackerTests
         Assert.Equal("github-down", e.Reason);
     }
 
+    // Counts GitHub calls; each one waits until the test lets it answer.
+    private sealed class GatedHandler(Task until, HttpStatusCode status) : HttpMessageHandler
+    {
+        private int _calls;
+        public int Calls => Volatile.Read(ref _calls);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _calls);
+            await until;
+            return Json(status, status == HttpStatusCode.OK ? "[]" : "{\"message\":\"no\"}");
+        }
+    }
+
+    [Fact]
+    public async Task Fifty_status_checks_make_one_GitHub_call_and_its_answer_is_kept_for_five_minutes()
+    {
+        var clock = new FakeTimeProvider();
+        var answer = new TaskCompletionSource();
+        var h = new GatedHandler(answer.Task, HttpStatusCode.OK);
+        var t = new GitHubIssueTracker(new HttpClient(h), new FeedbackOptions("owner/repo", "not-a-real-token"), clock);
+
+        // All fifty arrive while the first call is still out: they share it.
+        var checks = Enumerable.Range(0, 50).Select(_ => t.CheckAsync(default)).ToList();
+        answer.SetResult();
+        Assert.All(await Task.WhenAll(checks), r => Assert.Equal("ok", r));
+        Assert.Equal(1, h.Calls);
+
+        clock.Advance(TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(59));
+        Assert.Equal("ok", await t.CheckAsync(default));
+        Assert.Equal(1, h.Calls);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("ok", await t.CheckAsync(default));
+        Assert.Equal(2, h.Calls);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "github-refused")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "github-down")]
+    public async Task A_failed_status_check_is_kept_for_one_minute(HttpStatusCode status, string reason)
+    {
+        var clock = new FakeTimeProvider();
+        var h = new GatedHandler(Task.CompletedTask, status);
+        var t = new GitHubIssueTracker(new HttpClient(h), new FeedbackOptions("owner/repo", "not-a-real-token"), clock);
+
+        Assert.Equal(reason, await t.CheckAsync(default));
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Equal(reason, await t.CheckAsync(default));
+        Assert.Equal(1, h.Calls);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(reason, await t.CheckAsync(default));
+        Assert.Equal(2, h.Calls);
+    }
+
     [Fact]
     public async Task Check_reports_each_state_and_sends_the_headers_without_leaking_the_token()
     {

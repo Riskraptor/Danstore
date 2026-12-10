@@ -52,6 +52,11 @@ Other reasons:
   it may not reach `danstore-feedback` with Issues read and write.
 - `github-down`: GitHub didn't answer. Try again in a little while.
 
+The API keeps its answer for 5 minutes (a failed check for 1 minute), so
+after fixing the token, wait a minute or two before checking again. Each
+visitor can ask 10 times a minute. When something goes wrong, the API's log
+on Render says what GitHub answered (the status and GitHub's own message).
+
 ## What you will see
 
 - Each report is an issue titled like "Report: WhatsApp (9NKSQGP7F2NH) won't

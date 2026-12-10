@@ -236,6 +236,23 @@ public class FeedbackEndpointTests
     }
 
     [Fact]
+    public async Task The_11th_status_check_in_a_minute_from_one_client_gets_429()
+    {
+        var client = Client(new FakeTracker());
+        for (var i = 0; i < 10; i++)
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/feedback/status")).StatusCode);
+
+        var eleventh = await client.GetAsync("/api/feedback/status");
+        Assert.Equal(HttpStatusCode.TooManyRequests, eleventh.StatusCode);
+        Assert.True(eleventh.Headers.Contains("Retry-After"));
+
+        // The limit is per client: someone else still gets an answer.
+        client.DefaultRequestHeaders.Remove("X-DanStore-Client-Ip");
+        client.DefaultRequestHeaders.Add("X-DanStore-Client-Ip", "198.51.100.4");
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/feedback/status")).StatusCode);
+    }
+
+    [Fact]
     public async Task Status_is_ready_when_the_tracker_says_ok_and_needs_the_secret()
     {
         var client = Client(new FakeTracker());
