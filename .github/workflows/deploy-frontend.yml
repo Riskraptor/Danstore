@@ -264,4 +264,16 @@ jobs:
             echo "::error::/api/donate did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-218d.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
             exit 1
           fi
+          # Can the app file reports yet? Called the way the app calls it (no
+          # browser headers, a DanStore/ user agent). Only a warning: reports
+          # are an extra, so this never fails the deploy.
+          REPORT_JSON=$(curl -sS -m 60 -A "DanStore/smoke (Windows)" "$SITE_URL/api/feedback/status" 2>/dev/null || true)
+          READY=$(echo "$REPORT_JSON" | jq -r '.ready // false' 2>/dev/null || true)
+          if [ "$READY" = "true" ]; then
+            echo "Reports can be filed."
+          else
+            REASON=$(echo "$REPORT_JSON" | jq -r '.reason // empty' 2>/dev/null || true)
+            [ -z "$REASON" ] && REASON="no answer from $SITE_URL/api/feedback/status"
+            echo "::warning::Reports can't be filed yet: $REASON"
+          fi
           echo "Smoke test passed."

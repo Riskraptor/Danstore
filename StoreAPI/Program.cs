@@ -15,11 +15,12 @@ using OpenTelemetry.Trace;
 using StoreAPI.Catalog;
 using StoreAPI.Hosting;
 using StoreAPI.Donations;
+using StoreAPI.Feedback;
 using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.6.0";
+const string ApiVersion = "2.7.0";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -203,6 +204,14 @@ builder.Services.AddMemoryCache(o => o.SizeLimit = cacheEntryLimit);
 builder.Services.AddSingleton(sp =>
     new DonationStore(donationDataDir, sp.GetRequiredService<ILogger<DonationStore>>()));
 
+// Reports and suggestions become issues in a private GitHub repository (see
+// Feedback/ and docs/feedback.md). Tests swap the tracker, the limiter and the
+// options through DI.
+builder.Services.AddSingleton(FeedbackOptions.FromEnvironment(Environment.GetEnvironmentVariable));
+builder.Services.AddSingleton(_ => new FeedbackLimiter(TimeProvider.System));
+builder.Services.AddSingleton<IIssueTracker>(sp =>
+    new GitHubIssueTracker(new HttpClient(), sp.GetRequiredService<FeedbackOptions>(), TimeProvider.System));
+
 // PERF: Brotli + Gzip at the fastest level: JSON payloads compress 5-10x,
 // which matters a lot on Render's constrained egress.
 builder.Services.AddResponseCompression(o =>
@@ -254,26 +263,8 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        // Partition by END USER, not by proxy egress IP. All browser traffic
-        // arrives via the Vercel proxy from a handful of egress IPs, so
-        // partitioning by RemoteIpAddress made every user share the same
-        // bucket: one busy user rate-limited everyone. The proxy attests
-        // the real client IP in X-DanStore-Client-Ip; trust it only when
-        // the request also carries the valid shared secret so direct
-        // callers can't spoof themselves fresh buckets.
-        string key;
-        if (!string.IsNullOrEmpty(apiSecret)
-            && context.Request.Headers.TryGetValue("X-DanStore-Client-Ip", out var attestedIp)
-            && attestedIp.Count > 0
-            && context.Request.Headers.TryGetValue("X-DanStore-Secret", out var providedSecret)
-            && CryptographicEquals(providedSecret.ToString(), apiSecret))
-        {
-            key = attestedIp.ToString();
-        }
-        else
-        {
-            key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
-        }
+        // Partition by END USER, not by proxy egress IP (see ClientKey).
+        var key = ClientKey(context);
 
         // Health check is unauthenticated AND unmetered.
         if (context.Request.Path.StartsWithSegments("/health"))
@@ -514,6 +505,25 @@ app.MapGet("/health", () => Results.Json(new
 // ============================================
 // HELPERS
 // ============================================
+// The real end user behind a request. All browser traffic arrives via the
+// Vercel proxy from a handful of egress IPs, so partitioning by
+// RemoteIpAddress made every user share the same bucket: one busy user
+// rate-limited everyone. The proxy attests the real client IP in
+// X-DanStore-Client-Ip; trust it only when the request also carries the
+// valid shared secret so direct callers can't spoof themselves fresh buckets.
+string ClientKey(HttpContext context)
+{
+    if (!string.IsNullOrEmpty(apiSecret)
+        && context.Request.Headers.TryGetValue("X-DanStore-Client-Ip", out var attestedIp)
+        && attestedIp.Count > 0
+        && context.Request.Headers.TryGetValue("X-DanStore-Secret", out var providedSecret)
+        && CryptographicEquals(providedSecret.ToString(), apiSecret))
+    {
+        return attestedIp.ToString();
+    }
+    return context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+}
+
 static bool CryptographicEquals(string a, string b)
 {
     if (a is null || b is null) return false;
@@ -1942,6 +1952,11 @@ app.MapGet("/sitemap.xml", () =>
     
     return Results.Content(xml, "application/xml");
 });
+
+// ============================================
+// FEEDBACK (reports and suggestions -> private GitHub issues)
+// ============================================
+app.MapFeedback(ClientKey);
 
 // ============================================
 // STARTUP

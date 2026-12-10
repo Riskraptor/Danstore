@@ -51,7 +51,16 @@ public sealed class ApiFixture : IDisposable
     }
 }
 
-public class KofiWebhookEndpointTests : IClassFixture<ApiFixture>
+/// <summary>
+/// ApiFixture sets process-wide environment variables (including the donation
+/// data directory) before building a host, so every class that hosts the API
+/// shares one fixture and runs one after another.
+/// </summary>
+[CollectionDefinition("Api")]
+public sealed class ApiCollection : ICollectionFixture<ApiFixture>;
+
+[Collection("Api")]
+public class KofiWebhookEndpointTests
 {
     private const string WebhookPath = "/api/donate/kofi/webhook";
     private readonly ApiFixture _fx;
