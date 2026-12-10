@@ -110,6 +110,26 @@ public sealed class NavigationTests(ITestOutputHelper output)
         await Settle(120);
     }
 
+    private static void Picture(string path)
+    {
+        using var picture = new WriteableBitmap(new PixelSize(320, 180), new Vector(96, 96));
+        picture.Save(path);
+    }
+
+    /// <summary>
+    /// The listing with its icon and screenshots as files on this PC: no picture
+    /// on its page waits on the network, so a slow connection can't change how
+    /// (or when) the page settles.
+    /// </summary>
+    private static AppDetails Offline(Session s, AppDetails listing)
+    {
+        Directory.CreateDirectory(s.Root);
+        var shots = listing.ScreenshotImages.Select((shot, i) => shot with { Url = Path.Combine(s.Root, $"{listing.ProductId}-shot{i}.png") }).ToList();
+        var icon = Path.Combine(s.Root, $"{listing.ProductId}-icon.png");
+        foreach (var path in shots.Select(shot => shot.Url).Append(icon).Where(p => !File.Exists(p))) Picture(path);
+        return listing with { IconUrl = icon, ScreenshotImages = shots, Screenshots = shots.Select(shot => shot.Url).ToList() };
+    }
+
     private static bool IsHeadingOf(object? focused, Control view) =>
         focused is TextBlock text && view.IsVisualAncestorOf(text) && ControlAutomationPeer.CreatePeerForElement(text).GetHeadingLevel() == 1;
 
@@ -219,6 +239,68 @@ public sealed class NavigationTests(ITestOutputHelper output)
         }
     }
 
+    [AvaloniaFact]
+    public async Task Forward_keeps_the_next_two_pages_and_makes_the_rest_again_scrolled_as_they_were()
+    {
+        using var s = Open();
+        var halo = Listing(Halo);
+        var pages = new List<(AppDetailsViewModel Page, AppDetailsView View, double Y)>();
+        for (var i = 0; i < 8; i++)
+        {
+            var (page, view) = await OpenPage(s, halo);
+            var y = 400 + 100 * i;
+            await ScrollTo(view, y);
+            pages.Add((page, view, y));
+        }
+
+        // Back seven times: the first app page, Home behind it, seven pages ahead.
+        // (The views Back shows are the ones Forward would find again.)
+        var views = pages.Select(p => (Control)p.View).ToArray();
+        for (var i = 6; i >= 0; i--)
+        {
+            s.Vm.GoBack();
+            views[i] = await Shown(s, pages[i].Page);
+        }
+        // At most: the page on screen, five behind it, two ahead.
+        var host = HostOf(s);
+        Assert.InRange(host.KeptCount, 1, 1 + PageHost.DefaultKeptBackPages + PageHost.KeptForwardPages);
+
+        // Forward again: the next two are as they were left, the rest are made again, scrolled where they were.
+        for (var i = 1; i < 8; i++)
+        {
+            s.Vm.GoForward();
+            var (page, _, y) = pages[i];
+            var shown = await Shown(s, page);
+            if (i <= PageHost.KeptForwardPages) Assert.Same(views[i], shown);
+            else Assert.NotSame(views[i], shown);
+            await Until(() => Math.Abs(ScrollerOf(shown).Offset.Y - y) < 1, 5);
+            Assert.True(Named<TextBlock>(shown, "Heading").IsEffectivelyVisible);
+            Assert.InRange(host.KeptCount, 1, 1 + PageHost.DefaultKeptBackPages + PageHost.KeptForwardPages);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_place_a_page_cannot_get_back_to_gives_way_to_where_it_is()
+    {
+        using var s = Open();
+        var (page, view) = await OpenPage(s, Offline(s, Listing(Halo)));
+        var scroller = ScrollerOf(view);
+        var other = PageFor(s, Offline(s, Listing(Spotify)));
+        s.Vm.NavigateTo(other);
+        await Shown(s, other);
+
+        // Somewhere further down than the page goes: it gets as near as it can, and nothing changes after.
+        page.ScrollOffset = new Vector(0, 1_000_000);
+        s.Vm.GoBack();
+        await Shown(s, page);
+        await Settle(3500);
+
+        // Long after it stopped trying, where the page really is counts.
+        s.Vm.NavigateTo(PageFor(s, Offline(s, Listing(Minecraft))));
+        Assert.True(scroller.Offset.Y > 0);
+        Assert.Equal(scroller.Offset.Y, page.ScrollOffset.Y, 1);
+    }
+
     // ── How pages come in ──────────────────────────────────────────────
 
     [AvaloniaFact]
@@ -271,34 +353,69 @@ public sealed class NavigationTests(ITestOutputHelper output)
         Assert.Equal(1, ViewOf(s).Opacity);
     }
 
+    // ── A kept page holds still while it is away ───────────────────────
+
+    /// <summary>The angle the spinner's arc is turned to now.</summary>
+    private static double Angle(Avalonia.Controls.Shapes.Arc arc) => arc.RenderTransform switch
+    {
+        RotateTransform rotate => rotate.Angle,
+        TransformGroup group => group.Children.OfType<RotateTransform>().Select(r => r.Angle).FirstOrDefault(),
+        _ => 0,
+    };
+
+    [AvaloniaFact]
+    public async Task Spinner_on_a_kept_page_stops_while_it_is_away()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Updates);
+        UpdatesView? view = null;
+        await Until(() => (view = s.Window.GetVisualDescendants().OfType<UpdatesView>().FirstOrDefault()) is { Bounds.Width: > 0 });
+        s.Services.State.IsCheckingUpdates = true;
+        ProgressRing? ring = null;
+        await Until(() => (ring = view!.GetVisualDescendants().OfType<ProgressRing>().FirstOrDefault(r => r.IsIndeterminate && r.IsEffectivelyVisible)) is not null);
+        var arc = ring!.Children.OfType<Avalonia.Controls.Shapes.Arc>().Single();
+
+        async Task<List<double>> Angles()
+        {
+            var angles = new List<double>();
+            for (var i = 0; i < 6; i++)
+            {
+                await Settle(60);
+                angles.Add(Angle(arc));
+            }
+            output.WriteLine(string.Join(", ", angles.Select(a => a.ToString("0.0"))));
+            return angles;
+        }
+
+        // On screen, it turns.
+        Assert.True(ring.IsSpinning);
+        Assert.True((await Angles()).Distinct().Count() > 1);
+
+        // Away, its view kept for Back (and so still styled), it holds still.
+        var other = PageFor(s, Listing(Spotify));
+        s.Vm.NavigateTo(other);
+        await Shown(s, other);
+        Assert.False(arc.IsAttachedToVisualTree());
+        Assert.False(ring.IsSpinning);
+        Assert.Single((await Angles()).Distinct());
+
+        // Back, the same ring turns again.
+        s.Vm.GoBack();
+        await Until(() => arc.IsAttachedToVisualTree() && ring.IsSpinning);
+        Assert.True((await Angles()).Distinct().Count() > 1);
+        s.Services.State.IsCheckingUpdates = false;
+    }
+
     // ── A kept page comes back as it was left ──────────────────────────
 
     [AvaloniaFact]
     public async Task Kept_app_page_comes_back_looking_as_it_was()
     {
         using var s = Open(width: 900);
-        // The artwork is on disk already (from an earlier visit), and the icon and screenshots are
-        // local files: no picture waits on the network, so a slow connection can't hold the backdrop up.
+        // The artwork is on disk already (from an earlier visit).
         const string hero = "https://example.invalid/halo-hero.jpg";
-        static void Picture(string path)
-        {
-            using var picture = new WriteableBitmap(new PixelSize(320, 180), new Vector(96, 96));
-            picture.Save(path);
-        }
         Picture(s.Services.Images.CacheFile(hero));
-        Directory.CreateDirectory(s.Root);
-        var halo = Listing(Halo);
-        var shots = halo.ScreenshotImages.Select((shot, i) => shot with { Url = Path.Combine(s.Root, $"shot{i}.png") }).ToList();
-        var icon = Path.Combine(s.Root, "icon.png");
-        foreach (var path in shots.Select(shot => shot.Url).Append(icon)) Picture(path);
-        var (page, view) = await OpenPage(s, halo with
-        {
-            HeroUrl = hero,
-            BackgroundColor = null,
-            IconUrl = icon,
-            ScreenshotImages = shots,
-            Screenshots = shots.Select(shot => shot.Url).ToList(),
-        });
+        var (page, view) = await OpenPage(s, Offline(s, Listing(Halo)) with { HeroUrl = hero, BackgroundColor = null });
         var backdrop = Named<Image>(view, "BackdropImage");
         await Until(() => backdrop.Source is not null);
 
@@ -416,6 +533,29 @@ public sealed class NavigationTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
+    public async Task Back_to_a_list_made_again_still_puts_the_focus_in_the_page()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Library);
+        LibraryView? view = null;
+        await Until(() => !s.Vm.Library.IsLoading && (view = s.Window.GetVisualDescendants().OfType<LibraryView>().FirstOrDefault()) is { Bounds.Width: > 0 });
+        Button? open = null;
+        await Until(() => (open = view!.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content is "Open" && b.IsEffectivelyVisible)) is not null);
+        Assert.True(open!.Focus(NavigationMethod.Tab));
+        await Settle(100);
+
+        var other = PageFor(s, Listing(Spotify));
+        s.Vm.NavigateTo(other);
+        await Shown(s, other);
+        // Back, the Library makes its list again as it comes back, so the button that had the focus can be gone.
+        s.Vm.GoBack();
+        await Until(() => ReferenceEquals(s.Vm.CurrentPage, s.Vm.Library) && view!.IsAttachedToVisualTree());
+        await Settle(600);
+        Assert.False(open.IsAttachedToVisualTree());
+        await Until(() => Focused(s) is Visual focused && view!.IsVisualAncestorOf(focused), 5);
+    }
+
+    [AvaloniaFact]
     public async Task Back_to_a_page_made_again_focuses_its_heading_and_keeps_its_place()
     {
         // One column, so the heading scrolls with the page.
@@ -501,8 +641,18 @@ public sealed class NavigationTests(ITestOutputHelper output)
         }
         await Settle(500);
         var after = PrivateBytes();
-        output.WriteLine($"Pages kept besides the one showing: {PageHost.DefaultKeptBackPages} back, and Forward's");
+        output.WriteLine($"Pages kept besides the one showing: {PageHost.DefaultKeptBackPages} back, {PageHost.KeptForwardPages} forward");
         output.WriteLine($"Private bytes: Home {before / 1048576.0:0.0} MB, after 8 app pages {after / 1048576.0:0.0} MB, growth {(after - before) / 1048576.0:0.0} MB");
+        // Back seven times, a page at a time, to the first app page: where the most pages lie ahead.
+        for (var i = 0; i < 7; i++)
+        {
+            s.Vm.GoBack();
+            await Until(() => LaidOut(ViewFor(s, s.Vm.CurrentPage)));
+            await Settle(200);
+        }
+        await Settle(500);
+        var afterBack = PrivateBytes();
+        output.WriteLine($"Private bytes after Back x7: {afterBack / 1048576.0:0.0} MB, growth over Home {(afterBack - before) / 1048576.0:0.0} MB");
         while (s.Vm.CanGoBack) s.Vm.GoBack();
         await Settle(500);
 

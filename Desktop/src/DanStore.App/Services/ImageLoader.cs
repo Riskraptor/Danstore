@@ -156,50 +156,69 @@ public sealed class ImageLoader
 
     private async Task<Bitmap?> LoadOnceAsync(string source, int pixels, string key)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
+        // On this PC already (kept from an earlier visit, or a local file): no
+        // download, so no waiting for one of the eight places downloads take.
+        var bytes = await ReadSavedAsync(source, pixels).ConfigureAwait(false);
+        if (bytes is null && IsWeb(source))
         {
-            var bytes = await ReadBytesAsync(source, pixels).ConfigureAwait(false);
-            if (bytes is null) return null;
-            var bitmap = await Task.Run(() =>
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
             {
-                using var stream = new MemoryStream(bytes);
-                return Bitmap.DecodeToWidth(stream, pixels, BitmapInterpolationMode.HighQuality);
-            }).ConfigureAwait(false);
-            lock (_lru)
-            {
-                var node = _lru.AddFirst((key, bitmap));
-                _memory[key] = node;
-                while (_lru.Count > MemoryCapacity)
-                {
-                    var last = _lru.Last!;
-                    _lru.RemoveLast();
-                    _memory.Remove(last.Value.Key);
-                }
+                bytes = await DownloadAsync(source, pixels).ConfigureAwait(false);
             }
-            return bitmap;
+            finally
+            {
+                _gate.Release();
+            }
         }
-        finally
+        if (bytes is null) return null;
+        var bitmap = await Task.Run(() =>
         {
-            _gate.Release();
+            using var stream = new MemoryStream(bytes);
+            return Bitmap.DecodeToWidth(stream, pixels, BitmapInterpolationMode.HighQuality);
+        }).ConfigureAwait(false);
+        lock (_lru)
+        {
+            var node = _lru.AddFirst((key, bitmap));
+            _memory[key] = node;
+            while (_lru.Count > MemoryCapacity)
+            {
+                var last = _lru.Last!;
+                _lru.RemoveLast();
+                _memory.Remove(last.Value.Key);
+            }
         }
+        return bitmap;
     }
 
-    private async Task<byte[]?> ReadBytesAsync(string source, int pixels)
+    private static bool IsWeb(string source) => source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The picture's bytes if they are on this PC: a local file, or kept on disk from an earlier download.</summary>
+    private async Task<byte[]?> ReadSavedAsync(string source, int pixels)
     {
-        if (!source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        if (!IsWeb(source))
         {
             var path = source.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ? new Uri(source).LocalPath : source;
             return File.Exists(path) ? await File.ReadAllBytesAsync(path).ConfigureAwait(false) : null;
         }
+        var file = CacheFile(Sized(source, pixels));
+        if (!File.Exists(file)) return null;
+        try
+        {
+            return await File.ReadAllBytesAsync(file).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
 
+    private async Task<byte[]?> DownloadAsync(string source, int pixels)
+    {
+        // Saved while this one waited for its place (the same picture at another size).
+        if (await ReadSavedAsync(source, pixels).ConfigureAwait(false) is { } saved) return saved;
         var url = Sized(source, pixels);
         var file = CacheFile(url);
-        if (File.Exists(file))
-        {
-            try { return await File.ReadAllBytesAsync(file).ConfigureAwait(false); }
-            catch (IOException) { }
-        }
         using var response = await _http.GetAsync(url).ConfigureAwait(false);
         if (IsBriefTrouble(response.StatusCode)) throw new HttpRequestException($"The picture server answered {(int)response.StatusCode}", null, response.StatusCode);
         if (!response.IsSuccessStatusCode) return null;

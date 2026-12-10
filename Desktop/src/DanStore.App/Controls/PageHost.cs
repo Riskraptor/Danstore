@@ -19,8 +19,9 @@ namespace DanStore.App.Controls;
 /// Back and Forward lead to, so going back finds a page as it was left:
 /// scrolled where it was, sections open, pictures loaded, the focus where it
 /// was (see <see cref="RememberedFocus"/>). Kept are the page on screen, the
-/// last <see cref="KeptBackPages"/> pages Back goes through and every page
-/// Forward goes through. Any other page's view is let go; if that page comes
+/// last <see cref="KeptBackPages"/> pages Back goes through and the next
+/// <see cref="KeptForwardPages"/> Forward goes to. Any other page's view is
+/// let go (hidden views keep their styles, so they cost memory); if that page comes
 /// back its view is made again, scrolled to where it was left (each view's
 /// <c>PageScroller</c> notes that in <see cref="PageViewModel.ScrollOffset"/>
 /// when its page is hidden). Views are made from the app's data templates
@@ -35,6 +36,9 @@ public sealed class PageHost : Control
 {
     /// <summary>How many of the pages Back goes through keep their views.</summary>
     public const int DefaultKeptBackPages = 5;
+
+    /// <summary>How many of the pages Forward goes through keep their views: the next ones.</summary>
+    public const int KeptForwardPages = 2;
 
     /// <summary>How far below its place a new page starts.</summary>
     public const double RiseDistance = 24;
@@ -129,6 +133,9 @@ public sealed class PageHost : Control
 
     /// <summary>How many of the pages Back goes through keep their views (<see cref="DefaultKeptBackPages"/>).</summary>
     public int KeptBackPages { get; set; } = DefaultKeptBackPages;
+
+    /// <summary>How many pages have a view kept, the one on screen included.</summary>
+    internal int KeptCount => _kept.Count;
 
     /// <summary>The way the page on screen is coming in, while it is; null once it is in place.</summary>
     public NavigationDirection? Transition { get; private set; }
@@ -241,7 +248,8 @@ public sealed class PageHost : Control
         }
         if (ForwardPages is { } forward)
         {
-            foreach (var page in forward) keep.Add(page);
+            // The next ones Forward goes to; further on, a page is made again (scrolled as it was left) if it is reached.
+            foreach (var page in forward.Take(KeptForwardPages)) keep.Add(page);
         }
         // Without the history to go by: the most recently shown, as many as Back would keep.
         var unknown = BackPages is null && ForwardPages is null;
@@ -325,7 +333,8 @@ public sealed class PageHost : Control
     /// Puts a page's scroller back where it was, once the page is long enough to
     /// get there: as it is laid out, and as what loads late (pictures, rows)
     /// makes it longer. Stops when it gets there, when the user scrolls, or
-    /// after <see cref="Patience"/>.
+    /// after <see cref="Patience"/>, whether or not anything happens on the page
+    /// by then: after that, where the page is counts as where it was left.
     /// </summary>
     private sealed class ScrollRestore : IDisposable
     {
@@ -333,25 +342,27 @@ public sealed class PageHost : Control
         private readonly ScrollViewer _scroller;
         private readonly Vector _target;
         private readonly DateTime _until = DateTime.UtcNow + Patience;
+        private readonly IDisposable _giveUp;
+        private bool _trying = true;
         private Vector _set;
 
         public ScrollRestore(ScrollViewer scroller, Vector target)
         {
             _scroller = scroller;
             _target = target;
-            IsActive = true;
+            _giveUp = DispatcherTimer.RunOnce(Dispose, Patience);
             scroller.ScrollChanged += OnScrollChanged;
             Apply();
             // Once laid out, when the page's length is known.
             if (IsActive) Dispatcher.UIThread.Post(Apply, DispatcherPriority.Loaded);
         }
 
-        public bool IsActive { get; private set; }
+        /// <summary>Still trying to get back there: true only within <see cref="Patience"/>, even if the timer is late.</summary>
+        public bool IsActive => _trying && DateTime.UtcNow <= _until;
 
         private void Apply()
         {
-            if (!IsActive) return;
-            if (DateTime.UtcNow > _until)
+            if (!IsActive)
             {
                 Dispose();
                 return;
@@ -363,8 +374,8 @@ public sealed class PageHost : Control
 
         private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
         {
-            if (!IsActive) return;
-            if (e.ExtentDelta != default || e.ViewportDelta != default) Apply();
+            if (!IsActive) Dispose();
+            else if (e.ExtentDelta != default || e.ViewportDelta != default) Apply();
             // Moved, but not by us: the user is scrolling, so leave it to them.
             else if (!Close(_scroller.Offset, _set)) Dispose();
         }
@@ -373,8 +384,9 @@ public sealed class PageHost : Control
 
         public void Dispose()
         {
-            if (!IsActive) return;
-            IsActive = false;
+            if (!_trying) return;
+            _trying = false;
+            _giveUp.Dispose();
             _scroller.ScrollChanged -= OnScrollChanged;
         }
     }

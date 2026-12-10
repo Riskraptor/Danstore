@@ -96,7 +96,7 @@ public partial class MainWindow : Window
                 if (SearchBox.IsFocused) break;
                 // Back to a kept page: where the focus was on it. A new page (or one made again): its heading.
                 if (Vm is { LastDirection: ViewModels.NavigationDirection.Back, CurrentPage: var page } && PageHost.RememberedFocus(page) is { } focus)
-                    RunWhenLaidOut(() => FocusAgain(page, focus.Element, focus.Visible));
+                    RunWhenLaidOut(() => FocusAgain(page, focus.Element, focus.Visible), orElse: FocusPage);
                 else FocusPageSoon();
                 break;
             case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox):
@@ -146,12 +146,13 @@ public partial class MainWindow : Window
     /// <summary>
     /// Back on a kept page: the focus goes back to what had it there (with the
     /// keyboard's focus ring if it showed), and as that doesn't say which page
-    /// this is, a screen reader is told. Otherwise, as for a new page.
+    /// this is, a screen reader is told. If that is gone (the page made its list
+    /// again as it came back), or can't take the focus, as for a new page.
     /// </summary>
     private bool FocusAgain(PageViewModel page, IInputElement element, bool visible)
     {
         if (OverlayOpen || !ReferenceEquals(Vm?.CurrentPage, page)) return true;
-        if (element is not Control control || !control.IsAttachedToVisualTree()) return false;
+        if (element is not Control control || !control.IsAttachedToVisualTree()) return FocusPage();
         if (control.IsEffectivelyVisible && control.IsEffectivelyEnabled && FocusInPlace(control, visible ? NavigationMethod.Tab : NavigationMethod.Unspecified))
         {
             // The page's heading says it itself.
@@ -198,11 +199,16 @@ public partial class MainWindow : Window
         return first is not null && FocusInPlace(first);
     }
 
-    /// <summary>Runs <paramref name="action"/> once the new content is laid out, trying again for a few frames until it says it's done.</summary>
-    private static void RunWhenLaidOut(Func<bool> action, int tries = 8) =>
+    /// <summary>
+    /// Runs <paramref name="action"/> once the new content is laid out, trying again for a few
+    /// frames until it says it's done; if it never does, <paramref name="orElse"/> has the last go.
+    /// </summary>
+    private static void RunWhenLaidOut(Func<bool> action, int tries = 8, Func<bool>? orElse = null) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (!action() && tries > 1) RunWhenLaidOut(action, tries - 1);
+            if (action()) return;
+            if (tries > 1) RunWhenLaidOut(action, tries - 1, orElse);
+            else orElse?.Invoke();
         }, Avalonia.Threading.DispatcherPriority.Loaded);
 
     /// <summary>Mica needs Windows 11; elsewhere paint the window's own background.</summary>
