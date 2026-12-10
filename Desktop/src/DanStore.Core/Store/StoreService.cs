@@ -184,7 +184,8 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
                 if (StorefrontClient.ParseCollection("TopFree", await response.Content.ReadAsStringAsync(token).ConfigureAwait(false)).Total is { } total)
                     found[id] = total == 0;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+            // An answer that isn't a chart (a Wi-Fi sign-in page with "200 OK", say) says nothing either.
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or StoreServiceException && !token.IsCancellationRequested)
             {
                 Log.Info($"Checking category {id} ({kind}): {ex.Message}");
             }

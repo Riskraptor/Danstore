@@ -236,6 +236,31 @@ public sealed class CategoriesAndReviewsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_category_answered_with_a_page_that_isnt_a_chart_doesnt_stop_the_others()
+    {
+        // A sign-in page from the Wi-Fi, say: "200 OK" with a web page where the chart should be.
+        var genres = StorefrontClient.ParseCategories(Fixture("web-categories-games.json"));
+        var (server, store) = GenreChecks(category => category switch
+        {
+            "Companion" => (HttpStatusCode.OK, EmptyChart),
+            "Music" => (HttpStatusCode.OK, "<!DOCTYPE html><html><body>Sign in to the Wi-Fi</body></html>"),
+            _ => null,
+        });
+
+        var shown = await store.WithoutEmptyCategoriesAsync(ProductKind.Game, genres, CancellationToken.None);
+
+        // Every other genre still has its answer, and what was found is kept.
+        Assert.Equal(genres.Where(g => g.Id != "Companion"), shown);
+        foreach (var genre in genres) Assert.True(Asked(server, genre.Id), genre.Id);
+        Assert.Equal(shown, await store.WithoutKnownEmptyCategoriesAsync(ProductKind.Game, genres));
+        // Next time only the genre that sent the page is asked about again.
+        server.Requests.Clear();
+        await store.WithoutEmptyCategoriesAsync(ProductKind.Game, genres, CancellationToken.None);
+        Assert.Single(server.Requests);
+        Assert.True(Asked(server, "Music"));
+    }
+
+    [Fact]
     public async Task Without_a_check_nothing_is_left_out()
     {
         var genres = StorefrontClient.ParseCategories(Fixture("web-categories-games.json"));
