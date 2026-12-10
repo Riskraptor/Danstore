@@ -204,12 +204,15 @@ const PackagesTab = ({ initialProductId }: PackagesTabProps) => {
             description={
               apiErr.status === 429 ? (
                 <span className="mt-2 block text-xs text-muted-foreground">
-                  <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
+                  <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="You can search again in" />
                 </span>
               ) : apiErr.status === 404 && !errorBody?.downloadProhibited ? (
                 <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
               ) : (
-                apiErr.message || 'Failed to fetch packages. Check your input and try again.'
+                // The publisher's refusal is the API's own plain sentence; any other error's text can be raw.
+                errorBody?.downloadProhibited && errorBody.message
+                  ? errorBody.message
+                  : 'We couldn’t load this app’s packages. Check your connection and try again.'
               )
             }
             onRetry={apiErr.status === 404 ? undefined : () => refetch()}

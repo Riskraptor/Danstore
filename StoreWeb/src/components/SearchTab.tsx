@@ -420,7 +420,8 @@ const SearchTab = () => {
                     <RateLimitTimer initialSeconds={apiErr.retryAfter ?? 60} label="Please wait" />
                   </span>
                 ) : (
-                  apiErr.message || apiErr.error || 'An unknown error occurred. Please check your connection.'
+                  // Never the error's own text: it can be raw.
+                  'We couldn’t search the Store. Check your connection and try again.'
                 )
               }
               onRetry={() => refetch()}

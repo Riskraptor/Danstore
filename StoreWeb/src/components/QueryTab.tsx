@@ -98,7 +98,7 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
       <div className="mt-3">
         {!open && <p className="text-sm text-muted-foreground">Extra content sold or offered for this title.</p>}
         {open && isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading add-ons" />}
-        {open && error && <p className="text-sm text-muted-foreground">Add-ons could not be loaded.</p>}
+        {open && error && <p className="text-sm text-muted-foreground">We couldn’t load the add-ons. Try again in a moment.</p>}
         {data && data.addons.length === 0 && <p className="text-sm text-muted-foreground">No add-ons are listed in this market.</p>}
         {data && data.addons.length > 0 && (
           <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
@@ -471,12 +471,13 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
           description={
             apiErr.status === 429 ? (
               <span className="mt-2 block text-xs text-muted-foreground">
-                <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
+                <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="You can search again in" />
               </span>
             ) : apiErr.status === 404 ? (
               <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
             ) : (
-              apiErr.message || 'Failed to look up this app.'
+              // Never the error's own text: it can be raw (an exception, "status code 400").
+              'We couldn’t load this app. Check your connection and try again.'
             )
           }
           onRetry={apiErr.status === 404 ? undefined : () => refetch()}
