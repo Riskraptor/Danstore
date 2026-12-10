@@ -93,20 +93,20 @@ export default async function handler(req, res) {
   let product;
   let popular = [];
   try {
-    const [lookup, chart] = await Promise.all([
-      backendJson(`/api/query?id=${id}&type=ProductId`, req),
-      backendJson(`/api/charts?chart=top-free&media=apps&size=24`, req).catch(() => null),
-    ]);
+    // Most pages are apps, so that chart is asked for alongside the app. Only
+    // awaited on an app's page: a game's page lists games, as the page does,
+    // and never waits for a chart it won't show.
+    const appsChart = backendJson(`/api/charts?chart=top-free&media=apps&size=24`, req).catch(() => null);
+    const lookup = await backendJson(`/api/query?id=${id}&type=ProductId`, req);
     if (lookup.status === 404 || (lookup.status === 200 && lookup.body?.found === false)) {
       const page = injectIntoTemplate(html, renderMissingHead(id), renderMissingBody(id));
       return send(res, 404, page, 'public, max-age=0, s-maxage=3600');
     }
     if (lookup.status !== 200 || !lookup.body?.found) throw new Error(`backend returned ${lookup.status}`);
     product = lookup.body;
-    // Most pages are apps, so that chart is asked for alongside the app; a game's page lists games, as the page does.
     const related = relatedChart(product).media === 'games'
       ? await backendJson(`/api/charts?chart=top-free&media=games&size=24`, req).catch(() => null)
-      : chart;
+      : await appsChart;
     if (related?.status === 200 && Array.isArray(related.body?.results)) popular = related.body.results;
   } catch (error) {
     // The API is down or slow: serve the plain app (it retries on its own)
