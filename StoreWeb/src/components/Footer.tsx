@@ -36,6 +36,7 @@ const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
     links: [
       { label: 'About', to: '/about' },
       { label: 'Contact', to: '/contact' },
+      { label: 'Send feedback', to: '/feedback' },
       { label: 'Support the project', to: '/donate' },
     ],
   },

@@ -29,6 +29,7 @@ import AffiliateDisclosure from "./pages/legal/AffiliateDisclosure";
 import GuidesIndex from "./pages/guides/GuidesIndex";
 import GuidePage from "./pages/guides/GuidePage";
 import Donate from "./pages/Donate";
+import Feedback from "./pages/Feedback";
 import WindowsApp from "./pages/WindowsApp";
 
 const queryClient = new QueryClient({
@@ -87,6 +88,7 @@ export const AppRoutes = () => {
               cover visits the service worker answers. */}
           <Route path="/donate" element={<Donate />} />
           <Route path="/windows" element={<WindowsApp />} />
+          <Route path="/feedback" element={<Feedback />} />
           <Route path="/donation" element={<Navigate to="/donate" replace />} />
           <Route path="/user/:id" element={<Index />} />
           <Route path="/users/:id" element={<Index />} />

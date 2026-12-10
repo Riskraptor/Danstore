@@ -5,8 +5,9 @@
  */
 export const PAGE_UPDATED = {
   '/about': '2026-10-25',
-  '/contact': '2026-10-25',
-  '/privacy': '2026-10-25',
+  '/contact': '2026-12-10',
+  '/feedback': '2026-12-10',
+  '/privacy': '2026-12-10',
   '/terms': '2026-08-19',
   '/disclaimer': '2026-08-19',
   '/copyright': '2026-08-19',
