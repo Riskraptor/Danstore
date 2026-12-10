@@ -13,7 +13,8 @@ import { defineConfig, devices } from '@playwright/test';
  * real backend and are skipped there.
  */
 const ci = !!process.env.CI;
-const port = ci ? 4173 : 5173;
+// PLAYWRIGHT_PORT picks another port when the usual one is taken.
+const port = Number(process.env.PLAYWRIGHT_PORT) || (ci ? 4173 : 5173);
 
 export default defineConfig({
     testDir: './tests',
@@ -47,7 +48,7 @@ export default defineConfig({
         ],
 
     webServer: {
-        command: ci ? `npx vite preview --host localhost --port ${port} --strictPort` : 'npm run dev',
+        command: ci ? `npx vite preview --host localhost --port ${port} --strictPort` : `npm run dev -- --port ${port} --strictPort`,
         url: `http://localhost:${port}`,
         reuseExistingServer: !ci,
         env: ci ? { VITE_DEV_PROXY_TARGET: 'http://127.0.0.1:9' } : {},

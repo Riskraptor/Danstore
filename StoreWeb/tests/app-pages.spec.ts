@@ -502,14 +502,14 @@ test.describe('Screenshots', () => {
     await expect(viewer.getByText('Screenshot 2 of 3')).toBeAttached();
     await expect(page).toHaveURL(/\/product\/9N0DX20HK701$/);
 
-    await viewer.getByRole('button', { name: 'Next screenshot' }).click();
+    await viewer.getByRole('button', { name: 'Next picture' }).click();
     await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 3' })).toBeVisible();
-    await expect(viewer.getByRole('button', { name: 'Next screenshot' })).toHaveCount(0);
+    await expect(viewer.getByRole('button', { name: 'Next picture' })).toHaveCount(0);
 
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 1' })).toBeVisible();
-    await expect(viewer.getByRole('button', { name: 'Previous screenshot' })).toHaveCount(0);
+    await expect(viewer.getByRole('button', { name: 'Previous picture' })).toHaveCount(0);
 
     await viewer.getByRole('button', { name: 'Show screenshot 3' }).click();
     await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 3' })).toBeVisible();
@@ -536,6 +536,94 @@ test.describe('Screenshots', () => {
     await page.mouse.up();
     await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 2' })).toBeVisible();
     await expect(viewer).toBeVisible();
+  });
+
+  test('A screenshot that fails while the viewer is open leaves the viewer on the same picture', async ({ page }) => {
+    // Screenshot 1 is held back until the test lets it fail (its small and full-size copies alike).
+    let fail = () => {};
+    const failed = new Promise<void>((resolve) => (fail = resolve));
+    await page.route('**/store-images.s-microsoft.com/image/apps.shot1*', async (route) => {
+      await failed;
+      await route.fulfill({ status: 404, body: '' });
+    });
+    await page.goto('/product/9N0DX20HK701');
+    const viewer = page.getByTestId('screenshot-viewer');
+    const shown = viewer.locator('img[alt^="Windows Terminal screenshot"]').first();
+
+    await page.getByRole('button', { name: 'Open screenshot 2 of 3' }).click();
+    await expect(shown).toHaveAttribute('src', /apps\.shot2/);
+    fail();
+    await expect(page.locator('button[data-shot]')).toHaveCount(2);
+    // The same picture, now number 1 of 2.
+    await expect(viewer).toBeVisible();
+    await expect(shown).toHaveAttribute('src', /apps\.shot2/);
+    await expect(viewer.getByText('1 / 2')).toBeVisible();
+
+    // The last one stays open too when one before it drops out.
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Open screenshot 2 of 2' }).click();
+    await expect(shown).toHaveAttribute('src', /apps\.shot3/);
+    await expect(viewer.getByText('2 / 2')).toBeVisible();
+  });
+
+  test('the last screenshot stays open when one before it fails', async ({ page }) => {
+    let fail = () => {};
+    const failed = new Promise<void>((resolve) => (fail = resolve));
+    await page.route('**/store-images.s-microsoft.com/image/apps.shot1*', async (route) => {
+      await failed;
+      await route.fulfill({ status: 404, body: '' });
+    });
+    await page.goto('/product/9N0DX20HK701');
+    const viewer = page.getByTestId('screenshot-viewer');
+
+    await page.getByRole('button', { name: 'Open screenshot 3 of 3' }).click();
+    await expect(viewer.locator('img[alt^="Windows Terminal screenshot"]').first()).toHaveAttribute('src', /apps\.shot3/);
+    fail();
+    await expect(page.locator('button[data-shot]')).toHaveCount(2);
+    await expect(viewer).toBeVisible();
+    await expect(viewer.locator('img[alt^="Windows Terminal screenshot"]').first()).toHaveAttribute('src', /apps\.shot3/);
+    await expect(viewer.getByText('2 / 2')).toBeVisible();
+  });
+
+  test('a full-size picture that won’t load shows the small one, says so, and can try again', async ({ page }) => {
+    // The small copies (640 pixels wide or less) load; screenshot 2's full-size copy never does.
+    const bigAsked: string[] = [];
+    await page.route('**/store-images.s-microsoft.com/image/apps.shot2*', (route) => {
+      const width = Number(new URL(route.request().url()).searchParams.get('w'));
+      if (width > 0 && width <= 640) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+      bigAsked.push(route.request().url());
+      return route.fulfill({ status: 404, body: '' });
+    });
+    await page.goto('/product/9N0DX20HK701');
+    await page.getByRole('button', { name: 'Open screenshot 2 of 3' }).click();
+    const viewer = page.getByTestId('screenshot-viewer');
+
+    const status = viewer.getByRole('status');
+    await expect(status).toContainText('Couldn’t load the full-size picture.');
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 2' })).toHaveAttribute('src', /w=640/);
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 2' })).toBeVisible();
+    const asked = bigAsked.length;
+    expect(asked).toBeGreaterThan(0);
+
+    await status.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => bigAsked.length).toBeGreaterThan(asked);
+    await expect(viewer.getByRole('status')).toContainText('Couldn’t load the full-size picture.');
+  });
+
+  test('the spinner says a picture is loading', async ({ page }) => {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/store-images.s-microsoft.com/image/apps.shot1*', async (route) => {
+      const width = Number(new URL(route.request().url()).searchParams.get('w'));
+      if (width > 640) await released;
+      await route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    });
+    await page.goto('/product/9N0DX20HK701');
+    await page.getByRole('button', { name: 'Open screenshot 1 of 3' }).click();
+    const viewer = page.getByTestId('screenshot-viewer');
+    await expect(viewer.getByRole('status')).toHaveText('Loading picture');
+    release();
+    await expect(viewer.getByRole('status')).toHaveCount(0);
   });
 
   test('Back closes the viewer and keeps the app page', async ({ page }) => {

@@ -104,6 +104,8 @@ const Viewer = ({ shots, title, index, onIndex, onClose, onCloseAutoFocus }: Vie
   const shot = shots[current];
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // Bumped by "Try again", so the full-size picture is asked for afresh.
+  const [attempt, setAttempt] = useState(0);
   const [width] = useState(viewerWidth);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
@@ -202,12 +204,42 @@ const Viewer = ({ shots, title, index, onIndex, onClose, onCloseAutoFocus }: Vie
             }}
           >
             {shot && loaded !== shot.src && failed !== shot.src && (
-              <Loader2 className="absolute h-6 w-6 animate-spin text-white/60" aria-label="Loading screenshot" />
+              <div role="status" className="absolute">
+                <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-hidden="true" />
+                <span className="sr-only">Loading picture</span>
+              </div>
             )}
-            {shot && failed === shot.src && <p className="text-sm text-white/70">This screenshot could not be loaded.</p>}
-            {shot && (
+            {shot && failed === shot.src && (
+              // The small copy the row already has, with a way to ask for the big one again.
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 py-2">
+                <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+                  <StoreImage
+                    key={shot.src}
+                    src={shot.src}
+                    requestWidth={640}
+                    alt={`${title} screenshot ${current + 1}`}
+                    draggable={false}
+                    className="h-full w-full select-none object-contain"
+                  />
+                </div>
+                <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm text-white/80">
+                  <span>Couldn’t load the full-size picture.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFailed(null);
+                      setAttempt((a) => a + 1);
+                    }}
+                    className="rounded-full bg-white/10 px-3 py-1.5 font-medium text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    Try again
+                  </button>
+                </div>
+              </div>
+            )}
+            {shot && failed !== shot.src && (
               <StoreImage
-                key={shot.src}
+                key={`${shot.src}#${attempt}`}
                 src={shot.src}
                 requestWidth={width}
                 alt={`${title} screenshot ${current + 1}`}
@@ -218,12 +250,12 @@ const Viewer = ({ shots, title, index, onIndex, onClose, onCloseAutoFocus }: Vie
               />
             )}
             {hasPrev && (
-              <button type="button" onClick={prev} className={`${navButton} left-2 sm:left-4`} aria-label="Previous screenshot">
+              <button type="button" onClick={prev} className={`${navButton} left-2 sm:left-4`} aria-label="Previous picture">
                 <ChevronLeft className="h-6 w-6" aria-hidden="true" />
               </button>
             )}
             {hasNext && (
-              <button type="button" onClick={next} className={`${navButton} right-2 sm:right-4`} aria-label="Next screenshot">
+              <button type="button" onClick={next} className={`${navButton} right-2 sm:right-4`} aria-label="Next picture">
                 <ChevronRight className="h-6 w-6" aria-hidden="true" />
               </button>
             )}
@@ -258,17 +290,27 @@ const Viewer = ({ shots, title, index, onIndex, onClose, onCloseAutoFocus }: Vie
 /**
  * The app page's screenshots: a scrolling row (with arrows on larger
  * screens) that opens a full-screen viewer on this page. Nothing opens a
- * new tab or leaves the page. Screenshots that fail to load drop out of
- * both the row and the viewer.
+ * new tab or leaves the page. Every screenshot is in the row (each loads
+ * as it scrolls into view); the viewer fetches only the full-size picture
+ * shown and its neighbours. Screenshots that fail to load drop out of both
+ * the row and the viewer, and the viewer stays on the picture it shows.
  */
 export const ScreenshotGallery = ({ shots, title }: ScreenshotGalleryProps) => {
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
-  const [index, setIndex] = useState<number | null>(null);
+  // The open screenshot, by its address: screenshots before it can drop out while it is open.
+  const [open, setOpen] = useState<string | null>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   const strip = useRef<HTMLUListElement>(null);
   const lastIndex = useRef(0);
   const visible = shots.filter((s) => !gone.has(s.src));
+  let index: number | null = open === null ? null : visible.findIndex((s) => s.src === open);
+  // The open one dropped out itself: show the one that took its place (or the new last one).
+  if (index === -1) index = visible.length > 0 ? Math.min(lastIndex.current, visible.length - 1) : null;
   if (index !== null) lastIndex.current = index;
+  const shown = index === null ? null : visible[index].src;
+  useEffect(() => {
+    if (open !== null && shown !== open) setOpen(shown);
+  }, [open, shown]);
 
   // Back on the page, focus the thumbnail of the screenshot last viewed
   // (Radix only knows how to return focus to its own trigger button).
@@ -312,7 +354,7 @@ export const ScreenshotGallery = ({ shots, title }: ScreenshotGalleryProps) => {
             <Thumb
               shot={shot}
               label={`Open screenshot ${i + 1} of ${visible.length}`}
-              onOpen={() => setIndex(i)}
+              onOpen={() => setOpen(shot.src)}
               onGone={() => setGone((prev) => new Set(prev).add(shot.src))}
             />
           </li>
@@ -331,9 +373,9 @@ export const ScreenshotGallery = ({ shots, title }: ScreenshotGalleryProps) => {
       <Viewer
         shots={visible}
         title={title}
-        index={index !== null && index < visible.length ? index : null}
-        onIndex={setIndex}
-        onClose={() => setIndex(null)}
+        index={index}
+        onIndex={(i) => setOpen(visible[i]?.src ?? null)}
+        onClose={() => setOpen(null)}
         onCloseAutoFocus={focusLastViewed}
       />
     </div>
