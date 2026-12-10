@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * The card that offers the DanStore Windows app. It appears about a second
- * after the page has started, in the bottom-right corner (a bottom sheet on
- * narrow screens), without blocking anything, and only for visitors who may
- * be on Windows. This spec doesn't use ./fixtures, which puts the card away
- * for every other spec. API responses are stubbed.
+ * The card that offers the DanStore Windows app. It appears as soon as the
+ * page has started, in the bottom-right corner (a bottom sheet on narrow
+ * screens), without blocking anything, and only for visitors who may be on
+ * Windows. This spec doesn't use ./fixtures, which puts the card away for
+ * every other spec. API responses are stubbed.
  */
 
 const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36';
@@ -37,6 +37,19 @@ const HYDRATION_PROBLEM = /hydrat|did not match|server rendered HTML|Minified Re
 const saved = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('danstore-app-popup') ?? 'null') as { dismissedUntil?: number; shownVisits: number } | null);
 
+/** Whether the saved state puts the card away for about `days` days from now. */
+const putAwayFor = async (page: Page, days: number) => {
+  const until = (await saved(page))?.dismissedUntil ?? 0;
+  return Math.abs(until - (Date.now() + days * DAY)) < 60 * 1000;
+};
+
+/** Waits as long as the card could take to appear, then checks it didn't. */
+const expectNoCard = async (page: Page) => {
+  await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+};
+
 test.describe('The DanStore app popup', () => {
   test.use({ userAgent: WINDOWS_UA });
 
@@ -53,7 +66,8 @@ test.describe('The DanStore app popup', () => {
 
     await page.goto('/');
     const popup = page.getByRole('dialog', { name: 'Get DanStore for Windows' });
-    await expect(popup).toBeVisible({ timeout: 1500 });
+    // No delay: it is up within a second of the page loading.
+    await expect(popup).toBeVisible({ timeout: 1000 });
 
     await expect(popup).toHaveAttribute('aria-modal', 'false');
     await expect(popup).toContainText('Install Store apps in one click, no sign-in.');
@@ -83,14 +97,22 @@ test.describe('The DanStore app popup', () => {
     const popup = page.getByRole('dialog', { name: 'Get DanStore for Windows' });
     await popup.getByRole('button', { name: 'Not now' }).click();
     await expect(popup).toHaveCount(0);
+    // The focus goes to the page, not back to <body>.
+    await expect(page.locator('main')).toBeFocused();
 
-    const until = (await saved(page))?.dismissedUntil ?? 0;
-    expect(Math.abs(until - (Date.now() + 30 * DAY))).toBeLessThan(60 * 1000);
+    expect(await putAwayFor(page, 30)).toBe(true);
 
     await page.reload();
-    await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
-    await page.waitForTimeout(2000);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expectNoCard(page);
+  });
+
+  test('the close button counts as Not now', async ({ page }) => {
+    await page.goto('/');
+    const popup = page.getByRole('dialog', { name: 'Get DanStore for Windows' });
+    await popup.getByRole('button', { name: 'Close' }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator('main')).toBeFocused();
+    expect(await putAwayFor(page, 30)).toBe(true);
   });
 
   test('Escape counts as Not now, and Tab reaches it', async ({ page }) => {
@@ -105,26 +127,101 @@ test.describe('The DanStore app popup', () => {
 
     await page.keyboard.press('Escape');
     await expect(popup).toHaveCount(0);
-    expect((await saved(page))?.dismissedUntil ?? 0).toBeGreaterThan(Date.now() + 29 * DAY);
+    expect(await putAwayFor(page, 30)).toBe(true);
+
+    // The focus lands on the page, and the next Tab stays in it.
+    await expect(page.locator('main')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('main :focus')).toHaveCount(1);
+
     await page.reload();
-    await page.waitForTimeout(2000);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expectNoCard(page);
   });
 
   test('product page offers Open in DanStore with a danstore link', async ({ page }) => {
     await page.goto('/product/9N0DX20HK701');
     const popup = page.getByRole('dialog', { name: 'Open this app in DanStore' });
-    await expect(popup).toBeVisible({ timeout: 1500 });
+    await expect(popup).toBeVisible({ timeout: 1000 });
     await expect(popup.getByRole('link', { name: 'Open in DanStore' })).toHaveAttribute('href', 'danstore://app/9N0DX20HK701');
     await expect(popup.getByRole('link', { name: 'Don’t have it? Get DanStore' })).toHaveAttribute('href', '/windows');
     await expect(popup.getByRole('button', { name: 'Not now' })).toBeVisible();
   });
 
+  // Here DanStore isn't installed, so the danstore: link opens nothing and
+  // the page stays, as it does for a visitor without the app.
+  test('after Open in DanStore, the card offers the download until the visitor leaves', async ({ page }) => {
+    await page.goto('/product/9N0DX20HK701');
+    await page.getByRole('dialog', { name: 'Open this app in DanStore' }).getByRole('link', { name: 'Open in DanStore' }).click();
+
+    const fallback = page.getByRole('dialog', { name: 'Didn’t open?' });
+    await expect(fallback).toBeVisible();
+    const getApp = fallback.getByRole('link', { name: 'Get DanStore for Windows' });
+    await expect(getApp).toHaveAttribute('href', '/windows');
+    await expect(getApp).toBeFocused();
+    await expect(fallback.getByRole('button', { name: 'Not now' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/product\/9N0DX20HK701$/);
+    // Already saved: put away for 90 days.
+    expect(await putAwayFor(page, 90)).toBe(true);
+    expect(await saved(page)).toMatchObject({ shownVisits: 0 });
+
+    // Leaving the page ends it, and coming back doesn't bring it back.
+    await getApp.click();
+    await expect(page).toHaveURL(/\/windows$/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/product\/9N0DX20HK701$/);
+    await expectNoCard(page);
+    expect(await putAwayFor(page, 90)).toBe(true);
+  });
+
+  test('the "Didn’t open?" card closes and keeps the 90 days', async ({ page }) => {
+    await page.goto('/product/9N0DX20HK701');
+    await page.getByRole('dialog', { name: 'Open this app in DanStore' }).getByRole('link', { name: 'Open in DanStore' }).click();
+    const fallback = page.getByRole('dialog', { name: 'Didn’t open?' });
+    await fallback.getByRole('button', { name: 'Close' }).click();
+    await expect(fallback).toHaveCount(0);
+    await expect(page.locator('main')).toBeFocused();
+    // Closing it isn't a Not now: the 90 days stand.
+    expect(await putAwayFor(page, 90)).toBe(true);
+
+    await page.reload();
+    await expectNoCard(page);
+  });
+
+  test('after 3 visits without an answer, it rests for 30 days', async ({ page }) => {
+    // /windows never shows the card or saves anything: a page to seed from.
+    await page.goto('/windows');
+    await expectNoCard(page);
+    expect(await saved(page)).toBeNull();
+    await page.evaluate((day) => {
+      const d = new Date(Date.now() - day);
+      const yesterday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      localStorage.setItem('danstore-app-popup', JSON.stringify({ shownVisits: 3, lastVisitDay: yesterday }));
+    }, DAY);
+
+    await page.goto('/');
+    await expectNoCard(page);
+    expect(await putAwayFor(page, 30)).toBe(true);
+    expect(await saved(page)).toMatchObject({ shownVisits: 0 });
+  });
+
+  test('not shown when the browser can\'t save its state', async ({ page }) => {
+    // As in some private modes: reading works, writing throws.
+    await page.addInitScript(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+        if (this === window.localStorage) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expectNoCard(page);
+  });
+
   test('not shown on /windows', async ({ page }) => {
     await page.goto('/windows');
-    await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
-    await page.waitForTimeout(2000);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expectNoCard(page);
 
     // Nor does it follow a visitor there from another page.
     await page.goto('/');
@@ -133,7 +230,7 @@ test.describe('The DanStore app popup', () => {
     await expect(page).toHaveURL(/\/windows$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // Download puts it away for 90 days.
-    expect((await saved(page))?.dismissedUntil ?? 0).toBeGreaterThan(Date.now() + 89 * DAY);
+    expect(await putAwayFor(page, 90)).toBe(true);
   });
 
   test.describe('on a phone', () => {
@@ -141,9 +238,7 @@ test.describe('The DanStore app popup', () => {
 
     test('not shown with an Android user agent', async ({ page }) => {
       await page.goto('/');
-      await expect(page.locator('html')).toHaveClass(/\b(light|dark)\b/);
-      await page.waitForTimeout(2000);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expectNoCard(page);
       expect(await saved(page)).toBeNull();
     });
   });

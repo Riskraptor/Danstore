@@ -1,8 +1,10 @@
 import { PRODUCT_ID_RE } from './appSeo';
 
 /**
- * When the card offering the DanStore Windows app appears. Pure functions:
- * AppPopup reads the saved state, asks these, and saves what they return.
+ * When the card offering the DanStore Windows app appears. AppPopup reads
+ * the saved state, asks these, and saves what they return. All of them are
+ * pure functions except currentPlatform(), which reads the browser's
+ * navigator (and is shared with InstallPrompt).
  *
  * - Never on /windows (that page is the offer) and never on a platform that
  *   clearly isn't Windows (phones, Mac, Linux, Chromebooks).

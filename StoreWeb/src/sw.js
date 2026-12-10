@@ -71,6 +71,8 @@ registerRoute(
 
 // Cache CSS and JS with StaleWhileRevalidate: the scripts loaded on demand
 // (the command palette, the package table, ...) are kept from their first use.
+// Every deploy names its files anew, so the cache is capped: the oldest go
+// once it holds 40, and none is kept past 30 days.
 registerRoute(
     ({ request }) =>
         request.destination === 'script' ||
@@ -79,6 +81,10 @@ registerRoute(
         cacheName: 'danstore-static-v2',
         plugins: [
             new CacheableResponsePlugin({ statuses: [0, 200] }),
+            new ExpirationPlugin({
+                maxEntries: 40,
+                maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+            }),
         ],
     })
 );
