@@ -54,9 +54,19 @@ export type SendResult =
   | { ok: true }
   | { ok: false; reason: SendFailure; message: string; retryAfterSeconds?: number };
 
+/** A random version-4 id. Older browsers lack crypto.randomUUID, so build one from random bytes there. */
+export const newReportId = (): string => {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0'));
+  return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`;
+};
+
 export const buildReport = (form: FeedbackForm): FeedbackPayload => {
   const payload: FeedbackPayload = {
-    reportId: form.reportId || crypto.randomUUID(),
+    reportId: form.reportId || newReportId(),
     kind: form.kind,
     message: form.message.trim(),
     source: 'web',
@@ -79,6 +89,7 @@ const FAILURES: SendFailure[] = ['invalid', 'too-many', 'not-set-up', 'github-re
 
 const OFFLINE_MESSAGE = 'We couldn’t reach DanStore. Check your connection and try again.';
 const DOWN_MESSAGE = 'We couldn’t send it right now.';
+const TOO_MANY_MESSAGE = 'You’ve sent a lot of messages. Please wait a little and try again.';
 
 export const sendReport = async (payload: FeedbackPayload): Promise<SendResult> => {
   let response: Response;
@@ -101,15 +112,24 @@ export const sendReport = async (payload: FeedbackPayload): Promise<SendResult> 
 
   if (response.ok && body?.ok) return { ok: true };
 
+  // Only the backend's own codes carry words meant for visitors. Anything else
+  // (the proxy's setup, origin or "unreachable" errors) is ours to phrase.
   const named = FAILURES.find((f) => f === body?.error);
-  const reason: SendFailure = named ?? (response.status === 400 ? 'invalid' : response.status === 429 ? 'too-many' : 'github-down');
-  const result: SendResult = { ok: false, reason, message: body?.message || DOWN_MESSAGE };
-  if (reason === 'too-many') {
-    const header = Number(response.headers.get('Retry-After'));
-    const seconds = body?.retryAfterSeconds ?? (Number.isFinite(header) && header > 0 ? header : undefined);
-    if (seconds) result.retryAfterSeconds = seconds;
+  if (named) {
+    const result: SendResult = {
+      ok: false,
+      reason: named,
+      message: (typeof body?.message === 'string' && body.message.trim()) || (named === 'too-many' ? TOO_MANY_MESSAGE : DOWN_MESSAGE),
+    };
+    if (named === 'too-many') {
+      const header = Number(response.headers.get('Retry-After'));
+      const seconds = body?.retryAfterSeconds ?? (Number.isFinite(header) && header > 0 ? header : undefined);
+      if (seconds) result.retryAfterSeconds = seconds;
+    }
+    return result;
   }
-  return result;
+  if (response.status === 429) return { ok: false, reason: 'too-many', message: TOO_MANY_MESSAGE };
+  return { ok: false, reason: 'github-down', message: DOWN_MESSAGE };
 };
 
 /** A WhatsApp chat with the report already typed in: the kind, the app and the message. Never a log. */

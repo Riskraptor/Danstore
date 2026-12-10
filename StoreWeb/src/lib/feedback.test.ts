@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildReport, sendReport, whatsappFallback } from './feedback';
+import { buildReport, newReportId, sendReport, whatsappFallback } from './feedback';
 
 const appForm = {
   kind: 'app-report' as const,
@@ -96,8 +96,42 @@ describe('sendReport', () => {
     expect(result).toMatchObject({ ok: false, reason: 'offline' });
   });
 
+  it.each([
+    [500, { error: 'Server Misconfigured', message: 'DANSTORE_API_SECRET is not set on the proxy.' }],
+    [502, { error: 'Bad Gateway', message: 'The backend is unreachable (it may be waking up). Try again.' }],
+    [403, { error: 'Forbidden', message: 'Invalid Origin/Referer' }],
+  ])('keeps the proxy’s own %i words away from visitors', async (status, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(status, body)));
+    const result = await sendReport(buildReport(appForm));
+    expect(result).toMatchObject({ ok: false, reason: 'github-down' });
+    if (result.ok) return;
+    expect(result.message).toBe('We couldn’t send it right now.');
+    expect(result.message).not.toMatch(/DANSTORE|backend|Origin|proxy|secret/i);
+  });
+
   it('treats an answer that is not JSON as the service being down', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Bad gateway</html>', { status: 502 })));
     expect(await sendReport(buildReport(appForm))).toMatchObject({ ok: false, reason: 'github-down' });
+  });
+});
+
+describe('newReportId', () => {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  it('uses crypto.randomUUID when the browser has it', () => {
+    vi.stubGlobal('crypto', { randomUUID: () => 'from-the-browser' });
+    expect(newReportId()).toBe('from-the-browser');
+  });
+
+  it('builds a version 4 id from random bytes on browsers without it', () => {
+    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => a.fill(255) });
+    expect(newReportId()).toMatch(uuid);
+    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => a.fill(0) });
+    expect(newReportId()).toBe('00000000-0000-4000-8000-000000000000');
+  });
+
+  it('gives a different id each time', () => {
+    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => a.map(() => Math.floor(Math.random() * 256)) });
+    expect(newReportId()).not.toBe(newReportId());
   });
 });

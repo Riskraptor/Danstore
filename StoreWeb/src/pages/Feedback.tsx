@@ -10,11 +10,11 @@ import {
   CONTACT_MAX,
   MESSAGE_MAX,
   buildReport,
+  newReportId,
   sendReport,
   whatsappFallback,
   type AppReason,
   type FeedbackKind,
-  type FeedbackPayload,
   type SendFailure,
 } from '@/lib/feedback';
 import { cn } from '@/lib/utils';
@@ -46,7 +46,7 @@ type Status =
   | { state: 'editing' }
   | { state: 'sending' }
   | { state: 'sent' }
-  | { state: 'failed'; reason: SendFailure; message: string; payload: FeedbackPayload };
+  | { state: 'failed'; reason: SendFailure; message: string };
 
 const Feedback = () => {
   const [params] = useSearchParams();
@@ -60,24 +60,21 @@ const Feedback = () => {
   const [message, setMessage] = useState('');
   const [contact, setContact] = useState('');
   const [website, setWebsite] = useState('');
-  const [reportId, setReportId] = useState(() => crypto.randomUUID());
+  const [reportId, setReportId] = useState(() => newReportId());
   const [status, setStatus] = useState<Status>({ state: 'editing' });
   const thanksRef = useRef<HTMLHeadingElement>(null);
+  const inFlight = useRef(false);
 
   const aboutApp = choice === 'problem' && !!productId;
   const kind: FeedbackKind = aboutApp ? 'app-report' : choice;
   const text = FIELD_TEXT[choice];
   const sending = status.state === 'sending';
+  const tooLong = message.length > MESSAGE_MAX;
+  const cannotDeliver = status.state === 'failed' && CANNOT_DELIVER.includes(status.reason);
 
-  useEffect(() => {
-    if (status.state === 'sent') thanksRef.current?.focus();
-  }, [status.state]);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (sending) return;
-    setStatus({ state: 'sending' });
-    const payload = buildReport({
+  // Built from the form as it is now, so edits made after a failure are kept.
+  const currentReport = () =>
+    buildReport({
       kind,
       message,
       contact,
@@ -87,15 +84,26 @@ const Feedback = () => {
       website,
       reportId,
     });
-    const result = await sendReport(payload);
+
+  useEffect(() => {
+    if (status.state === 'sent') thanksRef.current?.focus();
+  }, [status.state]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (inFlight.current || tooLong) return;
+    inFlight.current = true;
+    setStatus({ state: 'sending' });
+    const result = await sendReport(currentReport());
+    inFlight.current = false;
     if (result.ok) setStatus({ state: 'sent' });
-    else setStatus({ state: 'failed', reason: result.reason, message: result.message, payload });
+    else setStatus({ state: 'failed', reason: result.reason, message: result.message });
   };
 
   const sendAnother = () => {
     setMessage('');
     setReason(undefined);
-    setReportId(crypto.randomUUID());
+    setReportId(newReportId());
     setStatus({ state: 'editing' });
   };
 
@@ -125,8 +133,8 @@ const Feedback = () => {
           </Button>
         </div>
       ) : (
-        <form onSubmit={submit} className="fluent-card max-w-[68ch] space-y-5 p-5" noValidate>
-          <div role="group" aria-label="What would you like to send?" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-sm border border-input bg-control p-0.5">
+        <form onSubmit={submit} className="fluent-card max-w-[68ch] space-y-5 p-4 sm:p-5" noValidate>
+          <div role="group" aria-label="What would you like to send?" className="flex w-full gap-0.5 rounded-sm sm:inline-flex sm:w-auto border border-input bg-control p-0.5">
             {CHOICES.map((c) => {
               const selected = c.value === choice;
               return (
@@ -136,7 +144,7 @@ const Feedback = () => {
                   aria-pressed={selected}
                   onClick={() => setChoice(c.value)}
                   className={cn(
-                    'rounded-[3px] px-3.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'min-w-0 flex-1 whitespace-nowrap rounded-[3px] px-1 text-[0.8125rem] transition-colors sm:flex-none sm:px-3.5 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     selected ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   )}
                 >
@@ -181,15 +189,19 @@ const Feedback = () => {
             <textarea
               id="feedback-message"
               value={message}
-              maxLength={MESSAGE_MAX}
               onChange={(e) => setMessage(e.target.value)}
               aria-describedby="feedback-count"
               className={textareaClass}
               placeholder={text.hint}
             />
-            <p id="feedback-count" className="mt-1 text-right text-caption text-muted-foreground">
-              {message.length} / {MESSAGE_MAX}
+            <p id="feedback-count" className={cn('mt-1 text-right text-caption', tooLong ? 'text-destructive' : 'text-muted-foreground')}>
+              {message.length.toLocaleString('en-US')} / {MESSAGE_MAX.toLocaleString('en-US')}
             </p>
+            {tooLong && (
+              <p role="alert" className="mt-1 text-[0.9375rem] text-destructive">
+                Please keep your message under {MESSAGE_MAX.toLocaleString('en-US')} characters (you have {message.length.toLocaleString('en-US')}).
+              </p>
+            )}
           </div>
 
           <div>
@@ -214,27 +226,29 @@ const Feedback = () => {
             </label>
           </div>
 
-          {status.state === 'failed' && (
-            <div className="space-y-3">
+          {status.state === 'failed' &&
+            (cannotDeliver ? (
+              <p role="alert" className="text-[0.9375rem] text-foreground">
+                We couldn’t send it right now. You can send it on WhatsApp instead.
+              </p>
+            ) : (
               <p role="alert" className="text-[0.9375rem] text-destructive">
                 {status.message}
               </p>
-              {CANNOT_DELIVER.includes(status.reason) && (
-                <div>
-                  <p className="text-[0.9375rem] text-foreground">We couldn’t send it right now. You can send it on WhatsApp instead</p>
-                  <Button asChild variant="outline" className="mt-2">
-                    <a href={whatsappFallback(status.payload)} target="_blank" rel="noopener noreferrer">
-                      Send on WhatsApp
-                    </a>
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
+            ))}
 
-          <Button type="submit" disabled={sending || !message.trim()}>
-            {sending ? 'Sending' : 'Send'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={sending || !message.trim() || tooLong}>
+              {sending ? 'Sending' : cannotDeliver ? 'Try again' : 'Send'}
+            </Button>
+            {cannotDeliver && (
+              <Button asChild variant="outline">
+                <a href={whatsappFallback(currentReport())} target="_blank" rel="noopener noreferrer">
+                  Send on WhatsApp
+                </a>
+              </Button>
+            )}
+          </div>
         </form>
       )}
     </PageLayout>

@@ -96,4 +96,55 @@ test.describe('Feedback page', () => {
     await expect(page.getByLabel('Your idea')).toBeVisible();
     await expect(page.getByLabel('App name')).toHaveCount(0);
   });
+
+  test('a very long paste is not cut, and cannot be sent', async ({ page }) => {
+    const sent: Sent[] = [];
+    await answer(page, 200, { ok: true }, sent);
+    await page.goto('/feedback');
+    await page.getByLabel('What happened?').fill('a'.repeat(50000));
+    await expect(page.getByLabel('What happened?')).toHaveValue('a'.repeat(50000));
+    await expect(page.getByText('Please keep your message under 4,000 characters (you have 50,000).')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    expect(sent).toHaveLength(0);
+    await page.getByLabel('What happened?').fill('a'.repeat(4000));
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  });
+
+  test('a double click sends once', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/api/feedback', async (route) => {
+      requests += 1;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+    });
+    await page.goto('/feedback');
+    await page.getByLabel('What happened?').fill('Something is wrong with the list.');
+    await page.getByRole('button', { name: 'Send', exact: true }).dblclick();
+    await expect(page.getByText('Thanks, it’s on its way')).toBeVisible();
+    expect(requests).toBe(1);
+  });
+
+  test('the WhatsApp link follows edits made after a failure, and one message shows', async ({ page }) => {
+    await answer(page, 502, { error: 'Bad Gateway', message: 'The backend is unreachable (it may be waking up).' });
+    await page.goto('/feedback?type=idea');
+    await page.getByLabel('Your idea').fill('First version of the idea.');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('We couldn’t send it right now. You can send it on WhatsApp instead.');
+    await expect(page.getByText('backend')).toHaveCount(0);
+    await page.getByLabel('Your idea').fill('Second version of the idea.');
+    const href = (await page.getByRole('link', { name: 'Send on WhatsApp' }).getAttribute('href')) ?? '';
+    expect(decodeURIComponent(href)).toContain('Second version of the idea.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+
+  test('the three choices fit on one row on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/feedback');
+    const tops = await page.getByRole('group', { name: 'What would you like to send?' }).getByRole('button').evaluateAll((els) =>
+      els.map((el) => Math.round(el.getBoundingClientRect().top)),
+    );
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
 });
