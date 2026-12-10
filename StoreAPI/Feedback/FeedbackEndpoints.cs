@@ -107,15 +107,12 @@ public static class FeedbackEndpoints
     private static IResult Invalid(string message) =>
         Results.Json(new { error = "invalid", message }, statusCode: StatusCodes.Status400BadRequest);
 
+    // The code tells the app and the site what happened; people only ever see
+    // these words, which are the same whatever went wrong.
     private static IResult NotDelivered(string reason) => Results.Json(new
     {
         error = reason,
-        message = reason switch
-        {
-            "not-set-up" => "Reports can't be sent from here yet. Please try again later.",
-            FeedbackDeliveryException.Refused => "Reports can't be received right now. Please try again later.",
-            _ => "We couldn't send your report just now. Please try again in a little while.",
-        },
+        message = "We couldn't send your message just now. Please try again in a little while.",
     }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
     private static string Wait(TimeSpan span) =>

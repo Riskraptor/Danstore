@@ -152,9 +152,12 @@ public class FeedbackEndpointTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
         var body = await Json(res);
         Assert.Equal("not-set-up", body.GetProperty("error").GetString());
-        Assert.Equal("Reports can't be sent from here yet. Please try again later.", body.GetProperty("message").GetString());
+        Assert.Equal(CouldNotSend, body.GetProperty("message").GetString());
         Assert.Empty(tracker.Filed);
     }
+
+    // The code is for the app and the site; the words are the same plain ones whatever went wrong.
+    private const string CouldNotSend = "We couldn't send your message just now. Please try again in a little while.";
 
     [Fact]
     public async Task Missing_settings_are_logged_once_at_start_up_and_again_when_a_report_is_turned_away()
@@ -170,13 +173,33 @@ public class FeedbackEndpointTests
         Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("not-set-up"));
     }
 
-    [Fact]
-    public async Task Tracker_refusal_maps_to_503_github_refused()
+    [Theory]
+    [InlineData("github-refused")]
+    [InlineData("github-down")]
+    public async Task Tracker_failure_maps_to_503_with_its_code_and_plain_words(string reason)
     {
-        var res = await Client(new FakeTracker { FailWith = "github-refused" }).PostAsJsonAsync("/api/feedback", Report());
+        var res = await Client(new FakeTracker { FailWith = reason }).PostAsJsonAsync("/api/feedback", Report());
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
-        Assert.Equal("github-refused", (await Json(res)).GetProperty("error").GetString());
+        var body = await Json(res);
+        Assert.Equal(reason, body.GetProperty("error").GetString());
+        Assert.Equal(CouldNotSend, body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task A_long_error_text_is_cut_to_1000_characters_and_the_report_still_filed()
+    {
+        var tracker = new FakeTracker();
+        var res = await Client(tracker).PostAsJsonAsync("/api/feedback", new
+        {
+            reportId = Guid.NewGuid().ToString(), kind = "problem", message = "The install stopped with an error.",
+            source = "app", errorText = new string('e', 1000) + new string('f', 2000),
+        });
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var issue = Assert.Single(tracker.Filed);
+        var row = issue.Body.Split('\n').Single(l => l.StartsWith("| Error text |", StringComparison.Ordinal));
+        Assert.Equal("| Error text | " + new string('e', 1000) + " |", row);
     }
 
     [Fact]

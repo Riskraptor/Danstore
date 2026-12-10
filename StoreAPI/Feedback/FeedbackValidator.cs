@@ -12,6 +12,7 @@ public static class FeedbackValidator
     public const int MinMessage = 10;
     public const int MaxMessage = 4000;
     public const int MaxLog = 65536;
+    public const int MaxErrorText = 1000;
 
     private const string FormBroken = "Something went wrong with this form. Please reload and try again.";
 
@@ -53,7 +54,7 @@ public static class FeedbackValidator
         if (message.Length > MaxMessage) return Fail("Please keep your message under 4,000 characters.");
 
         var contact = OneLine(raw.Contact);
-        if (contact is { Length: > 200 }) return Fail("Your contact details are too long. Please keep them under 200 characters.");
+        if (contact is { Length: > 200 }) return Fail("That email address is too long. Please use fewer than 200 characters.");
 
         var appVersion = OneLine(raw.AppVersion);
         if (appVersion is { Length: > 40 }) return Fail(FormBroken);
@@ -61,8 +62,9 @@ public static class FeedbackValidator
         if (windowsVersion is { Length: > 80 }) return Fail(FormBroken);
         var errorCode = OneLine(raw.ErrorCode);
         if (errorCode is { Length: > 40 }) return Fail(FormBroken);
+        // The person didn't write the error and can't edit it, so a long one is cut, not refused.
         var errorText = Tidy(raw.ErrorText);
-        if (errorText is { Length: > 1000 }) return Fail("The error text is too long. Please keep it under 1,000 characters.");
+        if (errorText is { Length: > MaxErrorText }) errorText = FirstCharacters(errorText, MaxErrorText);
 
         // A log that is too long is not a reason to lose the report: the end
         // of a log is the part that explains what just went wrong.
@@ -97,6 +99,15 @@ public static class FeedbackValidator
         var start = text.Length - count;
         if (char.IsLowSurrogate(text[start])) start++;
         return text[start..];
+    }
+
+    /// <summary>The first <paramref name="count"/> characters, never ending inside a surrogate pair.</summary>
+    internal static string FirstCharacters(string text, int count)
+    {
+        if (text.Length <= count) return text;
+        var end = count;
+        if (char.IsHighSurrogate(text[end - 1])) end--;
+        return text[..end];
     }
 
     private static (FeedbackRequest?, string?) Fail(string error) => (null, error);
