@@ -406,6 +406,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public ObservableCollection<AppCardViewModel> Related { get; } = [];
     public bool HasRelated => Related.Count > 0;
 
+    /// <summary>"People also like" for the website's related apps; "Popular in Music" when the category's chart stands in.</summary>
+    [ObservableProperty] private string _relatedTitle = "People also like";
+
     /// <summary>What the Microsoft Store lists under "Additional information", in its order.</summary>
     public IReadOnlyList<InfoGroup> AdditionalInfo { get; private set; } = [];
 
@@ -466,6 +469,11 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     private bool _relatedLoaded;
 
+    /// <summary>When the related apps last couldn't be had: asked again on a later visit, but not within <see cref="RelatedRetryAfter"/>.</summary>
+    private DateTimeOffset? _relatedFailedAt;
+
+    public static readonly TimeSpan RelatedRetryAfter = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// The visit (its token) whose fetch of the related apps is under way. A
     /// fetch called off by leaving can still be winding down when the page is
@@ -473,25 +481,33 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     /// </summary>
     private CancellationToken? _relatedFor;
 
-    /// <summary>Fills "People also like" once the page is showing; leaving the page calls it off until it comes back.</summary>
+    /// <summary>
+    /// Fills "People also like" once the page is showing; leaving the page calls it off until
+    /// it comes back. One that failed is asked for again when the page is back, at most once
+    /// every 30 seconds.
+    /// </summary>
     private async Task LoadRelatedAsync()
     {
         if (_relatedLoaded || !_active || Details is not { } details) return;
+        if (_relatedFailedAt is { } failed && Services.Time.GetUtcNow() - failed < RelatedRetryAfter) return;
         var ct = _cts.Token;
         if (_relatedFor == ct) return;
         _relatedFor = ct;
         try
         {
-            var cards = await RelatedApps.GetAsync(Services.Store, details, RelatedCount, ct);
+            var related = await RelatedApps.GetAsync(Services.Store, details, RelatedCount, ct);
             if (ct.IsCancellationRequested) return;
+            RelatedTitle = related.Category is { } category ? $"Popular in {category}" : "People also like";
             Related.Clear();
-            foreach (var card in cards)
+            foreach (var card in related.Apps)
             {
                 var vm = new AppCardViewModel(card);
                 vm.Sync(Services);
                 Related.Add(vm);
             }
+            // Done, even when there was genuinely nothing to show.
             _relatedLoaded = true;
+            _relatedFailedAt = null;
             OnPropertyChanged(nameof(HasRelated));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -499,9 +515,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            // Nothing to show: the row stays hidden.
-            _relatedLoaded = true;
-            Core.Log.Info($"{ProductId}: no related apps ({Core.Log.Causes(ex)})");
+            // Nothing to show for now: the row stays hidden, and a later visit asks again.
+            _relatedFailedAt = Services.Time.GetUtcNow();
+            Core.Log.Warn($"{ProductId}: no related apps ({Core.Log.Causes(ex)})");
         }
         finally
         {

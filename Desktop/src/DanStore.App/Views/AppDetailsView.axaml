@@ -460,23 +460,23 @@
         <!-- Ratings and reviews: asked for once the rest of the page is showing -->
         <v:RatingsView x:Name="Ratings" DataContext="{Binding Reviews}" />
 
-        <!-- People also like: a row of tiles, like Home's -->
+        <!-- People also like (or Popular in its category): a row of tiles, like Home's -->
         <StackPanel x:Name="RelatedRow" Spacing="12" IsVisible="{Binding HasRelated}">
           <Grid ColumnDefinitions="*,Auto,Auto">
-            <TextBlock Text="People also like" Classes="section" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding RelatedTitle}" Classes="section" VerticalAlignment="Center" />
             <!-- For the mouse: the keyboard moves along the row with the arrow keys, so these aren't tab stops. -->
             <Button Grid.Column="1" Classes="subtle icon" Width="30" Height="30" Click="ScrollBack" ToolTip.Tip="Scroll left"
-                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll People also like left">
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="{Binding RelatedTitle, StringFormat='Scroll {0} left'}">
               <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
             </Button>
             <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollForward" ToolTip.Tip="Scroll right"
-                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Scroll People also like right">
+                    KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="{Binding RelatedTitle, StringFormat='Scroll {0} right'}">
               <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
             </Button>
           </Grid>
           <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="-4,-4,0,0" Padding="4,4,0,0">
             <ItemsControl ItemsSource="{Binding Related}" ItemTemplate="{StaticResource AppTile}" ctl:ArrowKeys.Mode="Row"
-                          AutomationProperties.Name="People also like">
+                          AutomationProperties.Name="{Binding RelatedTitle}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>

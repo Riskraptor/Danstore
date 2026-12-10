@@ -2,18 +2,26 @@ using System.Text.Json;
 
 namespace DanStore.Core.Store;
 
+/// <summary>The apps for the row near the foot of an app's page, and where they came from.</summary>
+/// <param name="Category">Null for the Store website's related apps; the app's category when its top free chart stands in.</param>
+public sealed record RelatedList(IReadOnlyList<AppCard> Apps, string? Category)
+{
+    public static readonly RelatedList None = new([], null);
+}
+
 /// <summary>
 /// "People also like" on an app's page. The storefront service names a list
 /// of related products in every page it sends, but answers it with nothing;
 /// the Store's website has its own ("Discover more"). Without that, the top
 /// free apps (or games) in the app's first category stand in, leaving out the
-/// app itself.
+/// app itself, and the row says so ("Popular in Music"). Without a category
+/// either, there is nothing to show.
 /// </summary>
 public static class RelatedApps
 {
     private const string WebUrl = "https://apps.microsoft.com";
 
-    public static async Task<IReadOnlyList<AppCard>> GetAsync(StoreService store, AppDetails details, int count, CancellationToken ct)
+    public static async Task<RelatedList> GetAsync(StoreService store, AppDetails details, int count, CancellationToken ct)
     {
         var id = details.ProductId;
         try
@@ -21,18 +29,18 @@ public static class RelatedApps
             // One more than needed: the list can name the app itself (it does for Halo Infinite).
             var json = await store.Http.GetStringAsync(WebsiteUrl(id, details.Kind, store.Market, count + 1), ct).ConfigureAwait(false);
             var cards = Parse(json, id);
-            if (cards.Count > 0) return cards.Take(count).ToList();
+            if (cards.Count > 0) return new RelatedList(cards.Take(count).ToList(), null);
+            Log.Warn($"{id}: the Store's website has no related apps for it");
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            Log.Info($"{id}: no related apps from the Store's website ({ex.Message})");
+            Log.Warn($"{id}: no related apps from the Store's website ({ex.Message})");
         }
 
-        string? category = null;
-        if (details.Categories.FirstOrDefault() is { } name)
-            category = (await store.FindCategoryAsync(details.Kind, name, ct).ConfigureAwait(false)).Id;
-        var chart = await store.GetCollectionAsync("TopFree", details.Kind, count + 1, category, 0, ct).ConfigureAwait(false);
-        return chart.Apps.Where(a => !string.Equals(a.ProductId, id, StringComparison.OrdinalIgnoreCase)).Take(count).ToList();
+        if (details.Categories.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim() is not { } name) return RelatedList.None;
+        var category = await store.FindCategoryAsync(details.Kind, name, ct).ConfigureAwait(false);
+        var chart = await store.GetCollectionAsync("TopFree", details.Kind, count + 1, category.Id, 0, ct).ConfigureAwait(false);
+        return new RelatedList(chart.Apps.Where(a => !string.Equals(a.ProductId, id, StringComparison.OrdinalIgnoreCase)).Take(count).ToList(), name);
     }
 
     internal static string WebsiteUrl(string productId, ProductKind kind, StoreMarket market, int count) =>

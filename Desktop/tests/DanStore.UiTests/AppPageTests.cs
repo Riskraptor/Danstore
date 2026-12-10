@@ -482,10 +482,13 @@ public sealed class AppPageTests
         Assert.DoesNotContain(page.Related, c => c.ProductId == spotify.ProductId);
         Assert.Equal("9NKSQGP7F2NH", page.Related[0].ProductId);
 
+        // Said for what it is: the category's chart, not apps people like alongside this one.
+        Assert.Equal("Popular in Music", page.RelatedTitle);
         await Settle(200);
         var row = Named<Control>(view, "RelatedRow");
         Assert.True(row.IsEffectivelyVisible);
-        Assert.True(Shows(row, "People also like"));
+        Assert.True(Shows(row, "Popular in Music"));
+        Assert.False(Shows(row, "People also like"));
         var tiles = row.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("tile")).ToList();
         Assert.NotEmpty(tiles);
         // A tile opens that app's page.
@@ -497,10 +500,75 @@ public sealed class AppPageTests
         web.Routes["/api/Reco/GetRelatedProductsList/"] = _ => Task.FromResult(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "web-related-whatsapp.json")));
         using var s2 = OpenWith(web);
         CatchLinks(s2);
-        var (whatsApp, _) = await OpenPage(s2, spotify with { ProductId = "9NKSQGP7F2NH", Title = "WhatsApp", Categories = ["Social"] });
+        var (whatsApp, whatsAppView) = await OpenPage(s2, spotify with { ProductId = "9NKSQGP7F2NH", Title = "WhatsApp", Categories = ["Social"] });
         await Until(() => whatsApp.HasRelated);
         Assert.Equal(["9NBDXK71NK08", "9NBLGGH5L9XT", "9WZDNCRFJ2WL", "9NZTWSQNTD0S", "9NH2GPH4JZS4"], whatsApp.Related.Select(c => c.ProductId));
         Assert.DoesNotContain(web.Requests, u => u.Contains("/recommendations/collections/"));
+        Assert.Equal("People also like", whatsApp.RelatedTitle);
+        await Settle(200);
+        Assert.True(Shows(Named<Control>(whatsAppView, "RelatedRow"), "People also like"));
+    }
+
+    [AvaloniaFact]
+    public async Task Without_the_websites_list_or_a_category_the_related_row_stays_hidden()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        using var s = OpenWith(store);
+        CatchLinks(s);
+        var (page, view) = await OpenPage(s, Listing("sf-product-spotify.json") with { Categories = [] });
+        await Until(() => store.Requests.Any(u => u.Contains("/api/Reco/GetRelatedProductsList/9NCBCSZSJRSB", StringComparison.OrdinalIgnoreCase)));
+        await Settle(600);
+
+        // Not the whole Store's top free list dressed up as "People also like": nothing.
+        Assert.False(page.HasRelated);
+        Assert.DoesNotContain(store.Requests, u => u.Contains("/recommendations/collections/TopFree"));
+        Assert.False(Named<Control>(view, "RelatedRow").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task Related_apps_that_failed_are_asked_for_again_when_the_page_is_back_later()
+    {
+        var clock = new PretendClock();
+        var store = BrowsingUiTests.ChartsStore();
+        // Neither the website's list nor the category's chart can be had at first.
+        const string chart = "/recommendations/collections/TopFree";
+        store.Answers[chart] = (System.Net.HttpStatusCode.Forbidden, "");
+        var root = BrowsingUiTests.TempRoot();
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), http: new DanStore.Core.Store.StoreHttp(store), time: clock);
+        services.Settings.Theme = ThemeChoice.Light;
+        DanStore.App.App.ApplyTheme(ThemeChoice.Light);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        using var s = new Session(window, vm, services, root);
+        CatchLinks(s);
+        var spotify = Listing("sf-product-spotify.json");
+        var (page, _) = await OpenPage(s, spotify);
+        // Another app's page to step away to, with no category of its own to ask about.
+        var elsewhere = spotify with { ProductId = "9NKSQGP7F2NH", Title = "WhatsApp", Categories = [] };
+        bool ChartAsked() => store.Requests.Any(u => u.Contains("/recommendations/collections/TopFree") && u.Contains("category=Music"));
+        await Until(ChartAsked);
+        await Settle(500);
+        Assert.False(page.HasRelated);
+
+        // Back within 30 seconds: not asked again yet.
+        store.Requests.Clear();
+        store.Answers.TryRemove(chart, out _);
+        s.Vm.NavigateTo(new AppDetailsViewModel(s.Vm, "9NKSQGP7F2NH", null) { Details = elsewhere });
+        await Settle(300);
+        clock.Now += TimeSpan.FromSeconds(20);
+        s.Vm.GoBack();
+        await Settle(600);
+        Assert.False(ChartAsked());
+        Assert.False(page.HasRelated);
+
+        // Back after that: asked again, and the row comes.
+        s.Vm.NavigateTo(new AppDetailsViewModel(s.Vm, "9NKSQGP7F2NH", null) { Details = elsewhere });
+        await Settle(300);
+        clock.Now += TimeSpan.FromSeconds(15);
+        s.Vm.GoBack();
+        await Until(() => page.HasRelated);
+        Assert.Equal("Popular in Music", page.RelatedTitle);
     }
 
     [AvaloniaFact]
