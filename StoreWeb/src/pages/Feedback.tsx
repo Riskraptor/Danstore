@@ -143,8 +143,9 @@ const Feedback = () => {
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setChoice(c.value)}
+                  // On a narrow phone a label may take two lines rather than be cut off ("Report a problem" at 360 px).
                   className={cn(
-                    'min-w-0 flex-1 whitespace-nowrap rounded-[3px] px-1 text-[0.8125rem] transition-colors sm:flex-none sm:px-3.5 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'min-w-0 flex-1 rounded-[3px] px-1 py-1 text-[0.8125rem] leading-tight transition-colors sm:flex-none sm:whitespace-nowrap sm:px-3.5 sm:py-0 sm:text-sm sm:leading-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     selected ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   )}
                 >

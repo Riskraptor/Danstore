@@ -147,4 +147,32 @@ test.describe('Feedback page', () => {
     expect(new Set(tops).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
+
+  test('on a 360 px phone every choice shows its whole label, chosen or not', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto('/feedback');
+    const group = page.getByRole('group', { name: 'What would you like to send?' });
+    const choices = group.getByRole('button');
+    await expect(choices).toHaveCount(3);
+    for (const label of ['Report a problem', 'Suggest an app', 'Suggest an idea']) {
+      // Chosen, a label is bold and so a little wider.
+      await group.getByRole('button', { name: label }).click();
+      const looks = await choices.evaluateAll((els) =>
+        els.map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const text = range.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return {
+            label: el.textContent,
+            top: Math.round(box.top),
+            fits: el.scrollWidth <= el.clientWidth && text.left >= box.left - 0.5 && text.right <= box.right + 0.5,
+          };
+        }),
+      );
+      for (const look of looks) expect(look.fits, `“${look.label}” with “${label}” chosen`).toBe(true);
+      expect(new Set(looks.map((l) => l.top)).size).toBe(1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
 });
