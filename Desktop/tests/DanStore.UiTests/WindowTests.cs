@@ -104,6 +104,9 @@ public sealed class WindowTests
 
         private readonly List<Entry> _entries = [];
 
+        /// <summary>When the last page was ready (or the log began): a slow page's requests are the ones after it.</summary>
+        public DateTime Mark { get; set; } = DateTime.UtcNow;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var entry = new Entry(request.RequestUri?.ToString() ?? "?");
@@ -125,19 +128,28 @@ public sealed class WindowTests
             }
         }
 
-        /// <summary>The requests still waiting for an answer, and the slowest ones since <paramref name="start"/>.</summary>
-        public string Describe(DateTime start)
+        /// <summary>
+        /// The requests since <see cref="Mark"/>, including any that went out (or failed)
+        /// before the wait began, as a page's first requests do: those still waiting,
+        /// those that failed, and the slowest that finished.
+        /// </summary>
+        public string Describe()
         {
             Entry[] all;
-            lock (_entries) all = [.. _entries];
+            lock (_entries) all = [.. _entries.Where(e => e.Started >= Mark || e.Ended is null || e.Ended >= Mark)];
             var now = DateTime.UtcNow;
+            static string List(string title, IEnumerable<string> lines) =>
+                lines.Any() ? $"{Environment.NewLine}{title}:{Environment.NewLine}{string.Join(Environment.NewLine, lines)}" : "";
             var waiting = all.Where(e => e.Ended is null).OrderBy(e => e.Started)
-                .Select(e => $"  still waiting after {(now - e.Started).TotalSeconds:0} s: {e.Url}").ToList();
-            var slowest = all.Where(e => e.Ended is { } end && end >= start).OrderByDescending(e => e.Ended - e.Started).Take(5)
-                .Select(e => $"  {(e.Ended!.Value - e.Started).TotalSeconds:0.0} s, {e.Outcome}: {e.Url}").ToList();
-            return $"{all.Count(e => e.Started >= start)} Store requests since then."
-                + (waiting.Count > 0 ? $"{Environment.NewLine}Waiting:{Environment.NewLine}{string.Join(Environment.NewLine, waiting)}" : " None still waiting.")
-                + (slowest.Count > 0 ? $"{Environment.NewLine}Slowest that finished:{Environment.NewLine}{string.Join(Environment.NewLine, slowest)}" : "");
+                .Select(e => $"  still waiting after {(now - e.Started).TotalSeconds:0} s: {e.Url}");
+            var failed = all.Where(e => e.Ended is not null && !e.Outcome.StartsWith("HTTP 2", StringComparison.Ordinal)).OrderBy(e => e.Started)
+                .Select(e => $"  after {(e.Ended!.Value - e.Started).TotalSeconds:0.0} s, {e.Outcome}: {e.Url}");
+            var slowest = all.Where(e => e.Ended is not null).OrderByDescending(e => e.Ended - e.Started).Take(5)
+                .Select(e => $"  {(e.Ended!.Value - e.Started).TotalSeconds:0.0} s, {e.Outcome}: {e.Url}");
+            return $"{all.Length} Store requests since the last page was ready ({(now - Mark).TotalSeconds:0} s ago)."
+                + (waiting.Any() ? List("Waiting", waiting) : " None still waiting.")
+                + List("Failed", failed)
+                + List("Slowest that finished", slowest);
         }
     }
 
@@ -157,7 +169,6 @@ public sealed class WindowTests
     private static async Task OnPage(string page, Func<bool> ready, Func<string> shows, RequestLog log,
         [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(ready))] string what = "")
     {
-        var start = DateTime.UtcNow;
         try
         {
             await Until(ready, PageBudget, what);
@@ -165,8 +176,9 @@ public sealed class WindowTests
         catch (TimeoutException)
         {
             throw new TimeoutException($"The {page} page wasn't ready after {PageBudget} s (waiting for: {what}). It shows: {shows()}."
-                + Environment.NewLine + log.Describe(start));
+                + Environment.NewLine + log.Describe());
         }
+        log.Mark = DateTime.UtcNow;
     }
 
     private static string State(PageViewModel page) => $"loading {page.IsLoading}, error \"{page.Error}\"";
@@ -240,19 +252,20 @@ public sealed class WindowTests
     [AvaloniaFact]
     public async Task App_page_narrow_scrolled_and_tinted()
     {
-        var (window, vm, _) = Open();
+        var log = new RequestLog();
+        var (window, vm, _) = Open(http: new StoreHttp(log));
         try
         {
             await vm.StartAsync([]);
 
             vm.OpenApp("9NKSQGP7F2NH");
             var page = Assert.IsType<AppDetailsViewModel>(vm.CurrentPage);
-            await Until(() => page.HasDetails);
+            await OnPage("WhatsApp", () => page.HasDetails, () => State(page), log);
             var view = window.GetVisualDescendants().OfType<AppDetailsView>().First(v => ReferenceEquals(v.DataContext, page));
             var scroller = view.FindControl<ScrollViewer>("PageScroller")!;
 
             // Wide (the window's usual 1280): the panel pinned at the left; then the foot of the page.
-            await Until(() => page.IsPanelPinned && page.HasRelated);
+            await OnPage("WhatsApp (related apps)", () => page.IsPanelPinned && page.HasRelated, () => State(page), log);
             await Shot(window, "15-app-wide", 3000);
             scroller.Offset = new Avalonia.Vector(0, scroller.Extent.Height);
             await Shot(window, "16-app-wide-foot", 2500);
@@ -292,13 +305,14 @@ public sealed class WindowTests
     [AvaloniaFact]
     public async Task Installing_an_app_downloads_verifies_and_records_it()
     {
-        var (window, vm, services) = Open("Dark");
+        var log = new RequestLog();
+        var (window, vm, services) = Open("Dark", new StoreHttp(log));
         await vm.StartAsync([]);
 
         // A small, real Store package: VP9 Video Extensions is a couple of MB.
         vm.OpenApp("9N4D0MSMP0PT");
         var details = Assert.IsType<AppDetailsViewModel>(vm.CurrentPage);
-        await Until(() => details.HasDetails);
+        await OnPage("VP9 Video Extensions", () => details.HasDetails, () => State(details), log);
         Assert.False(details.IsInstalled);
 
         details.PrimaryCommand.Execute(null);
@@ -318,7 +332,7 @@ public sealed class WindowTests
         await Shot(window, "13-downloads-done-dark", 1200);
 
         vm.Navigate(NavItem.Home);
-        await Until(() => vm.Home.Rows.Count >= 3);
+        await OnPage("Home", () => vm.Home.Rows.Count >= 3, () => $"{vm.Home.Rows.Count} rows, {State(vm.Home)}", log);
         await Shot(window, "14-home-dark");
         window.Close();
     }
