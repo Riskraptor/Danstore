@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { LogoMark } from './Logo';
 import { Button } from './ui/button';
+import { currentPlatform } from '@/lib/appPopup';
 
 interface BeforeInstallPromptEvent extends Event {
     prompt: () => Promise<void>;
@@ -14,6 +15,11 @@ export const InstallPrompt = () => {
     const [isInstalled, setIsInstalled] = useState(false);
 
     useEffect(() => {
+        // Windows visitors (and those whose system can't be told) are offered
+        // the DanStore app instead (AppPopup), in the same corner: only one
+        // card is ever on screen.
+        if (currentPlatform() !== 'other') return;
+
         // Check if already installed
         if (window.matchMedia('(display-mode: standalone)').matches) {
             setIsInstalled(true);

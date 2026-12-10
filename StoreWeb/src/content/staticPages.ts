@@ -14,6 +14,7 @@ export const STATIC_PAGES = [
   '/windows',
   '/about',
   '/contact',
+  '/feedback',
   '/privacy',
   '/terms',
   '/disclaimer',

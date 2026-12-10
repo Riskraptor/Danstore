@@ -13,17 +13,22 @@ export default {
       },
     },
     extend: {
-      // The desktop app's type, from the system: nothing to download, so text
-      // never waits or reflows. On Windows this is the static Segoe UI (with
-      // real Semibold and Bold files), not Segoe UI Variable: every weight of
-      // the variable font other than Regular is built on the fly, and that
-      // added 50-100 ms to the first layout of every page in our tests.
-      // Elsewhere, each system's own UI font. `display` (h1, h2) is kept
-      // separate so headings can get their own face later.
+      // Windows 11's type, from the system: nothing to download, so text
+      // never waits or reflows. Segoe UI Variable (Windows 11) in its Text cut
+      // for reading and its Display cut for page titles, then the static
+      // Segoe UI (Windows 10), then each other system's own UI font.
       fontFamily: {
-        sans: ['"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-        display: ['"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+        sans: ['"Segoe UI Variable Text"', '"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+        display: ['"Segoe UI Variable Display"', '"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
         mono: ['"Cascadia Mono"', '"Cascadia Code"', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'Menlo', '"Liberation Mono"', 'monospace'],
+      },
+      // Fluent's type ramp (size / line height): title 28/36, subtitle 20/28,
+      // body 14/20, caption 12/16.
+      fontSize: {
+        title: ['1.75rem', '2.25rem'],
+        subtitle: ['1.25rem', '1.75rem'],
+        body: ['0.875rem', '1.25rem'],
+        caption: ['0.75rem', '1rem'],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -31,12 +36,17 @@ export default {
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        // The header bar and other surfaces between the window and a card.
+        layer: "hsl(var(--layer))",
+        // Lines between rows inside a card or bar.
+        divider: "hsl(var(--divider))",
         // Text boxes, selects and standard buttons (the app's ControlBrush).
         control: "hsl(var(--control))",
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
           hover: "hsl(var(--primary-hover))",
+          text: "hsl(var(--primary-text))",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -69,10 +79,11 @@ export default {
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
+          hover: "hsl(var(--card-hover))",
         },
       },
-      // The app's radii: cards 10px (lg), rows and boxes 8px (md), controls
-      // and buttons 6px (sm).
+      // Fluent's radii: cards and flyouts 8px (lg), boxes and rows 6px (md),
+      // controls and buttons 4px (sm).
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
@@ -80,11 +91,8 @@ export default {
         xl: "0.875rem",
         "2xl": "1.125rem",
       },
-      // The app's elevation: a hairline shadow at rest, a soft lift on hover,
-      // and a deeper one for menus and dialogs.
+      // Flat surfaces: only flyouts, menus, dialogs and popups cast a shadow.
       boxShadow: {
-        card: "var(--shadow-card)",
-        "card-hover": "var(--shadow-card-hover)",
         flyout: "var(--shadow-flyout)",
       },
       // The app's motion: 140 ms, easing out (CubicEaseOut).

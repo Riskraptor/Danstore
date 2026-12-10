@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
+import { renderAppArticle } from '../api/_appPage.js';
+import { contrast } from '../src/lib/heroColor.js';
 
 // App pages, the Store charts and the region picker, with the API stubbed.
 
@@ -60,6 +62,9 @@ const stubApi = async (page: Page, options: { chartsFail?: boolean; product?: ob
   return requested;
 };
 
+/** Related apps load once the visitor scrolls down to them. */
+const scrollToRelatedApps = (page: Page) => page.locator('section[aria-labelledby="related-apps"]').scrollIntoViewIfNeeded();
+
 test.describe('App page', () => {
   test('is the app’s own page: one heading, canonical address, structured data', async ({ page }) => {
     await stubApi(page);
@@ -93,6 +98,7 @@ test.describe('App page', () => {
   test('lists popular apps, leaving out the app itself', async ({ page }) => {
     const requested = await stubApi(page);
     await page.goto('/product/9N0DX20HK701');
+    await scrollToRelatedApps(page);
 
     const related = page.locator('section[aria-labelledby="related-apps"]');
     await expect(related.getByRole('link', { name: /WhatsApp/ })).toHaveAttribute('href', '/product/9NKSQGP7F2NH');
@@ -107,6 +113,303 @@ test.describe('App page', () => {
     );
     await page.goto('/?q=terminal');
     await expect(page.locator('article').getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/product/9N0DX20HK701');
+  });
+});
+
+/** A listing as the Store gives it: white is the colour nearly every app has. */
+const whatsapp = {
+  found: true,
+  productId: '9NKSQGP7F2NH',
+  title: 'WhatsApp',
+  description: 'WhatsApp from Meta is a free messaging app.',
+  developer: 'WhatsApp Inc.',
+  publisher: 'WhatsApp Inc.',
+  productKind: 'Application',
+  rating: 4.4,
+  ratingCount: 2570894,
+  category: 'Social',
+  price: { amount: 0, currency: 'USD' },
+  displayPrice: 'Free',
+  releaseDate: '2019-03-13T00:00:00Z',
+  lastUpdated: '2026-12-02T10:00:00Z',
+  downloadSize: 220200960,
+  minWindowsVersion: '10.0.19041.0',
+  architectures: ['x64', 'arm64'],
+  packageFamilyName: '5319275A.WhatsAppDesktop_cv1g1gvanyjgm',
+  websiteUrl: 'https://www.whatsapp.com/',
+  backgroundColor: '#FFFFFF',
+};
+
+const PRODUCT_URL = 'https://danstore.kavangi.co.ke/product/9NKSQGP7F2NH';
+
+/** "rgb(37, 211, 102)" or "rgba(...)" as "#25D366". */
+const hex = (css: string) =>
+  `#${(css.match(/\d+(\.\d+)?/g) ?? [])
+    .slice(0, 3)
+    .map((v) => Math.round(Number(v)).toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`;
+
+/** Takes navigator.share away (or replaces it), before the page's script runs. */
+const withShare = (page: Page, mode: 'none' | 'sheet') =>
+  page.addInitScript((m) => {
+    const share =
+      m === 'sheet'
+        ? (data: ShareData) => {
+            (window as unknown as { shared: ShareData[] }).shared.push(data);
+            return Promise.resolve();
+          }
+        : undefined;
+    (window as unknown as { shared: ShareData[] }).shared = [];
+    Object.defineProperty(Navigator.prototype, 'share', { value: share, configurable: true, writable: true });
+  }, mode);
+
+test.describe('The Store-style app page', () => {
+  test('product page leads with Open in DanStore', async ({ page }) => {
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+
+    const actions = page.getByTestId('app-actions');
+    const first = actions.getByRole('link').first();
+    await expect(first).toHaveAccessibleName('Open in DanStore');
+    await expect(first).toHaveAttribute('href', /^danstore:\/\/app\/9NKSQGP7F2NH/);
+    // Then Get packages, Share and the "…" menu, in that order.
+    const order = await actions
+      .locator('a, button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim()));
+    expect(order).toEqual(['Open in DanStore', 'Get packages', 'Share', 'More options']);
+    await expect(actions.getByRole('link', { name: 'Get packages' })).toHaveAttribute('href', '/packages/9NKSQGP7F2NH?type=ProductId');
+  });
+
+  test('Report this app links to feedback with the id', async ({ page }) => {
+    await stubApi(page);
+    await page.goto('/product/9N0DX20HK701');
+    await expect(page.getByRole('link', { name: 'Report this app' })).toHaveAttribute(
+      'href',
+      '/feedback?type=app&id=9N0DX20HK701&name=Windows%20Terminal'
+    );
+  });
+
+  test('hero uses the app’s colour', async ({ page }) => {
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+    const background = await page.getByTestId('app-hero').evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(background).not.toBe('transparent');
+  });
+
+  test('a listing’s plain white keeps the theme’s card, so the dark theme doesn’t glare', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+    const hero = page.getByTestId('app-hero');
+    await expect(hero).toBeVisible();
+    const look = await hero.evaluate((el) => ({
+      hero: getComputedStyle(el).backgroundColor,
+      card: getComputedStyle(document.querySelector('section[aria-labelledby="additional-info-heading"]')!).backgroundColor,
+    }));
+    expect(look.hero).toBe(look.card);
+    expect(look.hero).not.toBe('rgb(255, 255, 255)');
+  });
+
+  for (const colour of ['#25D366', '#000000', '#767676'] as const) {
+    test(`a coloured app’s hero gets that exact colour, and its text reads on it (${colour})`, async ({ page }) => {
+      await stubApi(page, { product: { ...whatsapp, backgroundColor: colour } });
+      await page.goto('/product/9NKSQGP7F2NH');
+      const hero = page.getByTestId('app-hero');
+      await expect(hero).toBeVisible();
+      const look = await hero.evaluate((el) => {
+        const style = (sel: string, prop: 'color' | 'backgroundColor' | 'fill') =>
+          getComputedStyle(el.querySelector(sel) as Element)[prop];
+        return {
+          hero: getComputedStyle(el).backgroundColor,
+          name: style('h1', 'color'),
+          publisher: style('[data-testid="app-publisher"]', 'color'),
+          publisherLine: getComputedStyle(el.querySelector('[data-testid="app-publisher"]') as Element).textDecorationLine,
+          rating: style('[data-testid="app-rating"]', 'color'),
+          star: style('[data-testid="app-rating"] svg', 'fill'),
+          main: style('[data-testid="app-actions"] a', 'backgroundColor'),
+          mainText: style('[data-testid="app-actions"] a', 'color'),
+          packages: style('[data-testid="app-actions"] a + a', 'backgroundColor'),
+          packagesText: style('[data-testid="app-actions"] a + a', 'color'),
+        };
+      });
+      expect(hex(look.hero)).toBe(colour);
+      // Pulled towards the text colour to read, a link keeps its underline.
+      expect(look.publisherLine).toBe('underline');
+      for (const key of ['name', 'publisher', 'rating'] as const) {
+        expect(contrast(hex(look[key]), colour), key).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(hex(look.star), colour), 'star').toBeGreaterThanOrEqual(3);
+      expect(contrast(hex(look.main), colour), 'Open in DanStore against the colour').toBeGreaterThanOrEqual(3);
+      expect(contrast(hex(look.mainText), hex(look.main)), 'Open in DanStore text').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex(look.packagesText), hex(look.packages)), 'Get packages text').toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  test('Share copies the app’s link when there is no share sheet', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'clipboard permissions are Chromium-only');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await withShare(page, 'none');
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+
+    await page.getByRole('button', { name: 'Share' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PRODUCT_URL);
+  });
+
+  test('Share says so when the link can’t be copied, without an error', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await withShare(page, 'none');
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new DOMException('Refused', 'NotAllowedError')) },
+        configurable: true,
+      });
+      document.execCommand = () => false;
+    });
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+
+    await page.getByRole('button', { name: 'Share' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Couldn’t copy the link' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('Share opens the system’s share sheet when there is one', async ({ page }) => {
+    await withShare(page, 'sheet');
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+
+    await page.getByRole('button', { name: 'Share' }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { shared: ShareData[] }).shared.map((s) => s.url))).toEqual([PRODUCT_URL]);
+    await expect(page.getByText('Link copied')).toHaveCount(0);
+  });
+
+  test('the “…” menu opens the Microsoft Store page and works from the keyboard', async ({ page }) => {
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+
+    const more = page.getByRole('button', { name: 'More options' });
+    await expect(more).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await more.focus();
+    await page.keyboard.press('Enter');
+
+    const menu = page.getByRole('menu', { name: 'More options' });
+    await expect(menu).toBeVisible();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    const store = menu.getByRole('menuitem', { name: /Microsoft Store/ });
+    await expect(store).toBeFocused();
+    await expect(store).toHaveAttribute('href', 'https://apps.microsoft.com/detail/9NKSQGP7F2NH');
+    await expect(store).toHaveAttribute('target', '_blank');
+
+    // Arrow keys move through the items and wrap round; Home and End jump.
+    const items = menu.getByRole('menuitem');
+    const count = await items.count();
+    await page.keyboard.press('ArrowUp');
+    await expect(items.nth(count - 1)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(items.nth(count - 1)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+
+    // Escape closes it and puts focus back on the button.
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+
+    // Arrow down on the button opens it too; Tab leaves it closed.
+    await page.keyboard.press('ArrowDown');
+    await expect(store).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(menu).toHaveCount(0);
+
+    // A click elsewhere closes it.
+    await more.click();
+    await expect(menu).toBeVisible();
+    await page.getByRole('heading', { level: 1 }).click();
+    await expect(menu).toHaveCount(0);
+  });
+
+  test('Additional information shows only what the listing gives, with a selectable Product ID', async ({ page }) => {
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+
+    const info = page.locator('section[aria-labelledby="additional-info-heading"]');
+    await expect(info.getByRole('heading', { name: 'Additional information' })).toBeVisible();
+    for (const [label, value] of [
+      ['Published by', 'WhatsApp Inc.'],
+      ['Release date', '13 Mar 2019'],
+      ['Last updated', '2 Dec 2026'],
+      ['Approximate size', '210 MB'],
+      ['Category', 'Social'],
+      ['Works on', 'Windows 10 2004 or later'],
+    ]) {
+      const term = info.locator('dt', { hasText: label });
+      await expect(term).toBeVisible();
+      await expect(term.locator('xpath=following-sibling::dd[1]')).toHaveText(value);
+    }
+    // Not in this listing, so not on the page.
+    await expect(info.locator('dt', { hasText: 'Installed size' })).toHaveCount(0);
+    await expect(info.locator('dt', { hasText: 'Developed by' })).toHaveCount(0);
+    await expect(info.getByRole('link', { name: 'Website' })).toHaveAttribute('href', 'https://www.whatsapp.com/');
+
+    const id = info.getByTestId('product-id');
+    await expect(id).toHaveText('9NKSQGP7F2NH');
+    expect(await id.evaluate((el) => getComputedStyle(el).userSelect)).not.toBe('none');
+    await id.selectText();
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('9NKSQGP7F2NH');
+  });
+
+  test('a listing with almost nothing in it shows no empty rows', async ({ page }) => {
+    await stubApi(page, { product: { found: true, productId: '9NKSQGP7F2NH', title: 'Sparse', rating: 0, releaseDate: '0001-01-01T00:00:00Z' } });
+    await page.goto('/product/9NKSQGP7F2NH');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sparse');
+
+    const info = page.locator('section[aria-labelledby="additional-info-heading"]');
+    await expect(info.locator('dt')).toHaveText(['Product ID']);
+    await expect(page.getByTestId('app-rating')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(/undefined|N\/A|NaN|null/);
+  });
+
+  test('the lookup card stays off app pages and on the details tool', async ({ page }) => {
+    await stubApi(page);
+    await page.goto('/product/9N0DX20HK701');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Windows Terminal');
+    await expect(page.getByLabel('App, link or identifier')).toHaveCount(0);
+
+    await page.goto('/query');
+    await expect(page.getByLabel('App, link or identifier')).toBeVisible();
+  });
+
+  test('the server-rendered copy says what the page says', async ({ page }) => {
+    const product = { ...whatsapp, backgroundColor: '#25D366', supportUrl: 'https://faq.whatsapp.com/', capabilities: ['runFullTrust'] };
+    // What crawlers get, as text: one line per piece of text between tags.
+    const served = renderAppArticle(product, [])
+      .replace(/<[^>]+>/g, '\n')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .split('\n')
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    expect(served).toContain('Open in DanStore');
+    expect(served).toContain('Additional information');
+
+    await stubApi(page, { product });
+    await page.goto('/product/9NKSQGP7F2NH');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('WhatsApp');
+    const shown = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+    const missing = served.filter((line) => !shown.includes(line));
+    expect(missing).toEqual([]);
   });
 });
 
@@ -195,6 +498,7 @@ test.describe('Moving between pages', () => {
   test('an app picked at the bottom of a page opens at the top', async ({ page }) => {
     await stubApi(page);
     await page.goto('/product/9N0DX20HK701');
+    await scrollToRelatedApps(page);
     const link = page.locator('section[aria-labelledby="related-apps"]').getByRole('link', { name: /WhatsApp/ });
     await link.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
@@ -234,10 +538,14 @@ test.describe('Store app link', () => {
   });
 });
 
+/** The home page shows the Store's charts only when asked to. */
+const showTopApps = (page: Page) => page.getByRole('button', { name: 'Show top apps' }).click();
+
 test.describe('Home charts', () => {
   test('show the Store’s top free apps and trending games', async ({ page }) => {
     await stubApi(page);
     await page.goto('/');
+    await showTopApps(page);
     const top = page.locator('section[aria-labelledby="top-free-heading"]');
     await expect(top.getByRole('link', { name: /WhatsApp/ })).toHaveAttribute('href', '/product/9NKSQGP7F2NH');
     await expect(page.locator('section[aria-labelledby="trending-games-heading"]').getByRole('link', { name: /Minecraft Launcher/ })).toBeVisible();
@@ -246,6 +554,7 @@ test.describe('Home charts', () => {
   test('fall back to the curated list when the Store is unavailable', async ({ page }) => {
     await stubApi(page, { chartsFail: true });
     await page.goto('/');
+    await showTopApps(page);
     await expect(page.getByRole('heading', { name: 'Popular downloads' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('link', { name: /Windows Terminal/ })).toHaveAttribute('href', '/packages/9N0DX20HK701?type=ProductId');
   });
@@ -257,6 +566,7 @@ test.describe('Store region', () => {
   test('starts from the browser locale and follows the visitor’s choice', async ({ page }) => {
     const requested = await stubApi(page);
     await page.goto('/');
+    await showTopApps(page);
     await expect(page.locator('section[aria-labelledby="top-free-heading"]').getByRole('link').first()).toBeVisible();
     expect(requested.find((u) => u.startsWith('/api/charts'))).toContain('market=DE&lang=de');
 
@@ -274,6 +584,7 @@ test.describe('Store region', () => {
     requested.length = 0;
     await page.reload();
     await expect(page.getByRole('button', { name: /Store region: Kenya, English/ })).toBeVisible();
+    await showTopApps(page);
     await expect.poll(() => requested.find((u) => u.startsWith('/api/charts')) ?? '').toContain('market=KE&lang=en');
   });
 

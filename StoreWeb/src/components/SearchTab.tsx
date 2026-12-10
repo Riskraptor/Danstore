@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, Download, Loader2, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
@@ -18,7 +18,6 @@ import { POPULAR_APPS, clearRecentSearches, forgetSearch, readRecentSearches, re
 import { appPath } from '@/lib/appSeo';
 import { ChartSection, ListPanel, ListRow } from './ChartSection';
 import { useBrowserState } from '@/lib/hydration';
-import { LogoMark } from './Logo';
 
 const isEnvironment = (v: string | null): v is Environment => !!v && ENVIRONMENTS.some((e) => e.id === v);
 const isFamily = (v: string | null): v is PackageFamily => !!v && PACKAGE_FAMILIES.some((f) => f.id === v);
@@ -44,13 +43,17 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
   const isInstaller = product.isWin32 || isWin32ProductId(product.productId);
 
   return (
-    <article className="fluent-card lift group relative flex gap-4 p-4">
+    <article className="fluent-card group relative flex gap-4 p-4 transition-colors hover:bg-card-hover">
       <AppIcon src={product.thumbnail} size={60} className="rounded-lg" />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <h3 className="line-clamp-2 text-[0.9375rem] font-medium leading-snug" title={title}>
-          {/* The whole card opens the details page; the links below sit above this one. */}
-          <Link to={productPath(product.productId)} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
+          {/* The whole card opens the details page; the links below sit above this one.
+              Its focus ring is drawn round the whole card, like the tool cards'. */}
+          <Link
+            to={productPath(product.productId)}
+            className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          >
             {title}
           </Link>
         </h3>
@@ -77,7 +80,7 @@ const ResultCard = ({ product }: { product: SearchResult }) => {
           <Button asChild variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-muted-foreground hover:text-foreground">
             <Link to={productPath(product.productId)}>Details</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-primary hover:text-primary">
+          <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-primary-text hover:text-primary-text">
             <Link to={packagesPath(product.productId)} aria-label={`Get packages for ${title}`}>
               <Download aria-hidden="true" />
               Packages
@@ -112,19 +115,55 @@ const TOOLS = [
   {
     to: '/packages',
     title: 'Package files',
-    text: 'Every MSIX, APPX and dependency Microsoft publishes for an app, with SHA checksums and a PowerShell download script.',
+    text: 'Every file Microsoft publishes for an app, with checksums and a download script.',
   },
   {
     to: '/query',
     title: 'App details',
-    text: 'Publisher, system requirements, declared permissions, screenshots and the winget command for a Store app.',
+    text: 'Publisher, requirements, permissions, screenshots and the winget command.',
   },
   {
     to: '/convert',
     title: 'ID converter',
-    text: 'Turn a Product ID into a package family name, Windows Update category ID or legacy Store ID, and back.',
+    text: 'Turn one Store ID into the others, and back.',
   },
 ];
+
+// Whether the Store's charts were asked for during this visit, so they are
+// still there when the visitor comes back to the home page. A new visit
+// (or a reload) starts without them.
+let topAppsShown = false;
+
+/**
+ * The Store's top free apps and trending games, one click away: neither
+ * the charts nor their icons load until the visitor asks for them.
+ */
+const TopApps = () => {
+  const [shown, setShown] = useState(topAppsShown);
+  if (!shown) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            topAppsShown = true;
+            setShown(true);
+          }}
+        >
+          Show top apps
+        </Button>
+        <p className="text-[0.8125rem] text-muted-foreground">The most popular free apps and games in the Microsoft Store right now.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-6 sm:grid-cols-2">
+      <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
+      <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
+    </div>
+  );
+};
 
 const fold = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -222,7 +261,7 @@ const SearchTab = () => {
     <div className="space-y-6">
       <div className="max-w-3xl">
         <div className="flex gap-2">
-          <div className="relative flex flex-1 items-center rounded-md border border-input bg-control shadow-card transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20">
+          <div className="relative flex flex-1 items-center rounded-md border border-input bg-control transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
             <Search className="ml-4 h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
             <Input
               ref={inputRef}
@@ -253,7 +292,7 @@ const SearchTab = () => {
           <Button
             type="button"
             variant="outline"
-            className={`h-12 w-12 shrink-0 rounded-md px-0 shadow-card ${showFilters ? 'bg-accent' : ''}`}
+            className={`h-12 w-12 shrink-0 rounded-md px-0 ${showFilters ? 'bg-accent' : ''}`}
             onClick={() => setShowFilters((v) => !v)}
             aria-expanded={showFilters}
             aria-label="Search filters"
@@ -310,7 +349,7 @@ const SearchTab = () => {
       </div>
 
       {!searchable && !linkedId && (
-        <div className="space-y-10 pt-2">
+        <div className="max-w-3xl space-y-8 pt-2">
           {recent.length > 0 && (
             <section aria-labelledby="recent-heading">
               <div className="mb-3 flex items-center gap-3">
@@ -323,8 +362,8 @@ const SearchTab = () => {
               </div>
               <ul className="flex flex-wrap gap-2">
                 {recent.map((r) => (
-                  <li key={r} className="flex items-center rounded-md border border-border bg-control text-[0.8125rem] shadow-card">
-                    <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary">
+                  <li key={r} className="flex items-center rounded-md border border-border bg-control text-[0.8125rem]">
+                    <button type="button" onClick={() => setSearchQuery(r)} className="py-1 pl-2.5 pr-1 hover:text-primary-text">
                       {r}
                     </button>
                     <button
@@ -341,53 +380,24 @@ const SearchTab = () => {
             </section>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <ChartSection id="top-free-heading" title="Top free apps" chart="top-free" media="apps" fallback={popularDownloads} />
-            <ChartSection id="trending-games-heading" title="Trending games" chart="trending" media="games" />
-          </div>
-
-          <section
-            aria-labelledby="windows-app-heading"
-            className="fluent-card relative isolate flex flex-col gap-4 overflow-hidden p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6"
-          >
-            {/* The accent glow the desktop app's hero has, kept faint. */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-24 -top-28 -z-10 h-72 w-72 bg-[radial-gradient(closest-side,hsl(var(--primary)/0.14),transparent)]"
-            />
-            <LogoMark size={44} />
-            <div className="min-w-0 flex-1">
-              <h2 id="windows-app-heading" className="text-base font-semibold text-foreground">
-                DanStore for Windows
-              </h2>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                A desktop app that installs and updates Store apps in one click, without a Microsoft account. Free, for Windows
-                10 and 11.
-              </p>
-            </div>
-            <Button asChild className="self-start sm:self-auto">
-              <Link to="/windows">
-                Get the app <ArrowRight aria-hidden="true" />
-              </Link>
-            </Button>
-          </section>
+          <TopApps />
 
           <section aria-labelledby="tools-heading">
             <h2 id="tools-heading" className="text-sm font-semibold text-foreground">
               More tools
             </h2>
-            <ul className="mt-3 grid gap-4 md:grid-cols-3">
+            <ul className="fluent-card mt-3 divide-y divide-border overflow-hidden">
               {TOOLS.map((tool) => (
                 <li key={tool.to}>
                   <Link
                     to={tool.to}
-                    className="fluent-card lift group flex h-full flex-col p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
-                    <span className="flex items-center justify-between text-[0.9375rem] font-medium text-foreground">
-                      {tool.title}
-                      <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-body font-semibold text-foreground">{tool.title}</span>
+                      <span className="mt-0.5 block text-[0.8125rem] text-muted-foreground">{tool.text}</span>
                     </span>
-                    <span className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{tool.text}</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
                   </Link>
                 </li>
               ))}

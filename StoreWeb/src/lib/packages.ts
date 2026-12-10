@@ -191,35 +191,8 @@ export const formatBytes = (bytes?: number | null): string => {
   return `${value >= 100 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
 };
 
-// Windows 10/11 release names by build number.
-const WINDOWS_RELEASES: [number, string][] = [
-  [26100, 'Windows 11 24H2'],
-  [22631, 'Windows 11 23H2'],
-  [22621, 'Windows 11 22H2'],
-  [22000, 'Windows 11'],
-  [19045, 'Windows 10 22H2'],
-  [19044, 'Windows 10 21H2'],
-  [19043, 'Windows 10 21H1'],
-  [19042, 'Windows 10 20H2'],
-  [19041, 'Windows 10 2004'],
-  [18363, 'Windows 10 1909'],
-  [18362, 'Windows 10 1903'],
-  [17763, 'Windows 10 1809'],
-  [17134, 'Windows 10 1803'],
-  [16299, 'Windows 10 1709'],
-  [15063, 'Windows 10 1703'],
-  [14393, 'Windows 10 1607'],
-  [10586, 'Windows 10 1511'],
-];
-
-/** "10.0.19041.0" → "Windows 10 2004 or later"; null for versions that say nothing useful. */
-export const describeWindowsVersion = (version?: string | null): string | null => {
-  if (!version) return null;
-  const [major, , build] = version.split('.').map((p) => Number.parseInt(p, 10));
-  if (major !== 10 || !Number.isFinite(build)) return null;
-  const release = WINDOWS_RELEASES.find(([min]) => build >= min);
-  return release ? `${release[1]} or later` : 'Windows 10 or later';
-};
+/** "10.0.19041.0" → "Windows 10 2004 or later". Shared with the app page's server-rendered copy. */
+export { describeWindowsVersion } from './appFacts.js';
 
 /** "Microsoft.VCLibs.140.00.UWPDesktop" → "VCLibs.140.00.UWPDesktop" for compact display. */
 export const shortPackageName = (name: string): string => name.replace(/^Microsoft\./, '');

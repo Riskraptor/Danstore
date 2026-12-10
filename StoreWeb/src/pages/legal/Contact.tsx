@@ -1,6 +1,7 @@
 import PageLayout from '@/components/PageLayout';
 import Prose from '@/components/Prose';
 import { SEO, breadcrumbLd } from '@/components/SEO';
+import { Link } from 'react-router-dom';
 import { SITE } from '@/lib/site';
 import { ArrowUpRight } from 'lucide-react';
 
@@ -27,7 +28,8 @@ const Contact = () => (
       <h1>Contact</h1>
       <p>
         The quickest way to reach {SITE.name} is WhatsApp. Pick what your message is about and it opens a chat with the
-        topic already filled in.
+        topic already filled in. To report a problem with an app, suggest an app or share an idea, use the{' '}
+        <Link to="/feedback">feedback form</Link>.
       </p>
     </Prose>
 

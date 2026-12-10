@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test.describe('Routing refresh and URL state', () => {
     // Each tool route renders one content-specific <h1> (see TOOL_META in

@@ -65,6 +65,16 @@ const Privacy = () => (
       </ul>
       <p>Clearing your browser’s site data for {SITE.name} removes all of it.</p>
 
+      <h2>Reports and suggestions</h2>
+      <p>
+        If you use the <Link to="/feedback">feedback form</Link>, {SITE.name} receives what you type: your message and,
+        for a report about an app, which app it is and what is wrong. If you add an email address, that is sent too, so
+        we can reply. Nothing else is attached: the website sends no log or device details. Reports go to a private
+        place that only the {SITE.name} team can see, and they are kept there. To have yours removed, ask through the{' '}
+        <Link to="/contact">contact page</Link>. If sending fails, the form offers to open WhatsApp with the same text
+        instead.
+      </p>
+
       <h2>Content loaded from Microsoft</h2>
       <p>
         App icons, screenshots and other Store artwork load straight from Microsoft’s and Xbox’s image servers, and

@@ -116,7 +116,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
         <div className="px-5 pt-5 sm:px-6 sm:pt-6">
           {showIntro && (
             <>
-              <h2 id="donation-panel-title" className="text-lg font-semibold tracking-[-0.015em] text-foreground">
+              <h2 id="donation-panel-title" className="text-lg font-semibold text-foreground">
                 Support DanStore
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
@@ -197,7 +197,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
                 <button
                   type="button"
                   onClick={() => config.refetch()}
-                  className="mt-3 text-xs text-primary underline"
+                  className="mt-3 text-xs text-primary-text underline"
                 >
                   Try again
                 </button>
@@ -243,7 +243,7 @@ export const DonationPanel = ({ onDone, showIntro = true }: DonationPanelProps) 
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={startCheckout}
-                className="mt-3 inline-flex items-center gap-1 text-xs text-primary underline"
+                className="mt-3 inline-flex items-center gap-1 text-xs text-primary-text underline"
               >
                 Reopen checkout
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
