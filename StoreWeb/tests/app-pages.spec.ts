@@ -191,11 +191,12 @@ test.describe('The Store-style app page', () => {
   });
 
   test('hero uses the app’s colour', async ({ page }) => {
-    await stubApi(page, { product: whatsapp });
+    // WhatsApp's own green: a real colour, not the plain white most listings give.
+    await stubApi(page, { product: { ...whatsapp, backgroundColor: '#25D366' } });
     await page.goto('/product/9NKSQGP7F2NH');
-    const background = await page.getByTestId('app-hero').evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(background).not.toBe('rgba(0, 0, 0, 0)');
-    expect(background).not.toBe('transparent');
+    const hero = page.getByTestId('app-hero');
+    await expect(hero).toBeVisible();
+    expect(hex(await hero.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe('#25D366');
   });
 
   test('a listing’s plain white keeps the theme’s card, so the dark theme doesn’t glare', async ({ page }) => {
@@ -247,16 +248,28 @@ test.describe('The Store-style app page', () => {
     });
   }
 
-  test('Share copies the app’s link when there is no share sheet', async ({ page, context, browserName }) => {
-    test.skip(browserName !== 'chromium', 'clipboard permissions are Chromium-only');
-    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  test('Share copies the app’s link when there is no share sheet', async ({ page }) => {
+    // What the page puts on the clipboard, caught as it is written: no browser permission needed, so every browser runs this.
     await withShare(page, 'none');
+    await page.addInitScript(() => {
+      const w = window as unknown as { copied: string[] };
+      w.copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: (text: string) => {
+            w.copied.push(text);
+            return Promise.resolve();
+          },
+        },
+        configurable: true,
+      });
+    });
     await stubApi(page, { product: whatsapp });
     await page.goto('/product/9NKSQGP7F2NH');
 
     await page.getByRole('button', { name: 'Share' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PRODUCT_URL);
+    expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([PRODUCT_URL]);
   });
 
   test('Share says so when the link can’t be copied, without an error', async ({ page }) => {
@@ -335,6 +348,54 @@ test.describe('The Store-style app page', () => {
     await expect(menu).toBeVisible();
     await page.getByRole('heading', { level: 1 }).click();
     await expect(menu).toHaveCount(0);
+  });
+
+  test('the “…” menu: a chosen link closes it, Escape stays in it, leaving closes it, and focus shows', async ({ page }) => {
+    await page.context().route('https://apps.microsoft.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Microsoft Store</title>' })
+    );
+    await stubApi(page, { product: whatsapp });
+    await page.goto('/product/9NKSQGP7F2NH');
+    const more = page.getByRole('button', { name: 'More options' });
+    const menu = page.getByRole('menu', { name: 'More options' });
+
+    // The item with focus has a clear ring, not just a slightly different background.
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const store = menu.getByRole('menuitem', { name: /Microsoft Store/ });
+    await expect(store).toBeFocused();
+    const ring = await store.evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(ring).not.toBe('none');
+
+    // Choosing a link closes the menu and puts focus back on the button.
+    const opened = page.waitForEvent('popup');
+    await page.keyboard.press('Enter');
+    await (await opened).close();
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+
+    // Escape closes the menu and goes no further: nothing around it closes too.
+    await page.evaluate(() => {
+      const w = window as unknown as { escapes: number };
+      w.escapes = 0;
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') w.escapes += 1;
+      });
+    });
+    await page.keyboard.press('ArrowDown');
+    await expect(store).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+    expect(await page.evaluate(() => (window as unknown as { escapes: number }).escapes)).toBe(0);
+
+    // Focus that leaves both the menu and its button some other way closes it, and stays where it went.
+    await page.keyboard.press('ArrowDown');
+    await expect(store).toBeFocused();
+    const share = page.getByRole('button', { name: 'Share' });
+    await share.focus();
+    await expect(menu).toHaveCount(0);
+    await expect(share).toBeFocused();
   });
 
   test('Additional information shows only what the listing gives, with a selectable Product ID', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from './ui/button';
@@ -16,14 +16,18 @@ export interface MoreOption {
 
 // The menu keeps the theme's own colours even inside a tinted hero:
 // popover, secondary and divider aren't among the colours the tint replaces.
+// The item with keyboard focus also gets the theme's focus ring, so it is
+// clear which one Enter will choose.
 const ITEM =
-  'flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm outline-none hover:bg-secondary focus:bg-secondary [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0 [&_svg]:opacity-70';
+  'flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm outline-none hover:bg-secondary focus:bg-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0 [&_svg]:opacity-70';
 
 /**
  * The "…" button and its menu, as the Microsoft Store has beside Get. A menu
  * button in the WAI-ARIA pattern: Enter, Space or the arrow keys open it;
- * the arrow keys, Home and End move between items; Escape closes it and puts
- * focus back on the button; Tab or a click elsewhere closes it.
+ * the arrow keys, Home and End move between items; choosing an item or
+ * Escape closes it and puts focus back on the button (Escape goes no
+ * further, so nothing around the menu closes with it); Tab, a click
+ * elsewhere, or focus moving anywhere else closes it.
  */
 export const MoreOptionsMenu = ({ items, label = 'More options' }: { items: MoreOption[]; label?: string }) => {
   const [open, setOpen] = useState(false);
@@ -82,6 +86,8 @@ export const MoreOptionsMenu = ({ items, label = 'More options' }: { items: More
         move(all.length - 1);
         break;
       case 'Escape':
+        // The menu's Escape: not also a dialog's or a viewer's around it.
+        e.stopPropagation();
         close(true);
         break;
       case ' ':
@@ -100,8 +106,14 @@ export const MoreOptionsMenu = ({ items, label = 'More options' }: { items: More
     e.preventDefault();
   };
 
+  // Focus gone to something outside both the menu and its button (not just
+  // away from the window): the menu closes, and focus stays where it went.
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (open && e.relatedTarget instanceof Node && !wrapper.current?.contains(e.relatedTarget)) close(false);
+  };
+
   return (
-    <div ref={wrapper} className="relative">
+    <div ref={wrapper} className="relative" onBlur={onBlur}>
       <Button
         ref={trigger}
         type="button"
@@ -127,13 +139,13 @@ export const MoreOptionsMenu = ({ items, label = 'More options' }: { items: More
         >
           {items.map((item) =>
             item.href && item.external ? (
-              <a key={item.label} role="menuitem" tabIndex={-1} href={item.href} target="_blank" rel="noopener noreferrer" onClick={() => close(false)} className={ITEM}>
+              <a key={item.label} role="menuitem" tabIndex={-1} href={item.href} target="_blank" rel="noopener noreferrer" onClick={() => close(true)} className={ITEM}>
                 {item.icon}
                 <span>{item.label}</span>
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             ) : item.href ? (
-              <Link key={item.label} role="menuitem" tabIndex={-1} to={item.href} onClick={() => close(false)} className={ITEM}>
+              <Link key={item.label} role="menuitem" tabIndex={-1} to={item.href} onClick={() => close(true)} className={ITEM}>
                 {item.icon}
                 <span>{item.label}</span>
               </Link>
