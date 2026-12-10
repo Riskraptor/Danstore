@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { allowsWithoutOrigin } from './_feedbackAccess.js';
 
 // ============================================
 // Shared Vercel Proxy -> Render Backend
@@ -104,8 +105,11 @@ export default async function handleProxy(req, res) {
         return res.status(403).json({ error: 'Forbidden', reason: 'Cross-origin request blocked' });
     }
 
-    // Allow same-origin browser fetch (Origin or Referer matches our domains).
-    const isAuthorized = isHostAllowed(referer, selfHost) || isHostAllowed(origin, selfHost);
+    // Allow same-origin browser fetch (Origin or Referer matches our domains),
+    // or the Windows app reaching only its report endpoints (it is not a
+    // browser, so it sends no Origin; see _feedbackAccess.js).
+    const isAuthorized = isHostAllowed(referer, selfHost) || isHostAllowed(origin, selfHost)
+        || allowsWithoutOrigin(req.method, req.url || '', String(req.headers['user-agent'] || ''));
     if (!isAuthorized) {
         return res.status(403).json({
             error: 'Forbidden',
@@ -198,8 +202,10 @@ export default async function handleProxy(req, res) {
         res.setHeader(key, value);
     }
 
-    // Edge caching for public endpoints (successful responses only).
-    if (isIdempotent && response.status === 200) {
+    // Reports are never cached at the edge, whatever the backend says.
+    if (/^\/api\/feedback(\/|$)/.test(requestPath)) {
+        res.setHeader('cache-control', 'no-store');
+    } else if (isIdempotent && response.status === 200) {
         const rule = EDGE_CACHE_RULES.find(r => r.pattern.test(requestPath));
         if (rule) res.setHeader('cache-control', rule.cacheControl);
     } else if (response.status >= 500) {
