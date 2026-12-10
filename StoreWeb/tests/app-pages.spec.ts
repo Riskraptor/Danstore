@@ -464,10 +464,13 @@ test.describe('The Store-style app page', () => {
       .filter(Boolean);
     expect(served).toContain('Open in DanStore');
     expect(served).toContain('Additional information');
+    expect(served).toContain('Technical details');
 
     await stubApi(page, { product });
     await page.goto('/product/9NKSQGP7F2NH');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('WhatsApp');
+    // Both copies keep the other IDs in a closed "Technical details"; open it to read them.
+    await page.locator('main details').getByText('Technical details', { exact: true }).click();
     const shown = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
     const missing = served.filter((line) => !shown.includes(line));
     expect(missing).toEqual([]);

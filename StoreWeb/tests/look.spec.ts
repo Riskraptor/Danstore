@@ -125,11 +125,11 @@ test.describe('The Store look', () => {
     }
   });
 
-  test('the comparison marks the better time in plain text, not a badge', async ({ page }) => {
+  test('the comparison marks the result that is ahead in plain text, not a badge', async ({ page }) => {
     await page.goto('/windows');
     await started(page);
     const table = page.getByRole('table', { name: 'How long things took' }).or(page.getByRole('list', { name: 'How long things took' }));
-    const marks = table.locator(':scope:visible').getByText(/better/i);
+    const marks = table.locator(':scope:visible').getByText(/\((faster|smaller)\)/);
     expect(await marks.count()).toBeGreaterThan(0);
     for (const mark of await marks.all()) {
       const style = await mark.evaluate((el) => {
