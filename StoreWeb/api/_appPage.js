@@ -124,6 +124,7 @@ const STAR = `<svg ${ICON} class="h-4 w-4 shrink-0 fill-warning text-warning"><p
 const SHARE = `<svg ${ICON}><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>`;
 const MORE = `<svg ${ICON}><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`;
 const FLAG = `<svg ${ICON} class="h-4 w-4"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>`;
+const CHEVRON = `<svg ${ICON} class="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180"><path d="m6 9 6 6 6-6"/></svg>`;
 
 const SECTION_TITLE = 'text-subtitle text-foreground';
 
@@ -183,7 +184,7 @@ const renderAdditionalInfo = (product, facts) => {
   return `<section aria-labelledby="additional-info-heading" class="fluent-card p-5 sm:p-6">
           <h2 id="additional-info-heading" class="${SECTION_TITLE}">Additional information</h2>
           <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:gap-x-6 xl:grid-cols-3">${cells.join('')}</dl>
-          ${identifiers ? `<div class="mt-6 border-t border-border pt-5"><h3 class="text-sm font-semibold text-foreground">Identifiers</h3><div class="mt-3 grid gap-4 md:grid-cols-2">${identifiers}</div></div>` : ''}
+          ${identifiers ? `<details class="group mt-6 border-t border-border pt-5"><summary class="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">Technical details${CHEVRON}</summary><div class="mt-3 grid gap-4 md:grid-cols-2">${identifiers}</div></details>` : ''}
           <a href="${escapeHtml(feedbackPath(product))}" class="mt-6 inline-flex items-center gap-2 text-sm text-primary-text hover:underline">${FLAG}Report this app</a>
         </section>`;
 };

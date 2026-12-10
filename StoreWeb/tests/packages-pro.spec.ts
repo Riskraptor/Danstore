@@ -430,8 +430,16 @@ test.describe('App details', () => {
     await expect(page.getByText('Windows 10 2004 or later')).toBeVisible();
     await expect(page.getByText('3001.24.12741.0')).toBeVisible();
     await expect(page.getByText('Full trust (classic desktop app)')).toBeVisible();
-    const identifiers = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Identifiers' }) });
-    await expect(identifiers.getByText('Legacy Windows Store Product ID')).toBeVisible();
+    // The Product ID stays in view; the other IDs wait, closed, under "Technical details".
+    await expect(page.getByTestId('product-id')).toHaveText('9N0DX20HK701');
+    const details = page.locator('details').filter({ has: page.getByText('Technical details', { exact: true }) });
+    await expect(details).not.toHaveAttribute('open');
+    await expect(details.getByText('Legacy Windows Store Product ID')).toBeHidden();
+    await expect(details.getByText('Package family name')).toBeHidden();
+    await details.getByText('Technical details', { exact: true }).click();
+    await expect(details.getByText('Legacy Windows Store Product ID')).toBeVisible();
+    await expect(details.getByText('Microsoft.WindowsTerminal_8wekyb3d8bbwe')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Identifiers' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /get packages/i })).toHaveAttribute('href', '/packages/9N0DX20HK701?type=ProductId');
     // The Store's own page is in the "…" menu, as in the Microsoft Store.
     await page.getByRole('button', { name: 'More options' }).click();

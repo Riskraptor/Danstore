@@ -110,6 +110,38 @@ describe('app page pre-rendering', () => {
     expect(body).not.toContain('aria-label="Breadcrumb"');
   });
 
+  it('keeps the Product ID in view and the other IDs in a closed "Technical details"', () => {
+    const body = renderAppBody(
+      {
+        found: true,
+        productId: '9NKSQGP7F2NH',
+        title: 'WhatsApp',
+        packageFamilyName: '5319275A.WhatsAppDesktop_cv1g1gvanyjgm',
+        skuId: '0010',
+      },
+      [],
+    );
+    const open = body.indexOf('<details');
+    const close = body.indexOf('</details>');
+    expect(open).toBeGreaterThan(0);
+    const details = body.slice(open, close);
+    expect(details).not.toMatch(/<details[^>]*\sopen/);
+    expect(details).toMatch(/<summary[^>]*>[\s\S]*Technical details[\s\S]*<\/summary>/);
+    expect(details).toContain('5319275A.WhatsAppDesktop_cv1g1gvanyjgm');
+    expect(details).toContain('>SKU ID<');
+    // The Product ID is outside it, and the old heading is gone.
+    const productId = body.indexOf('data-testid="product-id"');
+    expect(productId).toBeGreaterThan(0);
+    expect(productId < open || productId > close).toBe(true);
+    expect(body).not.toContain('>Identifiers<');
+  });
+
+  it('has no "Technical details" when there are no other IDs', () => {
+    const body = renderAppBody({ found: true, productId: '9NKSQGP7F2NH', title: 'WhatsApp' }, []);
+    expect(body).not.toContain('Technical details');
+    expect(body).toContain('data-testid="product-id"');
+  });
+
   it('tints the hero with a real colour and leaves white listings on the card surface', () => {
     const tinted = renderAppBody({ found: true, productId: '9NKSQGP7F2NH', title: 'WhatsApp', backgroundColor: '#25D366' }, []);
     expect(tinted).toMatch(/data-testid="app-hero"[^>]*style="background-color:#25D366;--foreground:[^"]+"/);

@@ -295,9 +295,13 @@ const AdditionalInfo = ({ product, facts }: { product: Product; facts: AppFacts 
           </dd>
         </div>
       </dl>
+      {/* Most people only need the Product ID, above; the rest wait here, closed. */}
       {facts.identifiers.length > 0 && (
-        <div className="mt-6 border-t border-border pt-5">
-          <h3 className="text-sm font-semibold text-foreground">Identifiers</h3>
+        <details className="group mt-6 border-t border-border pt-5">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            Technical details
+            <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
           <div className="mt-3 grid gap-4 md:grid-cols-2">
             {facts.identifiers.map(({ label, value }) => (
               <div key={`${label}-${value}`} className="flex min-w-0 items-start justify-between gap-2">
@@ -309,7 +313,7 @@ const AdditionalInfo = ({ product, facts }: { product: Product; facts: AppFacts 
               </div>
             ))}
           </div>
-        </div>
+        </details>
       )}
       <Link to={feedbackPath(product)} className="mt-6 inline-flex items-center gap-2 text-sm text-primary-text hover:underline">
         <Flag className="h-4 w-4" aria-hidden="true" />
