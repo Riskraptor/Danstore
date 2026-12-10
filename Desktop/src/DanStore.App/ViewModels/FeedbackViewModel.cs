@@ -1,0 +1,209 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DanStore.Core;
+using DanStore.Core.Feedback;
+
+namespace DanStore.App.ViewModels;
+
+/// <summary>One of the reasons an app can be reported for, as a choice on the form.</summary>
+public sealed partial class ReasonOption(FeedbackViewModel form, FeedbackReason reason, string label) : ObservableObject
+{
+    public FeedbackReason Reason { get; } = reason;
+    public string Label { get; } = label;
+
+    [ObservableProperty] private bool _isSelected;
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        if (value) form.SelectedReason = Reason;
+        else if (form.SelectedReason == Reason) form.SelectedReason = null;
+    }
+}
+
+/// <summary>
+/// The feedback form, over the window like a dialog: a report about an app
+/// or a problem, or a suggestion of an app or an idea. Nothing leaves the PC
+/// until Send, and then only what the form shows, to the DanStore site.
+/// </summary>
+public sealed partial class FeedbackViewModel : ObservableObject
+{
+    public const int MinMessage = 10;
+    public const int MaxMessage = 4000;
+
+    private readonly MainViewModel _main;
+    private readonly Lazy<string> _log;
+
+    public FeedbackViewModel(MainViewModel main, FeedbackKind kind, FeedbackPrefill prefill)
+    {
+        _main = main;
+        Kind = kind;
+        ProductId = prefill.ProductId;
+        // A failed download's error can name a folder in the profile: shown, and sent, without it.
+        ErrorCode = FeedbackLog.HideUser(prefill.ErrorCode);
+        ErrorText = FeedbackLog.HideUser(prefill.ErrorText);
+        _appName = prefill.AppName ?? "";
+        _message = prefill.Message ?? "";
+        _includeLog = prefill.IncludeLogByDefault;
+        var logFile = main.Services.Paths.LogFile;
+        // Read once, the first time it's wanted: what the preview shows is what is sent.
+        _log = new Lazy<string>(() => FeedbackLog.ForSending(logFile));
+        Reasons = kind == FeedbackKind.AppReport
+            ?
+            [
+                new ReasonOption(this, FeedbackReason.WontInstall, "It won't install"),
+                new ReasonOption(this, FeedbackReason.WrongInfo, "The information is wrong"),
+                new ReasonOption(this, FeedbackReason.Harmful, "It looks harmful or fake"),
+                new ReasonOption(this, FeedbackReason.Other, "Something else"),
+            ]
+            : [];
+    }
+
+    public FeedbackKind Kind { get; }
+    public string? ProductId { get; }
+    public string? ErrorCode { get; }
+    public string? ErrorText { get; }
+
+    public string Title => Kind switch
+    {
+        FeedbackKind.AppReport => "Report this app",
+        FeedbackKind.Problem => "Report a problem",
+        FeedbackKind.AppSuggestion => "Suggest an app",
+        _ => "Suggest an idea",
+    };
+
+    public string Intro => Kind switch
+    {
+        FeedbackKind.AppReport => $"Tell us what's wrong with {(string.IsNullOrWhiteSpace(AppName) ? "this app" : AppName)}.",
+        FeedbackKind.Problem when !string.IsNullOrWhiteSpace(AppName) => $"Tell us what happened with {AppName}. The more you say, the easier it is to put right.",
+        FeedbackKind.Problem => "Tell us what went wrong. The more you say, the easier it is to put right.",
+        FeedbackKind.AppSuggestion => "Which app would you like to find in DanStore?",
+        _ => "What would make DanStore better for you?",
+    };
+
+    public string MessageLabel => Kind switch
+    {
+        FeedbackKind.AppReport => "What happened",
+        FeedbackKind.Problem => "What went wrong",
+        FeedbackKind.AppSuggestion => "Why you'd like it",
+        _ => "Your idea",
+    };
+
+    /// <summary>The reasons to choose from (app reports only).</summary>
+    public IReadOnlyList<ReasonOption> Reasons { get; }
+    public bool HasReasons => Reasons.Count > 0;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    private FeedbackReason? _selectedReason;
+
+    partial void OnSelectedReasonChanged(FeedbackReason? value)
+    {
+        foreach (var option in Reasons) option.IsSelected = option.Reason == value;
+    }
+
+    /// <summary>The app it's about; typed in for a suggestion.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    [NotifyPropertyChangedFor(nameof(Intro))]
+    private string _appName;
+
+    public bool AsksForAppName => Kind == FeedbackKind.AppSuggestion;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    [NotifyPropertyChangedFor(nameof(CountText))]
+    private string _message;
+
+    /// <summary>"42 / 4,000": how much is written, as the site counts it.</summary>
+    public string CountText => $"{MessageLength:N0} / {MaxMessage:N0}";
+
+    private int MessageLength => FeedbackReport.Tidy(Message)?.Length ?? 0;
+
+    [ObservableProperty] private string _contact = "";
+
+    /// <summary>The error from a failed download, sent with the message.</summary>
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorText) || !string.IsNullOrWhiteSpace(ErrorCode);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShownLog), nameof(IsLogPreviewShown))]
+    private bool _includeLog;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShownLog), nameof(IsLogPreviewShown), nameof(ShowLogText))]
+    private bool _isLogShown;
+
+    public string ShowLogText => IsLogShown ? "Hide what's sent" : "Show what's sent";
+    public bool IsLogPreviewShown => IncludeLog && IsLogShown;
+
+    /// <summary>The log as it will be sent: the end of danstore.log, without your user name.</summary>
+    public string LogPreview => _log.Value;
+
+    /// <summary>The preview's text, read only once it is shown.</summary>
+    public string? ShownLog => IsLogPreviewShown ? (LogPreview.Length > 0 ? LogPreview : "The log is empty.") : null;
+
+    /// <summary>What went wrong sending (the site's own words), said on the form.</summary>
+    [ObservableProperty] private string? _status;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(CancelCommand))]
+    private bool _isSending;
+
+    public bool CanSend =>
+        !IsSending
+        && MessageLength >= MinMessage && MessageLength <= MaxMessage
+        && (Kind != FeedbackKind.AppReport || SelectedReason is not null)
+        && (Kind != FeedbackKind.AppSuggestion || !string.IsNullOrWhiteSpace(AppName));
+
+    private bool CanCancel => !IsSending;
+
+    [RelayCommand]
+    private void ToggleLog() => IsLogShown = !IsLogShown;
+
+    [RelayCommand(CanExecute = nameof(CanSend))]
+    private async Task SendAsync()
+    {
+        IsSending = true;
+        Status = null;
+        try
+        {
+            var log = IncludeLog ? await Task.Run(() => LogPreview) : null;
+            var report = FeedbackReport.Create(Kind, Message, SelectedReason, ProductId, AppName, Contact, ErrorCode, ErrorText, log);
+            var result = await _main.Services.FeedbackOutbox.SubmitAsync(report);
+            switch (result)
+            {
+                case FeedbackSendResult.Sent:
+                    _main.CloseFeedback(this);
+                    _main.Toast(ToastKind.Success, "Thanks, your report is on its way");
+                    break;
+                case FeedbackSendResult.Later:
+                    _main.CloseFeedback(this);
+                    _main.Toast(ToastKind.Info, "We'll send it as soon as we can", "It's saved on this PC and goes by itself when DanStore can reach the internet.");
+                    break;
+                case FeedbackSendResult.Invalid invalid:
+                    Say(invalid.Message);
+                    break;
+                case FeedbackSendResult.TooMany tooMany:
+                    Say(tooMany.Message);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't send a report", ex);
+            Say("Something went wrong sending this. Please try again.");
+        }
+        finally
+        {
+            IsSending = false;
+        }
+    }
+
+    private void Say(string text)
+    {
+        Status = text;
+        _main.Announce(text, urgent: true);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    public void Cancel() => _main.CloseFeedback(this);
+}

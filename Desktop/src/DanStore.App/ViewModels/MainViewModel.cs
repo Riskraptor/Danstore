@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
@@ -57,6 +58,10 @@ public sealed partial class MainViewModel : ObservableObject
             CurrentPage.OnNetworkRestored();
         };
 
+        // Reports that couldn't go when they were written go once the internet is back.
+        _wasOnline = services.Desktop.IsOnline ? 1 : 0;
+        services.Desktop.NetworkChanged += OnNetworkChanged;
+
         services.Installs.JobFinished += OnJobFinished;
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;
         services.State.PropertyChanged += (_, e) =>
@@ -98,6 +103,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private DialogViewModel? _dialog;
     [ObservableProperty] private LightboxViewModel? _lightbox;
+
+    /// <summary>The feedback form, while it's open (see <see cref="OpenFeedback"/>).</summary>
+    [ObservableProperty] private FeedbackViewModel? _feedback;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DownloadsNavName))]
     private int _activeDownloads;
@@ -138,6 +146,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         CurrentPage.OnActivated();
         if (args.Length > 0) HandleActivation(args);
+        // Reports saved last time, now that the window is up (and away from it).
+        _ = SendSavedReportsAsync();
         // DanStore's setup may still be finishing: what it did is said once it's done.
         var setupRunning = AppUpdater.SetupIsRunning();
         var updateFailed = !setupRunning && ExplainFailedUpdate();
@@ -265,8 +275,44 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
 
-    /// <summary>The feedback form: a report about an app, a problem, or an idea (not built yet).</summary>
-    public void OpenFeedback(Core.Feedback.FeedbackKind kind, Core.Feedback.FeedbackPrefill prefill) { }
+    /// <summary>The feedback form over the window: a report about an app or a problem, or a suggestion of an app or an idea.</summary>
+    public void OpenFeedback(FeedbackKind kind, FeedbackPrefill prefill)
+    {
+        Suggestions.Close();
+        var form = new FeedbackViewModel(this, kind, prefill);
+        Feedback = form;
+        // The focus goes into the form; this says what it's for.
+        Announce($"{form.Title}. {form.Intro}");
+    }
+
+    /// <summary>Closes <paramref name="form"/>, if it's still the one open.</summary>
+    public void CloseFeedback(FeedbackViewModel form)
+    {
+        if (ReferenceEquals(Feedback, form)) Feedback = null;
+    }
+
+    private int _wasOnline;
+
+    /// <summary>Raised on any thread. Back online with reports waiting: they go.</summary>
+    private void OnNetworkChanged()
+    {
+        var online = Services.Desktop.IsOnline;
+        var wasOnline = Interlocked.Exchange(ref _wasOnline, online ? 1 : 0) == 1;
+        if (online && !wasOnline && Services.FeedbackOutbox.Pending > 0) _ = SendSavedReportsAsync();
+    }
+
+    /// <summary>Sends the reports that waited, away from the window's thread.</summary>
+    private Task SendSavedReportsAsync() => Task.Run(async () =>
+    {
+        try
+        {
+            await Services.FeedbackOutbox.FlushAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't send the saved reports", ex);
+        }
+    });
 
     /// <summary>Puts text on the clipboard: the window's, once it is shown (see MainWindow).</summary>
     public Func<string, Task> CopyText { get; set; } = Pickers.CopyAsync;
@@ -538,7 +584,8 @@ public sealed partial class MainViewModel : ObservableObject
     private void Escape()
     {
         if (Lightbox is not null) Lightbox = null;
-        else Dialog?.SecondaryCommand.Execute(null);
+        else if (Dialog is not null) Dialog.SecondaryCommand.Execute(null);
+        else if (Feedback?.CancelCommand.CanExecute(null) == true) Feedback.CancelCommand.Execute(null);
     }
 
     // ── Links and files from outside ────────────────────────────────────

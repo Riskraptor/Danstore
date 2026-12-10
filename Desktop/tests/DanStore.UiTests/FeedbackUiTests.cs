@@ -1,0 +1,421 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using DanStore.App.Controls;
+using DanStore.App.Platform;
+using DanStore.App.ViewModels;
+using DanStore.App.Views;
+using DanStore.Core;
+using DanStore.Core.Feedback;
+using DanStore.Core.Jobs;
+using DanStore.Core.Settings;
+using static DanStore.UiTests.AccessibilityTests;
+using static DanStore.UiTests.LayoutPolishTests;
+
+namespace DanStore.UiTests;
+
+/// <summary>
+/// Reporting an app or a problem, and suggesting an app or an idea, from
+/// where each comes up: an app's page, a failed download, Settings and a
+/// search that found nothing. The form goes over the window like a dialog,
+/// and a report that can't go now goes later. Set DANSTORE_SHOTS to a folder
+/// to keep pictures of the form.
+/// </summary>
+public sealed class FeedbackUiTests
+{
+    private static readonly string? ShotsFolder = Environment.GetEnvironmentVariable("DANSTORE_SHOTS");
+
+    private const string Accepted = """{"ok":true,"grouped":false}""";
+
+    private static Session OpenWith(BrowsingUiTests.FakeStore store, ThemeChoice theme = ThemeChoice.Light)
+    {
+        var root = BrowsingUiTests.TempRoot();
+        var services = BrowsingUiTests.Services(root, store);
+        services.Settings.Theme = theme;
+        DanStore.App.App.ApplyTheme(theme);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        return new Session(window, vm, services, root);
+    }
+
+    /// <summary>A click where the control is on screen, as a person would.</summary>
+    private static async Task Click(Session s, Control control)
+    {
+        control.BringIntoView();
+        await Settle(150);
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), s.Window)!.Value;
+        s.Window.MouseMove(point);
+        s.Window.MouseDown(point, MouseButton.Left);
+        s.Window.MouseUp(point, MouseButton.Left);
+        await Settle(150);
+    }
+
+    /// <summary>The form on screen, once it is laid out.</summary>
+    private static async Task<FeedbackView> Form(Session s)
+    {
+        FeedbackView? view = null;
+        await Until(() => (view = s.Window.GetVisualDescendants().OfType<FeedbackView>().FirstOrDefault(v => v.DataContext is not null)) is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
+        await Settle(150);
+        return view!;
+    }
+
+    private static T Named<T>(Control view, string name) where T : Control =>
+        view.GetVisualDescendants().OfType<T>().First(c => c.Name == name);
+
+    private static bool Shows(Control view, string text) =>
+        view.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == text);
+
+    private static async Task Shot(Session s, string name)
+    {
+        await Settle(400);
+        if (ShotsFolder is null) return;
+        Directory.CreateDirectory(ShotsFolder);
+        s.Window.CaptureRenderedFrame()?.Save(Path.Combine(ShotsFolder, name + ".png"));
+    }
+
+    /// <summary>The reports the pretend site was sent.</summary>
+    private static List<JsonElement> Reports(BrowsingUiTests.FakeStore store) =>
+        store.Posted.Where(b => b.Contains("\"reportId\"", StringComparison.Ordinal)).Select(b => JsonDocument.Parse(b).RootElement).ToList();
+
+    // ── An app's page ───────────────────────────────────────────────────
+
+    [AvaloniaTheory]
+    [InlineData(ThemeChoice.Light)]
+    [InlineData(ThemeChoice.Dark)]
+    public async Task Report_this_app_opens_prefilled_dialog_with_reasons(ThemeChoice theme)
+    {
+        using var s = OpenWith(BrowsingUiTests.ChartsStore(), theme);
+        var page = await OpenPage(s, Details("9NBLGGH5R558", "Microsoft To Do", "Lists for every day."));
+        var link = Named<Button>(page, "ReportLink");
+
+        await Click(s, link);
+        await Until(() => s.Vm.Feedback is not null);
+        var form = s.Vm.Feedback!;
+        Assert.Equal(FeedbackKind.AppReport, form.Kind);
+        Assert.Equal("Report this app", form.Title);
+        Assert.Equal("9NBLGGH5R558", form.ProductId);
+        Assert.Equal("Microsoft To Do", form.AppName);
+        Assert.Equal(["It won't install", "The information is wrong", "It looks harmful or fake", "Something else"], form.Reasons.Select(r => r.Label));
+        Assert.Null(form.SelectedReason);
+        Assert.False(form.IncludeLog);
+
+        // Over the window, which screen readers can't reach behind it; the form says which app it's about.
+        var view = await Form(s);
+        Assert.True(s.Window.FindControl<InertGrid>("Shell")!.IsInert);
+        Assert.True(Shows(view, "Report this app"));
+        Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("Microsoft To Do", StringComparison.Ordinal) == true);
+        var reasons = view.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible).ToList();
+        Assert.Equal(form.Reasons.Select(r => r.Label), reasons.Select(r => NameOf(r)));
+        Assert.Equal("Email (only if you'd like a reply)", NameOf(Named<TextBox>(view, "FeedbackContact")));
+        Assert.Empty(Unnamed(view));
+
+        // The focus is in the form, and Tab goes round it.
+        await Until(() => Focused(s) is Visual v && v.GetVisualAncestors().Contains(view));
+        for (var i = 0; i < 12; i++)
+        {
+            await Press(s, Key.Tab);
+            Assert.True(Focused(s) is Visual v && v.GetVisualAncestors().Contains(view), $"Tab left the form for {Focused(s)}");
+        }
+        await Shot(s, $"report-this-app-{(theme == ThemeChoice.Dark ? "dark" : "light")}");
+
+        // Escape closes it, and the focus goes back to the link.
+        await Press(s, Key.Escape);
+        await Until(() => s.Vm.Feedback is null);
+        await Until(() => ReferenceEquals(Focused(s), link));
+        Assert.False(s.Window.FindControl<InertGrid>("Shell")!.IsInert);
+    }
+
+    [AvaloniaFact]
+    public async Task Send_is_disabled_until_message_and_reason()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            await SendIsDisabledUntilMessageAndReason();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    private static async Task SendIsDisabledUntilMessageAndReason()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        using var s = OpenWith(store);
+        s.Vm.OpenFeedback(FeedbackKind.AppReport, new FeedbackPrefill("9NBLGGH5R558", "Microsoft To Do"));
+        var form = s.Vm.Feedback!;
+        var view = await Form(s);
+        var send = Named<Button>(view, "FeedbackSend");
+        var message = Named<TextBox>(view, "FeedbackMessage");
+        Assert.False(send.IsEffectivelyEnabled);
+
+        // Nine letters aren't enough; ten are, with a reason.
+        message.Text = "Too short";
+        await Settle(50);
+        Assert.Equal("9 / 4,000", form.CountText);
+        Assert.True(Shows(view, "9 / 4,000"));
+        Assert.False(send.IsEffectivelyEnabled);
+        message.Text = "  It never finishes installing.  ";
+        await Settle(50);
+        Assert.False(send.IsEffectivelyEnabled);
+
+        var wontInstall = view.GetVisualDescendants().OfType<RadioButton>().First(r => NameOf(r) == "It won't install");
+        await Click(s, wontInstall);
+        Assert.Equal(FeedbackReason.WontInstall, form.SelectedReason);
+        Assert.True(send.IsEffectivelyEnabled);
+
+        // Spaces don't count.
+        message.Text = "             ";
+        await Settle(50);
+        Assert.False(send.IsEffectivelyEnabled);
+        message.Text = "It never finishes installing.";
+        await Settle(50);
+
+        // Sent: the form closes with thanks, and the site got the report.
+        await Click(s, send);
+        await Until(() => s.Vm.Feedback is null);
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your report is on its way");
+        var report = Assert.Single(Reports(store));
+        Assert.Equal("app-report", report.GetProperty("kind").GetString());
+        Assert.Equal("wont-install", report.GetProperty("reason").GetString());
+        Assert.Equal("9NBLGGH5R558", report.GetProperty("productId").GetString());
+        Assert.Equal("Microsoft To Do", report.GetProperty("appName").GetString());
+        Assert.Equal("It never finishes installing.", report.GetProperty("message").GetString());
+        Assert.False(report.TryGetProperty("log", out _));
+        Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
+
+        // A problem needs no reason; a suggested app needs its name.
+        s.Vm.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill());
+        s.Vm.Feedback!.Message = "The window went blank.";
+        Assert.True(s.Vm.Feedback.SendCommand.CanExecute(null));
+        s.Vm.Feedback.CancelCommand.Execute(null);
+        Assert.Null(s.Vm.Feedback);
+
+        s.Vm.OpenFeedback(FeedbackKind.AppSuggestion, new FeedbackPrefill());
+        s.Vm.Feedback!.Message = "It's the best notes app there is.";
+        Assert.False(s.Vm.Feedback.SendCommand.CanExecute(null));
+        s.Vm.Feedback.AppName = "Obsidian";
+        Assert.True(s.Vm.Feedback.SendCommand.CanExecute(null));
+    }
+
+    // ── A failed download ───────────────────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task Failed_download_offers_report_with_error_and_log_ticked()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        using var s = OpenWith(store);
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Directory.CreateDirectory(s.Root);
+        File.AppendAllText(s.Services.Paths.LogFile, $"2026-12-10 09:00:00.000 INFO Saved {profile}{Path.DirectorySeparatorChar}Downloads{Path.DirectorySeparatorChar}list.json{Environment.NewLine}");
+        s.Vm.Navigate(NavItem.Downloads);
+        // In the profile folder, as the error says where it looked.
+        var missing = Path.Combine(profile, "danstore-ui-missing-" + Guid.NewGuid().ToString("N")[..8] + ".msix");
+        var gone = s.Services.Installs.Enqueue(new JobRequest { Title = "Gone", ProductId = "9NBLGGH5R558", Kind = JobKind.LocalPackage, LocalPath = missing });
+        await Until(() => gone.IsFailed);
+
+        Button? report = null;
+        await Until(() => (report = ViewOf(s).GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == gone && b.Name == "ReportProblem")) is { IsEffectivelyVisible: true });
+        Assert.Equal("Report this problem with Gone", NameOf(report!));
+        await Click(s, report!);
+        await Until(() => s.Vm.Feedback is not null);
+
+        var form = s.Vm.Feedback!;
+        Assert.Equal(FeedbackKind.Problem, form.Kind);
+        Assert.Equal("Report a problem", form.Title);
+        Assert.Equal("Gone", form.AppName);
+        Assert.Equal("9NBLGGH5R558", form.ProductId);
+        // The error as the job says it, without this PC's profile folder.
+        Assert.Contains(profile, gone.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(FeedbackLog.HideUser(gone.Error), form.ErrorText);
+        Assert.DoesNotContain(profile, form.ErrorText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(FeedbackLog.HideUser(gone.ErrorDetails), form.ErrorCode);
+        Assert.True(form.IncludeLog);
+
+        // What goes with it, shown as it will be sent: the error, and the log without this PC's profile folder.
+        var view = await Form(s);
+        Assert.True(Named<CheckBox>(view, "FeedbackIncludeLog").IsChecked);
+        Assert.True(Shows(view, form.ErrorText!));
+        await Click(s, Named<Button>(view, "FeedbackShowLog"));
+        var preview = Named<TextBox>(view, "FeedbackLogPreview");
+        Assert.True(preview.IsEffectivelyVisible);
+        Assert.True(preview.IsReadOnly);
+        Assert.Equal(form.LogPreview, preview.Text);
+        Assert.Contains(@"%USERPROFILE%", form.LogPreview);
+        Assert.DoesNotContain(profile, form.LogPreview, StringComparison.OrdinalIgnoreCase);
+        await Shot(s, "report-a-problem-from-a-download");
+
+        form.Message = "It stopped after the download finished.";
+        form.SendCommand.Execute(null);
+        await Until(() => s.Vm.Feedback is null);
+        var sent = Assert.Single(Reports(store));
+        Assert.Equal("problem", sent.GetProperty("kind").GetString());
+        Assert.Equal(form.ErrorText, sent.GetProperty("errorText").GetString());
+        if (form.ErrorCode is { } code) Assert.Equal(code, sent.GetProperty("errorCode").GetString());
+        Assert.Equal(form.LogPreview, sent.GetProperty("log").GetString());
+    }
+
+    // ── Settings ────────────────────────────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task Settings_has_three_feedback_buttons()
+    {
+        using var s = OpenWith(BrowsingUiTests.ChartsStore());
+        s.Vm.Navigate(NavItem.Settings);
+        await Until(() => ViewOf(s) is SettingsView { Bounds.Width: > 0 });
+        await Settle(200);
+        var view = ViewOf(s);
+        Assert.True(Shows(view, "Send feedback"));
+
+        foreach (var (name, kind, title) in new[]
+                 {
+                     ("Report a problem", FeedbackKind.Problem, "Report a problem"),
+                     ("Suggest an app", FeedbackKind.AppSuggestion, "Suggest an app"),
+                     ("Suggest an idea", FeedbackKind.Idea, "Suggest an idea"),
+                 })
+        {
+            var button = view.GetVisualDescendants().OfType<Button>().Single(b => NameOf(b) == name);
+            await Click(s, button);
+            await Until(() => s.Vm.Feedback is not null);
+            Assert.Equal(kind, s.Vm.Feedback!.Kind);
+            Assert.Equal(title, s.Vm.Feedback.Title);
+            Assert.False(s.Vm.Feedback.IncludeLog);
+            await Form(s);
+            if (kind == FeedbackKind.Problem)
+            {
+                // A section like the others, with its three buttons.
+                s.Vm.Feedback.CancelCommand.Execute(null);
+                await Settle(200);
+                button.BringIntoView();
+                await Shot(s, "settings-send-feedback");
+                await Click(s, button);
+                await Until(() => s.Vm.Feedback is not null);
+            }
+            s.Vm.Feedback!.CancelCommand.Execute(null);
+            await Until(() => s.Vm.Feedback is null);
+        }
+    }
+
+    // ── A search that found nothing ─────────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task No_search_results_offers_suggest_this_app_with_the_words()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/search?"] = _ => Task.FromResult("""{"Payload":{"SearchResults":[]}}""");
+        using var s = OpenWith(store);
+        s.Vm.SearchText = "notepad deluxe";
+        s.Vm.SearchCommand.Execute(null);
+        var search = Assert.IsType<SearchViewModel>(s.Vm.CurrentPage);
+        await Until(() => !search.IsLoading && search.IsEmpty);
+
+        Button? suggest = null;
+        await Until(() => (suggest = ViewOf(s).FindControl<Button>("SuggestApp")) is { IsEffectivelyVisible: true });
+        Assert.Equal("Can't find it? Suggest this app", NameOf(suggest!));
+        await Click(s, suggest!);
+        await Until(() => s.Vm.Feedback is not null);
+
+        var form = s.Vm.Feedback!;
+        Assert.Equal(FeedbackKind.AppSuggestion, form.Kind);
+        Assert.Equal("Suggest an app", form.Title);
+        Assert.Equal("notepad deluxe", form.AppName);
+        Assert.Equal("I'd like DanStore to have: notepad deluxe", form.Message);
+        Assert.True(form.SendCommand.CanExecute(null));
+        var view = await Form(s);
+        Assert.Equal("notepad deluxe", Named<TextBox>(view, "FeedbackAppName").Text);
+        await Shot(s, "suggest-an-app-from-search");
+    }
+
+    [AvaloniaFact]
+    public async Task Results_hidden_by_a_filter_dont_offer_a_suggestion()
+    {
+        var card = JsonNode(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sf-topfree.json")));
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/search?"] = _ => Task.FromResult(card);
+        using var s = OpenWith(store);
+        s.Vm.SearchText = "whatsapp";
+        s.Vm.SearchCommand.Execute(null);
+        var search = Assert.IsType<SearchViewModel>(s.Vm.CurrentPage);
+        await Until(() => !search.IsLoading && search.Results.Count > 0);
+        search.Filter = SearchFilter.Games;
+        await Settle(100);
+        Assert.True(search.IsEmpty);
+        Assert.False(search.CanSuggest);
+        Assert.False(ViewOf(s).FindControl<Button>("SuggestApp")!.IsEffectivelyVisible);
+
+        static string JsonNode(string topFree)
+        {
+            var first = System.Text.Json.Nodes.JsonNode.Parse(topFree)!["Payload"]!["Cards"]![0]!.DeepClone();
+            return new System.Text.Json.Nodes.JsonObject { ["Payload"] = new System.Text.Json.Nodes.JsonObject { ["SearchResults"] = new System.Text.Json.Nodes.JsonArray(first) } }.ToJsonString();
+        }
+    }
+
+    // ── Offline ─────────────────────────────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task Offline_send_toasts_well_send_it_later()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        using var s = OpenWith(store);
+        s.Vm.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
+        var form = s.Vm.Feedback!;
+        Assert.Equal("Suggest an idea", form.Title);
+        await Form(s);
+        form.Message = "A way to pin apps to the Home page would be great.";
+
+        store.Online = false;
+        form.SendCommand.Execute(null);
+        await Until(() => s.Vm.Feedback is null);
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "We'll send it as soon as we can");
+        Assert.Equal(1, s.Services.FeedbackOutbox.Pending);
+        Assert.Contains(store.Requests, r => r == AppInfo.Website + "/api/feedback");
+
+        // The internet is back: it goes by itself, once.
+        store.Online = true;
+        var desktop = (SimulatedDesktop)s.Services.Desktop;
+        desktop.IsOnline = false;
+        desktop.IsOnline = true;
+        await Until(() => s.Services.FeedbackOutbox.Pending == 0);
+        var sent = Assert.Single(Reports(store));
+        Assert.Equal("idea", sent.GetProperty("kind").GetString());
+        Assert.Equal("A way to pin apps to the Home page would be great.", sent.GetProperty("message").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task A_report_the_site_turns_down_keeps_the_form_open_with_its_words()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Answers["/api/feedback"] = (System.Net.HttpStatusCode.BadRequest, """{"error":"invalid","message":"Please tell us the name of the app."}""");
+        using var s = OpenWith(store);
+        s.Vm.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
+        var form = s.Vm.Feedback!;
+        var view = await Form(s);
+        form.Message = "Apps for drawing, please.";
+
+        // Said as the site says it, and the form stays for another go; nothing is kept to send later.
+        form.SendCommand.Execute(null);
+        await Until(() => form.Status == "Please tell us the name of the app.");
+        Assert.Same(form, s.Vm.Feedback);
+        Assert.False(form.IsSending);
+        Assert.True(Shows(view, "Please tell us the name of the app."));
+        Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
+
+        // Too many reports: the same, with the wait it says.
+        store.Answers["/api/feedback"] = (System.Net.HttpStatusCode.TooManyRequests,
+            """{"error":"too-many","retryAfterSeconds":600,"message":"You've sent a lot of reports. Please try again in about 10 minutes."}""");
+        form.SendCommand.Execute(null);
+        await Until(() => form.Status == "You've sent a lot of reports. Please try again in about 10 minutes.");
+        Assert.Same(form, s.Vm.Feedback);
+        Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
+    }
+}

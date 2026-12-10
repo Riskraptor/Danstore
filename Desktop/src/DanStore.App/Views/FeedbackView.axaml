@@ -1,0 +1,99 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.FeedbackView"
+             x:DataType="vm:FeedbackViewModel">
+  <!-- The feedback form, over the window like a dialog (MainWindow's FeedbackLayer).
+       What's written stays here until Send; the log is shown as it will be sent. -->
+  <Border Classes="flyout pop" Width="560" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <!-- Tab goes round the form, never behind it. -->
+    <Grid x:Name="FormRoot" RowDefinitions="*,Auto" KeyboardNavigation.TabNavigation="Cycle"
+          AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Intro}">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16" Margin="24,22,24,8">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding Title}" Classes="subtitle" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
+            <TextBlock Text="{Binding Intro}" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+
+          <!-- The error from a failed download, which goes with the message -->
+          <Border Background="{DynamicResource SubtleBrush}" CornerRadius="6" Padding="12,10" IsVisible="{Binding HasError}">
+            <Grid ColumnDefinitions="Auto,*">
+              <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="14" Height="14" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,10,0" />
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock x:Name="FeedbackErrorText" Text="{Binding ErrorText}" TextWrapping="Wrap"
+                           IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding ErrorCode}" Classes="caption tertiary" TextWrapping="Wrap"
+                           IsVisible="{Binding ErrorCode, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="This goes with your message." Classes="caption" Margin="0,4,0,0" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- What's wrong with the app (app reports) -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasReasons}">
+            <TextBlock Text="What's wrong?" Classes="strong" />
+            <ItemsControl x:Name="FeedbackReasons" ItemsSource="{Binding Reasons}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ReasonOption">
+                  <RadioButton GroupName="FeedbackReason" Content="{Binding Label}" IsChecked="{Binding IsSelected}"
+                               AutomationProperties.Name="{Binding Label}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- The app's name (suggestions) -->
+          <StackPanel Spacing="6" IsVisible="{Binding AsksForAppName}">
+            <TextBlock Text="App name" Classes="strong" />
+            <TextBox x:Name="FeedbackAppName" Text="{Binding AppName}" MaxLength="200"
+                     Watermark="As the Store or its maker calls it" AutomationProperties.Name="App name" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding MessageLabel}" Classes="strong" />
+            <TextBox x:Name="FeedbackMessage" Text="{Binding Message}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MinHeight="112" MaxHeight="220" MaxLength="4000"
+                     AutomationProperties.Name="{Binding MessageLabel}" AutomationProperties.HelpText="At least 10 characters, up to 4,000" />
+            <TextBlock Text="{Binding CountText}" Classes="caption tertiary" HorizontalAlignment="Right" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Email (only if you'd like a reply)" Classes="strong" />
+            <TextBox x:Name="FeedbackContact" Text="{Binding Contact}" MaxLength="200"
+                     AutomationProperties.Name="Email (only if you'd like a reply)" />
+          </StackPanel>
+
+          <!-- The log: ticked for a failed download; shown exactly as it will go -->
+          <StackPanel Spacing="4">
+            <CheckBox x:Name="FeedbackIncludeLog" IsChecked="{Binding IncludeLog}" Content="Include DanStore's log"
+                      AutomationProperties.HelpText="What DanStore did just before. Your user name is taken out." />
+            <TextBlock Text="What DanStore did just before, which helps us see what went wrong. Your user name is taken out."
+                       Classes="caption" TextWrapping="Wrap" Margin="32,0,0,0" />
+            <Button x:Name="FeedbackShowLog" Classes="link" Content="{Binding ShowLogText}" Command="{Binding ToggleLogCommand}"
+                    IsVisible="{Binding IncludeLog}" Margin="32,2,0,0" />
+            <TextBox x:Name="FeedbackLogPreview" Text="{Binding ShownLog, Mode=OneWay}" IsReadOnly="True" IsVisible="{Binding IsLogPreviewShown}"
+                     TextWrapping="NoWrap" Height="180" Margin="0,4,0,0" FontSize="11" FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
+                     AutomationProperties.Name="The log, as it will be sent" />
+          </StackPanel>
+
+          <!-- The site's own words when it couldn't take the report -->
+          <TextBlock x:Name="FeedbackStatus" Text="{Binding Status}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <Border Grid.Row="1" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="24,14">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Sent to the DanStore team, with the versions of DanStore and Windows." Classes="caption tertiary" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" IsVisible="{Binding IsSending}" VerticalAlignment="Center" Margin="0,0,4,0" />
+            <Button x:Name="FeedbackCancel" Content="Cancel" Command="{Binding CancelCommand}" MinWidth="96" HorizontalContentAlignment="Center" />
+            <Button x:Name="FeedbackSend" Classes="accent" Content="Send" Command="{Binding SendCommand}" MinWidth="110" HorizontalContentAlignment="Center" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

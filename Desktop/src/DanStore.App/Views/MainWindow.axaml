@@ -3,6 +3,7 @@
         xmlns:vm="using:DanStore.App.ViewModels"
         xmlns:svc="using:DanStore.App.Services"
         xmlns:ctl="using:DanStore.App.Controls"
+        xmlns:views="using:DanStore.App.Views"
         x:Class="DanStore.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="DanStore"
@@ -229,6 +230,11 @@
         </StackPanel>
       </Border>
     </Border>
+
+    <!-- Reports and suggestions (Views/FeedbackView): like a dialog, with notes still shown above it -->
+    <Panel x:Name="FeedbackLayer" IsVisible="{Binding Feedback, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">
+      <views:FeedbackView x:Name="FeedbackForm" DataContext="{Binding Feedback}" />
+    </Panel>
 
     <!-- Toasts -->
     <ItemsControl x:Name="ToastList" ItemsSource="{Binding Toasts}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24" Width="380">

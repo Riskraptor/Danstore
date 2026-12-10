@@ -84,7 +84,7 @@ public partial class MainWindow : Window
 
     // ── Where the keyboard focus goes ──────────────────────────────────
 
-    /// <summary>What had the focus before a dialog or the picture viewer opened, to give it back after.</summary>
+    /// <summary>What had the focus before a dialog, the feedback form or the picture viewer opened, to give it back after.</summary>
     private IInputElement? _focusBeforeOverlay;
 
     private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -99,13 +99,13 @@ public partial class MainWindow : Window
                     RunWhenLaidOut(() => FocusAgain(page, focus.Element, focus.Visible), orElse: FocusPage);
                 else FocusPageSoon();
                 break;
-            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox):
+            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox) or nameof(MainViewModel.Feedback):
                 OverlaysChanged();
                 break;
         }
     }
 
-    private bool OverlayOpen => Vm is { } vm && (vm.Dialog is not null || vm.Lightbox is not null);
+    private bool OverlayOpen => Vm is { } vm && (vm.Dialog is not null || vm.Lightbox is not null || vm.Feedback is not null);
 
     /// <summary>
     /// A dialog or the picture viewer opened or closed. While one is open the
@@ -132,13 +132,20 @@ public partial class MainWindow : Window
         });
     }
 
-    /// <summary>The dialog's safe answer when it would delete something, otherwise its main one; the viewer's Close.</summary>
+    /// <summary>
+    /// The dialog's safe answer when it would delete something, otherwise its
+    /// main one; the viewer's Close; the feedback form's first box (a dialog
+    /// goes over the form, so it comes first).
+    /// </summary>
     private bool FocusOverlay()
     {
         if (Vm?.Lightbox is not null) return LightboxClose.Focus(NavigationMethod.Tab);
-        if (Vm?.Dialog is not { } dialog) return true;
-        Button target = dialog.IsDanger && dialog.HasSecondary ? DialogSecondary : dialog.IsDanger ? DialogDanger : DialogPrimary;
-        return target.Focus(NavigationMethod.Tab);
+        if (Vm?.Dialog is { } dialog)
+        {
+            Button target = dialog.IsDanger && dialog.HasSecondary ? DialogSecondary : dialog.IsDanger ? DialogDanger : DialogPrimary;
+            return target.Focus(NavigationMethod.Tab);
+        }
+        return Vm?.Feedback is null || FeedbackForm.FocusFirst();
     }
 
     internal void FocusPageSoon() => RunWhenLaidOut(FocusPage);

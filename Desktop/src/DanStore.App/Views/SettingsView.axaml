@@ -298,6 +298,25 @@
         </Grid>
       </Border>
 
+      <!-- Send feedback: the form over the window (Views/FeedbackView) -->
+      <TextBlock Text="Send feedback" Classes="group" />
+      <Border Classes="setting">
+        <Grid ColumnDefinitions="Auto,*">
+          <PathIcon Data="{StaticResource Icon.Flag}" VerticalAlignment="Top" Margin="0,2,16,0" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10">
+            <StackPanel>
+              <TextBlock Text="Tell us what you think" />
+              <TextBlock Text="Something not working, an app you can't find, or a way to make DanStore better. It goes to the DanStore team; nothing is sent until you press Send." Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+            <WrapPanel x:Name="FeedbackButtons" Orientation="Horizontal">
+              <Button Content="Report a problem" Command="{Binding ReportProblemCommand}" Margin="0,0,8,6" />
+              <Button Content="Suggest an app" Command="{Binding SuggestAppCommand}" Margin="0,0,8,6" />
+              <Button Content="Suggest an idea" Command="{Binding SuggestIdeaCommand}" Margin="0,0,8,6" />
+            </WrapPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+
       <!-- About -->
       <TextBlock Text="About" Classes="group" />
       <Border Classes="setting">

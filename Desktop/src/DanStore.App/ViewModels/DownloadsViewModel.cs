@@ -4,6 +4,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Store;
 
@@ -127,6 +128,11 @@ public sealed partial class DownloadsViewModel : PageViewModel
     {
         if (job.OutputFolder is { } folder) Services.Platform.OpenFolder(folder);
     }
+
+    /// <summary>Report this problem: the feedback form with the failure and the log already in it.</summary>
+    [RelayCommand]
+    private void ReportProblem(InstallJob job) =>
+        Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill(job.ProductId, job.Title, job.ErrorDetails, job.Error, IncludeLogByDefault: true));
 
     [RelayCommand]
     private void OpenApp(InstallJob job)

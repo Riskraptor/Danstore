@@ -1,0 +1,408 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using DanStore.Core;
+using DanStore.Core.Feedback;
+
+namespace DanStore.Tests;
+
+/// <summary>
+/// Reports and suggestions from the app: what is sent to the DanStore site
+/// (and only there), how each answer is read, the outbox that keeps a report
+/// the site couldn't take and sends it later, and the log that goes with a
+/// report without the person's name in it. A pretend site and a pretend
+/// clock; no real network.
+/// </summary>
+public sealed class FeedbackTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("danstore-feedback-").FullName;
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); }
+        catch (IOException) { }
+    }
+
+    /// <summary>The DanStore site, pretend: answers as told, and keeps what was posted.</summary>
+    private sealed class FakeSite : HttpMessageHandler
+    {
+        private readonly object _gate = new();
+        private readonly List<(HttpRequestMessage Request, string Body)> _posts = [];
+
+        /// <summary>The answer to the next post; throwing is a connection that failed.</summary>
+        public Func<HttpResponseMessage> Answer { get; set; } = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+
+        public TimeSpan Delay { get; set; }
+
+        public List<(HttpRequestMessage Request, string Body)> Posts
+        {
+            get { lock (_gate) return [.. _posts]; }
+        }
+
+        /// <summary>The report id of every post, in order.</summary>
+        public List<string> PostedIds => Posts.Select(p => JsonDocument.Parse(p.Body).RootElement.GetProperty("reportId").GetString()!).ToList();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            lock (_gate) _posts.Add((request, body));
+            if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+            return Answer();
+        }
+    }
+
+    private sealed class ManualTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage GithubDown() =>
+        Json(HttpStatusCode.ServiceUnavailable, """{"error":"github-down","message":"We couldn't send your report just now. Please try again in a little while."}""");
+
+    private static FeedbackReport Problem(string message = "The Downloads page froze after a failed install.") =>
+        FeedbackReport.Create(FeedbackKind.Problem, message);
+
+    private (FakeSite Site, ManualTime Time, FeedbackOutbox Outbox) Outbox(Func<HttpResponseMessage>? answer = null)
+    {
+        var site = new FakeSite();
+        if (answer is not null) site.Answer = answer;
+        var time = new ManualTime();
+        return (site, time, new FeedbackOutbox(Path.Combine(_dir, "feedback-outbox.json"), new FeedbackClient(new HttpClient(site)), time));
+    }
+
+    // ── What is sent ────────────────────────────────────────────────────
+
+    [Fact]
+    public void Report_json_matches_the_backend_contract()
+    {
+        var report = FeedbackReport.Create(FeedbackKind.AppReport, "  It says it installed, but it isn't in the Start menu.  ",
+            reason: FeedbackReason.WontInstall, productId: "9NBLGGH5R558", appName: "Microsoft To Do", contact: "someone@example.com",
+            errorCode: "Error code 0x80073CFD", errorText: "Windows couldn't install it.", log: "2026-12-10 09:00:00.000 INFO Started");
+
+        using var json = JsonDocument.Parse(report.ToJson());
+        var root = json.RootElement;
+        // The names the site reads (StoreAPI/Feedback/FeedbackRequest), in camelCase. Never "website": that's the bot trap.
+        Assert.Equal(
+            ["reportId", "kind", "reason", "productId", "appName", "message", "contact", "source", "appVersion", "windowsVersion", "errorCode", "errorText", "log"],
+            root.EnumerateObject().Select(p => p.Name));
+        Assert.True(Guid.TryParse(root.GetProperty("reportId").GetString(), out _));
+        Assert.Equal("app-report", root.GetProperty("kind").GetString());
+        Assert.Equal("wont-install", root.GetProperty("reason").GetString());
+        Assert.Equal("9NBLGGH5R558", root.GetProperty("productId").GetString());
+        Assert.Equal("Microsoft To Do", root.GetProperty("appName").GetString());
+        Assert.Equal("It says it installed, but it isn't in the Start menu.", root.GetProperty("message").GetString());
+        Assert.Equal("app", root.GetProperty("source").GetString());
+        Assert.Equal(AppInfo.VersionText, root.GetProperty("appVersion").GetString());
+        Assert.InRange(root.GetProperty("windowsVersion").GetString()!.Length, 1, 80);
+        Assert.Equal("Error code 0x80073CFD", root.GetProperty("errorCode").GetString());
+
+        // What isn't there isn't sent; each report has its own id.
+        var idea = FeedbackReport.Create(FeedbackKind.Idea, "A dark tile for the Home page would be lovely.");
+        using var plain = JsonDocument.Parse(idea.ToJson());
+        Assert.Equal(["reportId", "kind", "message", "source", "appVersion", "windowsVersion"], plain.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.NotEqual(report.ReportId, idea.ReportId);
+
+        // Every kind and reason in the site's words.
+        Assert.Equal(["app-report", "problem", "app-suggestion", "idea"],
+            Enum.GetValues<FeedbackKind>().Select(k => FeedbackReport.Create(k, "0123456789").Kind));
+        Assert.Equal(["wont-install", "wrong-info", "harmful", "other"],
+            Enum.GetValues<FeedbackReason>().Select(r => FeedbackReport.Create(FeedbackKind.AppReport, "0123456789", reason: r).Reason));
+    }
+
+    [Fact]
+    public void A_long_log_keeps_its_end_and_the_error_fits_the_sites_limits()
+    {
+        var log = "first line\n" + new string('x', 70_000) + "\nthe line that explains it";
+        var report = FeedbackReport.Create(FeedbackKind.Problem, "It stopped halfway through.", errorCode: new string('C', 60), errorText: new string('e', 1200), log: log);
+        Assert.Equal(65_536, report.Log!.Length);
+        Assert.EndsWith("the line that explains it", report.Log);
+        Assert.Equal(40, report.ErrorCode!.Length);
+        Assert.Equal(1000, report.ErrorText!.Length);
+    }
+
+    [Fact]
+    public async Task It_posts_to_the_DanStore_site_with_its_own_user_agent()
+    {
+        var site = new FakeSite { Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":true}""") };
+        var http = new HttpClient(site);
+        // The Store connection's own name is replaced, not added to.
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("DanStore/9.9.9.9");
+        var result = await new FeedbackClient(http).SendAsync(Problem(), CancellationToken.None);
+
+        Assert.Equal(new FeedbackSendResult.Sent(Grouped: true), result);
+        var (request, body) = Assert.Single(site.Posts);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(AppInfo.Website + "/api/feedback", request.RequestUri!.ToString());
+        Assert.Equal($"DanStore/{AppInfo.VersionText} (Windows)", request.Headers.UserAgent.ToString());
+        Assert.Equal("application/json", request.Content!.Headers.ContentType!.MediaType);
+        Assert.Equal("problem", JsonDocument.Parse(body).RootElement.GetProperty("kind").GetString());
+    }
+
+    // ── How each answer is read ─────────────────────────────────────────
+
+    [Fact]
+    public async Task Offline_maps_to_later()
+    {
+        var site = new FakeSite { Answer = () => throw new HttpRequestException("No network (test)") };
+        Assert.Equal(new FeedbackSendResult.Later("offline"), await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
+
+        // An answer that never comes is the same.
+        var slow = new FakeSite { Delay = TimeSpan.FromSeconds(5) };
+        var client = new FeedbackClient(new HttpClient(slow)) { Timeout = TimeSpan.FromMilliseconds(100) };
+        Assert.Equal(new FeedbackSendResult.Later("timeout"), await client.SendAsync(Problem(), CancellationToken.None));
+
+        // Leaving (the person closed the window) is not "later": it stops.
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SendAsync(Problem(), cancelled.Token));
+    }
+
+    [Theory]
+    [InlineData(503, """{"error":"not-set-up","message":"Reports can't be sent from here yet. Please try again later."}""", "not-set-up")]
+    [InlineData(503, """{"error":"github-refused","message":"Reports can't be received right now. Please try again later."}""", "github-refused")]
+    [InlineData(503, """{"error":"github-down","message":"We couldn't send your report just now."}""", "github-down")]
+    [InlineData(500, "", "http-500")]
+    [InlineData(502, "<html>Bad gateway</html>", "http-502")]
+    public async Task Server_trouble_maps_to_later(int status, string body, string reason)
+    {
+        var site = new FakeSite { Answer = () => Json((HttpStatusCode)status, body) };
+        Assert.Equal(new FeedbackSendResult.Later(reason), await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_report_the_site_turns_down_gets_its_words()
+    {
+        var site = new FakeSite { Answer = () => Json(HttpStatusCode.BadRequest, """{"error":"invalid","message":"Please tell us the name of the app."}""") };
+        Assert.Equal(new FeedbackSendResult.Invalid("Please tell us the name of the app."),
+            await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task _429_maps_to_too_many_with_retry_after()
+    {
+        var site = new FakeSite
+        {
+            Answer = () =>
+            {
+                var answer = Json(HttpStatusCode.TooManyRequests,
+                    """{"error":"too-many","retryAfterSeconds":120,"message":"You've sent a lot of reports. Please try again in about 2 minutes."}""");
+                answer.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
+                return answer;
+            },
+        };
+        var result = await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None);
+        Assert.Equal(new FeedbackSendResult.TooMany(TimeSpan.FromSeconds(120), "You've sent a lot of reports. Please try again in about 2 minutes."), result);
+
+        // Only the header: still read.
+        site.Answer = () =>
+        {
+            var answer = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            answer.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+            return answer;
+        };
+        var bare = Assert.IsType<FeedbackSendResult.TooMany>(await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None));
+        Assert.Equal(TimeSpan.FromSeconds(90), bare.RetryAfter);
+        Assert.False(string.IsNullOrWhiteSpace(bare.Message));
+
+        // Too many isn't kept to send later: the person is told and can try again.
+        var (_, _, outbox) = Outbox(site.Answer);
+        Assert.IsType<FeedbackSendResult.TooMany>(await outbox.SubmitAsync(Problem()));
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    // ── The outbox ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Later_results_are_kept_and_sent_on_flush()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        var report = Problem();
+        Assert.Equal(new FeedbackSendResult.Later("github-down"), await outbox.SubmitAsync(report));
+        Assert.Equal(1, outbox.Pending);
+        Assert.True(File.Exists(Path.Combine(_dir, "feedback-outbox.json")));
+        Assert.False(File.Exists(Path.Combine(_dir, "feedback-outbox.json.tmp")));
+
+        // Kept on disk: DanStore closed and opened again, and the site is back.
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Now += TimeSpan.FromHours(1);
+        var again = new FeedbackOutbox(Path.Combine(_dir, "feedback-outbox.json"), new FeedbackClient(new HttpClient(site)), time);
+        Assert.Equal(1, again.Pending);
+        Assert.Equal(1, await again.FlushAsync());
+        Assert.Equal(0, again.Pending);
+        Assert.Equal([report.ReportId, report.ReportId], site.PostedIds);
+        // The message went as written.
+        Assert.Equal(report.Message, JsonDocument.Parse(site.Posts[^1].Body).RootElement.GetProperty("message").GetString());
+
+        // And it stays sent.
+        Assert.Equal(0, new FeedbackOutbox(Path.Combine(_dir, "feedback-outbox.json"), new FeedbackClient(new HttpClient(site)), time).Pending);
+        Assert.Equal(0, await again.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+    }
+
+    [Fact]
+    public async Task Flush_waits_an_hour_between_tries()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        await outbox.SubmitAsync(Problem());
+        Assert.Single(site.Posts);
+
+        // The site just said no: not again straight away, nor within the hour.
+        Assert.Equal(0, await outbox.FlushAsync());
+        time.Now += TimeSpan.FromMinutes(59);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Single(site.Posts);
+
+        time.Now += TimeSpan.FromMinutes(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+        Assert.Equal(1, outbox.Pending);
+
+        // That try counts too.
+        time.Now += TimeSpan.FromMinutes(30);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Now += TimeSpan.FromMinutes(30);
+        Assert.Equal(1, await outbox.FlushAsync());
+        Assert.Equal(3, site.Posts.Count);
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task No_answer_at_all_is_tried_again_as_soon_as_the_internet_is_back()
+    {
+        // Not reaching the site isn't a try the site saw: the next flush (the internet is back) sends it.
+        var (site, time, outbox) = Outbox(() => throw new HttpRequestException("No network (test)"));
+        Assert.Equal(new FeedbackSendResult.Later("offline"), await outbox.SubmitAsync(Problem()));
+        Assert.Equal(1, outbox.Pending);
+
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Now += TimeSpan.FromMinutes(2);
+        Assert.Equal(1, await outbox.FlushAsync());
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task Items_older_than_14_days_are_dropped()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        await outbox.SubmitAsync(Problem());
+
+        // Still tried up to the end of the 14 days.
+        time.Now += TimeSpan.FromDays(14) - TimeSpan.FromMinutes(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+        Assert.Equal(1, outbox.Pending);
+
+        // Then let go, even though the site is back: it's too old to help.
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(2, site.Posts.Count);
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(0, new FeedbackOutbox(Path.Combine(_dir, "feedback-outbox.json"), new FeedbackClient(new HttpClient(site)), time).Pending);
+    }
+
+    [Fact]
+    public async Task Same_report_id_is_resent_not_duplicated()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        var report = Problem();
+        await outbox.SubmitAsync(report);
+        // Sent again (a second press of Send) while it waits: still one report waiting.
+        await outbox.SubmitAsync(report);
+        Assert.Equal(1, outbox.Pending);
+
+        // Two flushes at once (start-up and the internet coming back) send it once.
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        site.Delay = TimeSpan.FromMilliseconds(200);
+        time.Now += TimeSpan.FromHours(1);
+        var flushes = await Task.WhenAll(outbox.FlushAsync(), outbox.FlushAsync());
+        Assert.Equal(1, flushes.Sum());
+        Assert.Equal(0, outbox.Pending);
+
+        // Every post carried the same id, so the site files it once.
+        Assert.Equal(3, site.Posts.Count);
+        Assert.All(site.PostedIds, id => Assert.Equal(report.ReportId, id));
+    }
+
+    [Fact]
+    public async Task A_report_the_site_turns_down_later_is_let_go()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        await outbox.SubmitAsync(Problem());
+        site.Answer = () => Json(HttpStatusCode.BadRequest, """{"error":"invalid","message":"Please write at least 10 characters."}""");
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task A_broken_outbox_file_is_an_empty_outbox()
+    {
+        File.WriteAllText(Path.Combine(_dir, "feedback-outbox.json"), "{ not json");
+        var (_, _, outbox) = Outbox();
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(0, await outbox.FlushAsync());
+    }
+
+    // ── The log that goes with a report ─────────────────────────────────
+
+    [Fact]
+    public void The_log_hides_the_users_profile_folder_and_name()
+    {
+        const string profile = @"C:\Users\Coxward";
+        var log = string.Join("\n",
+            @"INFO Saved C:\Users\Coxward\AppData\Local\DanStore\jobs.json",
+            @"INFO Downloading to c:\users\COXWARD\Downloads\app.msix",
+            @"INFO Also C:/Users/Coxward/Desktop/list.json",
+            @"WARN Couldn't read \\server\share\Coxward\file.txt",
+            @"WARN Couldn't read D:\Coxward\Apps",
+            @"INFO Coxwardly is a word, and so is C:\Users\Coxward2\x (another person's folder)",
+            @"INFO Saved to C:\Users\Coxward.");
+
+        var scrubbed = FeedbackLog.Scrub(log, profile, "Coxward");
+
+        Assert.Equal(string.Join("\n",
+            @"INFO Saved %USERPROFILE%\AppData\Local\DanStore\jobs.json",
+            @"INFO Downloading to %USERPROFILE%\Downloads\app.msix",
+            @"INFO Also %USERPROFILE%/Desktop/list.json",
+            @"WARN Couldn't read \\server\share\%USERNAME%\file.txt",
+            @"WARN Couldn't read D:\%USERNAME%\Apps",
+            @"INFO Coxwardly is a word, and so is C:\Users\Coxward2\x (another person's folder)",
+            @"INFO Saved to %USERPROFILE%."), scrubbed);
+    }
+
+    [Fact]
+    public void The_log_to_send_is_the_end_of_danstore_log_from_a_whole_line_without_this_pcs_profile()
+    {
+        var path = Path.Combine(_dir, "danstore.log");
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var lines = Enumerable.Range(0, 3000).Select(i => $"2026-12-10 09:00:00.000 INFO Line {i} wrote {profile}{Path.DirectorySeparatorChar}AppData");
+        File.WriteAllText(path, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+
+        var log = FeedbackLog.ForSending(path);
+
+        Assert.InRange(log.Length, 1, 65_536);
+        Assert.StartsWith("2026-12-10 09:00:00.000 INFO Line ", log);
+        Assert.Contains("Line 2999 wrote %USERPROFILE%", log);
+        Assert.DoesNotContain("Line 0 ", log);
+        Assert.DoesNotContain(profile, log, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\r", log);
+
+        // The error that goes with a report is told the same way.
+        Assert.Equal(@"The app file isn't there anymore: %USERPROFILE%\Downloads\app.msix",
+            FeedbackLog.HideUser($@"The app file isn't there anymore: {profile}\Downloads\app.msix"));
+        Assert.Null(FeedbackLog.HideUser(null));
+
+        // Still being written to by DanStore: read all the same. No log at all: nothing.
+        using (new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+            Assert.Equal(log, FeedbackLog.ForSending(path));
+        Assert.Equal("", FeedbackLog.ForSending(Path.Combine(_dir, "missing.log")));
+    }
+}

@@ -3,6 +3,7 @@ using DanStore.App.Platform;
 using DanStore.App.ViewModels;
 using DanStore.Core;
 using DanStore.Core.Downloads;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Packages;
@@ -48,6 +49,8 @@ public sealed class AppServices : IDisposable
         };
         Updates = new UpdateChecker(Store, Platform, Library);
         Images = new ImageLoader(paths.ImageCache);
+        // Reports go to the DanStore site only, over the same connection as the Store's.
+        FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), new FeedbackClient(Http.Client), TimeProvider.System);
         State = new InstalledState(this);
         _current = this;
         _ = Task.Run(Images.Trim);
@@ -69,6 +72,9 @@ public sealed class AppServices : IDisposable
     public UpdateChecker Updates { get; }
     public ImageLoader Images { get; }
     public InstalledState State { get; }
+
+    /// <summary>Sends reports and suggestions, and keeps the ones that can't go yet (see MainViewModel.OpenFeedback).</summary>
+    public FeedbackOutbox FeedbackOutbox { get; }
 
     /// <summary>App pages fetched a moment ago or being fetched now (search results and hovers prefetch).</summary>
     public DetailsCache Details { get; }
