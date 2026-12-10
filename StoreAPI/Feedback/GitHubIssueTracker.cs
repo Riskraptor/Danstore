@@ -106,14 +106,33 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
     public Task<string> CheckAsync(CancellationToken ct)
     {
         if (!options.IsConfigured) return Task.FromResult("not-set-up");
+        TaskCompletionSource<string>? starting = null;
         Task<string> checking;
         lock (_checkGate)
         {
             if (_lastCheck is { } last && time.GetUtcNow() < last.Until) return Task.FromResult(last.Reason);
-            if (_checking is null || _checking.IsCompleted) _checking = CheckNowAsync();
+            if (_checking is null || _checking.IsCompleted)
+            {
+                starting = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _checking = starting.Task;
+            }
             checking = _checking;
         }
+        // Started once the lock is let go, so asking GitHub never runs while it is held.
+        if (starting is not null) _ = FinishCheckAsync(starting);
         return checking.WaitAsync(ct);
+    }
+
+    private async Task FinishCheckAsync(TaskCompletionSource<string> check)
+    {
+        try
+        {
+            check.SetResult(await CheckNowAsync());
+        }
+        catch (Exception e)
+        {
+            check.SetException(e);
+        }
     }
 
     private async Task<string> CheckNowAsync()
@@ -147,7 +166,8 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
     /// </summary>
     private async Task<bool> AlreadyFiledAsync(string reportId, CancellationToken ct)
     {
-        var query = $"repo:{options.Repo}+%22{Uri.EscapeDataString(reportId)}%22+in:body,comments";
+        // is:issue: a GitHub App's token is refused a search that could also match pull requests.
+        var query = $"repo:{options.Repo}+%22{Uri.EscapeDataString(reportId)}%22+in:body,comments+is:issue";
         try
         {
             using var response = await SendAsync(HttpMethod.Get, $"/search/issues?q={query}&per_page=1", null, ct);
@@ -223,7 +243,11 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
             var url = $"/repos/{options.Repo}/issues?state=open&labels={label}&since={since}&per_page={PageSize}&page={page}";
             using var response = await SendAsync(HttpMethod.Get, url, null, ct);
             using var doc = await ReadJsonAsync(response, ct);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                _log.LogWarning("GitHub's page {Page} of open reports wasn't a list; filing a new one", page);
+                return null;
+            }
 
             var seen = 0;
             foreach (var item in doc.RootElement.EnumerateArray())
@@ -323,7 +347,7 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
                 || !doc.RootElement.TryGetProperty("message", out var m) || m.ValueKind != JsonValueKind.String)
                 return null;
             var message = string.Join(' ', (m.GetString() ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
-            return message.Length <= MaxLoggedMessage ? message : message[..MaxLoggedMessage];
+            return FeedbackValidator.FirstCharacters(message, MaxLoggedMessage);
         }
         catch (Exception e) when (e is JsonException or HttpRequestException or InvalidOperationException)
         {
