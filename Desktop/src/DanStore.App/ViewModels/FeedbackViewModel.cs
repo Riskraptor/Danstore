@@ -60,6 +60,7 @@ public sealed partial class FeedbackViewModel : ObservableObject
                 new ReasonOption(this, FeedbackReason.Other, "Something else"),
             ]
             : [];
+        if (kind == FeedbackKind.AppReport && prefill.Reason is { } reason) SelectedReason = reason;
     }
 
     public FeedbackKind Kind { get; }

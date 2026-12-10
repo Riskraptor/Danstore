@@ -256,9 +256,11 @@ public sealed class FeedbackUiTests
         await Click(s, report!);
         await Until(() => s.Vm.Feedback is not null);
 
+        // A Store app's: reported as that app, as it won't install.
         var form = s.Vm.Feedback!;
-        Assert.Equal(FeedbackKind.Problem, form.Kind);
-        Assert.Equal("Report a problem", form.Title);
+        Assert.Equal(FeedbackKind.AppReport, form.Kind);
+        Assert.Equal("Report this app", form.Title);
+        Assert.Equal(FeedbackReason.WontInstall, form.SelectedReason);
         Assert.Equal("Gone", form.AppName);
         Assert.Equal("9NBLGGH5R558", form.ProductId);
         // The error as the job says it, without this PC's profile folder.
@@ -270,6 +272,7 @@ public sealed class FeedbackUiTests
 
         // What goes with it, shown as it will be sent: the error, and the log without this PC's profile folder.
         var view = await Form(s);
+        Assert.True(view.GetVisualDescendants().OfType<RadioButton>().Single(r => NameOf(r) == "It won't install").IsChecked);
         var includeLog = Named<CheckBox>(view, "FeedbackIncludeLog");
         Assert.True(includeLog.IsChecked);
         Assert.Equal("Include technical details", includeLog.Content);
@@ -310,10 +313,36 @@ public sealed class FeedbackUiTests
         form.SendCommand.Execute(null);
         await Until(() => s.Vm.Feedback is null);
         var sent = Assert.Single(Reports(store));
-        Assert.Equal("problem", sent.GetProperty("kind").GetString());
+        Assert.Equal("app-report", sent.GetProperty("kind").GetString());
+        Assert.Equal("wont-install", sent.GetProperty("reason").GetString());
         Assert.Equal(form.ErrorText, sent.GetProperty("errorText").GetString());
         if (form.ErrorCode is { } code) Assert.Equal(code, sent.GetProperty("errorCode").GetString());
         Assert.Equal(form.LogPreview, sent.GetProperty("log").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task A_failed_app_file_from_this_PC_is_reported_as_a_problem()
+    {
+        using var s = OpenWith(BrowsingUiTests.ChartsStore());
+        s.Vm.Navigate(NavItem.Downloads);
+        // An app file opened from this PC, with no Store app behind it.
+        var missing = Path.Combine(s.Services.Paths.Root, "danstore-ui-missing-" + Guid.NewGuid().ToString("N")[..8] + ".msix");
+        var gone = s.Services.Installs.Enqueue(new JobRequest { Title = "Gone", Kind = JobKind.LocalPackage, LocalPath = missing });
+        await Until(() => gone.IsFailed);
+        Assert.Null(gone.ProductId);
+
+        Button? report = null;
+        await Until(() => (report = ViewOf(s).GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == gone && b.Name == "ReportProblem")) is { IsEffectivelyVisible: true });
+        await Click(s, report!);
+        await Until(() => s.Vm.Feedback is not null);
+
+        var form = s.Vm.Feedback!;
+        Assert.Equal(FeedbackKind.Problem, form.Kind);
+        Assert.Equal("Report a problem", form.Title);
+        Assert.Null(form.SelectedReason);
+        Assert.Null(form.ProductId);
+        Assert.Equal(FeedbackLog.HideUser(gone.Error), form.ErrorText);
+        Assert.True(form.IncludeLog);
     }
 
     [AvaloniaFact]

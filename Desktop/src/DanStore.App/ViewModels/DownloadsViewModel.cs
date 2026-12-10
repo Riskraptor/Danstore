@@ -129,10 +129,19 @@ public sealed partial class DownloadsViewModel : PageViewModel
         if (job.OutputFolder is { } folder) Services.Platform.OpenFolder(folder);
     }
 
-    /// <summary>Report this problem: the feedback form with the failure and the log already in it.</summary>
+    /// <summary>
+    /// Report this problem: the feedback form with the failure and the log already in it. A
+    /// Store app's failure is reported as that app, which won't install; an app file from this
+    /// PC with no Store app behind it, as a problem.
+    /// </summary>
     [RelayCommand]
-    private void ReportProblem(InstallJob job) =>
-        Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill(job.ProductId, job.Title, job.ErrorDetails, job.Error, IncludeLogByDefault: true));
+    private void ReportProblem(InstallJob job)
+    {
+        if (StoreIds.AsDirectProductId(job.ProductId) is { } id)
+            Main.OpenFeedback(FeedbackKind.AppReport, new FeedbackPrefill(id, job.Title, job.ErrorDetails, job.Error, IncludeLogByDefault: true, Reason: FeedbackReason.WontInstall));
+        else
+            Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill(job.ProductId, job.Title, job.ErrorDetails, job.Error, IncludeLogByDefault: true));
+    }
 
     [RelayCommand]
     private void OpenApp(InstallJob job)
