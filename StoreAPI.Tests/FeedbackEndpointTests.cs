@@ -25,7 +25,8 @@ public sealed class FakeTracker : IIssueTracker
     public Task<string> CheckAsync(CancellationToken ct) => Task.FromResult(Status);
 }
 
-public class FeedbackEndpointTests : IClassFixture<ApiFixture>
+[Collection("Api")]
+public class FeedbackEndpointTests
 {
     private readonly ApiFixture _fx;
     public FeedbackEndpointTests(ApiFixture fx) => _fx = fx;
@@ -154,6 +155,39 @@ public class FeedbackEndpointTests : IClassFixture<ApiFixture>
         var body = await Json(res);
         Assert.Equal("invalid", body.GetProperty("error").GetString());
         Assert.Equal("Please write at least 10 characters.", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task A_50000_character_message_is_refused_in_plain_words()
+    {
+        var tracker = new FakeTracker();
+        var res = await Client(tracker).PostAsJsonAsync("/api/feedback", new
+        {
+            reportId = Guid.NewGuid().ToString(), kind = "idea", message = new string('x', 50_000), source = "web",
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await Json(res);
+        Assert.Equal("invalid", body.GetProperty("error").GetString());
+        Assert.Equal("Please keep your message under 4,000 characters.", body.GetProperty("message").GetString());
+        Assert.Empty(tracker.Filed);
+    }
+
+    [Fact]
+    public async Task Failed_deliveries_never_use_up_the_allowance()
+    {
+        var tracker = new FakeTracker { FailWith = "github-down" };
+        var client = Client(tracker, limiter: new FeedbackLimiter(new FakeTimeProvider()));
+
+        for (var i = 0; i < 6; i++)
+        {
+            var res = await client.PostAsJsonAsync("/api/feedback", Report());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+            Assert.Equal("github-down", (await Json(res)).GetProperty("error").GetString());
+        }
+
+        tracker.FailWith = null;
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/feedback", Report())).StatusCode);
     }
 
     [Fact]

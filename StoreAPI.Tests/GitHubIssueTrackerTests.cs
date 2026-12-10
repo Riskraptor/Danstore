@@ -24,6 +24,41 @@ public class GitHubIssueTrackerTests
     private static HttpResponseMessage Json(HttpStatusCode code, string json) =>
         new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
+    private static string OpenIssue(string updatedAt, string state = "open") =>
+        JsonSerializer.Serialize(new { number = 12, state, updated_at = updatedAt });
+
+    // Files one suggestion (creating issue 12), then returns the handler for a second, matching one.
+    private static async Task<(Handler H, GitHubIssueTracker T)> WithCachedIssue(string cachedIssueJson)
+    {
+        var h = new Handler((r, _) =>
+            r.Method == HttpMethod.Post && r.RequestUri!.AbsolutePath.EndsWith("/issues") ? Json(HttpStatusCode.Created, "{\"number\":12}")
+            : r.Method == HttpMethod.Post ? Json(HttpStatusCode.Created, "{}")
+            : r.RequestUri!.AbsolutePath.EndsWith("/issues/12") ? Json(HttpStatusCode.OK, cachedIssueJson)
+            : Json(HttpStatusCode.OK, "[]"));
+        var t = Tracker(h);
+        Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
+        h.Calls.Clear();
+        return (h, t);
+    }
+
+    [Fact]
+    public async Task A_cached_issue_that_was_closed_is_not_reused()
+    {
+        var (h, t) = await WithCachedIssue(OpenIssue("1999-12-31T00:00:00Z", "closed"));
+        Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
+        Assert.DoesNotContain(h.Calls, c => c.Url.EndsWith("/comments"));
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+    }
+
+    [Fact]
+    public async Task A_cached_issue_not_touched_for_30_days_is_not_reused()
+    {
+        var (h, t) = await WithCachedIssue(OpenIssue("1999-10-01T00:00:00Z"));
+        Assert.False((await t.FileAsync(Suggestion(), default)).Grouped);
+        Assert.DoesNotContain(h.Calls, c => c.Url.EndsWith("/comments"));
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+    }
+
     private static GitHubIssueTracker Tracker(Handler h, FeedbackOptions? o = null) =>
         new(new HttpClient(h), o ?? new FeedbackOptions("owner/repo", "not-a-real-token"), new FakeTimeProvider());
 
@@ -52,9 +87,9 @@ public class GitHubIssueTrackerTests
         var first = Suggestion();
         var marker = FeedbackIssue.Marker(first.GroupKey!);
         var h = new Handler((r, _) =>
-            r.Method == HttpMethod.Get
-                ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(new[] { new { number = 12, comments = 2, body = "text\n" + marker + "\n" } }))
-                : Json(HttpStatusCode.Created, "{}"));
+            r.Method != HttpMethod.Get ? Json(HttpStatusCode.Created, "{}")
+            : r.RequestUri!.AbsolutePath.EndsWith("/issues/12") ? Json(HttpStatusCode.OK, OpenIssue("1999-12-20T00:00:00Z"))
+            : Json(HttpStatusCode.OK, JsonSerializer.Serialize(new[] { new { number = 12, comments = 2, body = "text\n" + marker + "\n" } })));
         var tracker = Tracker(h);
 
         Assert.True((await tracker.FileAsync(Suggestion(" notion"), default)).Grouped);
@@ -62,10 +97,10 @@ public class GitHubIssueTrackerTests
         Assert.Equal("/repos/owner/repo/issues/12/comments", comment.Url);
         Assert.Contains("Seen again (4 reports in all)", comment.Body);
 
-        // The second repeat is found in memory: no new search.
-        var searches = h.Calls.Count(c => c.Method == HttpMethod.Get);
+        // The second repeat is found in memory: no new search, just a check that the issue is still open.
+        var searches = h.Calls.Count(c => c.Method == HttpMethod.Get && c.Url.Contains("issues?"));
         Assert.True((await tracker.FileAsync(Suggestion("NOTION"), default)).Grouped);
-        Assert.Equal(searches, h.Calls.Count(c => c.Method == HttpMethod.Get));
+        Assert.Equal(searches, h.Calls.Count(c => c.Method == HttpMethod.Get && c.Url.Contains("issues?")));
         Assert.Contains("Seen again (5 reports in all)", h.Calls[^1].Body);
     }
 

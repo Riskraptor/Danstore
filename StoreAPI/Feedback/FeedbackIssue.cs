@@ -151,7 +151,9 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
     };
 
     private static void Row(StringBuilder sb, string name, string value) =>
-        sb.Append("| ").Append(name).Append(" | ").Append(Plain(value).Replace("|", "\\|")).Append(" |\n");
+        sb.Append("| ").Append(name).Append(" | ")
+          .Append(Plain(value).Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Replace("|", "\\|"))
+          .Append(" |\n");
 
     /// <summary>Text a person typed, made safe to show: no mentions, no HTML.</summary>
     private static string Plain(string text) =>

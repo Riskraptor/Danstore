@@ -33,7 +33,7 @@ public interface IIssueTracker
 /// GitHub's REST API. A repeat of an open report becomes a comment on it
 /// instead of a new issue.
 /// </summary>
-public sealed class GitHubIssueTracker(HttpClient http, FeedbackOptions options, TimeProvider time) : IIssueTracker
+public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions options, TimeProvider time) : IIssueTracker
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
@@ -53,12 +53,15 @@ public sealed class GitHubIssueTracker(HttpClient http, FeedbackOptions options,
             if (TryGetKnown(key, out var known))
             {
                 var reports = known.Reports + 1;
-                if (await CommentAsync(known.Number, issue, reports, ct))
+                // Only an issue that is still open and was active in the last
+                // 30 days counts; a closed or stale one must not keep growing.
+                if (await IsStillOpenAsync(known.Number, ct)
+                    && await CommentAsync(known.Number, issue, reports, ct))
                 {
                     Remember(key, known.Number, reports);
                     return new FileResult(true);
                 }
-                Forget(key); // the issue is gone: look again, or start a new one
+                Forget(key); // closed, stale or gone: look again, or start a new one
             }
 
             if (await FindOpenAsync(issue, key, ct) is { } found)
@@ -97,6 +100,24 @@ public sealed class GitHubIssueTracker(HttpClient http, FeedbackOptions options,
         using var response = await SendAsync(HttpMethod.Post, $"/repos/{options.Repo}/issues", payload, ct);
         using var doc = await ReadJsonAsync(response, ct);
         return doc.RootElement.TryGetProperty("number", out var n) && n.TryGetInt32(out var number) ? number : 0;
+    }
+
+    private async Task<bool> IsStillOpenAsync(int number, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/repos/{options.Repo}/issues/{number}", null, ct);
+            using var doc = await ReadJsonAsync(response, ct);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("state", out var state) || state.GetString() != "open") return false;
+            return root.TryGetProperty("updated_at", out var updated)
+                   && updated.TryGetDateTimeOffset(out var at)
+                   && at >= time.GetUtcNow() - LookBack;
+        }
+        catch (GitHubNotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Adds the report to an open issue. False when that issue no longer exists.</summary>
@@ -169,9 +190,9 @@ public sealed class GitHubIssueTracker(HttpClient http, FeedbackOptions options,
         var status = response.StatusCode;
         response.Dispose();
 
-        // 404 on a comment means that issue is gone; on anything else it means
+        // 404 on one issue (or its comments) means that issue is gone; on anything else it means
         // the token can't see the repository.
-        if (status == HttpStatusCode.NotFound && path.Contains("/comments", StringComparison.Ordinal))
+        if (status == HttpStatusCode.NotFound && IssuePath().IsMatch(path))
             throw new GitHubNotFoundException();
 
         throw new FeedbackDeliveryException(status switch
@@ -213,6 +234,9 @@ public sealed class GitHubIssueTracker(HttpClient http, FeedbackOptions options,
     {
         lock (_gate) _known.Remove(key);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"/issues/\d+(/comments)?$")]
+    private static partial System.Text.RegularExpressions.Regex IssuePath();
 
     private sealed class GitHubNotFoundException : Exception;
 }

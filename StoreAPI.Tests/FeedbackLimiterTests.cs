@@ -78,4 +78,18 @@ public class FeedbackLimiterTests
         Assert.False(limiter.SeenRecently("id-0"));
         Assert.True(limiter.SeenRecently("id-1000"));
     }
+
+    [Fact]
+    public void Released_counts_are_given_back()
+    {
+        var limiter = Make();
+        for (var i = 0; i < 5; i++) Assert.True(limiter.TryAcquire("a", out _));
+        limiter.Release("a");
+        Assert.True(limiter.TryAcquire("a", out _));
+        Assert.False(limiter.TryAcquire("a", out _));
+        for (var i = 0; i < 295; i++) Assert.True(limiter.TryAcquire("c" + i, out _));
+        Assert.False(limiter.TryAcquire("late", out _));
+        limiter.Release("c0");
+        Assert.True(limiter.TryAcquire("late", out _));
+    }
 }

@@ -98,4 +98,13 @@ public class FeedbackIssueTests
         Assert.Null(problem.GroupKey);
         Assert.DoesNotContain("danstore-group", problem.Body);
     }
+
+    [Fact]
+    public void Multi_line_error_text_stays_inside_its_table_row()
+    {
+        var issue = FeedbackIssue.Compose(Base("problem") with { ErrorText = "line one\nline | two\r\n\r\n# heading" });
+        Assert.Contains("| Error text | line one line \\| two  # heading |\n", issue.Body);
+        var table = issue.Body[..issue.Body.IndexOf("**What they wrote**", StringComparison.Ordinal)];
+        Assert.All(table.Split('\n', StringSplitOptions.RemoveEmptyEntries), l => Assert.StartsWith("|", l));
+    }
 }

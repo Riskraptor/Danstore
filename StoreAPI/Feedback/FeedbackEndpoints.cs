@@ -48,7 +48,8 @@ public static class FeedbackEndpoints
             var reportId = value.ReportId!;
             if (limiter.SeenRecently(reportId)) return Results.Json(new { ok = true, grouped = false });
 
-            if (!limiter.TryAcquire(clientKey(ctx), out var retryAfter))
+            var client = clientKey(ctx);
+            if (!limiter.TryAcquire(client, out var retryAfter))
             {
                 limiter.Forget(reportId);
                 var seconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
@@ -81,7 +82,12 @@ public static class FeedbackEndpoints
             finally
             {
                 // Not filed means the sender may try again with the same id.
-                if (!filed) limiter.Forget(reportId);
+                // The allowance goes back too: an outage is not the sender's fault.
+                if (!filed)
+                {
+                    limiter.Forget(reportId);
+                    limiter.Release(client);
+                }
             }
         });
 

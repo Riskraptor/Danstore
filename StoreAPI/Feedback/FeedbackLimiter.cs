@@ -19,8 +19,8 @@ public sealed class FeedbackLimiter(TimeProvider time)
     private const int SweepAbove = 2000;
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, Queue<DateTimeOffset>> _clients = new();
-    private readonly Queue<DateTimeOffset> _all = new();
+    private readonly Dictionary<string, List<DateTimeOffset>> _clients = new();
+    private readonly List<DateTimeOffset> _all = new();
     private readonly Dictionary<string, DateTimeOffset> _ids = new();
     private readonly Queue<(string Id, DateTimeOffset At)> _idOrder = new();
 
@@ -34,14 +34,14 @@ public sealed class FeedbackLimiter(TimeProvider time)
             if (_clients.Count > SweepAbove) Sweep(now);
 
             if (!_clients.TryGetValue(clientKey, out var mine))
-                _clients[clientKey] = mine = new Queue<DateTimeOffset>();
+                _clients[clientKey] = mine = new List<DateTimeOffset>();
             Drop(mine, now - Day);
 
             var wait = TimeSpan.Zero;
             if (_all.Count >= TotalPerDay)
-                wait = Max(wait, _all.Peek() + Day - now);
+                wait = Max(wait, _all[0] + Day - now);
             if (mine.Count >= PerClientPerDay)
-                wait = Max(wait, mine.Peek() + Day - now);
+                wait = Max(wait, mine[0] + Day - now);
             var inLastHour = mine.Where(t => t > now - Hour).ToList();
             if (inLastHour.Count >= PerClientPerHour)
                 wait = Max(wait, inLastHour[inLastHour.Count - PerClientPerHour] + Hour - now);
@@ -53,10 +53,28 @@ public sealed class FeedbackLimiter(TimeProvider time)
                 return false;
             }
 
-            mine.Enqueue(now);
-            _all.Enqueue(now);
+            mine.Add(now);
+            _all.Add(now);
             retryAfter = TimeSpan.Zero;
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Gives back the client's most recent count (and the matching global one)
+    /// when a report could not be delivered, so a GitHub outage never uses up
+    /// anyone's allowance.
+    /// </summary>
+    public void Release(string clientKey)
+    {
+        lock (_gate)
+        {
+            if (!_clients.TryGetValue(clientKey, out var mine) || mine.Count == 0) return;
+            var at = mine[^1];
+            mine.RemoveAt(mine.Count - 1);
+            if (mine.Count == 0) _clients.Remove(clientKey);
+            var i = _all.LastIndexOf(at);
+            if (i >= 0) _all.RemoveAt(i);
         }
     }
 
@@ -101,10 +119,8 @@ public sealed class FeedbackLimiter(TimeProvider time)
         }
     }
 
-    private static void Drop(Queue<DateTimeOffset> queue, DateTimeOffset before)
-    {
-        while (queue.Count > 0 && queue.Peek() <= before) queue.Dequeue();
-    }
+    private static void Drop(List<DateTimeOffset> list, DateTimeOffset before) =>
+        list.RemoveAll(t => t <= before);
 
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 }
