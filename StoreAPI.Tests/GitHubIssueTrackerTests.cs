@@ -173,6 +173,56 @@ public class GitHubIssueTrackerTests
         Assert.Contains("Seen again (5 reports in all)", h.Calls[^1].Body);
     }
 
+    // One page of open issues from someone else's reports.
+    private static object[] OtherReports(int count, int first = 1000) =>
+        Enumerable.Range(first, count)
+            .Select(i => (object)new { number = i, comments = 0, body = "other\n" + FeedbackIssue.Marker("suggest:other" + i) + "\n" })
+            .ToArray();
+
+    private static bool IsListing(HttpRequestMessage r) =>
+        r.Method == HttpMethod.Get && r.RequestUri!.PathAndQuery.StartsWith("/repos/owner/repo/issues?", StringComparison.Ordinal);
+
+    [Fact]
+    public async Task Grouping_finds_an_earlier_report_on_the_second_page()
+    {
+        var marker = FeedbackIssue.Marker(Suggestion().GroupKey!);
+        var h = new Handler((r, _) =>
+        {
+            if (r.Method == HttpMethod.Post) return Json(HttpStatusCode.Created, "{\"number\":5}");
+            if (!IsListing(r)) return Json(HttpStatusCode.OK, "{\"total_count\":0,\"items\":[]}");
+            var query = r.RequestUri!.Query;
+            return Json(HttpStatusCode.OK, JsonSerializer.Serialize(
+                query.Contains("&page=1") ? OtherReports(100)
+                : query.Contains("&page=2") ? [new { number = 77, comments = 1, body = "text\n" + marker + "\n" }]
+                : Array.Empty<object>()));
+        });
+
+        Assert.True((await Tracker(h).FileAsync(Suggestion(), default)).Grouped);
+
+        Assert.Equal(2, h.Calls.Count(c => c.Url.StartsWith("/repos/owner/repo/issues?", StringComparison.Ordinal)));
+        Assert.Contains(h.Calls, c => c.Url.Contains("per_page=100") && c.Url.Contains("&page=2"));
+        var post = Assert.Single(h.Calls, c => c.Method == HttpMethod.Post);
+        Assert.Equal("/repos/owner/repo/issues/77/comments", post.Url);
+    }
+
+    [Fact]
+    public async Task Grouping_looks_through_at_most_ten_pages_then_says_so_and_files_a_new_issue()
+    {
+        var log = new LogCapture();
+        var h = new Handler((r, _) =>
+            r.Method == HttpMethod.Post ? Json(HttpStatusCode.Created, "{\"number\":5}")
+            : IsListing(r) ? Json(HttpStatusCode.OK, JsonSerializer.Serialize(OtherReports(100)))
+            : Json(HttpStatusCode.OK, "{\"total_count\":0,\"items\":[]}"));
+
+        Assert.False((await Tracker(h, log: log).FileAsync(Suggestion(), default)).Grouped);
+
+        Assert.Equal(10, h.Calls.Count(c => c.Url.StartsWith("/repos/owner/repo/issues?", StringComparison.Ordinal)));
+        Assert.Contains(h.Calls, c => c.Url.Contains("&page=10"));
+        Assert.Contains(log.Entries, l => l.Level == LogLevel.Warning
+            && l.Message == "Looked through 1,000 open reports and didn't find an earlier one; filing a new one");
+        Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+    }
+
     [Fact]
     public async Task A_quoted_marker_in_the_middle_of_a_body_is_not_a_match()
     {

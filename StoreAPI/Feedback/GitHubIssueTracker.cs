@@ -42,6 +42,9 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
     private static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
     private const int RememberedGroups = 2000;
     private const int MaxLoggedMessage = 200;
+    // Grouping looks through the open issues with the report's label, 100 at a time, up to 1,000.
+    private const int PageSize = 100;
+    private const int MaxPages = 10;
     private const string ApiRoot = "https://api.github.com";
 
     private static readonly TimeSpan CheckKeptFor = TimeSpan.FromMinutes(5);
@@ -179,23 +182,32 @@ public sealed partial class GitHubIssueTracker(HttpClient http, FeedbackOptions 
     {
         var since = (time.GetUtcNow() - LookBack).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss'Z'");
         var label = Uri.EscapeDataString(issue.Labels[0]);
-        var url = $"/repos/{options.Repo}/issues?state=open&labels={label}&since={since}&per_page=100";
-        using var response = await SendAsync(HttpMethod.Get, url, null, ct);
-        using var doc = await ReadJsonAsync(response, ct);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
-
         // The marker is the last line of a body we wrote. Matching only there
         // means a report that quotes a marker in its text can't hijack grouping.
         var marker = FeedbackIssue.Marker(key);
-        foreach (var item in doc.RootElement.EnumerateArray())
+
+        for (var page = 1; page <= MaxPages; page++)
         {
-            if (item.TryGetProperty("pull_request", out _)) continue;
-            var body = item.TryGetProperty("body", out var b) ? b.GetString() : null;
-            if (body is null || !body.TrimEnd().EndsWith(marker, StringComparison.Ordinal)) continue;
-            if (!item.TryGetProperty("number", out var n) || !n.TryGetInt32(out var number)) continue;
-            var comments = item.TryGetProperty("comments", out var c) && c.TryGetInt32(out var count) ? count : 0;
-            return (number, comments);
+            var url = $"/repos/{options.Repo}/issues?state=open&labels={label}&since={since}&per_page={PageSize}&page={page}";
+            using var response = await SendAsync(HttpMethod.Get, url, null, ct);
+            using var doc = await ReadJsonAsync(response, ct);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+
+            var seen = 0;
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                seen++;
+                if (item.ValueKind != JsonValueKind.Object || item.TryGetProperty("pull_request", out _)) continue;
+                var body = item.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null;
+                if (body is null || !body.TrimEnd().EndsWith(marker, StringComparison.Ordinal)) continue;
+                if (!item.TryGetProperty("number", out var n) || !n.TryGetInt32(out var number)) continue;
+                var comments = item.TryGetProperty("comments", out var c) && c.TryGetInt32(out var count) ? count : 0;
+                return (number, comments);
+            }
+            if (seen < PageSize) return null; // the last page
         }
+
+        _log.LogWarning("Looked through 1,000 open reports and didn't find an earlier one; filing a new one");
         return null;
     }
 
