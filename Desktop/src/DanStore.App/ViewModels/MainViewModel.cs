@@ -455,7 +455,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Toast(ToastKind.Error, $"Couldn't open {app.Name}", ex.Message);
+            Log.Warn($"Couldn't open {app.Name}: {Log.Causes(ex)}");
+            Toast(ToastKind.Error, $"Couldn't open {app.Name}", Core.FailureText.For(ex, "Windows didn't open it. Try opening it from the Start menu."));
         }
     }
 

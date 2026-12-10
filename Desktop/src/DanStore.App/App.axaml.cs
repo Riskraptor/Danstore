@@ -116,7 +116,7 @@ public partial class App : Application
             e.Handled = true;
             try
             {
-                main.Toast(ToastKind.Error, "Something went wrong", $"{e.Exception.Message} DanStore kept running; details are in the log (Settings › This PC › Open log).");
+                main.Toast(ToastKind.Error, "Something went wrong", $"DanStore kept running. {FailureText.SeeLog}");
             }
             catch (Exception toastError)
             {

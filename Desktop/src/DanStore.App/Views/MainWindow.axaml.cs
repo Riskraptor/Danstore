@@ -348,7 +348,8 @@ public partial class MainWindow : Window
             }
             catch (IOException ex)
             {
-                vm.Toast(ToastKind.Error, "Couldn't read that file", ex.Message);
+                Core.Log.Warn($"Reading a dropped app list failed: {Core.Log.Causes(ex)}");
+                vm.Toast(ToastKind.Error, "Couldn't read that file", LibraryViewModel.ListUnreadable);
             }
         }
     }

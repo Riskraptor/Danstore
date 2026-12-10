@@ -136,10 +136,10 @@ public abstract partial class PageViewModel(MainViewModel main) : ObservableObje
     public static bool IsOffline(Exception ex) =>
         ex is HttpRequestException or TaskCanceledException || ex.InnerException is HttpRequestException;
 
+    /// <summary>A page's error line: DanStore's own words, never a system's message (that goes to the log).</summary>
     public static string Describe(Exception ex) => ex switch
     {
         HttpRequestException or TaskCanceledException => "Couldn't reach the Store. Check your internet connection and try again.",
-        Core.Store.StoreServiceException store => store.Message,
-        _ => ex.Message,
+        _ => Core.FailureText.For(ex),
     };
 }

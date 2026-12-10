@@ -105,7 +105,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Error("Check this PC failed", ex);
-            CheckSummary = $"Couldn't finish the check: {ex.Message}";
+            CheckSummary = $"Couldn't finish the check. {FailureText.For(ex)}";
         }
         finally
         {
@@ -131,7 +131,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Error("Repair failed", ex);
-            Main.Toast(ToastKind.Error, "Couldn't fix it", ex.Message);
+            Main.Toast(ToastKind.Error, "Couldn't fix it", FailureText.For(ex, $"Something unexpected stopped it. {FailureText.SeeLog}"));
         }
         finally
         {

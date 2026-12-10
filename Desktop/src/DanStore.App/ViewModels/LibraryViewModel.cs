@@ -58,6 +58,12 @@ public sealed partial class InstalledItemViewModel(InstalledApp app, string? pro
 
 public sealed partial class LibraryViewModel : PageViewModel
 {
+    /// <summary>An uninstall that failed for a reason DanStore didn't expect (Windows' words go to the log).</summary>
+    public const string UninstallFailed = "Something stopped it. Try again, or uninstall it from Settings › Apps in Windows.";
+
+    /// <summary>An app list file that couldn't be read (the reason goes to the log).</summary>
+    public const string ListUnreadable = "DanStore couldn't open it. Check that the file is still there and no other program has it open, then try again.";
+
     private List<InstalledItemViewModel> _all = [];
 
     public LibraryViewModel(MainViewModel main) : base(main)
@@ -214,7 +220,8 @@ public sealed partial class LibraryViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", ex.Message);
+            Core.Log.Error($"Uninstalling {app.Name} failed", ex);
+            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", Core.FailureText.For(ex, UninstallFailed));
         }
         finally
         {

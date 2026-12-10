@@ -161,6 +161,37 @@ public sealed class CategoriesAndReviewsUiTests
     }
 
     [AvaloniaFact]
+    public async Task A_chart_the_Store_answers_with_an_error_says_so_in_plain_words()
+    {
+        var store = new BrowsingUiTests.FakeStore();
+        store.Answers["/recommendations/collections/"] = (System.Net.HttpStatusCode.ServiceUnavailable, "");
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => !games.IsLoading && games.Error is not null, 30);
+
+        // Not "storeedgefd.dsx.mp.microsoft.com answered HTTP 503."
+        Assert.Equal("The Store didn't answer. Try again in a moment.", games.Error);
+        await Settle(100);
+        var view = (BrowseView)ViewOf(s);
+        var shown = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+        Assert.Contains("The Store didn't answer. Try again in a moment.", shown);
+        Assert.DoesNotContain(shown, t => t?.Contains("HTTP") == true);
+    }
+
+    [Fact]
+    public void A_failure_DanStore_didnt_expect_is_said_in_plain_words_not_the_systems()
+    {
+        // DanStore's own words pass through; a system's message ("Sequence contains no elements") doesn't.
+        Assert.Equal("The Store didn't send the reviews. Try again in a moment.",
+            DanStore.App.ViewModels.PageViewModel.Describe(new DanStore.Core.Store.StoreServiceException("The Store didn't send the reviews. Try again in a moment.")));
+        var unexpected = DanStore.App.ViewModels.PageViewModel.Describe(new InvalidOperationException("Sequence contains no elements"));
+        Assert.Equal("Something unexpected went wrong. Try again in a moment.", unexpected);
+        Assert.Equal("Something unexpected went wrong. Try again in a moment.", DanStore.Core.FailureText.For(new UnauthorizedAccessException("Access to the path 'C:\\x' is denied.")));
+        Assert.Equal("Windows couldn't start the app.", DanStore.Core.FailureText.For(new DanStore.Core.Platform.InstallFailedException("Windows couldn't start the app.")));
+    }
+
+    [AvaloniaFact]
     public async Task A_chart_that_is_really_empty_says_so_after_one_request()
     {
         var store = new BrowsingUiTests.FakeStore

@@ -149,8 +149,7 @@ public sealed class StoreHttp : IDisposable
             return r;
         }, ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        if (!response.IsSuccessStatusCode)
-            throw new StoreServiceException($"{new Uri(url).Host} answered HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+        if (!response.IsSuccessStatusCode) throw Refused(url, response.StatusCode);
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
 
@@ -159,9 +158,23 @@ public sealed class StoreHttp : IDisposable
     {
         using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        if (!response.IsSuccessStatusCode)
-            throw new StoreServiceException($"{new Uri(url).Host} answered HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+        if (!response.IsSuccessStatusCode) throw Refused(url, response.StatusCode);
         return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A server's error answer: plain words for the person, and what the server
+    /// said (its host and status) for the log, where it's written straight away.
+    /// </summary>
+    private static StoreServiceException Refused(string url, HttpStatusCode status)
+    {
+        var uri = new Uri(url);
+        var detail = $"{uri.Host} answered HTTP {(int)status}.";
+        Log.Warn($"{detail} ({uri.AbsolutePath})");
+        var words = string.Equals(uri.Host, new Uri(AppInfo.Website).Host, StringComparison.OrdinalIgnoreCase)
+            ? StoreServiceException.WebsiteNoAnswer
+            : StoreServiceException.NoAnswer;
+        return new StoreServiceException(words, (int)status) { Detail = detail };
     }
 
     private static bool IsTransient(HttpStatusCode code) =>
@@ -177,5 +190,14 @@ public sealed class StoreHttp : IDisposable
 public sealed class StoreServiceException(string message, int? statusCode = null, Exception? inner = null)
     : Exception(message, inner)
 {
+    /// <summary>A Store server answered with an error.</summary>
+    public const string NoAnswer = "The Store didn't answer. Try again in a moment.";
+
+    /// <summary>DanStore's own website (where its updates come from) answered with an error.</summary>
+    public const string WebsiteNoAnswer = "DanStore's website didn't answer. Try again in a moment.";
+
     public int? StatusCode { get; } = statusCode;
+
+    /// <summary>What the server said ("displaycatalog.mp.microsoft.com answered HTTP 503."), for the log; never shown.</summary>
+    public string? Detail { get; init; }
 }

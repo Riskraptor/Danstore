@@ -747,7 +747,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", ex.Message);
+            Core.Log.Error($"Uninstalling {app.Name} failed", ex);
+            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", Core.FailureText.For(ex, LibraryViewModel.UninstallFailed));
         }
         finally
         {
