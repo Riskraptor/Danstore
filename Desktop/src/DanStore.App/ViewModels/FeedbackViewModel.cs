@@ -38,9 +38,10 @@ public sealed partial class FeedbackViewModel : ObservableObject
         _main = main;
         Kind = kind;
         ProductId = prefill.ProductId;
-        // A failed download's error can name a folder in the profile: shown, and sent, without it.
-        ErrorCode = FeedbackLog.HideUser(prefill.ErrorCode);
-        ErrorText = FeedbackLog.HideUser(prefill.ErrorText);
+        // A failed download's error can name a folder in the profile: shown, and sent, without it,
+        // and as long as the site keeps it, so the form shows just what goes.
+        ErrorCode = FeedbackReport.ErrorCodeAsSent(FeedbackLog.HideUser(prefill.ErrorCode));
+        ErrorText = FeedbackReport.ErrorTextAsSent(FeedbackLog.HideUser(prefill.ErrorText));
         _appName = prefill.AppName ?? "";
         _message = prefill.Message ?? "";
         _includeLog = prefill.IncludeLogByDefault;
@@ -111,11 +112,23 @@ public sealed partial class FeedbackViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SendCommand))]
-    [NotifyPropertyChangedFor(nameof(CountText))]
+    [NotifyPropertyChangedFor(nameof(CountText), nameof(MessageHint))]
     private string _message;
 
-    /// <summary>"42 / 4,000": how much is written, as the site counts it.</summary>
+    /// <summary>"42 / 4,000": how much is written, as the site counts it (a line break is one).</summary>
     public string CountText => $"{MessageLength:N0} / {MaxMessage:N0}";
+
+    /// <summary>
+    /// Said next to the count while the message is too short or too long for
+    /// the site, in its words; nothing while it's empty or fits. The box never
+    /// cuts off what's typed: past the limit, Send waits.
+    /// </summary>
+    public string? MessageHint => MessageLength switch
+    {
+        > 0 and < MinMessage => $"Write at least {MinMessage} characters.",
+        > MaxMessage => $"Please keep your message under {MaxMessage:N0} characters (you have {MessageLength:N0}).",
+        _ => null,
+    };
 
     private int MessageLength => FeedbackReport.Tidy(Message)?.Length ?? 0;
 
@@ -171,13 +184,14 @@ public sealed partial class FeedbackViewModel : ObservableObject
             var result = await _main.Services.FeedbackOutbox.SubmitAsync(report);
             switch (result)
             {
+                // These answer the person's Send: shown even with notifications off.
                 case FeedbackSendResult.Sent:
                     _main.CloseFeedback(this);
-                    _main.Toast(ToastKind.Success, "Thanks, your report is on its way");
+                    _main.Acknowledge(ToastKind.Success, "Thanks, your report is on its way");
                     break;
                 case FeedbackSendResult.Later:
                     _main.CloseFeedback(this);
-                    _main.Toast(ToastKind.Info, "We'll send it as soon as we can", "It's saved on this PC and goes by itself when DanStore can reach the internet.");
+                    _main.Acknowledge(ToastKind.Info, "We'll send it as soon as we can", "It's saved on this PC and goes by itself when DanStore can reach the internet.");
                     break;
                 case FeedbackSendResult.Invalid invalid:
                     Say(invalid.Message);

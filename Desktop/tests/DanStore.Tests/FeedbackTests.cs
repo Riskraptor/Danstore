@@ -34,6 +34,9 @@ public sealed class FeedbackTests : IDisposable
 
         public TimeSpan Delay { get; set; }
 
+        /// <summary>While set, each post waits for it before it's answered.</summary>
+        public Task? Hold { get; set; }
+
         public List<(HttpRequestMessage Request, string Body)> Posts
         {
             get { lock (_gate) return [.. _posts]; }
@@ -47,14 +50,74 @@ public sealed class FeedbackTests : IDisposable
             var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
             lock (_gate) _posts.Add((request, body));
             if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+            if (Hold is { } hold) await hold.WaitAsync(ct);
             return Answer();
         }
     }
 
+    /// <summary>A clock that moves only when told. Setting <see cref="Now"/> sets off no timer; <see cref="Advance"/> does.</summary>
     private sealed class ManualTime : TimeProvider
     {
+        private readonly List<ManualTimer> _timers = [];
+
         public DateTimeOffset Now { get; set; } = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
+
+        /// <summary>How many timers are running.</summary>
+        public int Timers
+        {
+            get { lock (_timers) return _timers.Count; }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new ManualTimer(this, callback, state, Now + dueTime, period);
+            lock (_timers) _timers.Add(timer);
+            return timer;
+        }
+
+        /// <summary>Moves the clock on, and sets off each timer whose time has come.</summary>
+        public void Advance(TimeSpan by)
+        {
+            Now += by;
+            List<ManualTimer> due;
+            lock (_timers) due = _timers.Where(t => t.Next <= Now).ToList();
+            foreach (var timer in due) timer.Fire();
+        }
+
+        private sealed class ManualTimer(ManualTime clock, TimerCallback callback, object? state, DateTimeOffset next, TimeSpan period) : ITimer
+        {
+            public DateTimeOffset Next { get; private set; } = next;
+
+            public void Fire()
+            {
+                Next = period > TimeSpan.Zero ? Next + period : DateTimeOffset.MaxValue;
+                callback(state);
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+                lock (clock._timers) clock._timers.Remove(this);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    private static async Task Until(Func<bool> condition, int seconds = 10)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Condition not met in time.");
+            await Task.Delay(10);
+        }
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
@@ -122,6 +185,47 @@ public sealed class FeedbackTests : IDisposable
         Assert.EndsWith("the line that explains it", report.Log);
         Assert.Equal(40, report.ErrorCode!.Length);
         Assert.Equal(1000, report.ErrorText!.Length);
+
+        // The form shows the error the same way, so what it shows is what goes.
+        Assert.Equal(report.ErrorCode, FeedbackReport.ErrorCodeAsSent(new string('C', 60)));
+        Assert.Equal(report.ErrorText, FeedbackReport.ErrorTextAsSent(new string('e', 1200)));
+        Assert.Null(FeedbackReport.ErrorTextAsSent("   "));
+    }
+
+    [Theory]
+    [InlineData('"')]      // two bytes each in the body: \"
+    [InlineData('\u001b')] // six: \u001b (the colour codes some programs write)
+    public void A_report_fits_the_sites_size_limit_without_the_oldest_lines_of_its_log(char c)
+    {
+        var line = new string(c, 63);
+        var log = string.Join("\n", Enumerable.Repeat(line, 1040)) + "\n2026-12-10 09:00:00.000 ERROR the newest line";
+        // Every part as long as it may be, in characters that take the most room.
+        var report = FeedbackReport.Create(FeedbackKind.Problem, new string('\u0001', 4000), productId: "9NBLGGH5R558",
+            appName: new string('"', 200), contact: new string('"', 200), errorCode: new string('\u0001', 40), errorText: new string('\u0001', 1000), log: log);
+        Assert.Equal(FeedbackReport.MaxLog, report.Log!.Length);
+
+        var body = report.ToJson();
+
+        // Well under the site's 256 KB, and compact: nothing between the fields.
+        Assert.InRange(Encoding.UTF8.GetByteCount(body), 1, 200 * 1024);
+        Assert.DoesNotContain('\n', body);
+        var root = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(report.Message, root.GetProperty("message").GetString());
+        Assert.Equal(report.ErrorText, root.GetProperty("errorText").GetString());
+        var sent = root.GetProperty("log").GetString()!;
+        Assert.EndsWith("\n2026-12-10 09:00:00.000 ERROR the newest line", sent);
+        Assert.EndsWith(sent, report.Log);
+        if (c == '"')
+        {
+            // A quote goes as \", not ": the whole log fits.
+            Assert.Equal(report.Log, sent);
+        }
+        else
+        {
+            // Too big: the oldest lines are left out, from the start of a line.
+            Assert.True(sent.Length < report.Log.Length);
+            Assert.StartsWith(line + "\n", sent);
+        }
     }
 
     [Fact]
@@ -329,6 +433,71 @@ public sealed class FeedbackTests : IDisposable
         // Every post carried the same id, so the site files it once.
         Assert.Equal(3, site.Posts.Count);
         Assert.All(site.PostedIds, id => Assert.Equal(report.ReportId, id));
+    }
+
+    [Fact]
+    public async Task A_flush_asked_for_while_one_runs_goes_round_once_more_after_it()
+    {
+        var tries = 0;
+        var (site, _, outbox) = Outbox(() => ++tries < 3
+            ? throw new HttpRequestException("No network (test)")
+            : Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}"""));
+        var report = Problem();
+        Assert.Equal(new FeedbackSendResult.Later("offline"), await outbox.SubmitAsync(report));
+
+        // Start-up's flush is still waiting for its answer when the internet comes back.
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        site.Hold = answer.Task;
+        var first = outbox.FlushAsync();
+        await Until(() => site.Posts.Count == 2);
+        // Not alongside it, and not dropped: it waits for that one to go round again.
+        var second = outbox.FlushAsync();
+        await Task.Delay(50);
+        Assert.False(second.IsCompleted);
+        Assert.Equal(2, site.Posts.Count);
+
+        // Its try didn't get through; asked again meanwhile, it goes once more, and that one does.
+        site.Hold = null;
+        answer.SetResult();
+        Assert.Equal(1, await first);
+        Assert.Equal(0, await second);
+        Assert.Equal(3, site.Posts.Count);
+        Assert.All(site.PostedIds, id => Assert.Equal(report.ReportId, id));
+        Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task While_reports_wait_they_are_tried_every_hour_and_the_clock_stops_when_none_are_left()
+    {
+        // The site files a report sent again within a day once: tries an hour apart keep well inside that.
+        var (site, time, outbox) = Outbox(GithubDown);
+        Assert.Equal(0, time.Timers);
+        await outbox.SubmitAsync(Problem());
+        Assert.Equal(1, outbox.Pending);
+        Assert.Equal(1, time.Timers);
+
+        // No reconnect, no restart: not within the hour, then on the hour.
+        time.Advance(TimeSpan.FromMinutes(59));
+        Assert.Single(site.Posts);
+        time.Advance(TimeSpan.FromMinutes(1));
+        await Until(() => site.Posts.Count == 2);
+        // (A flush now waits for the clock's; nothing else is due.)
+        Assert.Equal(0, await outbox.FlushAsync());
+
+        // Still down: kept, and tried the next hour.
+        Assert.Equal(2, site.Posts.Count);
+        Assert.Equal(1, outbox.Pending);
+        Assert.Equal(1, time.Timers);
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Advance(TimeSpan.FromHours(1));
+        await Until(() => site.Posts.Count == 3);
+        Assert.Equal(0, await outbox.FlushAsync());
+
+        // Sent: nothing waits, so the clock stops.
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(0, time.Timers);
+        time.Advance(TimeSpan.FromHours(5));
+        Assert.Equal(3, site.Posts.Count);
     }
 
     [Fact]

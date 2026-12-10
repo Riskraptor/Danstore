@@ -29,7 +29,11 @@ public abstract record FeedbackSendResult
         public const string Offline = "offline";
         public const string Timeout = "timeout";
 
-        /// <summary>The site never answered, so it never saw this try.</summary>
+        /// <summary>
+        /// No answer came back. Offline, the try never reached the site; timed
+        /// out, the site may have filed it all the same. Either way it goes again
+        /// at the next chance with the same report id, which the site files once.
+        /// </summary>
         public bool Unanswered => Reason is Offline or Timeout;
     }
 }

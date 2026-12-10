@@ -9,7 +9,7 @@ public sealed class FeedbackOutboxItem
     public FeedbackReport Report { get; set; } = new();
     public DateTimeOffset CreatedAt { get; set; }
 
-    /// <summary>Not before this (the site saw the last try); null: at the next chance.</summary>
+    /// <summary>Not before this (the site answered the last try); null: at the next chance.</summary>
     public DateTimeOffset? NextTry { get; set; }
 }
 
@@ -22,18 +22,32 @@ public sealed class FeedbackOutboxFile
 /// <summary>
 /// Sends reports, and keeps the ones the site couldn't take just then
 /// (no connection, trouble at its end) to send later, with the same id so
-/// the site files each once. A report the site saw is tried at most once an
-/// hour; one that never reached it goes at the next chance (the internet is
-/// back, DanStore starts). After 14 days a report is let go.
+/// the site files each once. While any wait, they're tried every hour, as
+/// well as when DanStore starts and when the internet comes back. A report
+/// the site answered is tried at most once an hour; one that got no answer
+/// goes at the next chance. After 14 days a report is let go.
 /// </summary>
-public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvider time)
+public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvider time) : IDisposable
 {
+    /// <summary>
+    /// How often waiting reports are tried. The site files a report sent
+    /// again within a day once, so tries this far apart never make two.
+    /// </summary>
     public static readonly TimeSpan RetryEvery = TimeSpan.FromHours(1);
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(14);
 
     private readonly Lock _gate = new();
-    private readonly SemaphoreSlim _flushing = new(1, 1);
     private List<FeedbackOutboxItem>? _items;
+
+    /// <summary>Set while a flush runs; done when it ends.</summary>
+    private TaskCompletionSource? _flushing;
+
+    /// <summary>Another flush was asked for while one ran: it goes round once more.</summary>
+    private bool _again;
+
+    /// <summary>The hourly try, running only while reports wait.</summary>
+    private ITimer? _timer;
+    private bool _disposed;
 
     /// <summary>How many reports are waiting.</summary>
     public int Pending
@@ -56,6 +70,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                 if (item is null) Items.Add(item = new FeedbackOutboxItem { Report = report, CreatedAt = time.GetUtcNow() });
                 item.NextTry = Next(later);
                 Save();
+                KeepTrying();
             }
             Log.Info($"A report waits to be sent later ({later.Reason}).");
         }
@@ -64,64 +79,153 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
 
     /// <summary>
     /// Sends the reports that are due; returns how many were sent. One flush
-    /// at a time: one that starts while another runs leaves it to that one.
+    /// at a time: asked for while one runs, that one goes round once more
+    /// when it's done, and this waits for it (returning 0: the one running
+    /// counts what it sends).
     /// </summary>
     public async Task<int> FlushAsync(CancellationToken ct = default)
     {
-        if (!await _flushing.WaitAsync(0, ct).ConfigureAwait(false)) return 0;
+        Task? running;
+        lock (_gate)
+        {
+            running = _flushing?.Task;
+            if (running is not null) _again = true;
+            else _flushing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        if (running is not null)
+        {
+            await running.WaitAsync(ct).ConfigureAwait(false);
+            return 0;
+        }
+
+        var sent = 0;
+        var done = false;
         try
         {
-            List<FeedbackOutboxItem> due;
-            lock (_gate)
+            while (!done)
             {
-                var now = time.GetUtcNow();
-                if (Items.RemoveAll(i => now - i.CreatedAt >= KeepFor) > 0)
-                {
-                    Log.Info("Let go of a report that couldn't be sent for 14 days.");
-                    Save();
-                }
-                due = Items.Where(i => i.NextTry is not { } next || next <= now).ToList();
-            }
-
-            var sent = 0;
-            foreach (var item in due)
-            {
-                var result = await client.SendAsync(item.Report, ct).ConfigureAwait(false);
+                sent += await SendDueAsync(ct).ConfigureAwait(false);
                 lock (_gate)
                 {
-                    switch (result)
+                    // Asked for again meanwhile: what's due now goes too. Otherwise it ends
+                    // here, under the same lock, so a flush asked for next starts afresh.
+                    if (_again) _again = false;
+                    else
                     {
-                        case FeedbackSendResult.Sent:
-                            Items.Remove(item);
-                            sent++;
-                            break;
-                        case FeedbackSendResult.Invalid invalid:
-                            // It will never be taken; keeping it would only ask again and again.
-                            Items.Remove(item);
-                            Log.Warn($"The DanStore site turned down a saved report: {invalid.Message}");
-                            break;
-                        case FeedbackSendResult.TooMany tooMany:
-                            item.NextTry = time.GetUtcNow() + (tooMany.RetryAfter > RetryEvery ? tooMany.RetryAfter : RetryEvery);
-                            break;
-                        case FeedbackSendResult.Later later:
-                            item.NextTry = Next(later);
-                            break;
+                        done = true;
+                        EndFlush();
                     }
-                    Save();
                 }
-                // Too many: the rest would be turned away too.
-                if (result is FeedbackSendResult.TooMany) break;
             }
-            if (sent > 0) Log.Info(sent == 1 ? "Sent a saved report." : $"Sent {sent} saved reports.");
-            return sent;
         }
         finally
         {
-            _flushing.Release();
+            // Stopped short (DanStore is closing): those waiting are let go.
+            if (!done)
+            {
+                lock (_gate) EndFlush();
+            }
+        }
+        if (sent > 0) Log.Info(sent == 1 ? "Sent a saved report." : $"Sent {sent} saved reports.");
+        return sent;
+    }
+
+    /// <summary>The flush running is over: those waiting for it go on. Called holding the gate.</summary>
+    private void EndFlush()
+    {
+        var finished = _flushing!;
+        _flushing = null;
+        _again = false;
+        finished.TrySetResult();
+        KeepTrying();
+    }
+
+    /// <summary>Stops the hourly try (DanStore is closing).</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _timer?.Dispose();
+            _timer = null;
         }
     }
 
-    /// <summary>When the site saw the try, not within the hour; when it never reached it, at the next chance.</summary>
+    /// <summary>One go through the reports that are due; how many were sent.</summary>
+    private async Task<int> SendDueAsync(CancellationToken ct)
+    {
+        List<FeedbackOutboxItem> due;
+        lock (_gate)
+        {
+            var now = time.GetUtcNow();
+            if (Items.RemoveAll(i => now - i.CreatedAt >= KeepFor) > 0)
+            {
+                Log.Info("Let go of a report that couldn't be sent for 14 days.");
+                Save();
+            }
+            due = Items.Where(i => i.NextTry is not { } next || next <= now).ToList();
+        }
+
+        var sent = 0;
+        foreach (var item in due)
+        {
+            var result = await client.SendAsync(item.Report, ct).ConfigureAwait(false);
+            lock (_gate)
+            {
+                switch (result)
+                {
+                    case FeedbackSendResult.Sent:
+                        Items.Remove(item);
+                        sent++;
+                        break;
+                    case FeedbackSendResult.Invalid invalid:
+                        // It will never be taken; keeping it would only ask again and again.
+                        Items.Remove(item);
+                        Log.Warn($"The DanStore site turned down a saved report: {invalid.Message}");
+                        break;
+                    case FeedbackSendResult.TooMany tooMany:
+                        item.NextTry = time.GetUtcNow() + (tooMany.RetryAfter > RetryEvery ? tooMany.RetryAfter : RetryEvery);
+                        break;
+                    case FeedbackSendResult.Later later:
+                        item.NextTry = Next(later);
+                        break;
+                }
+                Save();
+            }
+            // Too many: the rest would be turned away too.
+            if (result is FeedbackSendResult.TooMany) break;
+        }
+        return sent;
+    }
+
+    /// <summary>While reports wait, a flush every hour; none once none do. Called holding the gate.</summary>
+    private void KeepTrying()
+    {
+        if (_disposed) return;
+        if (Items.Count > 0)
+        {
+            _timer ??= time.CreateTimer(_ => _ = TryAgainAsync(), null, RetryEvery, RetryEvery);
+        }
+        else if (_timer is not null)
+        {
+            _timer.Dispose();
+            _timer = null;
+        }
+    }
+
+    private async Task TryAgainAsync()
+    {
+        try
+        {
+            await FlushAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't send the saved reports", ex);
+        }
+    }
+
+    /// <summary>When the site answered the try, not within the hour; when no answer came, at the next chance.</summary>
     private DateTimeOffset? Next(FeedbackSendResult.Later later) => later.Unanswered ? null : time.GetUtcNow() + RetryEvery;
 
     private List<FeedbackOutboxItem> Items => _items ??= JsonFile.Load(path, CoreJson.Default.FeedbackOutboxFile, () => new FeedbackOutboxFile()).Items;

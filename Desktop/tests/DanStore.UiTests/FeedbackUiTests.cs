@@ -155,16 +155,21 @@ public sealed class FeedbackUiTests
         var view = await Form(s);
         var send = Named<Button>(view, "FeedbackSend");
         var message = Named<TextBox>(view, "FeedbackMessage");
+        const string atLeast = "Write at least 10 characters.";
         Assert.False(send.IsEffectivelyEnabled);
+        Assert.False(Shows(view, atLeast));
 
-        // Nine letters aren't enough; ten are, with a reason.
+        // Nine letters aren't enough, and it says so next to the count; ten are, with a reason.
         message.Text = "Too short";
         await Settle(50);
         Assert.Equal("9 / 4,000", form.CountText);
         Assert.True(Shows(view, "9 / 4,000"));
+        Assert.True(Shows(view, atLeast));
         Assert.False(send.IsEffectivelyEnabled);
+        await Shot(s, "message-too-short");
         message.Text = "  It never finishes installing.  ";
         await Settle(50);
+        Assert.False(Shows(view, atLeast));
         Assert.False(send.IsEffectivelyEnabled);
 
         var wontInstall = view.GetVisualDescendants().OfType<RadioButton>().First(r => NameOf(r) == "It won't install");
@@ -176,8 +181,29 @@ public sealed class FeedbackUiTests
         message.Text = "             ";
         await Settle(50);
         Assert.False(send.IsEffectivelyEnabled);
+        Assert.False(Shows(view, atLeast));
+
+        // A line break counts once, as the site counts it, and nothing typed is cut off.
+        var lines = string.Join("\r\n", Enumerable.Repeat("abcdefghi", 400));
+        message.Text = "";
+        message.Focus();
+        s.Window.KeyTextInput(lines);
+        await Settle(50);
+        Assert.Equal(lines, message.Text);
+        Assert.Equal("3,999 / 4,000", form.CountText);
+        Assert.True(send.IsEffectivelyEnabled);
+        // Past 4,000 it says so, as the site does, and Send waits.
+        s.Window.KeyTextInput("\r\nab");
+        await Settle(50);
+        Assert.Equal(lines + "\r\nab", message.Text);
+        Assert.Equal("4,002 / 4,000", form.CountText);
+        Assert.True(Shows(view, "Please keep your message under 4,000 characters (you have 4,002)."));
+        Assert.False(send.IsEffectivelyEnabled);
+        await Shot(s, "message-over-4000");
+
         message.Text = "It never finishes installing.";
         await Settle(50);
+        Assert.False(Shows(view, "Please keep your message under 4,000 characters (you have 4,002)."));
 
         // Sent: the form closes with thanks, and the site got the report.
         await Click(s, send);
@@ -252,9 +278,24 @@ public sealed class FeedbackUiTests
         Assert.Equal(form.LogPreview, preview.Text);
         Assert.Contains(@"%USERPROFILE%", form.LogPreview);
         Assert.DoesNotContain(profile, form.LogPreview, StringComparison.OrdinalIgnoreCase);
+
+        // Over the notes, as a dialog is: a note that comes while it's written never covers Send.
+        form.Message = "It stopped after the download finished.";
+        if (!s.Vm.Toasts.Any(t => t.Title == "Couldn't install Gone")) s.Vm.Toast(ToastKind.Error, "Couldn't install Gone", gone.Error);
+        await Settle(300);
+        var send = Named<Button>(view, "FeedbackSend");
+        Assert.True(send.IsEffectivelyEnabled);
+        foreach (var x in new[] { 2.0, send.Bounds.Width / 2, send.Bounds.Width - 2 })
+        {
+            var at = send.TranslatePoint(new Point(x, send.Bounds.Height / 2), s.Window)!.Value;
+            var hit = s.Window.InputHitTest(at) as Visual;
+            Assert.True(hit is not null && (hit == send || hit.GetVisualAncestors().Contains(send)), $"{hit?.GetType().Name} covers Send at {at}");
+        }
+        var layer = s.Window.FindControl<Panel>("FeedbackLayer")!;
+        var layers = ((Panel)layer.Parent!).Children;
+        Assert.True(layers.IndexOf(layer) > layers.IndexOf(s.Window.FindControl<ItemsControl>("ToastList")!), "The form is under the notes");
         await Shot(s, "report-a-problem-from-a-download");
 
-        form.Message = "It stopped after the download finished.";
         form.SendCommand.Execute(null);
         await Until(() => s.Vm.Feedback is null);
         var sent = Assert.Single(Reports(store));
@@ -262,6 +303,34 @@ public sealed class FeedbackUiTests
         Assert.Equal(form.ErrorText, sent.GetProperty("errorText").GetString());
         if (form.ErrorCode is { } code) Assert.Equal(code, sent.GetProperty("errorCode").GetString());
         Assert.Equal(form.LogPreview, sent.GetProperty("log").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task A_long_error_is_shown_as_it_will_be_sent()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        using var s = OpenWith(store);
+        var error = "Windows couldn't install it: " + string.Concat(Enumerable.Repeat("the package's signature couldn't be checked. ", 40));
+        var code = "Error code 0x80073CFD (" + new string('9', 40) + ")";
+        s.Vm.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill("9NBLGGH5R558", "Gone", code, error));
+
+        // The site keeps an error to 1,000 characters and its code to 40: the form shows just that.
+        var form = s.Vm.Feedback!;
+        Assert.Equal(1000, form.ErrorText!.Length);
+        Assert.StartsWith("Windows couldn't install it: ", form.ErrorText);
+        Assert.Equal(40, form.ErrorCode!.Length);
+        Assert.StartsWith("Error code 0x80073CFD (", form.ErrorCode);
+        var view = await Form(s);
+        Assert.True(Shows(view, form.ErrorText));
+        Assert.True(Shows(view, form.ErrorCode));
+
+        form.Message = "It stopped after the download finished.";
+        form.SendCommand.Execute(null);
+        await Until(() => s.Vm.Feedback is null);
+        var sent = Assert.Single(Reports(store));
+        Assert.Equal(form.ErrorText, sent.GetProperty("errorText").GetString());
+        Assert.Equal(form.ErrorCode, sent.GetProperty("errorCode").GetString());
     }
 
     // ── Settings ────────────────────────────────────────────────────────
@@ -389,6 +458,42 @@ public sealed class FeedbackUiTests
         var sent = Assert.Single(Reports(store));
         Assert.Equal("idea", sent.GetProperty("kind").GetString());
         Assert.Equal("A way to pin apps to the Home page would be great.", sent.GetProperty("message").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task The_answer_to_send_is_shown_and_said_even_with_notifications_off()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/api/feedback"] = _ => Task.FromResult(Accepted);
+        using var s = OpenWith(store);
+        s.Services.Settings.ShowNotifications = false;
+
+        // Other notes stay quiet...
+        s.Vm.Toast(ToastKind.Success, "Microsoft To Do is installed");
+        Assert.DoesNotContain(s.Vm.Toasts, t => t.Title == "Microsoft To Do is installed");
+
+        // ...but what answers the person's own Send shows, and is said: sent,
+        await SendIdea("A way to pin apps to the Home page would be great.");
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "Thanks, your report is on its way");
+        Assert.Equal("Thanks, your report is on its way", s.Vm.PoliteAnnouncement);
+        await Until(() => Shows(s.Window, "Thanks, your report is on its way"));
+
+        // or kept to send later.
+        store.Online = false;
+        await SendIdea("Apps for drawing, please, and plenty of them.");
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "We'll send it as soon as we can");
+        Assert.StartsWith("We'll send it as soon as we can. ", s.Vm.PoliteAnnouncement);
+        await Until(() => Shows(s.Window, "We'll send it as soon as we can"));
+        Assert.Equal(1, s.Services.FeedbackOutbox.Pending);
+
+        async Task SendIdea(string message)
+        {
+            s.Vm.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
+            await Form(s);
+            s.Vm.Feedback!.Message = message;
+            s.Vm.Feedback.SendCommand.Execute(null);
+            await Until(() => s.Vm.Feedback is null);
+        }
     }
 
     [AvaloniaFact]

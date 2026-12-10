@@ -1,4 +1,7 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using DanStore.Core.Serialization;
 
@@ -14,6 +17,12 @@ public sealed record FeedbackReport
 {
     /// <summary>The site keeps a report's text this long at most; the end of a log is the part that explains.</summary>
     public const int MaxLog = 65_536;
+
+    public const int MaxErrorCode = 40;
+    public const int MaxErrorText = 1000;
+
+    /// <summary>The most a report's body may be, in bytes (the site turns away more than 256 KB).</summary>
+    public const int MaxBody = 200 * 1024;
 
     /// <summary>Its own id: sent again with the same one, the site files it once.</summary>
     public string ReportId { get; init; } = "";
@@ -54,13 +63,67 @@ public sealed record FeedbackReport
             Source = "app",
             AppVersion = AppInfo.VersionText,
             WindowsVersion = Cap(WindowsVersionText(), 80),
-            ErrorCode = Cap(OneLine(errorCode), 40),
-            ErrorText = Cap(Tidy(errorText), 1000),
+            ErrorCode = ErrorCodeAsSent(errorCode),
+            ErrorText = ErrorTextAsSent(errorText),
             Log = string.IsNullOrWhiteSpace(log) ? null : LastCharacters(log, MaxLog),
         };
 
-    /// <summary>What is posted to the site.</summary>
-    public string ToJson() => JsonSerializer.Serialize(this, CoreJson.Default.FeedbackReport);
+    /// <summary>
+    /// What is posted to the site: compact, and at most <see cref="MaxBody"/>
+    /// bytes, well inside the 256 KB the site takes. A log too big for that
+    /// is sent without its oldest lines; the newest, which explain, stay.
+    /// </summary>
+    public string ToJson()
+    {
+        var report = this;
+        var body = Utf8Json(report);
+        while (body.Length > MaxBody && report.Log is { } log)
+        {
+            report = report with { Log = WithoutOldest(log, body.Length - MaxBody) };
+            body = Utf8Json(report);
+        }
+        return Encoding.UTF8.GetString(body);
+    }
+
+    /// <summary>
+    /// Only what JSON itself needs is escaped (a quote is \", not \u0022, and
+    /// other languages' letters go as they are): the body is only ever read by
+    /// DanStore's own site, never put into a web page.
+    /// </summary>
+    private static readonly JsonWriterOptions BodyOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, Indented = false };
+
+    private static byte[] Utf8Json(FeedbackReport report)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, BodyOptions))
+            JsonSerializer.Serialize(writer, report, CoreJson.Default.FeedbackReport);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// <paramref name="log"/> without its oldest characters, about
+    /// <paramref name="bytes"/> of the body's worth, from the start of the next
+    /// line when one is left; null when nothing is.
+    /// </summary>
+    private static string? WithoutOldest(string log, int bytes)
+    {
+        var start = 0;
+        for (var dropped = 0; start < log.Length && dropped < bytes; start++) dropped += BodyBytes(log[start]);
+        if (start < log.Length && log[start - 1] != '\n' && log.IndexOf('\n', start) is var end and >= 0 && end + 1 < log.Length) start = end + 1;
+        if (start < log.Length && char.IsLowSurrogate(log[start])) start++;
+        return start < log.Length ? log[start..] : null;
+    }
+
+    /// <summary>About how many bytes <paramref name="c"/> takes in the body, escaped and in UTF-8.</summary>
+    private static int BodyBytes(char c) => c switch
+    {
+        '"' or '\\' or '\b' or '\f' or '\n' or '\r' or '\t' => 2,
+        < ' ' => 6,
+        < '\u0080' => 1,
+        < '\u0800' => 2,
+        _ when char.IsSurrogate(c) => 2,
+        _ => 3,
+    };
 
     /// <summary>The site's word for a kind.</summary>
     public static string Code(FeedbackKind kind) => kind switch
@@ -79,6 +142,12 @@ public sealed record FeedbackReport
         FeedbackReason.Harmful => "harmful",
         _ => "other",
     };
+
+    /// <summary>An error code as it is sent: on one line, up to the site's 40 characters.</summary>
+    public static string? ErrorCodeAsSent(string? code) => Cap(OneLine(code), MaxErrorCode);
+
+    /// <summary>An error as it is sent: tidied like the message, up to the site's 1,000 characters.</summary>
+    public static string? ErrorTextAsSent(string? text) => Cap(Tidy(text), MaxErrorText);
 
     /// <summary>The message as the site counts it: trimmed, with one kind of line ending.</summary>
     public static string? Tidy(string? text) =>

@@ -231,11 +231,6 @@
       </Border>
     </Border>
 
-    <!-- Reports and suggestions (Views/FeedbackView): like a dialog, with notes still shown above it -->
-    <Panel x:Name="FeedbackLayer" IsVisible="{Binding Feedback, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">
-      <views:FeedbackView x:Name="FeedbackForm" DataContext="{Binding Feedback}" />
-    </Panel>
-
     <!-- Toasts -->
     <ItemsControl x:Name="ToastList" ItemsSource="{Binding Toasts}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24" Width="380">
       <ItemsControl.ItemTemplate>
@@ -261,6 +256,12 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+
+    <!-- Reports and suggestions (Views/FeedbackView): over the notes, as a dialog is, so none covers Send;
+         the thanks shows once the form has closed -->
+    <Panel x:Name="FeedbackLayer" IsVisible="{Binding Feedback, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">
+      <views:FeedbackView x:Name="FeedbackForm" DataContext="{Binding Feedback}" />
+    </Panel>
 
     <!-- Questions -->
     <Panel x:Name="DialogLayer" IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">

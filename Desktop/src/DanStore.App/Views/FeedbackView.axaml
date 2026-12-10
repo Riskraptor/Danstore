@@ -53,10 +53,17 @@
 
           <StackPanel Spacing="6">
             <TextBlock Text="{Binding MessageLabel}" Classes="strong" />
+            <!-- No MaxLength: it counts a line break as two and cuts off what's typed. The count
+                 goes as the site counts, and past 4,000 the hint says so and Send waits. -->
             <TextBox x:Name="FeedbackMessage" Text="{Binding Message}" AcceptsReturn="True" TextWrapping="Wrap"
-                     MinHeight="112" MaxHeight="220" MaxLength="4000"
+                     MinHeight="112" MaxHeight="220"
                      AutomationProperties.Name="{Binding MessageLabel}" AutomationProperties.HelpText="At least 10 characters, up to 4,000" />
-            <TextBlock Text="{Binding CountText}" Classes="caption tertiary" HorizontalAlignment="Right" />
+            <!-- What the message still needs, beside the count -->
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="FeedbackMessageHint" Text="{Binding MessageHint}" Classes="caption" TextWrapping="Wrap" Margin="0,0,12,0"
+                         IsVisible="{Binding MessageHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Grid.Column="1" Text="{Binding CountText}" Classes="caption tertiary" />
+            </Grid>
           </StackPanel>
 
           <StackPanel Spacing="6">

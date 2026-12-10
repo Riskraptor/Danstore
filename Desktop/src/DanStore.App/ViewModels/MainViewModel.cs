@@ -519,7 +519,19 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null)
     {
+        // Notifications off: only errors, and notes that offer something to do.
         if (!Services.Settings.ShowNotifications && kind != ToastKind.Error && actionText is null) return;
+        ShowToast(kind, title, message, actionText, action);
+    }
+
+    /// <summary>
+    /// A note that answers the person's own click, such as the thanks for a
+    /// report: shown and said whatever the notifications setting, as an error is.
+    /// </summary>
+    public void Acknowledge(ToastKind kind, string title, string? message = null) => ShowToast(kind, title, message, null, null);
+
+    private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action)
+    {
         var toast = new ToastViewModel(this, kind, title, message, actionText, action);
         Toasts.Add(toast);
         while (Toasts.Count > 3) Toasts.RemoveAt(0);

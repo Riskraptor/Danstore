@@ -209,6 +209,7 @@ public sealed class AppServices : IDisposable
         {
             Log.Error("Couldn't update the sign-in start", ex);
         }
+        FeedbackOutbox.Dispose();
         Desktop.Dispose();
         Installs.Slicer?.Dispose();
         Connectivity.Dispose();
