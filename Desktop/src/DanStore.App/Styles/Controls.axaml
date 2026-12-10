@@ -293,17 +293,26 @@
     <Setter Property="Opacity" Value="1" />
   </Style>
 
-  <!-- Keyboard focus on a radio or a checkbox: the system's ring, a few pixels outside the
-       control, so it goes round the whole label instead of over its last letter
-       ("It won't install" showed as "It won't instal"). Segments keep their own. -->
+  <!-- Keyboard focus on a radio or a checkbox: the system's ring round the circle or box and the
+       whole label, instead of over the label's last letter ("It won't install" showed as
+       "It won't instal"). A ring is cut to what can be seen of its control (its own box, inside
+       its parents' boxes), so it is drawn inside the control: the circle or box starts 4 px in,
+       and the label ends 6 px before the control does. Segments keep their own. -->
   <Style Selector="RadioButton:not(.segment), CheckBox">
+    <Setter Property="Padding" Value="8,0,6,0" />
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
-        <Border Margin="-4,-2,-6,-2" BorderThickness="2" CornerRadius="4" BorderBrush="{DynamicResource SystemControlFocusVisualPrimaryBrush}">
+        <Border BorderThickness="2" CornerRadius="4" BorderBrush="{DynamicResource SystemControlFocusVisualPrimaryBrush}">
           <Border BorderThickness="1" CornerRadius="2" BorderBrush="{DynamicResource SystemControlFocusVisualSecondaryBrush}" />
         </Border>
       </FocusAdornerTemplate>
     </Setter>
+  </Style>
+  <Style Selector="RadioButton:not(.segment) /template/ Border#RootBorder">
+    <Setter Property="Padding" Value="4,0,0,0" />
+  </Style>
+  <Style Selector="CheckBox /template/ Grid#RootGrid">
+    <Setter Property="Margin" Value="4,0,0,0" />
   </Style>
 
   <!-- Tabs/segments -->

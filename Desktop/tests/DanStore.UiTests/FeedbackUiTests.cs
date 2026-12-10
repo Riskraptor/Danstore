@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using DanStore.App.Controls;
 using DanStore.App.Platform;
+using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.App.Views;
 using DanStore.Core;
@@ -553,6 +554,9 @@ public sealed class FeedbackUiTests
                 // so both are measured from the control's top left.
                 var label = toggle.GetVisualDescendants().OfType<TextBlock>().Single(t => !string.IsNullOrEmpty(t.Text));
                 var text = new Rect(label.TranslatePoint(default, toggle)!.Value, label.Bounds.Size);
+                // The circle or the box, which the ring goes round too rather than across.
+                var mark = toggle.GetVisualDescendants().OfType<Control>().Single(c => c.Name is "OuterEllipse" or "NormalRectangle");
+                var glyph = new Rect(mark.TranslatePoint(default, toggle)!.Value, mark.Bounds.Size);
                 var strokes = ring.GetSelfAndVisualDescendants().OfType<Border>().Where(b => b.BorderThickness != default).ToList();
                 Assert.NotEmpty(strokes);
                 foreach (var stroke in strokes)
@@ -560,6 +564,26 @@ public sealed class FeedbackUiTests
                     Assert.NotNull(stroke.BorderBrush);
                     var inside = new Rect(stroke.TranslatePoint(default, ring)!.Value + ring.Bounds.Position, stroke.Bounds.Size).Deflate(stroke.BorderThickness);
                     Assert.True(inside.Contains(text), $"\"{label.Text}\": the focus ring ({inside}) runs over its label ({text})");
+                    Assert.True(inside.Contains(glyph), $"\"{label.Text}\": the focus ring ({inside}) runs over its {mark.Name} ({glyph})");
+                }
+
+                // And it is drawn where it was laid out: each side of the outer stroke stands out from the form
+                // (3:1, as for any focus indicator), not cut away with whatever lies outside the control.
+                var outer = strokes[0];
+                var at = toggle.TranslatePoint(default, s.Window)!.Value;
+                var box = new Rect(outer.TranslatePoint(default, ring)!.Value + ring.Bounds.Position + at, outer.Bounds.Size);
+                var (w, h) = (outer.BorderThickness.Left / 2, outer.BorderThickness.Top / 2);
+                using var frame = s.Window.CaptureRenderedFrame()!;
+                var surface = PixelAt(frame, box.Left - 3, box.Center.Y);
+                foreach (var (side, x, y) in new[]
+                {
+                    ("left", box.Left + w, box.Center.Y), ("right", box.Right - w, box.Center.Y),
+                    ("top", box.Center.X, box.Top + h), ("bottom", box.Center.X, box.Bottom - h),
+                })
+                {
+                    var drawn = PixelAt(frame, x, y);
+                    Assert.True(Contrast.Ratio(drawn, surface) >= Contrast.Large,
+                        $"\"{label.Text}\": the focus ring's {side} side isn't drawn ({drawn} at {x:0},{y:0} on {surface})");
                 }
             }
         }
@@ -567,5 +591,19 @@ public sealed class FeedbackUiTests
         {
             DanStore.App.App.ApplyTheme(ThemeChoice.Light);
         }
+    }
+
+    /// <summary>The colour of one pixel of a captured frame, at a point in the window.</summary>
+    private static Avalonia.Media.Color PixelAt(Avalonia.Media.Imaging.WriteableBitmap frame, double x, double y)
+    {
+        using var buffer = frame.Lock();
+        var (px, py) = ((int)Math.Floor(x), (int)Math.Floor(y));
+        Assert.InRange(px, 0, buffer.Size.Width - 1);
+        Assert.InRange(py, 0, buffer.Size.Height - 1);
+        var value = System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address + py * buffer.RowBytes + px * 4);
+        var (b0, b1, b2) = ((byte)value, (byte)(value >> 8), (byte)(value >> 16));
+        return buffer.Format == Avalonia.Platform.PixelFormat.Rgba8888
+            ? Avalonia.Media.Color.FromRgb(b0, b1, b2)
+            : Avalonia.Media.Color.FromRgb(b2, b1, b0);
     }
 }
