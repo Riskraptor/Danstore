@@ -13,11 +13,15 @@ using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
 
+/// <summary>How the page on screen was reached, which decides how it comes in (see Controls/PageHost).</summary>
+public enum NavigationDirection { Forward, Back, Replace }
+
 /// <summary>The window: navigation, search, the install queue badge, toasts and dialogs.</summary>
 public sealed partial class MainViewModel : ObservableObject
 {
     private static readonly string[] PackageExtensions = [".msix", ".msixbundle", ".appx", ".appxbundle"];
     private readonly Stack<PageViewModel> _back = new();
+    private readonly Stack<PageViewModel> _forward = new();
     private readonly DispatcherTimer _updateTimer;
 
     public MainViewModel(AppServices services)
@@ -85,8 +89,11 @@ public sealed partial class MainViewModel : ObservableObject
     public SuggestionsViewModel Suggestions { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack))]
+    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack), nameof(CanGoForward))]
     private PageViewModel _currentPage;
+
+    /// <summary>How <see cref="CurrentPage"/> was reached; set before it changes. The first page is a <see cref="NavigationDirection.Replace"/>.</summary>
+    [ObservableProperty] private NavigationDirection _lastDirection = NavigationDirection.Replace;
 
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private DialogViewModel? _dialog;
@@ -103,6 +110,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The rail's Downloads button for screen readers: "Downloads, 2 in progress".</summary>
     public string DownloadsNavName => ActiveDownloads > 0 ? $"Downloads, {ActiveDownloads} in progress" : "Downloads";
     public bool CanGoBack => _back.Count > 0;
+    public bool CanGoForward => _forward.Count > 0;
+
+    /// <summary>The pages Back goes through, the most recent first.</summary>
+    public IReadOnlyCollection<PageViewModel> BackStack => _back;
+
+    /// <summary>The pages Forward goes through after going back, the next one first.</summary>
+    public IReadOnlyCollection<PageViewModel> ForwardStack => _forward;
 
     public bool IsHome => CurrentPage.Nav == NavItem.Home;
     public bool IsApps => CurrentPage.Nav == NavItem.Apps;
@@ -201,6 +215,7 @@ public sealed partial class MainViewModel : ObservableObject
         NavigateTo(page);
     }
 
+    /// <summary>Opens a page: Back returns from it, and what Forward had is dropped.</summary>
     public void NavigateTo(PageViewModel page)
     {
         if (ReferenceEquals(page, CurrentPage)) return;
@@ -213,10 +228,13 @@ public sealed partial class MainViewModel : ObservableObject
             _back.Clear();
             foreach (var p in keep) _back.Push(p);
         }
+        _forward.Clear();
+        LastDirection = NavigationDirection.Forward;
         CurrentPage = page;
         page.OnActivated();
     }
 
+    /// <summary>Back (Alt+Left, the mouse's back button): the page before, or out of the picture viewer.</summary>
     [RelayCommand]
     public void GoBack()
     {
@@ -227,7 +245,21 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (_back.Count == 0) return;
         CurrentPage.OnDeactivated();
+        _forward.Push(CurrentPage);
+        LastDirection = NavigationDirection.Back;
         CurrentPage = _back.Pop();
+        CurrentPage.OnActivated();
+    }
+
+    /// <summary>Forward (Alt+Right, the mouse's forward button): the page Back last left.</summary>
+    [RelayCommand]
+    public void GoForward()
+    {
+        if (Lightbox is not null || _forward.Count == 0) return;
+        CurrentPage.OnDeactivated();
+        _back.Push(CurrentPage);
+        LastDirection = NavigationDirection.Forward;
+        CurrentPage = _forward.Pop();
         CurrentPage.OnActivated();
     }
 

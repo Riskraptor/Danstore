@@ -464,14 +464,21 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     }
 
     private bool _relatedLoaded;
-    private bool _relatedLoading;
+
+    /// <summary>
+    /// The visit (its token) whose fetch of the related apps is under way. A
+    /// fetch called off by leaving can still be winding down when the page is
+    /// back: that one doesn't stop the new visit asking again.
+    /// </summary>
+    private CancellationToken? _relatedFor;
 
     /// <summary>Fills "People also like" once the page is showing; leaving the page calls it off until it comes back.</summary>
     private async Task LoadRelatedAsync()
     {
-        if (_relatedLoaded || _relatedLoading || !_active || Details is not { } details) return;
-        _relatedLoading = true;
+        if (_relatedLoaded || !_active || Details is not { } details) return;
         var ct = _cts.Token;
+        if (_relatedFor == ct) return;
+        _relatedFor = ct;
         try
         {
             var cards = await RelatedApps.GetAsync(Services.Store, details, RelatedCount, ct);
@@ -497,7 +504,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
         finally
         {
-            _relatedLoading = false;
+            if (_relatedFor == ct) _relatedFor = null;
         }
     }
 

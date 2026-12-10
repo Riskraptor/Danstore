@@ -666,10 +666,7 @@
     <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
   </Style>
 
-  <!-- Page and banner changes cross-fade -->
-  <Style Selector="TransitioningContentControl.page">
-    <Setter Property="PageTransition" Value="{StaticResource PageTransition}" />
-  </Style>
+  <!-- Banner changes cross-fade (pages come in through Controls/PageHost) -->
   <Style Selector="TransitioningContentControl.hero">
     <Setter Property="PageTransition">
       <CrossFade Duration="0:0:0.45" />

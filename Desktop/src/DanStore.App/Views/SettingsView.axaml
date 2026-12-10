@@ -19,7 +19,7 @@
     </Style>
   </UserControl.Styles>
 
-  <ScrollViewer>
+  <ScrollViewer x:Name="PageScroller">
     <StackPanel Margin="36,28,36,48" Spacing="4" MaxWidth="980">
       <TextBlock Text="Settings" Classes="title" Margin="0,0,0,8" />
 

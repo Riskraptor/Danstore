@@ -93,7 +93,11 @@ public partial class MainWindow : Window
         {
             case nameof(MainViewModel.CurrentPage):
                 // Typing a search goes to its results: the box keeps the focus.
-                if (!SearchBox.IsFocused) FocusPageSoon();
+                if (SearchBox.IsFocused) break;
+                // Back to a kept page: where the focus was on it. A new page (or one made again): its heading.
+                if (Vm is { LastDirection: ViewModels.NavigationDirection.Back, CurrentPage: var page } && PageHost.RememberedFocus(page) is { } focus)
+                    RunWhenLaidOut(() => FocusAgain(page, focus.Element, focus.Visible));
+                else FocusPageSoon();
                 break;
             case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox):
                 OverlaysChanged();
@@ -140,21 +144,58 @@ public partial class MainWindow : Window
     internal void FocusPageSoon() => RunWhenLaidOut(FocusPage);
 
     /// <summary>
+    /// Back on a kept page: the focus goes back to what had it there (with the
+    /// keyboard's focus ring if it showed), and as that doesn't say which page
+    /// this is, a screen reader is told. Otherwise, as for a new page.
+    /// </summary>
+    private bool FocusAgain(PageViewModel page, IInputElement element, bool visible)
+    {
+        if (OverlayOpen || !ReferenceEquals(Vm?.CurrentPage, page)) return true;
+        if (element is not Control control || !control.IsAttachedToVisualTree()) return false;
+        if (control.IsEffectivelyVisible && control.IsEffectivelyEnabled && FocusInPlace(control, visible ? NavigationMethod.Tab : NavigationMethod.Unspecified))
+        {
+            // The page's heading says it itself.
+            if (Avalonia.Automation.AutomationProperties.GetHeadingLevel(control) != 1) Vm?.Announce(page.Title);
+            return true;
+        }
+        return FocusPage();
+    }
+
+    /// <summary>
+    /// Focuses <paramref name="control"/> without scrolling to it, as focus
+    /// otherwise would: a page shown again stays where it was scrolled to.
+    /// </summary>
+    private static bool FocusInPlace(InputElement control, NavigationMethod method = NavigationMethod.Unspecified)
+    {
+        var scrollers = control.GetVisualAncestors().OfType<ScrollViewer>().ToList();
+        foreach (var scroller in scrollers) ScrollViewer.SetBringIntoViewOnFocusChange(scroller, false);
+        try
+        {
+            return control.Focus(method);
+        }
+        finally
+        {
+            foreach (var scroller in scrollers) scroller.ClearValue(ScrollViewer.BringIntoViewOnFocusChangeProperty);
+        }
+    }
+
+    /// <summary>
     /// Puts the focus on the page's heading (or, while that's hidden, its first
     /// control), so a screen reader says where you are and Tab starts in the page.
     /// </summary>
     internal bool FocusPage()
     {
         if (OverlayOpen || Vm?.CurrentPage is not { } page) return true;
-        // The old page can still be fading out: look in the new one.
+        // The page's own view, once it is on screen.
         var view = PageHost.GetVisualDescendants().OfType<UserControl>().FirstOrDefault(v => ReferenceEquals(v.DataContext, page));
         if (view is null) return false;
         var heading = view.GetVisualDescendants().OfType<TextBlock>()
             .FirstOrDefault(t => Avalonia.Automation.AutomationProperties.GetHeadingLevel(t) == 1 && t.Focusable && t.IsEffectivelyVisible);
-        if (heading is not null) return heading.Focus();
+        // In place: a page Back or Forward returns to stays scrolled where it was.
+        if (heading is not null) return FocusInPlace(heading);
         var first = view.GetVisualDescendants().OfType<InputElement>()
             .FirstOrDefault(c => c.Focusable && KeyboardNavigation.GetIsTabStop(c) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
-        return first?.Focus() ?? false;
+        return first is not null && FocusInPlace(first);
     }
 
     /// <summary>Runs <paramref name="action"/> once the new content is laid out, trying again for a few frames until it says it's done.</summary>
@@ -247,10 +288,16 @@ public partial class MainWindow : Window
         // A click anywhere but the box closes its suggestions (clicks in the list don't come here).
         if (Vm?.Suggestions.IsOpen == true && e.Source is Visual clicked && !clicked.GetSelfAndVisualAncestors().Contains(SearchBox))
             Vm.Suggestions.Close();
+        // The mouse's side buttons: back and forward.
         var props = e.GetCurrentPoint(this).Properties;
         if (props.IsXButton1Pressed)
         {
             Vm?.GoBackCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (props.IsXButton2Pressed)
+        {
+            Vm?.GoForwardCommand.Execute(null);
             e.Handled = true;
         }
     }

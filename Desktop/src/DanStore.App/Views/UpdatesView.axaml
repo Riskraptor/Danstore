@@ -4,7 +4,7 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.UpdatesView"
              x:DataType="vm:UpdatesViewModel">
-  <ScrollViewer>
+  <ScrollViewer x:Name="PageScroller">
     <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Spacing="4">

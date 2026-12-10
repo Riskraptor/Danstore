@@ -363,7 +363,7 @@ public sealed class BrowsingUiTests
             var skeleton = new Skeleton { Width = 120, Height = 20 };
             ((Panel)window.Content!).Children.Add(skeleton);
             Dispatcher.UIThread.RunJobs();
-            var page = window.GetVisualDescendants().OfType<TransitioningContentControl>().Single(t => t.Classes.Contains("page"));
+            var pages = window.GetVisualDescendants().OfType<PageHost>().Single();
             var home = vm.Home;
             home.Heroes.Add(Hero("9AAAAAAAAAAA"));
             home.Heroes.Add(Hero("9BBBBBBBBBBB"));
@@ -371,21 +371,21 @@ public sealed class BrowsingUiTests
 
             Assert.True(skeleton.IsAnimated);
             Assert.True(skeleton.IsTicking);
-            Assert.NotNull(page.PageTransition);
+            Assert.True(pages.Animates);
             Assert.True(home.IsRotating);
 
             Motion.Set(true);
             Assert.Contains(Motion.ReduceMotionClass, window.Classes);
             Assert.False(skeleton.IsAnimated);
             Assert.False(skeleton.IsTicking);
-            Assert.Null(page.PageTransition);
+            Assert.False(pages.Animates);
             Assert.False(home.IsRotating);
 
             Motion.Set(false);
             Assert.DoesNotContain(Motion.ReduceMotionClass, window.Classes);
             Assert.True(skeleton.IsAnimated);
             Assert.True(skeleton.IsTicking);
-            Assert.NotNull(page.PageTransition);
+            Assert.True(pages.Animates);
             Assert.True(home.IsRotating);
         }
         finally

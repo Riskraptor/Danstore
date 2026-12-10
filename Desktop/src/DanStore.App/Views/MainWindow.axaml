@@ -17,6 +17,7 @@
 
   <Window.KeyBindings>
     <KeyBinding Gesture="Alt+Left" Command="{Binding GoBackCommand}" />
+    <KeyBinding Gesture="Alt+Right" Command="{Binding GoForwardCommand}" />
     <KeyBinding Gesture="Ctrl+K" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+L" Command="{Binding FocusSearchCommand}" />
@@ -210,8 +211,10 @@
         <!-- Page area: a soft layer over the window backdrop -->
         <Border Grid.Column="1" CornerRadius="10,0,0,0" ClipToBounds="True"
                 Background="{DynamicResource LayerBrush}" BorderBrush="{DynamicResource LayerStrokeBrush}" BorderThickness="1,1,0,0">
-          <TransitioningContentControl x:Name="PageHost" Classes="page" Content="{Binding CurrentPage}"
-                                       AutomationProperties.LandmarkType="Main" AutomationProperties.Name="{Binding CurrentPage.Title}" />
+          <!-- The page. Back and Forward find the pages they lead to as they were left (Controls/PageHost). -->
+          <ctl:PageHost x:Name="PageHost" Direction="{Binding LastDirection}" BackPages="{Binding BackStack}" ForwardPages="{Binding ForwardStack}"
+                        Page="{Binding CurrentPage}"
+                        AutomationProperties.LandmarkType="Main" AutomationProperties.Name="{Binding CurrentPage.Title}" />
         </Border>
       </Grid>
     </ctl:InertGrid>

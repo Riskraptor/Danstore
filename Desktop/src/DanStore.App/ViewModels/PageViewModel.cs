@@ -16,6 +16,13 @@ public abstract partial class PageViewModel(MainViewModel main) : ObservableObje
     public abstract string Title { get; }
     public virtual NavItem Nav => NavItem.None;
 
+    /// <summary>
+    /// How far down the page was when it was last left: kept by its view's
+    /// <c>PageScroller</c> (see Controls/PageHost), and put back when the page
+    /// is shown again, even by a new view.
+    /// </summary>
+    public Avalonia.Vector ScrollOffset { get; set; }
+
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private string? _error;
 

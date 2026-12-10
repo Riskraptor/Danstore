@@ -137,7 +137,6 @@
 
       <CornerRadius x:Key="CardRadius">10</CornerRadius>
       <CornerRadius x:Key="ControlRadius">6</CornerRadius>
-      <CrossFade x:Key="PageTransition" Duration="0:0:0.14" />
     </ResourceDictionary>
   </Application.Resources>
 
