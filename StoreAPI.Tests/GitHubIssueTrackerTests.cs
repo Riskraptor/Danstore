@@ -275,6 +275,42 @@ public class GitHubIssueTrackerTests
         Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
     }
 
+    // A failed download reported twice from the app: same app, same reason, same error code.
+    [Fact]
+    public async Task Two_reports_of_one_app_with_the_same_reason_and_code_make_one_issue_and_one_seen_again_comment()
+    {
+        static FeedbackIssue WontInstall(string id) => FeedbackIssue.Compose(new FeedbackRequest
+        {
+            ReportId = id, Kind = "app-report", Reason = "wont-install", ProductId = "9NKSQGP7F2NH", AppName = "WhatsApp",
+            ErrorCode = "0x80073CFD", ErrorText = "The package could not be installed.", Message = "It stops at 40 percent every time.",
+            Source = "app", AppVersion = "1.2.0",
+        });
+        string first = Guid.NewGuid().ToString(), second = Guid.NewGuid().ToString();
+        var h = new Handler((r, _) =>
+        {
+            var path = r.RequestUri!.AbsolutePath;
+            if (IsSearch(r)) return Found(0);
+            if (r.Method == HttpMethod.Post && path == "/repos/owner/repo/issues") return Json(HttpStatusCode.Created, "{\"number\":21}");
+            if (r.Method == HttpMethod.Post) return Json(HttpStatusCode.Created, "{}");
+            if (path == "/repos/owner/repo/issues/21")
+                return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new { number = 21, state = "open", updated_at = "1999-12-31T23:00:00Z" }));
+            return Json(HttpStatusCode.OK, "[]");
+        });
+        var tracker = Tracker(h);
+
+        Assert.False((await tracker.FileAsync(WontInstall(first), default)).Grouped);
+        Assert.True((await tracker.FileAsync(WontInstall(second), default)).Grouped);
+
+        var created = Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+        Assert.Equal("Report: WhatsApp (9NKSQGP7F2NH) won't install, 0x80073CFD",
+            JsonDocument.Parse(created.Body!).RootElement.GetProperty("title").GetString());
+        var comment = Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues/21/comments");
+        var said = JsonDocument.Parse(comment.Body!).RootElement.GetProperty("body").GetString()!;
+        Assert.StartsWith("Seen again (2 reports in all)", said);
+        Assert.Contains("| Report id | " + second + " |", said); // so a search for the id finds the comment
+        Assert.DoesNotContain("danstore-group", said);
+    }
+
     [Fact]
     public async Task A_quoted_marker_in_the_middle_of_a_body_is_not_a_match()
     {
