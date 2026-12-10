@@ -189,13 +189,23 @@ const renderAdditionalInfo = (product, facts) => {
 };
 
 /**
+ * The chart beside an app, as QueryTab.tsx's product view picks it: a
+ * game's page shows popular games, any other app's popular apps.
+ */
+export const relatedChart = (product) =>
+  String(product?.productKind ?? '').toLowerCase() === 'game'
+    ? { media: 'games', title: 'Popular games on the Store' }
+    : { media: 'apps', title: 'Popular apps on the Store' };
+
+/**
  * The app page itself, without the site's header and footer: what
  * QueryTab.tsx's product view shows, in the same order and words.
  */
 export const renderAppArticle = (product, popular = []) => {
   const facts = appFacts(product);
   const id = facts.id;
-  const description = descriptionText(product.description || product.shortDescription, 6000);
+  // As the page does: the short description only when there is no description at all.
+  const description = descriptionText(product.description ?? product.shortDescription, 6000);
   const screenshots = (Array.isArray(product.images) ? product.images : [])
     .filter((image) => String(image?.purpose ?? '').toLowerCase() === 'screenshot')
     .map((image) => sized(image.url, 640))
@@ -218,7 +228,7 @@ export const renderAppArticle = (product, popular = []) => {
           <p class="mt-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground">${escapeHtml(WINGET_HELP)}</p>
         </section>
         ${renderAdditionalInfo(product, facts)}
-        ${related ? `<section aria-labelledby="related-apps" class="fluent-card"><h2 id="related-apps" class="border-b border-border px-4 py-3 text-sm font-semibold">Popular apps on the Store</h2><ol class="grid gap-x-2 p-1.5 sm:grid-cols-2">${related}</ol></section>` : ''}
+        ${related ? `<section aria-labelledby="related-apps" class="fluent-card"><h2 id="related-apps" class="border-b border-border px-4 py-3 text-sm font-semibold">${escapeHtml(relatedChart(product).title)}</h2><ol class="grid gap-x-2 p-1.5 sm:grid-cols-2">${related}</ol></section>` : ''}
       </div>
     </article>`;
 };

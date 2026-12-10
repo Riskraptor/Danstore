@@ -8,7 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PRODUCT_ID_RE, appPath } from '../../src/lib/appSeo.js';
-import { injectIntoTemplate, renderAppBody, renderAppHead, renderMissingBody, renderMissingHead } from '../_appPage.js';
+import { injectIntoTemplate, relatedChart, renderAppBody, renderAppHead, renderMissingBody, renderMissingHead } from '../_appPage.js';
 
 const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
@@ -103,7 +103,11 @@ export default async function handler(req, res) {
     }
     if (lookup.status !== 200 || !lookup.body?.found) throw new Error(`backend returned ${lookup.status}`);
     product = lookup.body;
-    if (chart?.status === 200 && Array.isArray(chart.body?.results)) popular = chart.body.results;
+    // Most pages are apps, so that chart is asked for alongside the app; a game's page lists games, as the page does.
+    const related = relatedChart(product).media === 'games'
+      ? await backendJson(`/api/charts?chart=top-free&media=games&size=24`, req).catch(() => null)
+      : chart;
+    if (related?.status === 200 && Array.isArray(related.body?.results)) popular = related.body.results;
   } catch (error) {
     // The API is down or slow: serve the plain app (it retries on its own)
     // and tell crawlers to come back later rather than index an empty page.

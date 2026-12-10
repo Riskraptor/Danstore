@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, injectIntoTemplate, jsonForScript, renderAppBody, renderAppHead } from '../../api/_appPage.js';
+import { escapeHtml, injectIntoTemplate, jsonForScript, relatedChart, renderAppBody, renderAppHead } from '../../api/_appPage.js';
 import { renderSitemap } from '../../api/sitemap-apps.js';
 
 const template = `<!doctype html><html><head>
@@ -55,6 +55,28 @@ describe('app page pre-rendering', () => {
     expect(body).toContain('href="/product/9NKSQGP7F2NH"');
     expect(body).not.toContain('>Self<');
     expect(body).not.toContain('Broken');
+  });
+
+  it('calls the related row games for a game, as the page does, and lists games there', () => {
+    const popular = [{ productId: '9NBLGGH2JHXJ', title: 'Minecraft Launcher' }];
+    const game = { ...evil, productKind: 'Game' };
+    expect(renderAppBody(game, popular)).toContain('>Popular games on the Store</h2>');
+    expect(renderAppBody(game, popular)).not.toContain('Popular apps on the Store');
+    expect(renderAppBody({ ...evil, productKind: 'Application' }, popular)).toContain('>Popular apps on the Store</h2>');
+    expect(renderAppBody({ ...evil, productKind: 'GAME' }, popular)).toContain('Popular games on the Store');
+    // The function behind the page asks the Store for the matching chart.
+    expect(relatedChart(game)).toEqual({ media: 'games', title: 'Popular games on the Store' });
+    expect(relatedChart({ ...evil, productKind: 'Application' })).toEqual({ media: 'apps', title: 'Popular apps on the Store' });
+    expect(relatedChart({})).toEqual({ media: 'apps', title: 'Popular apps on the Store' });
+  });
+
+  it('falls back to the short description only when there is no description, as the page does', () => {
+    const short = 'The short one.';
+    // An empty description is still the description: the page shows none, so the copy shows none.
+    expect(renderAppBody({ ...evil, description: '', shortDescription: short }, [])).not.toContain(short);
+    expect(renderAppBody({ ...evil, description: '', shortDescription: short }, [])).not.toContain('id="description-heading"');
+    expect(renderAppBody({ ...evil, description: undefined, shortDescription: short }, [])).toContain(short);
+    expect(renderAppBody({ ...evil, description: null, shortDescription: short }, [])).toContain(short);
   });
 
   it('is laid out like the Store: Open in DanStore first, then the sections, then Report this app', () => {
