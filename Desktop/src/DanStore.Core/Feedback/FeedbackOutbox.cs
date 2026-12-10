@@ -36,6 +36,14 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     public static readonly TimeSpan RetryEvery = TimeSpan.FromHours(1);
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(14);
 
+    /// <summary>
+    /// A report counts as due this long before its time. The hourly clock keeps its own
+    /// count, not the wall clock's, so its next go can read the wall clock a moment before
+    /// the hour a report was given (an hour after the last go began); without this the
+    /// report would wait for the go after, two hours on.
+    /// </summary>
+    public static readonly TimeSpan DueLeeway = TimeSpan.FromSeconds(30);
+
     private readonly Lock _gate = new();
     private List<FeedbackOutboxItem>? _items;
 
@@ -169,7 +177,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                 Log.Info("Let go of a report that couldn't be sent for 14 days.");
                 Save();
             }
-            due = Items.Where(i => i.NextTry is not { } next || next <= now).ToList();
+            due = Items.Where(i => i.NextTry is not { } next || next <= now + DueLeeway).ToList();
         }
 
         var sent = 0;

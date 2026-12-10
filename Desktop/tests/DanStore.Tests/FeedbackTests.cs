@@ -76,12 +76,16 @@ public sealed class FeedbackTests : IDisposable
             return timer;
         }
 
-        /// <summary>Moves the clock on, and sets off each timer whose time has come.</summary>
-        public void Advance(TimeSpan by)
+        /// <summary>
+        /// Moves the clock on, and sets off each timer whose time has come. A real timer keeps
+        /// its own count, not the wall clock: with <paramref name="timersAhead"/> it goes off
+        /// while the wall clock still reads that much before its time.
+        /// </summary>
+        public void Advance(TimeSpan by, TimeSpan timersAhead = default)
         {
             Now += by;
             List<ManualTimer> due;
-            lock (_timers) due = _timers.Where(t => t.Next <= Now).ToList();
+            lock (_timers) due = _timers.Where(t => t.Next <= Now + timersAhead).ToList();
             foreach (var timer in due) timer.Fire();
         }
 
@@ -507,6 +511,25 @@ public sealed class FeedbackTests : IDisposable
 
         // 11:00: an hour after that try began, so it goes now, not at noon.
         time.Advance(TimeSpan.FromMinutes(58));
+        await Until(() => site.Posts.Count == 3);
+    }
+
+    [Fact]
+    public async Task An_hourly_try_that_goes_off_a_moment_before_the_hour_still_sends_it()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        await outbox.SubmitAsync(Problem());
+
+        // 10:00, the hourly try: the wall clock reads 20 ms past the hour when it looks.
+        time.Now += TimeSpan.FromMilliseconds(20);
+        time.Advance(TimeSpan.FromHours(1));
+        await Until(() => site.Posts.Count == 2);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(1, outbox.Pending);
+
+        // 11:00 by the timer's own count, which the wall clock reads as 10:59:59.950: it still goes, not at noon.
+        time.Advance(TimeSpan.FromHours(1) - TimeSpan.FromMilliseconds(70), timersAhead: TimeSpan.FromMilliseconds(50));
+        Assert.Equal(new DateTimeOffset(2026, 12, 10, 10, 59, 59, 950, TimeSpan.Zero), time.Now);
         await Until(() => site.Posts.Count == 3);
     }
 
