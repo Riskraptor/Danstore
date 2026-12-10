@@ -61,6 +61,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     /// <summary>Sends it now; when it can't go now, keeps it to send later and says so.</summary>
     public async Task<FeedbackSendResult> SubmitAsync(FeedbackReport report, CancellationToken ct = default)
     {
+        var tried = time.GetUtcNow();
         var result = await client.SendAsync(report, ct).ConfigureAwait(false);
         if (result is FeedbackSendResult.Later later)
         {
@@ -68,7 +69,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
             {
                 var item = Items.Find(i => i.Report.ReportId == report.ReportId);
                 if (item is null) Items.Add(item = new FeedbackOutboxItem { Report = report, CreatedAt = time.GetUtcNow() });
-                item.NextTry = Next(later);
+                item.NextTry = Next(later, tried);
                 Save();
                 KeepTrying();
             }
@@ -151,13 +152,18 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         }
     }
 
-    /// <summary>One go through the reports that are due; how many were sent.</summary>
+    /// <summary>
+    /// One go through the reports that are due; how many were sent. The next
+    /// try counts from when this go began, not from when a slow answer came,
+    /// so the hourly clock's next tick finds it due.
+    /// </summary>
     private async Task<int> SendDueAsync(CancellationToken ct)
     {
         List<FeedbackOutboxItem> due;
+        DateTimeOffset now;
         lock (_gate)
         {
-            var now = time.GetUtcNow();
+            now = time.GetUtcNow();
             if (Items.RemoveAll(i => now - i.CreatedAt >= KeepFor) > 0)
             {
                 Log.Info("Let go of a report that couldn't be sent for 14 days.");
@@ -184,10 +190,10 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                         Log.Warn($"The DanStore site turned down a saved report: {invalid.Message}");
                         break;
                     case FeedbackSendResult.TooMany tooMany:
-                        item.NextTry = time.GetUtcNow() + (tooMany.RetryAfter > RetryEvery ? tooMany.RetryAfter : RetryEvery);
+                        item.NextTry = now + (tooMany.RetryAfter > RetryEvery ? tooMany.RetryAfter : RetryEvery);
                         break;
                     case FeedbackSendResult.Later later:
-                        item.NextTry = Next(later);
+                        item.NextTry = Next(later, now);
                         break;
                 }
                 Save();
@@ -225,8 +231,11 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         }
     }
 
-    /// <summary>When the site answered the try, not within the hour; when no answer came, at the next chance.</summary>
-    private DateTimeOffset? Next(FeedbackSendResult.Later later) => later.Unanswered ? null : time.GetUtcNow() + RetryEvery;
+    /// <summary>
+    /// When the site answered the try that began at <paramref name="tried"/>, not within
+    /// the hour from then; when no answer came, at the next chance.
+    /// </summary>
+    private static DateTimeOffset? Next(FeedbackSendResult.Later later, DateTimeOffset tried) => later.Unanswered ? null : tried + RetryEvery;
 
     private List<FeedbackOutboxItem> Items => _items ??= JsonFile.Load(path, CoreJson.Default.FeedbackOutboxFile, () => new FeedbackOutboxFile()).Items;
 

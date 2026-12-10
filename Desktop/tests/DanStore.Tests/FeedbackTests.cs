@@ -467,6 +467,28 @@ public sealed class FeedbackTests : IDisposable
     }
 
     [Fact]
+    public async Task A_try_the_site_is_slow_to_answer_still_comes_round_again_on_the_next_hour()
+    {
+        var (site, time, outbox) = Outbox(GithubDown);
+        await outbox.SubmitAsync(Problem());
+
+        // 10:00, the hourly try: the site takes two minutes to say no.
+        var slow = new TaskCompletionSource();
+        site.Hold = slow.Task;
+        time.Advance(TimeSpan.FromHours(1));
+        await Until(() => site.Posts.Count == 2);
+        time.Now += TimeSpan.FromMinutes(2);
+        slow.SetResult();
+        Assert.Equal(0, await outbox.FlushAsync());
+        site.Hold = null;
+        Assert.Equal(1, outbox.Pending);
+
+        // 11:00: an hour after that try began, so it goes now, not at noon.
+        time.Advance(TimeSpan.FromMinutes(58));
+        await Until(() => site.Posts.Count == 3);
+    }
+
+    [Fact]
     public async Task While_reports_wait_they_are_tried_every_hour_and_the_clock_stops_when_none_are_left()
     {
         // The site files a report sent again within a day once: tries an hour apart keep well inside that.
