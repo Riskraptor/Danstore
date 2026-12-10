@@ -293,6 +293,19 @@
     <Setter Property="Opacity" Value="1" />
   </Style>
 
+  <!-- Keyboard focus on a radio or a checkbox: the system's ring, a few pixels outside the
+       control, so it goes round the whole label instead of over its last letter
+       ("It won't install" showed as "It won't instal"). Segments keep their own. -->
+  <Style Selector="RadioButton:not(.segment), CheckBox">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Margin="-4,-2,-6,-2" BorderThickness="2" CornerRadius="4" BorderBrush="{DynamicResource SystemControlFocusVisualPrimaryBrush}">
+          <Border BorderThickness="1" CornerRadius="2" BorderBrush="{DynamicResource SystemControlFocusVisualSecondaryBrush}" />
+        </Border>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
   <!-- Tabs/segments -->
   <Style Selector="RadioButton.segment">
     <Setter Property="Template">

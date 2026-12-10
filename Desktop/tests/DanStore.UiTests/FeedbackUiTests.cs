@@ -523,4 +523,49 @@ public sealed class FeedbackUiTests
         Assert.Same(form, s.Vm.Feedback);
         Assert.Equal(0, s.Services.FeedbackOutbox.Pending);
     }
+    /// <summary>
+    /// The keyboard focus ring on the form's radios and its checkbox goes round
+    /// the whole label: it used to cover the last letter ("It won't instal").
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(ThemeChoice.Light)]
+    [InlineData(ThemeChoice.Dark)]
+    public async Task The_focus_ring_never_covers_a_radio_or_checkbox_label(ThemeChoice theme)
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        using var s = OpenWith(store, theme);
+        try
+        {
+            s.Vm.OpenFeedback(FeedbackKind.AppReport, new FeedbackPrefill("9NBLGGH5R558", "Microsoft To Do"));
+            var view = await Form(s);
+            var toggles = view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                .Where(t => t is RadioButton or CheckBox && t.IsEffectivelyVisible).ToList();
+            Assert.Contains(toggles, t => t.Content as string == "It won't install");
+            Assert.Contains(toggles, t => t.Name == "FeedbackIncludeLog");
+            foreach (var toggle in toggles)
+            {
+                toggle.Focus(NavigationMethod.Tab);
+                await Settle(100);
+                var layer = Avalonia.Controls.Primitives.AdornerLayer.GetAdornerLayer(toggle)!;
+                var ring = Assert.Single(layer.Children.OfType<Control>(),
+                    a => ReferenceEquals(Avalonia.Controls.Primitives.AdornerLayer.GetAdornedElement(a), toggle) && a.IsEffectivelyVisible);
+                // The adorner layer lays the ring out over the control's own box (moved there by a render transform),
+                // so both are measured from the control's top left.
+                var label = toggle.GetVisualDescendants().OfType<TextBlock>().Single(t => !string.IsNullOrEmpty(t.Text));
+                var text = new Rect(label.TranslatePoint(default, toggle)!.Value, label.Bounds.Size);
+                var strokes = ring.GetSelfAndVisualDescendants().OfType<Border>().Where(b => b.BorderThickness != default).ToList();
+                Assert.NotEmpty(strokes);
+                foreach (var stroke in strokes)
+                {
+                    Assert.NotNull(stroke.BorderBrush);
+                    var inside = new Rect(stroke.TranslatePoint(default, ring)!.Value + ring.Bounds.Position, stroke.Bounds.Size).Deflate(stroke.BorderThickness);
+                    Assert.True(inside.Contains(text), $"\"{label.Text}\": the focus ring ({inside}) runs over its label ({text})");
+                }
+            }
+        }
+        finally
+        {
+            DanStore.App.App.ApplyTheme(ThemeChoice.Light);
+        }
+    }
 }
