@@ -29,7 +29,7 @@ test.describe('Feedback page', () => {
     await page.getByLabel('What happened?').fill('It stops at forty percent every time.');
     await page.getByLabel(/Your email/).fill('me@example.com');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText('Thanks, it’s on its way to the DanStore team.')).toBeVisible();
+    await expect(page.getByText('Thanks, your message is on its way.')).toBeVisible();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       kind: 'app-report',
@@ -50,9 +50,9 @@ test.describe('Feedback page', () => {
     await page.goto('/feedback?type=suggest&q=Notepad%2B%2B');
     await expect(page.getByRole('button', { name: 'Suggest an app' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel('App name')).toHaveValue('Notepad++');
-    await page.getByLabel('Why would it be a good fit?').fill('A small, fast text editor.');
+    await page.getByLabel('Why would you like it?').fill('A small, fast text editor.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText('Thanks, it’s on its way')).toBeVisible();
+    await expect(page.getByText('Thanks, your message is on its way.')).toBeVisible();
     expect(sent[0]).toMatchObject({ kind: 'app-suggestion', appName: 'Notepad++' });
   });
 
@@ -62,22 +62,89 @@ test.describe('Feedback page', () => {
     await expect(page.getByRole('button', { name: 'Suggest an idea' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByLabel('Your idea').fill('Show the file size before I download.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText('We couldn’t send it right now. You can send it on WhatsApp instead')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('We couldn’t send it just now. You can try again, or send it on WhatsApp instead.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     const link = page.getByRole('link', { name: 'Send on WhatsApp' });
     await expect(link).toHaveAttribute('href', /^https:\/\/wa\.me\/254715417220\?text=/);
     const href = (await link.getAttribute('href')) ?? '';
     expect(decodeURIComponent(href)).toContain('Show the file size before I download.');
   });
 
-  test('too short message shows the server’s plain words', async ({ page }) => {
-    await answer(page, 400, { error: 'invalid', message: 'Please write a little more, at least 10 characters.' });
+  test('offline has its own words: Try again, and no WhatsApp, which needs a connection too', async ({ page }) => {
+    let online = false;
+    const sent: Sent[] = [];
+    await page.route('**/api/feedback', async (route) => {
+      if (!online) return route.abort('internetdisconnected');
+      sent.push(route.request().postDataJSON() as Sent);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+    });
     await page.goto('/feedback');
-    await page.getByLabel('What happened?').fill('broken');
+    await page.getByLabel('What happened?').fill('The list stays empty for me.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('alert')).toHaveText('Please write a little more, at least 10 characters.');
-    // The words stay, so nothing needs typing again; there is no WhatsApp detour for a refusal.
-    await expect(page.getByLabel('What happened?')).toHaveValue('broken');
+    await expect(page.getByRole('alert')).toHaveText('You seem to be offline. Check your connection and try again.');
     await expect(page.getByRole('link', { name: 'Send on WhatsApp' })).toHaveCount(0);
+    await expect(page.locator('form').getByText(/WhatsApp/)).toHaveCount(0);
+
+    online = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('Thanks, your message is on its way.')).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+
+  test('a message under 10 characters says so under the box, and Send waits', async ({ page }) => {
+    const sent: Sent[] = [];
+    await answer(page, 200, { ok: true }, sent);
+    await page.goto('/feedback');
+    const box = page.getByLabel('What happened?');
+    const send = page.getByRole('button', { name: 'Send', exact: true });
+    const tooShort = page.getByText('Please write at least 10 characters.');
+    await expect(tooShort).toHaveCount(0); // nothing typed yet: nothing to say
+    await expect(send).toBeDisabled();
+
+    await box.fill('broken');
+    await expect(tooShort).toBeVisible();
+    await expect(box).toHaveAccessibleDescription(/Please write at least 10 characters\./);
+    await expect(send).toBeDisabled();
+
+    await box.fill('  123456789  '); // spaces don't count, as on the server
+    await expect(tooShort).toBeVisible();
+    await expect(send).toBeDisabled();
+
+    await box.fill('1234567890');
+    await expect(tooShort).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    expect(sent).toHaveLength(0);
+  });
+
+  test('a refusal shows the server’s plain words', async ({ page }) => {
+    await answer(page, 400, { error: 'invalid', message: 'Please choose what you’d like to send.' });
+    await page.goto('/feedback');
+    await page.getByLabel('What happened?').fill('It is broken again today.');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Please choose what you’d like to send.');
+    // The words stay, so nothing needs typing again; there is no WhatsApp detour for a refusal.
+    await expect(page.getByLabel('What happened?')).toHaveValue('It is broken again today.');
+    await expect(page.getByRole('link', { name: 'Send on WhatsApp' })).toHaveCount(0);
+  });
+
+  test('the footer’s Send feedback starts a plain form, forgetting the app it was opened for', async ({ page }) => {
+    const sent: Sent[] = [];
+    await answer(page, 200, { ok: true }, sent);
+    await page.goto('/feedback?type=app&id=9NKSQGP7F2NH');
+    await expect(page.getByText('About this app')).toBeVisible();
+
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Send feedback' }).click();
+    await expect(page).toHaveURL(/\/feedback$/);
+    await expect(page.getByText(/^About /)).toHaveCount(0);
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Report a problem' })).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByLabel('What happened?').fill('The home page is slow for me.');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText('Thanks, your message is on its way.')).toBeVisible();
+    expect(sent[0]).toMatchObject({ kind: 'problem' });
+    expect(sent[0]).not.toHaveProperty('productId');
+    expect(sent[0]).not.toHaveProperty('reason');
   });
 
   test('keeps the honeypot out of sight and empty', async ({ page }) => {
@@ -120,7 +187,8 @@ test.describe('Feedback page', () => {
     await page.goto('/feedback');
     await page.getByLabel('What happened?').fill('Something is wrong with the list.');
     await page.getByRole('button', { name: 'Send', exact: true }).dblclick();
-    await expect(page.getByText('Thanks, it’s on its way')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    await expect(page.getByText('Thanks, your message is on its way.')).toBeVisible();
     expect(requests).toBe(1);
   });
 
@@ -129,7 +197,7 @@ test.describe('Feedback page', () => {
     await page.goto('/feedback?type=idea');
     await page.getByLabel('Your idea').fill('First version of the idea.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('alert')).toHaveText('We couldn’t send it right now. You can send it on WhatsApp instead.');
+    await expect(page.getByRole('alert')).toHaveText('We couldn’t send it just now. You can try again, or send it on WhatsApp instead.');
     await expect(page.getByText('backend')).toHaveCount(0);
     await page.getByLabel('Your idea').fill('Second version of the idea.');
     const href = (await page.getByRole('link', { name: 'Send on WhatsApp' }).getAttribute('href')) ?? '';

@@ -87,8 +87,10 @@ export const buildReport = (form: FeedbackForm): FeedbackPayload => {
 
 const FAILURES: SendFailure[] = ['invalid', 'too-many', 'not-set-up', 'github-refused', 'github-down'];
 
-const OFFLINE_MESSAGE = 'We couldn’t reach DanStore. Check your connection and try again.';
-const DOWN_MESSAGE = 'We couldn’t send it right now.';
+/** Offline gets its own words: WhatsApp needs a connection too, so trying again is the way. */
+export const OFFLINE_MESSAGE = 'You seem to be offline. Check your connection and try again.';
+/** The generic failure line, used when nothing better is known. */
+const DOWN_MESSAGE = 'We couldn’t send that. Please try again in a moment.';
 const TOO_MANY_MESSAGE = 'You’ve sent a lot of messages. Please wait a little and try again.';
 const INVALID_MESSAGE = 'Something in the form isn’t right. Please check it and try again.';
 

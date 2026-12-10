@@ -103,10 +103,10 @@ describe('sendReport', () => {
     }
   });
 
-  it('maps a network error to offline', async () => {
+  it('maps a network error to offline, in its own words', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     const result = await sendReport(buildReport(appForm));
-    expect(result).toMatchObject({ ok: false, reason: 'offline' });
+    expect(result).toEqual({ ok: false, reason: 'offline', message: 'You seem to be offline. Check your connection and try again.' });
   });
 
   it.each([
@@ -118,8 +118,17 @@ describe('sendReport', () => {
     const result = await sendReport(buildReport(appForm));
     expect(result).toMatchObject({ ok: false, reason: 'github-down' });
     if (result.ok) return;
-    expect(result.message).toBe('We couldn’t send it right now.');
+    expect(result.message).toBe('We couldn’t send that. Please try again in a moment.');
     expect(result.message).not.toMatch(/DANSTORE|backend|Origin|proxy|secret/i);
+  });
+
+  it('uses the generic failure line when a known code comes without words', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(503, { error: 'github-down' })));
+    expect(await sendReport(buildReport(appForm))).toEqual({
+      ok: false,
+      reason: 'github-down',
+      message: 'We couldn’t send that. Please try again in a moment.',
+    });
   });
 
   it('treats an answer that is not JSON as the service being down', async () => {
