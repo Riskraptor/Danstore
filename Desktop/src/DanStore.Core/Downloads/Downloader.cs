@@ -670,6 +670,13 @@ public sealed class Downloader : IDisposable
                     {
                         throw new IOException("The connection stalled.");
                     }
+                    catch (ObjectDisposedException ex) when (!ct.IsCancellationRequested)
+                    {
+                        // A timer fired just as the last read's bytes arrived, and SocketsHttpHandler
+                        // tore the connection down under the reply: a dropped connection, asked for again.
+                        // (Only here, at the read: an ObjectDisposedException anywhere else is a real bug.)
+                        throw new IOException("The connection was closed.", ex);
+                    }
                 }
                 if (!segment.IsComplete) throw new IOException("The connection closed early.");
             }
@@ -843,6 +850,10 @@ public sealed class Downloader : IDisposable
             }
             // From here on, only the stall timeout applies.
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+            // The header timeout fired during the last read, after its bytes came: the handler
+            // has torn this connection down, so it isn't handed on to be read from.
+            ct.ThrowIfCancellationRequested();
+            if (timeout.IsCancellationRequested) throw new IOException("The download server stopped answering.");
             return new Connection(response, stream, buffer, read);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
@@ -850,6 +861,13 @@ public sealed class Downloader : IDisposable
             stream?.Dispose();
             response.Dispose();
             throw new IOException("The download server stopped answering.", ex);
+        }
+        catch (ObjectDisposedException ex) when (!ct.IsCancellationRequested)
+        {
+            // As in the read loop: the connection was torn down under a read of the reply.
+            stream?.Dispose();
+            response.Dispose();
+            throw new IOException("The connection was closed.", ex);
         }
         catch
         {

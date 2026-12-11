@@ -121,6 +121,67 @@ public sealed class FastDownloadTests : IDisposable
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"took {watch.Elapsed}");
     }
 
+    /// <summary>
+    /// SocketsHttpHandler reports a read on a connection it has already torn
+    /// down (a timeout firing just as the bytes arrived) as an
+    /// ObjectDisposedException, not an IOException. That is a dropped
+    /// connection like any other: the range is asked for again.
+    /// </summary>
+    [Theory]
+    // Mid-range: a later read of the body (RunSegmentAsync's read loop), as in the log.
+    [InlineData(256 * 1024)]
+    // The very first read of the body (ConnectAsync, before the reply is handed over).
+    [InlineData(0)]
+    public async Task A_connection_torn_down_under_a_read_is_retried_like_a_dropped_one(int after)
+    {
+        var data = Payload(3 * MB);
+        var torn = 0;
+        var server = new ScriptedServer(data)
+        {
+            BeforeChunk = (n, _, sent, _) => n == 1 && sent >= after && Interlocked.Exchange(ref torn, 1) == 0
+                ? Task.FromException(new ObjectDisposedException("System.Net.Sockets.NetworkStream"))
+                : Task.CompletedTask,
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMinutes(5),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+        var request = Request(data, "torn.msix");
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None);
+
+        Assert.Equal(1, torn);
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        Assert.True(server.Requests >= 2, $"{server.Requests} requests");
+    }
+
+    [Fact]
+    public async Task A_reply_whose_header_timeout_fired_during_its_first_read_is_asked_for_again()
+    {
+        var data = Payload(1 * MB);
+        // The first reply's first bytes come just after its header timeout has fired (the read
+        // itself doesn't notice). SocketsHttpHandler has torn that connection down by then.
+        var server = new ScriptedServer(data)
+        {
+            BeforeChunk = (n, _, sent, _) => n == 1 && sent == 0 ? Task.Delay(TimeSpan.FromMilliseconds(900)) : Task.CompletedTask,
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMinutes(5),
+            HeaderTimeout = TimeSpan.FromMilliseconds(300),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+        var request = Request(data, "late.msix");
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None);
+
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        Assert.Equal(2, server.Requests);
+    }
+
     [Fact]
     public async Task The_size_check_with_no_answer_in_time_is_tried_again()
     {
