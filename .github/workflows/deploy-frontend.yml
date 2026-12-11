@@ -14,6 +14,9 @@ env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
   SITE_URL: https://danstore.kavangi.co.ke
+  # The Render backend's public URL, as in deploy-backend-render.yml: used only
+  # to wait for its new version before the site goes live.
+  BACKEND_URL: https://danstore-218d.onrender.com
 
 jobs:
   verify:
@@ -149,6 +152,36 @@ jobs:
           # DanStore only updates itself to a latest.json signed with its release key.
           base64 -d latest.json.sig > "$RUNNER_TEMP/latest.der"
           openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem" -signature "$RUNNER_TEMP/latest.der" latest.json
+
+      # The Vercel deploy publishes latest.json, so installed copies are offered
+      # the new app at once. Wait until the backend runs this commit's version
+      # (deploy-backend-render.yml runs alongside, in no set order), so the new
+      # app never meets the old backend.
+      - name: Wait for the backend's version
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          EXPECTED=$(grep -oP 'const string ApiVersion = "\K[^"]+' StoreAPI/Program.cs || true)
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Couldn't read ApiVersion from StoreAPI/Program.cs."
+            exit 1
+          fi
+          echo "Waiting for $BACKEND_URL to run version $EXPECTED."
+          DEADLINE=$((SECONDS + 900))   # 15 minutes: a Render build, deploy and cold start
+          LIVE=""
+          while :; do
+            # Render's free plan may be asleep: a try that times out just means "not yet".
+            LIVE=$(curl -sS -m 20 "$BACKEND_URL/health" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+            if [ "$LIVE" = "$EXPECTED" ]; then
+              echo "The backend runs $EXPECTED."
+              exit 0
+            fi
+            echo "Not yet: the backend says ${LIVE:-nothing}."
+            [ $SECONDS -lt $DEADLINE ] || break
+            sleep 20
+          done
+          echo "::error::After 15 minutes the backend at $BACKEND_URL still isn't on version $EXPECTED (it says ${LIVE:-nothing}), so the site wasn't deployed: it would offer the new app before its backend is live. Check the Render deploy, then re-run this job."
+          exit 1
 
       - name: Remove Git Metadata (Bypass Vercel Author Check)
         run: rm -rf .git
