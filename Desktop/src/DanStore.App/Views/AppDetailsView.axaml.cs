@@ -56,6 +56,7 @@ public partial class AppDetailsView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, e) => Lay(e.NewSize.Width);
+        GalleryScroller.ScrollChanged += (_, _) => UpdateGalleryArrows();
         // A screenshot that's gone for good leaves the row (and the viewer).
         AddHandler(Picture.GoneEvent, (_, e) =>
         {
@@ -312,6 +313,18 @@ public partial class AppDetailsView : UserControl
         if (Vm is not { } vm) return;
         var folder = await Pickers.FolderAsync($"Save {vm.DisplayTitle}'s files to");
         if (folder is not null) vm.DownloadTo(folder);
+    }
+
+    /// <summary>
+    /// The row's arrows show only when there's more than fits, and each is faint at its end,
+    /// as on the website.
+    /// </summary>
+    private void UpdateGalleryArrows()
+    {
+        var hidden = GalleryScroller.Extent.Width - GalleryScroller.Viewport.Width;
+        GalleryBack.IsVisible = GalleryForward.IsVisible = hidden > 0.5;
+        GalleryBack.IsEnabled = GalleryScroller.Offset.X > 0.5;
+        GalleryForward.IsEnabled = GalleryScroller.Offset.X < hidden - 0.5;
     }
 
     private void ScrollBack(object? sender, RoutedEventArgs e) => HomeView.ScrollRow(sender, -1);

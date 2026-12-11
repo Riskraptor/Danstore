@@ -638,4 +638,33 @@ public sealed class MediaPreviewTests
         Assert.Equal(pictures[1].Url, s.Vm.Lightbox.Current);
         Assert.Equal(["Show screenshot 1", "Show screenshot 2"], Thumbs(s).Select(NameOf));
     }
+
+    // ── The row ─────────────────────────────────────────────────────────
+
+    private static Button RowArrow(Control view, string name) => view.GetVisualDescendants().OfType<Button>().First(b => NameOf(b) == name);
+
+    [AvaloniaFact]
+    public async Task The_gallery_arrows_hide_when_everything_fits()
+    {
+        using var s = Open();
+        // One picture: nothing to scroll, so no arrows.
+        var (_, view) = await OpenPage(s, LocalListing(s, "9NONEPICTURE1", (1920, 1080)));
+        Assert.False(RowArrow(view, "Scroll the pictures left").IsVisible);
+        Assert.False(RowArrow(view, "Scroll the pictures right").IsVisible);
+
+        // Eight: the arrows show, each faint at its end.
+        (_, view) = await OpenPage(s, LocalListing(s, "9NEIGHTPICS01", Enumerable.Repeat((1920, 1080), 8).ToArray()));
+        var left = RowArrow(view, "Scroll the pictures left");
+        var right = RowArrow(view, "Scroll the pictures right");
+        Assert.True(left.IsVisible && right.IsVisible);
+        Assert.False(left.IsEnabled);
+        Assert.True(right.IsEnabled);
+        for (var i = 0; i < 10 && right.IsEnabled; i++)
+        {
+            right.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Settle(100);
+        }
+        Assert.False(right.IsEnabled);
+        Assert.True(left.IsEnabled);
+    }
 }
