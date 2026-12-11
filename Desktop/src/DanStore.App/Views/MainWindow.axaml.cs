@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // High contrast already on: marked now, not on Avalonia raising the theme's change (see OnPropertyChanged).
+        Classes.Set("contrast", IsContrast(ActualThemeVariant));
         TitleBar.PointerPressed += OnTitleBarPressed;
         AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DragEnterEvent, OnDragEnter);

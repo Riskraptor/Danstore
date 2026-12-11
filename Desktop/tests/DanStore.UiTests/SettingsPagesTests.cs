@@ -794,6 +794,29 @@ public sealed class SettingsPagesTests
     }
 
     [AvaloniaFact]
+    public void A_window_opened_in_high_contrast_draws_for_it_from_the_start()
+    {
+        SystemTheme.Apply(Application.Current!, new PlatformColorValues { ContrastPreference = ColorContrastPreference.High }, HighContrastColors.NightSky);
+        var root = BrowsingUiTests.TempRoot();
+        var services = BrowsingUiTests.Services(root, BrowsingUiTests.ChartsStore());
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        try
+        {
+            // Before it's shown, and after.
+            Assert.Contains("contrast", window.Classes);
+            window.Show();
+            using var s = new Session(window, vm, services, root);
+            Assert.Contains("contrast", window.Classes);
+            Assert.True(MainWindow.IsContrast(window.ActualThemeVariant));
+        }
+        finally
+        {
+            SystemTheme.Apply(Application.Current!, new PlatformColorValues());
+        }
+    }
+
+    [AvaloniaFact]
     public void The_update_problem_nobody_foresaw_says_try_again()
     {
         // The note's title says "Couldn't update DanStore"; the words under it don't say it again.
