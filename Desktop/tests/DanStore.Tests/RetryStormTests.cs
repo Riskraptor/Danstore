@@ -214,31 +214,152 @@ public sealed class RetryStormTests : IDisposable
         Assert.Equal(2, server.Requests);
     }
 
-    [Fact]
-    public async Task A_raced_range_fails_only_when_both_requests_fail()
+    /// <summary>
+    /// A race whose first request fails with <paramref name="first"/> shortly after the
+    /// second arrives, and whose second is answered with <paramref name="second"/> 300 ms
+    /// after it arrives (or at once, and the first fails 300 ms after it, when
+    /// <paramref name="answerFirst"/>). Requests after the second get the file.
+    /// </summary>
+    private static ScriptedServer RacedServer(byte[] data, Exception first, HttpStatusCode second, bool answerFirst = false)
     {
-        var data = Payload(500_000);
-        var server = new ScriptedServer(data)
+        var secondArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return new ScriptedServer(data)
         {
-            // The second is refused at once; the first, a little later, is refused too.
-            Status = n => n == 2 ? HttpStatusCode.Forbidden : null,
+            Status = n =>
+            {
+                if (n != 2) return null;
+                secondArrived.TrySetResult();
+                return second;
+            },
+            StatusDelay = n => n == 2 && !answerFirst ? TimeSpan.FromMilliseconds(300) : TimeSpan.Zero,
             BeforeHeaders = async (n, _, ct) =>
             {
                 if (n != 1) return;
-                await Task.Delay(400, ct);
-                throw new HttpRequestException("The download server answered HTTP 403.", null, HttpStatusCode.Forbidden);
+                await secondArrived.Task.WaitAsync(ct);
+                await Task.Delay(answerFirst ? 300 : 50, ct);
+                throw first;
             },
         };
+    }
+
+    [Theory]
+    // The first request fails, then the second is refused.
+    [InlineData(false)]
+    // The second is refused, then the first fails.
+    [InlineData(true)]
+    public async Task A_raced_range_fails_only_when_both_requests_fail_and_says_the_servers_answer(bool answerFirst)
+    {
+        var data = Payload(500_000);
+        // The first request fails with a 400 of its own; the second is answered 403. Either way
+        // round, the server's answer is what the range fails with, not the other's exception.
+        var server = RacedServer(data, new HttpRequestException("Bad request.", null, HttpStatusCode.BadRequest), HttpStatusCode.Forbidden, answerFirst);
         using var downloader = new Downloader(server) { Connections = 1, HedgeDelay = TimeSpan.FromMilliseconds(100), HeaderTimeout = TimeSpan.FromSeconds(30) };
         var request = Request(_dir, data, "refused-twice.msix");
         var watch = Stopwatch.StartNew();
 
         var failed = await Assert.ThrowsAsync<DownloadFailedException>(() => downloader.DownloadAsync(request, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60)));
 
-        // Not given up on at the first refusal: the first request was waited for.
+        // Not given up on at the first failure: the other request was waited for.
         Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(350), $"gave up after {watch.Elapsed}");
         Assert.Equal(HttpStatusCode.Forbidden, Assert.IsType<HttpRequestException>(failed.InnerException).StatusCode);
         Assert.Equal(2, server.Requests);
+    }
+
+    [Fact]
+    public async Task An_expired_link_answered_to_a_raced_request_is_refreshed_once()
+    {
+        var data = Payload(500_000);
+        // The first request's connection drops; then the second is answered 403: the link expired.
+        var server = RacedServer(data, new IOException("The connection was reset."), HttpStatusCode.Forbidden);
+        var refreshes = 0;
+        using var downloader = new Downloader(server) { Connections = 1, HedgeDelay = TimeSpan.FromMilliseconds(100), HeaderTimeout = TimeSpan.FromSeconds(30), MaxRetryDelay = TimeSpan.FromMilliseconds(20) };
+        var request = Request(_dir, data, "expired.msix") with
+        {
+            RefreshUrl = _ =>
+            {
+                Interlocked.Increment(ref refreshes);
+                return Task.FromResult(new Uri("https://cdn.test/fresh/expired.msix"));
+            },
+        };
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        Assert.Equal(1, refreshes);
+        Assert.Equal(3, server.Requests);
+    }
+
+    [Fact]
+    public async Task A_changed_file_answered_to_a_raced_request_starts_the_download_over()
+    {
+        var data = Payload(512 * 1024);
+        // Stopped halfway last time.
+        var request = Request(_dir, data, "changed.msix");
+        var half = data.Length / 2;
+        var state = new DownloadState
+        {
+            Total = data.Length,
+            Sha256 = request.Sha256,
+            Segments = [new SegmentState { Start = 0, End = data.Length - 1, Done = half }],
+        };
+        await File.WriteAllTextAsync(request.Path + ".dstate", state.ToJson());
+        await using (var part = File.Create(request.Path + ".part"))
+        {
+            part.SetLength(data.Length);
+            await part.WriteAsync(data.AsMemory(0, half));
+        }
+        // The first request's connection drops; then the second is answered 416: the server's
+        // copy is not the one half of which is here.
+        var server = RacedServer(data, new IOException("The connection was reset."), HttpStatusCode.RequestedRangeNotSatisfiable);
+        using var downloader = new Downloader(server) { Connections = 1, HedgeDelay = TimeSpan.FromMilliseconds(100), HeaderTimeout = TimeSpan.FromSeconds(30), MaxRetryDelay = TimeSpan.FromMilliseconds(20) };
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        var asked = server.Log.OrderBy(r => r.N).ToList();
+        Assert.Equal([half, half], asked.Take(2).Select(r => r.From));
+        // Started over: the next request asks from the first byte.
+        Assert.Equal(0, asked[2].From);
+    }
+
+    [Fact]
+    public async Task Each_range_of_a_download_gets_its_race_one_after_another()
+    {
+        // One connection, four ranges, fetched in turn. Each range's first request goes
+        // unanswered; its second request is answered. So every range needs its race, and
+        // more races than MaxHedges are made in one download, one after another.
+        var data = Payload(4 * 256 * 1024);
+        var request = await StoppedWithPartsLeftAsync(_dir, data, "in-turn.msix", parts: 4);
+        var asked = new System.Collections.Concurrent.ConcurrentDictionary<long, int>();
+        var server = new ScriptedServer(data)
+        {
+            BeforeHeaders = async (_, from, ct) =>
+            {
+                if (asked.AddOrUpdate(from, 1, (_, count) => count + 1) == 1) await Task.Delay(Timeout.Infinite, ct);
+            },
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMilliseconds(100),
+            // A range that couldn't race would wait this long for its first request.
+            HeaderTimeout = TimeSpan.FromMinutes(5),
+        };
+        Assert.True(Downloader.MaxHedges < 4);
+        using var stop = new CancellationTokenSource();
+
+        try
+        {
+            await downloader.DownloadAsync(request, null, stop.Token).WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
+
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        Assert.Equal(4, asked.Count);
+        Assert.All(asked, range => Assert.Equal(2, range.Value));
     }
 
     internal static async Task WaitUntil(Func<bool> condition)
