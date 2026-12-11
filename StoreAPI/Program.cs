@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Console;
 using OpenTelemetry.Metrics;
@@ -237,6 +238,9 @@ builder.Services.AddSingleton<MSHttpClient>(sp =>
 
 builder.Services.AddSingleton<StorefrontClient>();
 
+// The clock /api/query's wait for trailers runs on; tests bring their own.
+builder.Services.TryAddSingleton(TimeProvider.System);
+
 // Keeps the API warm on Render's free plan (see Hosting/KeepAliveService.cs).
 var keepAlive = KeepAliveOptions.FromEnvironment(Environment.GetEnvironmentVariable);
 builder.Services.AddSingleton(keepAlive);
@@ -345,6 +349,7 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 var cache = app.Services.GetRequiredService<IMemoryCache>();
+var time = app.Services.GetRequiredService<TimeProvider>();
 
 // ============================================
 // SECURITY HEADERS MIDDLEWARE
@@ -1136,14 +1141,19 @@ app.MapGet("/api/sitemap/apps", async (StorefrontClient storefront) =>
 
 // An app's trailers, from the storefront answer the desktop app reads (never from DisplayCatalog),
 // so trailer n is the same video on the app page, on /watch/{id}/{n} and in the app. Null when the
-// storefront couldn't be asked: the page then shows none, and the answer is kept only briefly.
-async Task<IReadOnlyList<StorefrontTrailer>?> StorefrontTrailersAsync(StorefrontClient storefront, string productId, Locale locale)
+// storefront couldn't be asked, or when no longer wanted (`stop`): the answer then goes without them.
+async Task<IReadOnlyList<StorefrontTrailer>?> StorefrontTrailersAsync(StorefrontClient storefront, string productId, Locale locale, CancellationToken stop)
 {
     try
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10), time);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop, limit.Token);
         var sp = await storefront.GetProductAsync(productId, locale.MarketAsString, StorefrontLocale(locale), cts.Token);
         return sp?.Trailers ?? [];
+    }
+    catch (OperationCanceledException) when (stop.IsCancellationRequested)
+    {
+        return null;
     }
     catch (Exception ex)
     {
@@ -1152,8 +1162,26 @@ async Task<IReadOnlyList<StorefrontTrailer>?> StorefrontTrailersAsync(Storefront
     }
 }
 
+// How much longer than DisplayCatalog an /api/query answer waits for its trailers. App pages are
+// rendered from this answer before anything is sent, so a slow storefront mustn't hold it up.
+static TimeSpan TrailerWait() => TimeSpan.FromSeconds(1.5);
+
+// An answer whose trailers aren't known (still being looked up, or the lookup failed) is kept only
+// this long, and never by caches in between: a look a little later can then find them.
+static TimeSpan WithoutTrailersTtl() => TimeSpan.FromMinutes(2);
+
+// True when `task` finishes within `wait`, on the app's clock.
+async Task<bool> FinishesWithin(Task task, TimeSpan wait)
+{
+    if (task.IsCompleted) return true;
+    using var stopWaiting = new CancellationTokenSource();
+    var first = await Task.WhenAny(task, Task.Delay(wait, time, stopWaiting.Token));
+    stopWaiting.Cancel();
+    return first == task;
+}
+
 // /api/query: product details by id/type.
-app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, string? id, string? type, string? environment, string? market, string? lang) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))
@@ -1165,7 +1193,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
     var cacheKey = $"query2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
-        return Results.Json(cachedResult);
+        return cachedResult is WithoutTrailers pending ? new NoStore(Results.Json(pending.Answer)) : Results.Json(cachedResult);
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
@@ -1191,17 +1219,21 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
             return Results.Json(win32);
         }
 
-        // Asked alongside the catalog. The storefront only has production listings.
+        // Asked alongside the catalog. The storefront only has production listings. Stopped
+        // when the catalog has nothing to show them with; otherwise it runs to its end, even
+        // after the answer has gone without it (see below).
+        var stopTrailers = new CancellationTokenSource();
         var trailersTask = idType == IdentiferType.ProductID && endpoint == DCatEndpoint.Production
-            ? StorefrontTrailersAsync(storefront, cleanId, locale)
+            ? StorefrontTrailersAsync(storefront, cleanId, locale, stopTrailers.Token)
             : null;
-        var handler = new DisplayCatalogHandler(endpoint, locale);
+        var handler = new DisplayCatalogHandler(endpoint, locale, http);
         try
         {
             await handler.QueryDCATAsync(cleanId, idType);
         }
         catch (Exception ex)
         {
+            stopTrailers.Cancel();
             logger.LogWarning(ex, "Query failed for {Id} in {Env}", cleanId, envName);
             return Results.Json(new
             {
@@ -1214,6 +1246,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
 
         if (!handler.IsFound || handler.ProductListing?.Product is null)
         {
+            stopTrailers.Cancel();
             return Results.Json(new
             {
                 found = false,
@@ -1224,12 +1257,38 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
             }, statusCode: StatusCodes.Status404NotFound);
         }
 
+        var listing = handler.ProductListing;
         // Looked up by another kind of ID (a package family name, say): the product ID is known now.
-        if (trailersTask is null && endpoint == DCatEndpoint.Production && handler.ProductListing.Product.ProductId is { Length: > 0 } productId)
-            trailersTask = StorefrontTrailersAsync(storefront, productId, locale);
-        IReadOnlyList<StorefrontTrailer>? trailers = trailersTask is null ? [] : await trailersTask;
-        var response = ShapeCatalogProduct(handler.ProductListing, trailers ?? []);
-        cache.Set(cacheKey, response, CacheOptions(trailers is null ? TimeSpan.FromMinutes(2) : ProductDetailsTtl()));
+        if (trailersTask is null && endpoint == DCatEndpoint.Production && listing.Product.ProductId is { Length: > 0 } productId)
+            trailersTask = StorefrontTrailersAsync(storefront, productId, locale, stopTrailers.Token);
+        if (trailersTask is null)
+        {
+            var noTrailers = ShapeCatalogProduct(listing, []);
+            cache.Set(cacheKey, noTrailers, CacheOptions(ProductDetailsTtl()));
+            return Results.Json(noTrailers);
+        }
+
+        if (!await FinishesWithin(trailersTask, TrailerWait()))
+        {
+            // Answered now without them; when they come, the whole answer takes this one's place.
+            var early = ShapeCatalogProduct(listing, []);
+            cache.Set(cacheKey, new WithoutTrailers(early), CacheOptions(WithoutTrailersTtl()));
+            _ = trailersTask.ContinueWith(done =>
+            {
+                if (done.IsCompletedSuccessfully && done.Result is { } late)
+                    cache.Set(cacheKey, ShapeCatalogProduct(listing, late), CacheOptions(ProductDetailsTtl()));
+            }, TaskScheduler.Default);
+            return new NoStore(Results.Json(early));
+        }
+
+        var trailers = await trailersTask;
+        var response = ShapeCatalogProduct(listing, trailers ?? []);
+        if (trailers is null)
+        {
+            cache.Set(cacheKey, new WithoutTrailers(response), CacheOptions(WithoutTrailersTtl()));
+            return new NoStore(Results.Json(response));
+        }
+        cache.Set(cacheKey, response, CacheOptions(ProductDetailsTtl()));
         return Results.Json(response);
     });
 });
@@ -2038,6 +2097,22 @@ if (!app.Services.GetRequiredService<FeedbackOptions>().IsConfigured)
 app.Run();
 
 record BatchRequest(string[] Ids, string? Environment, string? Market, string? Lang);
+
+/// <summary>An /api/query answer kept while its trailers aren't known: sent with <see cref="NoStore"/>.</summary>
+sealed record WithoutTrailers(object Answer);
+
+/// <summary>
+/// An answer no cache in between may keep (Vercel's edge, the browser, the app page's render),
+/// so a look a little later gets the fuller one.
+/// </summary>
+sealed class NoStore(IResult inner) : IResult
+{
+    public Task ExecuteAsync(HttpContext httpContext)
+    {
+        httpContext.Response.Headers.CacheControl = "no-store";
+        return inner.ExecuteAsync(httpContext);
+    }
+}
 
 // Lets the integration tests host the app in-process via WebApplicationFactory.
 public partial class Program { }
