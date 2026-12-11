@@ -1017,6 +1017,47 @@ public sealed class FeedbackTests : IDisposable
     }
 
     [Fact]
+    public void A_short_profile_that_grows_when_hidden_still_leaves_the_log_starting_on_a_whole_line()
+    {
+        // A short profile (C:\Users\Dan, 12 characters) grows to %USERPROFILE% (13), and Dan in
+        // other folders grows to %USERNAME%: a log that fit before hiding them no longer does.
+        const string profile = @"C:\Users\Dan";
+        var lines = new List<string>();
+        var length = 0;
+        for (var i = 0; ; i++)
+        {
+            var line = $@"2026-12-10 09:00:00.000 INFO Line {i} wrote {profile}\Downloads\app.msix and D:\Dan\Apps\list.json";
+            if (length + line.Length + 1 > FeedbackReport.MaxLog) break;
+            lines.Add(line);
+            length += line.Length + 1;
+        }
+        var log = string.Join("\n", lines) + "\n";
+        Assert.True(log.Length <= FeedbackReport.MaxLog);
+
+        var scrubbed = FeedbackLog.Scrub(log, profile, "Dan");
+
+        Assert.InRange(scrubbed.Length, 1, FeedbackReport.MaxLog);
+        Assert.StartsWith("2026-12-10 09:00:00.000 INFO Line ", scrubbed);
+        Assert.EndsWith($@"INFO Line {lines.Count - 1} wrote %USERPROFILE%\Downloads\app.msix and D:\%USERNAME%\Apps\list.json" + "\n", scrubbed);
+        Assert.DoesNotContain("Dan", scrubbed);
+        Assert.DoesNotContain("Line 0 ", scrubbed);
+    }
+
+    [Fact]
+    public void A_log_cut_that_lands_on_a_line_start_keeps_that_line()
+    {
+        // Exactly MaxLog characters of whole lines after the first: the cut starts on a line, so it stays.
+        var first = "2026-12-10 09:00:00.000 INFO First\n";
+        var line = new string('x', 99) + "\n";
+        var rest = string.Concat(Enumerable.Repeat(line, FeedbackReport.MaxLog / line.Length));
+        rest = new string('y', FeedbackReport.MaxLog - rest.Length - 1) + "\n" + rest;
+
+        var scrubbed = FeedbackLog.Scrub(first + rest, null, null);
+
+        Assert.Equal(rest, scrubbed);
+    }
+
+    [Fact]
     public void A_log_that_is_there_but_cant_be_read_is_told_apart_from_no_log()
     {
         // None at all, nor its folder: nothing to send, which is fine.

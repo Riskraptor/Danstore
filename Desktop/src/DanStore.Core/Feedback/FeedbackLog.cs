@@ -48,7 +48,20 @@ public static class FeedbackLog
         }
         if (userName?.Trim() is { Length: > 0 } name)
             text = Regex.Replace(text, $@"(?<=[\\/]){Regex.Escape(name)}{EndOfName}", "%USERNAME%", options);
-        return FeedbackReport.LastCharacters(text, FeedbackReport.MaxLog);
+        return FromWholeLine(text, FeedbackReport.LastCharacters(text, FeedbackReport.MaxLog));
+    }
+
+    /// <summary>
+    /// Hiding the profile can make the text longer (/home/runner or C:\Users\Dan become
+    /// %USERPROFILE%, Dan becomes %USERNAME%), so the last 64 KB can start part-way through
+    /// a line even when <paramref name="text"/> started on one: then from the next line.
+    /// </summary>
+    private static string FromWholeLine(string text, string cut)
+    {
+        if (cut.Length == text.Length || text[text.Length - cut.Length - 1] == '\n') return cut;
+        var newline = cut.IndexOf('\n');
+        // One long line with nothing after it: its end is still better than nothing.
+        return newline >= 0 && newline + 1 < cut.Length ? cut[(newline + 1)..] : cut;
     }
 
     /// <summary>
