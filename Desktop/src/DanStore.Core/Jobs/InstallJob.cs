@@ -200,9 +200,9 @@ public sealed partial class InstallJob : ObservableObject
     public bool HasStopHint => StopHint is not null;
     public bool HasErrorDetails => IsFailed && !string.IsNullOrWhiteSpace(ErrorDetails);
     /// <summary>The first sentence of <see cref="Error"/>: all a failed line says until Details is opened.</summary>
-    public string ErrorHeadline => ErrorText.HeadlineOf(Error);
+    public string ErrorHeadline => ErrorText.HeadlineOf(Error, Title);
     /// <summary>What <see cref="Error"/> says after its headline; null when it's one sentence.</summary>
-    public string? ErrorMore => ErrorText.Split(Error).Details;
+    public string? ErrorMore => ErrorText.Split(Error, Title).Details;
     public bool HasErrorMore => ErrorMore is not null;
     /// <summary>All of the failure and its code, for screen readers: "Something went wrong. Try again. … Error code 0x80004005".</summary>
     public string? ErrorSpoken => string.IsNullOrWhiteSpace(ErrorDetails) ? Error : $"{Error} {ErrorDetails}";

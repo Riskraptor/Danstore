@@ -90,14 +90,34 @@
                   <!-- A failure is one short red line, as in the Microsoft Store: its headline, then Details for the rest.
                        The status line above hides itself when it would only repeat it. -->
                   <StackPanel Spacing="6" IsVisible="{Binding IsFailed}">
+                    <StackPanel.Styles>
+                      <!-- Inter draws "0x8" as "0×8" (a contextual alternate): error codes keep the x they're written with. -->
+                      <Style Selector=":is(TextBlock)">
+                        <Setter Property="FontFeatures">
+                          <FontFeatureCollection>
+                            <FontFeature Tag="calt" Value="0" />
+                          </FontFeatureCollection>
+                        </Setter>
+                      </Style>
+                      <!-- One line ending in "…" until Details is open; then all of it, wrapped, for keyboard and touch. -->
+                      <Style Selector="TextBlock#ErrorHeadline">
+                        <Setter Property="MaxLines" Value="1" />
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                      </Style>
+                      <Style Selector="TextBlock#ErrorHeadline.open">
+                        <Setter Property="MaxLines" Value="0" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Setter Property="TextTrimming" Value="None" />
+                      </Style>
+                    </StackPanel.Styles>
                     <!-- The headline ends in "…" with Details right after it; all of it is in the tooltip and read out. -->
                     <Grid ColumnDefinitions="Auto,*,Auto" HorizontalAlignment="Left">
-                      <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                      <TextBlock x:Name="ErrorHeadline" Grid.Column="1" Text="{Binding ErrorHeadline}" Foreground="{DynamicResource DangerBrush}" FontSize="12"
-                                 MaxLines="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Error}"
+                      <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
+                      <TextBlock x:Name="ErrorHeadline" Grid.Column="1" Classes.open="{Binding ShowErrorMore}" Text="{Binding ErrorHeadline}" Foreground="{DynamicResource DangerBrush}" FontSize="12"
+                                 VerticalAlignment="Top" ToolTip.Tip="{Binding Error}"
                                  AutomationProperties.LiveSetting="Assertive" AutomationProperties.HelpText="{Binding ErrorSpoken}" />
                       <ToggleButton x:Name="ErrorMoreToggle" Grid.Column="2" Classes="subtle expander" IsChecked="{Binding ShowErrorMore}" Padding="5,1" Margin="8,-2,0,-2"
-                                    VerticalAlignment="Center" AutomationProperties.Name="{Binding Title, StringFormat='Details of the problem with {0}'}"
+                                    VerticalAlignment="Top" AutomationProperties.Name="{Binding Title, StringFormat='Details of the problem with {0}'}"
                                     AutomationProperties.HelpText="What went wrong in full, its error code, and Report this problem">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                           <TextBlock Text="Details" FontSize="12" Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" />

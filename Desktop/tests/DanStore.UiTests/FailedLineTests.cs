@@ -27,7 +27,9 @@ namespace DanStore.UiTests;
 /// </summary>
 public sealed class FailedLineTests
 {
-    private const string Rest = "Try again. If it keeps happening, select Report this problem under Details.";
+    private const string Rest = "If it keeps happening, select Report this problem.";
+
+    private const string Headline = "Something went wrong. Try again.";
 
     private static T Part<T>(Session s, InstallJob job, string name) where T : Control =>
         ViewOf(s).GetVisualDescendants().OfType<T>().First(c => c.DataContext == job && c.Name == name);
@@ -61,7 +63,7 @@ public sealed class FailedLineTests
         // Closed: the headline only, on one line, with all of it in the tooltip and for screen readers.
         var headline = Part<TextBlock>(s, job, "ErrorHeadline");
         Assert.True(headline.IsEffectivelyVisible);
-        Assert.Equal("Something went wrong.", headline.Text);
+        Assert.Equal(Headline, headline.Text);
         Assert.Equal(1, headline.MaxLines);
         Assert.Equal(TextTrimming.CharacterEllipsis, headline.TextTrimming);
         Assert.True(headline.Bounds.Height < 2 * headline.FontSize * 1.2, $"the headline is {headline.Bounds.Height} high");
@@ -85,7 +87,10 @@ public sealed class FailedLineTests
         Assert.True(details.IsChecked);
         Assert.True(Part<Border>(s, job, "ErrorMoreBlock").IsEffectivelyVisible);
         Assert.Equal(Rest, Part<SelectableTextBlock>(s, job, "ErrorMore").Text);
-        Assert.Equal("Error code 0x80004005", Part<SelectableTextBlock>(s, job, "ErrorDetails").Text);
+        var code = Part<SelectableTextBlock>(s, job, "ErrorDetails");
+        Assert.Equal("Error code 0x80004005", code.Text);
+        // Inter would draw "0x8" as "0×8": the code is shown as it's written.
+        Assert.Contains(code.FontFeatures!, f => f.Tag == "calt" && f.Value == 0);
         var report = Part<Button>(s, job, "ReportProblem");
         Assert.True(report.IsEffectivelyVisible);
         Assert.Equal("Report this problem with Claude", NameOf(report));
@@ -95,7 +100,7 @@ public sealed class FailedLineTests
         var again = ViewOf(s).GetVisualDescendants().OfType<Button>().First(b => b.DataContext == job && NameOf(b) == "Try Claude again");
         Assert.True(again.IsEffectivelyVisible);
         Assert.Equal("Try again", ToolTip.GetTip(again));
-        Assert.True(ViewOf(s).GetVisualDescendants().OfType<Button>().Any(b => b.DataContext == job && NameOf(b) == "Remove Claude from the list" && b.IsEffectivelyVisible));
+        Assert.Contains(ViewOf(s).GetVisualDescendants().OfType<Button>(), b => b.DataContext == job && NameOf(b) == "Remove Claude from the list" && b.IsEffectivelyVisible);
         Assert.True(again.TranslatePoint(default, s.Window)!.Value.X > report.TranslatePoint(default, s.Window)!.Value.X + report.Bounds.Width);
 
         // Selecting Details again closes it.
@@ -103,6 +108,37 @@ public sealed class FailedLineTests
         Assert.False(job.ShowErrorMore);
         Assert.False(Part<Border>(s, job, "ErrorMoreBlock").IsEffectivelyVisible);
         Assert.False(Part<Button>(s, job, "ReportProblem").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task A_headline_too_long_for_its_line_can_be_read_in_full_with_Details_open()
+    {
+        using var s = await ErrorShots.FailedUpdate(ThemeChoice.Light);
+        var job = Claude(s);
+        job.Error = "Windows couldn't install Claude because the package Microsoft's servers sent for this PC's processor, language and version of Windows "
+                    + "isn't the one the Store's catalog listed for it, even after DanStore downloaded it again twice to make sure.";
+        s.Window.Width = 760;
+        await Settle(300);
+        var headline = Part<TextBlock>(s, job, "ErrorHeadline");
+        var oneLine = headline.Bounds.Height;
+        Assert.True(oneLine < 2 * headline.FontSize * 1.2, $"closed, the headline is {oneLine} high");
+
+        // Open, it wraps: all of it is on screen, for keyboard and touch too, with Details still beside it.
+        job.ShowErrorMore = true;
+        await Settle(300);
+        Assert.Equal(0, headline.MaxLines);
+        Assert.Equal(TextWrapping.Wrap, headline.TextWrapping);
+        Assert.Equal(TextTrimming.None, headline.TextTrimming);
+        Assert.True(headline.Bounds.Height > 1.5 * oneLine, $"open, the headline is {headline.Bounds.Height} high");
+        var details = Part<ToggleButton>(s, job, "ErrorMoreToggle");
+        Assert.True(details.IsEffectivelyVisible);
+        Assert.True(details.TranslatePoint(new Point(details.Bounds.Width, 0), s.Window)!.Value.X <= s.Window.Bounds.Width);
+
+        // Closed again: one line.
+        job.ShowErrorMore = false;
+        await Settle(300);
+        Assert.Equal(1, headline.MaxLines);
+        Assert.True(headline.Bounds.Height < 1.5 * oneLine);
     }
 
     [AvaloniaFact]
@@ -190,7 +226,7 @@ public sealed class FailedLineTests
         Assert.Equal(LocalFileProblem.Unexpected, job!.Error);
         Assert.Equal(LocalFileProblem.Unexpected, job.StatusText);
         Assert.Equal("Error code 0x80004005", job.ErrorDetails);
-        Assert.Equal("Something went wrong.", Part<TextBlock>(s, job, "ErrorHeadline").Text);
+        Assert.Equal(Headline, Part<TextBlock>(s, job, "ErrorHeadline").Text);
         Assert.DoesNotContain(ViewOf(s).GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text),
             t => t?.Contains("kavangi", StringComparison.Ordinal) == true || t?.Contains("Select Retry", StringComparison.Ordinal) == true);
     }
@@ -201,7 +237,7 @@ public sealed class FailedLineTests
         using var s = Open();
         s.Vm.Toast(ToastKind.Error, "Couldn't update Claude", LocalFileProblem.Unexpected, "Details", () => { });
         var toast = s.Vm.Toasts.Last();
-        Assert.Equal("Something went wrong.", toast.Message);
+        Assert.Equal(Headline, toast.Message);
         Assert.Contains($"Couldn't update Claude. {LocalFileProblem.Unexpected}", s.Vm.UrgentAnnouncement, StringComparison.Ordinal);
 
         // Short details fit, so they stay.
@@ -227,6 +263,6 @@ public sealed class FailedLineTests
         Assert.NotNull(note);
         Assert.True(note.Value.IsError);
         Assert.Equal("Couldn't update Claude", note.Value.Title);
-        Assert.Equal("Something went wrong.", note.Value.Message);
+        Assert.Equal(Headline, note.Value.Message);
     }
 }

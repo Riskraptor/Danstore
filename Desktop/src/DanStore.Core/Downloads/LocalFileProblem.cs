@@ -56,9 +56,16 @@ public static class LocalFileProblem
 
     /// <summary>
     /// For anything DanStore didn't expect: the full error goes to the log, and this to the user.
-    /// "Report this problem" (under Details on the line) sends the log with the report.
+    /// Its line reads "Something went wrong. Try again."; the rest is under Details, next to
+    /// "Report this problem", which sends the log with the report.
     /// </summary>
-    public const string Unexpected = "Something went wrong. Try again. If it keeps happening, select Report this problem under Details.";
+    public const string Unexpected = "Something went wrong. Try again. " + KeepsHappening;
+
+    /// <summary>The end of <see cref="Unexpected"/>: it points at the button under the line's Details.</summary>
+    public const string KeepsHappening = "If it keeps happening, select Report this problem.";
+
+    /// <summary><see cref="KeepsHappening"/> in a console, which has no such button.</summary>
+    public const string KeepsHappeningInConsole = "If it keeps happening, open DanStore and report it from Downloads.";
 
     /// <summary>
     /// Why Windows wouldn't start a program (an installer, an uninstaller),

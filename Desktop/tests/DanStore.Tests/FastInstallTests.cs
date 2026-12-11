@@ -472,7 +472,7 @@ public sealed class FastInstallTests : IDisposable
         var job = await Finished(s.Manager, m => m.Enqueue(Install));
 
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Something went wrong. Try again. If it keeps happening, select Report this problem under Details.", job.Error);
+        Assert.Equal("Something went wrong. Try again. If it keeps happening, select Report this problem.", job.Error);
         Assert.DoesNotContain("Collection", job.Error);
     }
 

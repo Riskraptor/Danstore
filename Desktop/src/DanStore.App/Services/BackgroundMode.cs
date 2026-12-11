@@ -282,7 +282,7 @@ public sealed class BackgroundMode : IDisposable
             JobState.Completed when job.Kind == JobKind.Download => ($"{job.Title} downloaded", job.OutputFolder, "danstore://downloads", false),
             JobState.Completed when job.WasUpToDate => ($"{job.Title} is up to date", job.Version is { } v ? $"Version {v} is the newest for this PC" : null, page, false),
             JobState.Completed => ($"{job.Title} is {(job.Kind == JobKind.Update ? "updated" : "installed")}", FinishedMessage(job), page, false),
-            JobState.Failed => ($"Couldn't {(job.Kind == JobKind.Update ? "update" : job.Kind == JobKind.Download ? "download" : "install")} {job.Title}", ErrorText.Brief(job.Error), "danstore://downloads", true),
+            JobState.Failed => ($"Couldn't {(job.Kind == JobKind.Update ? "update" : job.Kind == JobKind.Download ? "download" : "install")} {job.Title}", ErrorText.Brief(job.Error, job.Title), "danstore://downloads", true),
             _ => null,
         };
     }

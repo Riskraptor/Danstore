@@ -629,6 +629,11 @@ public sealed class BackgroundTests : IDisposable
         Assert.Equal(2, mixed.Count);
         Assert.Equal(new QuietNote("Couldn't update Netflix", "There isn't enough space on C:.", "danstore://downloads", true), mixed[1]);
 
+        // A long failure says its headline, as on the Downloads line.
+        var busy = Assert.Single(QuietUpdates.Notes([Done("Netflix", JobState.Failed,
+            error: "Microsoft's servers are busy right now. They couldn't send Netflix's files. Try again in a few minutes.")]));
+        Assert.Equal("Microsoft's servers are busy right now.", busy.Message);
+
         var failures = Assert.Single(QuietUpdates.Notes([Done("A", JobState.Failed, error: "x"), Done("B", JobState.Failed, error: "y")]));
         Assert.Equal("Couldn't update 2 apps", failures.Title);
         Assert.True(failures.IsError);
