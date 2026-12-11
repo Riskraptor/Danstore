@@ -19,6 +19,7 @@
     { "source": "/product/:id", "destination": "/api/app/:id" },
     { "source": "/watch/:id/:n", "destination": "/app-shell.html" },
     { "source": "/sitemap-apps.xml", "destination": "/api/sitemap-apps" },
+    { "source": "/api/:path(donate/supporters|feedback/status)", "destination": "/api" },
     { "source": "/:page(packages|query|convert|donate|windows|about|contact|feedback|privacy|terms|disclaimer|copyright|affiliate-disclosure|guides)", "destination": "/:page.html" },
     { "source": "/guides/:slug(what-is-msix|install-msix-powershell|fix-app-package-install-errors|install-store-apps-without-store|appx-vs-msix|find-microsoft-store-product-id|x64-vs-arm64)", "destination": "/guides/:slug.html" },
     { "source": "/packages/:id", "destination": "/packages.html" },

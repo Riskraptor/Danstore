@@ -45,6 +45,21 @@ describe('vercel.json routing', () => {
     expect(destinationFor('/watch/9pp5g1f0c2b6/12')).toBe('/app-shell.html');
     expect(destinationFor('/watch/9PP5G1F0C2B6')).toBeNull();
   });
+
+  // api/[...path].js only catches one segment after /api/ (live, December 2026:
+  // /api/donate reached the proxy, /api/donate/supporters got Vercel's own 404).
+  // The function still reads the address asked for, so the proxy forwards it as is.
+  it('sends the nested API addresses the site and the app call to the proxy', () => {
+    expect(destinationFor('/api/donate/supporters')).toBe('/api');
+    expect(destinationFor('/api/feedback/status')).toBe('/api');
+  });
+
+  it('leaves the API addresses that have their own functions alone', () => {
+    expect(destinationFor('/api/app/9NKSQGP7F2NH')).toBeNull();
+    expect(destinationFor('/api/share/abc123')).toBeNull();
+    expect(destinationFor('/api/donate')).toBeNull();
+    expect(destinationFor('/api/feedback')).toBeNull();
+  });
 });
 
 describe('vercel.json headers for the trailer page', () => {
