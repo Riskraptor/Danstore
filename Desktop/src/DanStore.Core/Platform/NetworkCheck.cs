@@ -146,7 +146,7 @@ public sealed class NetworkCheck
         if (off <= ClockTolerance) return new("Clock", CheckStatus.Ok, "Right");
         var amount = off.TotalDays >= 2 ? $"{off.TotalDays:0} days" : off.TotalHours >= 2 ? $"{off.TotalHours:0} hours" : $"{off.TotalMinutes:0} minutes";
         return new("Clock", CheckStatus.Problem,
-            $"This PC's clock is {amount} {(skew > TimeSpan.Zero ? "ahead" : "behind")}, so secure connections fail. Turn on \"Set time automatically\" in Settings › Time & language (the Windows Time service must be on).");
+            $"This PC's clock is {amount} {(skew > TimeSpan.Zero ? "ahead" : "behind")}, so secure connections fail. Turn on \"Set time automatically\" in Windows Settings > Time & language (the Windows Time service must be on).");
     }
 
     private sealed record Probe(string Url, DateTimeOffset? Date, string? Failure, bool Tls);

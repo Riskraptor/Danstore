@@ -121,7 +121,7 @@
             <PathIcon Data="{StaticResource Icon.Desktop}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Make Store apps available to everyone on this PC" TextWrapping="Wrap" />
-              <TextBlock Text="Also sets up each app for everyone else who uses this PC, and for new accounts (Windows asks for permission each time)" Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="Sets up each app for every account on this PC, new ones too. Windows asks for permission." Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallForAllUsers}" AutomationProperties.Name="Make Store apps available to everyone on this PC" />
           </Grid>
@@ -209,7 +209,7 @@
             <PathIcon Data="{StaticResource Icon.DataUsage}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Pause downloads on metered connections" TextWrapping="Wrap" />
-              <TextBlock Text="On a connection with a data limit, like a phone hotspot, new downloads wait until you're back on an unlimited one. You can still choose Download anyway for any app." Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="On a connection with a data limit, like a phone hotspot, new downloads wait until you're off it" Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding PauseOnMeteredConnections}" AutomationProperties.Name="Pause downloads on metered connections" />
           </Grid>
@@ -221,7 +221,7 @@
             <PathIcon Data="{StaticResource Icon.ArrowDownload}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Keep running in the tray until downloads finish" TextWrapping="Wrap" />
-              <TextBlock Text="Closing the window while apps download or install hides DanStore in the corner of the taskbar. It closes by itself when they're done. Turned off, DanStore asks before closing." Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="Closing the window while apps download hides DanStore in the taskbar corner until they're done" Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding KeepRunningInTray}" AutomationProperties.Name="Keep running in the tray until downloads finish" />
           </Grid>
@@ -231,7 +231,7 @@
             <PathIcon Data="{StaticResource Icon.ArrowSync}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Finish unfinished downloads when I sign in" TextWrapping="Wrap" />
-              <TextBlock Text="If DanStore closes before its downloads are done, it starts quietly the next time you sign in to Windows, finishes them, and closes again" Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="If DanStore closes with downloads left, it finishes them quietly the next time you sign in" Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding FinishAtSignIn}" AutomationProperties.Name="Finish unfinished downloads when I sign in" />
           </Grid>
@@ -257,7 +257,7 @@
             <PathIcon Data="{StaticResource Icon.Sparkle}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Keep apps up to date, even when DanStore is closed" TextWrapping="Wrap" />
-              <TextBlock Text="Updates download and install by themselves, about once a day. Apps you have open are updated another time, and versions you skipped are left alone." Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="Updates install by themselves once a day. Open apps wait; skipped versions stay skipped." Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding InstallUpdatesAutomatically}" IsEnabled="{Binding CheckUpdatesAutomatically}" AutomationProperties.Name="Keep apps up to date, even when DanStore is closed" />
           </Grid>
@@ -267,7 +267,7 @@
             <PathIcon Data="{StaticResource Icon.Info}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Show notifications" />
-              <TextBlock Text="A short note when an install finishes, as a Windows notification when DanStore isn't in front (errors always show)" Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="A note when an install finishes, even if DanStore is in the background. Errors always show." Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding ShowNotifications}" AutomationProperties.Name="Show notifications" />
           </Grid>
@@ -293,7 +293,7 @@
             <PathIcon Data="{StaticResource Icon.Wrench}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Fix Windows settings that block installs" TextWrapping="Wrap" />
-              <TextBlock Text="When a tweak turned off something Windows needs to install apps, like the firewall, turn it back on and try again. Windows asks for permission first." Classes="caption" TextWrapping="Wrap" />
+              <TextBlock Text="Turns back on what installs need, like the firewall. Windows asks for permission first." Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <ToggleSwitch Grid.Column="2" IsChecked="{Binding RepairWindowsAutomatically}" AutomationProperties.Name="Fix Windows settings that block installs" />
           </Grid>
@@ -354,7 +354,7 @@
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10">
               <StackPanel>
                 <TextBlock Text="Send feedback" />
-                <TextBlock Text="Something not working, an app you can't find, or a way to make DanStore better. It goes to the DanStore team. Nothing is sent until you press Send." Classes="caption" TextWrapping="Wrap" />
+                <TextBlock Text="Report a problem, suggest an app or share an idea. Nothing is sent until you press Send." Classes="caption" TextWrapping="Wrap" />
               </StackPanel>
               <WrapPanel x:Name="FeedbackButtons" Orientation="Horizontal">
                 <Button Content="Report a problem" Command="{Binding ReportProblemCommand}" Margin="0,0,8,6" />

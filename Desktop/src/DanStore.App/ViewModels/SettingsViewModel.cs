@@ -84,7 +84,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRepair))] private bool _isChecking;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRepair))] private bool _isRepairing;
-    [ObservableProperty] private string _checkSummary = "Looks for anything that stops installs: Windows services and policies, blocked servers, the clock and free space";
+    [ObservableProperty] private string _checkSummary = "Looks for what stops installs: services, policies, blocked servers, the clock and free space";
 
     [RelayCommand]
     private async Task RunCheck()
@@ -259,7 +259,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private void ChooseStoreLinkApp()
     {
         if (!Services.Desktop.ChooseStoreLinkApp())
-            Main.Toast(ToastKind.Error, "Couldn't open Windows Settings", "Open Settings, then Apps, then Default apps, and choose DanStore for Microsoft Store links.");
+            Main.Toast(ToastKind.Error, "Couldn't open Windows Settings", "Open Windows Settings > Apps > Default apps, and choose DanStore for Microsoft Store links.");
     }
 
     // About
@@ -480,7 +480,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         Core.Downloads.LocalFileProblem.Describe(ex, AppUpdater.SetupFolder, Core.Downloads.FolderChoice.None)
         ?? (ex is AppUpdateException or Core.Downloads.DownloadFailedException or StoreServiceException
             ? ex.Message
-            : "Something unexpected stopped the update. Select Update now to try again. If it happens again, select Open log and send the log to us from danstore.kavangi.co.ke/contact.");
+            : "Couldn't update DanStore. Select Update now to try again.");
 
     /// <summary>
     /// The note's "Update" after an update that didn't happen: looks for the
