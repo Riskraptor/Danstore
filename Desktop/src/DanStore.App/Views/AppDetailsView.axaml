@@ -337,7 +337,8 @@
             </Button>
           </Grid>
           <ScrollViewer x:Name="GalleryScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-            <ItemsControl x:Name="GalleryItems" ItemsSource="{Binding GalleryItems}">
+            <!-- One Tab stop: Left and Right move along it, Home and End go to its ends, scrolled into view. -->
+            <ItemsControl x:Name="GalleryItems" ItemsSource="{Binding GalleryItems}" ctl:ArrowKeys.Mode="Row" AutomationProperties.Name="{Binding GalleryTitle}">
               <ItemsControl.ItemsPanel>
                 <!-- All made at once (a listing has a dozen at most): trailers and screenshots
                      share the row, and a virtualizing panel would remake one as the other while

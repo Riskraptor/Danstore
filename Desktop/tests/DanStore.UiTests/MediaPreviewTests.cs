@@ -667,4 +667,56 @@ public sealed class MediaPreviewTests
         Assert.False(right.IsEnabled);
         Assert.True(left.IsEnabled);
     }
+
+    [AvaloniaFact]
+    public async Task The_pictures_row_is_one_Tab_stop_and_the_arrow_keys_move_along_it()
+    {
+        using var s = Open();
+        var listing = WithTrailers(s, "9NROWKEYS0001", "Launch trailer");
+        listing = listing with
+        {
+            ScreenshotImages = LocalListing(s, "9NROWKEYS0001", Enumerable.Repeat((1920, 1080), 7).ToArray()).ScreenshotImages,
+        };
+        listing = listing with { Screenshots = listing.ScreenshotImages.Select(i => i.Url).ToList() };
+        var (_, view) = await OpenPage(s, listing);
+        var items = TrailerButtons(view).Concat(ShotButtons(view)).ToList();
+        Assert.Equal(8, items.Count);
+        var names = items.Select(NameOf).ToList();
+        var scroller = view.FindControl<ScrollViewer>("GalleryScroller")!;
+
+        // Tab comes into the row once, at its first item.
+        items[0].Focus(NavigationMethod.Tab);
+        await Press(s, Key.Tab);
+        Assert.DoesNotContain(items, i => ReferenceEquals(i, Focused(s)));
+        s.Window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
+        s.Window.KeyRelease(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
+        await Settle(80);
+        Assert.Same(items[0], Focused(s));
+
+        // Right and Left move along it; End and Home go to its ends, scrolled into view.
+        await Press(s, Key.Right);
+        Assert.Same(items[1], Focused(s));
+        await Press(s, Key.Left);
+        Assert.Same(items[0], Focused(s));
+        await Press(s, Key.End);
+        Assert.Same(items[^1], Focused(s));
+        await Settle(200);
+        Assert.True(scroller.Offset.X > 0, "the row didn't scroll to its last picture");
+        var last = items[^1].TranslatePoint(default, scroller)!.Value.X;
+        Assert.True(last + items[^1].Bounds.Width <= scroller.Viewport.Width + 1, $"the last picture is at {last}");
+        await Press(s, Key.Home);
+        Assert.Same(items[0], Focused(s));
+        await Settle(200);
+        Assert.Equal(0, scroller.Offset.X, 1);
+
+        // From inside the row, Tab leaves it.
+        await Press(s, Key.Right);
+        await Press(s, Key.Tab);
+        Assert.DoesNotContain(items, i => ReferenceEquals(i, Focused(s)));
+
+        // The screen-reader names are the same as before.
+        Assert.Equal(names, TrailerButtons(view).Concat(ShotButtons(view)).Select(NameOf));
+        Assert.Equal("Play the trailer \"Launch trailer\" in your browser", names[0]);
+        Assert.Equal("Screenshot 1 of 7, show it bigger", names[1]);
+    }
 }
