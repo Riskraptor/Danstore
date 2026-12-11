@@ -20,6 +20,9 @@ public sealed class AppServices : IDisposable
 
     public static AppServices Current => _current ?? throw new InvalidOperationException("Services aren't ready yet.");
 
+    /// <summary>The services once they're made; null before (a control shown on its own, in a designer).</summary>
+    internal static AppServices? CurrentOrNull => _current;
+
     /// <param name="desktop">The desktop integration; a given (test) platform gets the simulated one, so tests never touch the real system.</param>
     /// <param name="http">The Store connection; tests pass one with a fake server behind it.</param>
     /// <param name="time">The clock for waits counted in hours and days (saved reports); tests pass one they move.</param>

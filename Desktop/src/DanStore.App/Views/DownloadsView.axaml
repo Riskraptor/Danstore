@@ -58,7 +58,9 @@
           <DataTemplate x:DataType="jobs:InstallJob">
             <Border Classes="row" Padding="16,14">
               <Grid ColumnDefinitions="Auto,*,Auto">
-                <ctl:AppIcon Width="44" Height="44" CornerRadius="10" DecodeWidth="44" Source="{Binding IconUrl}" Title="{Binding Title}" VerticalAlignment="Top" />
+                <!-- Decoded at the tiles' size and known by its product, so an icon seen on a tile shows here at once, from memory or disk. -->
+                <ctl:AppIcon Width="44" Height="44" CornerRadius="10" DecodeWidth="{x:Static vm:SearchViewModel.TileIconWidth}" Source="{Binding IconUrl}" ProductId="{Binding ProductId}"
+                             Title="{Binding Title}" VerticalAlignment="Top" />
                 <StackPanel Grid.Column="1" Margin="14,0,16,0" Spacing="5" VerticalAlignment="Center">
                   <!-- A long name ends in "…" with the version right after it, never under the buttons. -->
                   <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">

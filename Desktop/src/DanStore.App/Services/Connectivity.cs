@@ -66,8 +66,11 @@ public sealed class Connectivity : IDisposable
         }
         // Pages say in the log when they actually try again (changes are
         // common and usually need nothing).
-        if (available) Restored?.Invoke();
+        if (available) Restore();
     }
+
+    /// <summary>Says the network is back (tests call it to pretend so).</summary>
+    internal void Restore() => Restored?.Invoke();
 
     public void Dispose()
     {
