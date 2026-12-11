@@ -20,20 +20,26 @@ public sealed class StoreHttp : IDisposable
     ];
 
     private readonly HttpClient _client;
+    private readonly HttpClient _untimed;
     private readonly string _cvBase = Convert.ToBase64String(Guid.NewGuid().ToByteArray())[..16];
     private long _cvCounter;
 
     public StoreHttp(HttpMessageHandler? handler = null, string? userAgent = null)
     {
-        _client = new HttpClient(handler ?? CreateHandler(), disposeHandler: true)
-        {
-            Timeout = TimeSpan.FromSeconds(45),
-            DefaultRequestVersion = HttpVersion.Version20,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
-        };
-        _client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent ?? $"DanStore/{AppInfo.Version}");
-        _client.DefaultRequestHeaders.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip"));
-        _client.DefaultRequestHeaders.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
+        var shared = handler ?? CreateHandler();
+        _client = Configure(new HttpClient(shared, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(45) }, userAgent);
+        // The same connections, with no limit of its own: disposing it leaves the handler to _client.
+        _untimed = Configure(new HttpClient(shared, disposeHandler: false) { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, userAgent);
+    }
+
+    private static HttpClient Configure(HttpClient client, string? userAgent)
+    {
+        client.DefaultRequestVersion = HttpVersion.Version20;
+        client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent ?? $"DanStore/{AppInfo.Version}");
+        client.DefaultRequestHeaders.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip"));
+        client.DefaultRequestHeaders.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
+        return client;
     }
 
     /// <summary>
@@ -72,6 +78,20 @@ public sealed class StoreHttp : IDisposable
     }
 
     public HttpClient Client => _client;
+
+    /// <summary>
+    /// <see cref="Client"/>'s connections without its 45 s limit (an HttpClient's limit stops
+    /// every request, whatever token is passed), for a caller that sets its own: the feedback
+    /// form waits 70 s for the site.
+    /// </summary>
+    public HttpClient UntimedClient => _untimed;
+
+    /// <summary><see cref="Client"/>'s limit for one request (45 s), for tests to scale down.</summary>
+    internal TimeSpan RequestTimeout
+    {
+        get => _client.Timeout;
+        set => _client.Timeout = value;
+    }
 
     private ConnectionWarmer? _warmer;
 
@@ -183,7 +203,11 @@ public sealed class StoreHttp : IDisposable
 
     private static TimeSpan Backoff(int attempt) => TimeSpan.FromMilliseconds(400 * attempt * attempt);
 
-    public void Dispose() => _client.Dispose();
+    public void Dispose()
+    {
+        _untimed.Dispose();
+        _client.Dispose();
+    }
 }
 
 /// <summary>A Microsoft service answered with an error, or something it sent could not be read.</summary>

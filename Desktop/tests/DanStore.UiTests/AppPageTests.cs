@@ -575,6 +575,46 @@ public sealed class AppPageTests
     }
 
     [AvaloniaFact]
+    public async Task Related_apps_from_the_website_are_asked_for_again_when_it_failed_and_there_is_no_category()
+    {
+        var clock = new PretendClock();
+        var store = BrowsingUiTests.ChartsStore();
+        var related = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "web-related-whatsapp.json"));
+        store.Routes["/GetRelatedProductsList/"] = _ => Task.FromResult(related);
+        // The website's list fails at first, and there's no category to fall back to.
+        const string website = "/GetRelatedProductsList/";
+        store.Answers[website] = (System.Net.HttpStatusCode.Forbidden, "");
+        var root = BrowsingUiTests.TempRoot();
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), http: new DanStore.Core.Store.StoreHttp(store), time: clock);
+        services.Settings.Theme = ThemeChoice.Light;
+        DanStore.App.App.ApplyTheme(ThemeChoice.Light);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        using var s = new Session(window, vm, services, root);
+        CatchLinks(s);
+        var spotify = Listing("sf-product-spotify.json") with { Categories = [] };
+        var (page, view) = await OpenPage(s, spotify);
+        bool WebsiteAsked() => store.Requests.Any(u => u.Contains("/GetRelatedProductsList/9NCBCSZSJRSB", StringComparison.OrdinalIgnoreCase));
+        await Until(WebsiteAsked);
+        await Settle(500);
+        // A failure, not "nothing to show": hidden for now.
+        Assert.False(page.HasRelated);
+        Assert.False(Named<Control>(view, "RelatedRow").IsEffectivelyVisible);
+
+        // The website answers again; the page is shown again after more than 30 seconds: asked again, and the row comes.
+        store.Answers.TryRemove(website, out _);
+        store.Requests.Clear();
+        s.Vm.NavigateTo(new AppDetailsViewModel(s.Vm, "9NKSQGP7F2NH", null) { Details = spotify with { ProductId = "9NKSQGP7F2NH", Title = "WhatsApp" } });
+        await Settle(300);
+        clock.Now += TimeSpan.FromSeconds(35);
+        s.Vm.GoBack();
+        await Until(() => page.HasRelated);
+        Assert.True(WebsiteAsked());
+        Assert.Equal("People also like", page.RelatedTitle);
+    }
+
+    [AvaloniaFact]
     public async Task Share_copies_the_website_link()
     {
         using var s = Open();

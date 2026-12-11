@@ -5,6 +5,7 @@ using DanStore.Core;
 using DanStore.Core.Feedback;
 using DanStore.Core.Serialization;
 using DanStore.Core.Settings;
+using DanStore.Core.Store;
 
 namespace DanStore.Tests;
 
@@ -277,12 +278,25 @@ public sealed class FeedbackTests : IDisposable
     // ── How each answer is read ─────────────────────────────────────────
 
     [Fact]
-    public void It_waits_for_an_answer_longer_than_the_site_tries_to_file_one()
+    public async Task It_waits_for_an_answer_longer_than_the_site_tries_to_file_one()
     {
         // The site's proxy gives a report one try of up to 55 s. Giving up before that ends would send it
         // again while the first may still be filed, and after a restart the site might not know the second.
-        Assert.Equal(TimeSpan.FromSeconds(70), new FeedbackClient(new HttpClient()).Timeout);
-        Assert.True(new FeedbackClient(new HttpClient()).Timeout > TimeSpan.FromSeconds(55));
+        // Over the client the app sends reports with (the Store connection's, without its own limit):
+        using var http = new StoreHttp(new FakeSite());
+        var client = new FeedbackClient(http.UntimedClient);
+        Assert.Equal(TimeSpan.FromSeconds(70), client.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(70), client.Wait);
+        Assert.True(client.Wait > TimeSpan.FromSeconds(55));
+        // The Store's own client stops every request at 45 s, whatever token the caller passes.
+        Assert.Equal(TimeSpan.FromSeconds(45), new FeedbackClient(http.Client).Wait);
+
+        // And in practice, with the limits scaled down: a site slower than the Store client's own
+        // limit, but within the report's, is waited for; over the Store client it would be cut short.
+        using var slow = new StoreHttp(new FakeSite { Delay = TimeSpan.FromSeconds(1.5) }) { RequestTimeout = TimeSpan.FromSeconds(0.5) };
+        Assert.IsType<FeedbackSendResult.Sent>(await new FeedbackClient(slow.UntimedClient) { Timeout = TimeSpan.FromSeconds(10) }.SendAsync(Problem(), CancellationToken.None));
+        Assert.Equal(new FeedbackSendResult.Later("timeout"),
+            await new FeedbackClient(slow.Client) { Timeout = TimeSpan.FromSeconds(10) }.SendAsync(Problem(), CancellationToken.None));
     }
 
     [Fact]

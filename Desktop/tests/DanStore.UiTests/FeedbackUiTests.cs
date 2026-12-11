@@ -14,6 +14,7 @@ using DanStore.Core;
 using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Settings;
+using DanStore.Core.Store;
 using static DanStore.UiTests.AccessibilityTests;
 using static DanStore.UiTests.LayoutPolishTests;
 
@@ -400,6 +401,24 @@ public sealed class FeedbackUiTests
     }
 
     // ── Settings ────────────────────────────────────────────────────────
+
+    [Fact]
+    public void The_app_waits_for_the_site_longer_than_the_site_tries_to_file_a_report()
+    {
+        // As the app builds it: not cut short by the Store connection's own 45 s limit.
+        var root = BrowsingUiTests.TempRoot();
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), http: new StoreHttp(new BrowsingUiTests.FakeStore()));
+        try
+        {
+            Assert.Equal(TimeSpan.FromSeconds(70), services.FeedbackClient.Wait);
+            Assert.True(services.FeedbackClient.Wait > TimeSpan.FromSeconds(55));
+        }
+        finally
+        {
+            services.Dispose();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
 
     [AvaloniaFact]
     public async Task Settings_has_three_feedback_buttons()

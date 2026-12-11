@@ -24,6 +24,7 @@ public static class RelatedApps
     public static async Task<RelatedList> GetAsync(StoreService store, AppDetails details, int count, CancellationToken ct)
     {
         var id = details.ProductId;
+        var name = details.Categories.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim();
         try
         {
             // One more than needed: the list can name the app itself (it does for Halo Infinite).
@@ -35,9 +36,11 @@ public static class RelatedApps
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Log.Warn($"{id}: no related apps from the Store's website ({ex.Message})");
+            // Nothing to fall back to: a failure, not "nothing to show", so the page asks again later.
+            if (name is null) throw;
         }
 
-        if (details.Categories.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim() is not { } name) return RelatedList.None;
+        if (name is null) return RelatedList.None;
         var category = await store.FindCategoryAsync(details.Kind, name, ct).ConfigureAwait(false);
         var chart = await store.GetCollectionAsync("TopFree", details.Kind, count + 1, category.Id, 0, ct).ConfigureAwait(false);
         return new RelatedList(chart.Apps.Where(a => !string.Equals(a.ProductId, id, StringComparison.OrdinalIgnoreCase)).Take(count).ToList(), name);

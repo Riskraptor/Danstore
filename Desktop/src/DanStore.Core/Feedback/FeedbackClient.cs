@@ -79,6 +79,12 @@ public sealed class FeedbackClient(HttpClient http)
     /// </summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(70);
 
+    /// <summary>
+    /// How long a send really waits: <see cref="Timeout"/>, or the HttpClient's own limit when
+    /// that is shorter (it stops every request at that, whatever token is passed).
+    /// </summary>
+    public TimeSpan Wait => http.Timeout == System.Threading.Timeout.InfiniteTimeSpan || http.Timeout > Timeout ? Timeout : http.Timeout;
+
     public async Task<FeedbackSendResult> SendAsync(FeedbackReport report, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

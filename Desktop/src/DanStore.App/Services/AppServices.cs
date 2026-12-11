@@ -52,7 +52,9 @@ public sealed class AppServices : IDisposable
         Updates = new UpdateChecker(Store, Platform, Library);
         Images = new ImageLoader(paths.ImageCache);
         // Reports go to the DanStore site only, over the same connection as the Store's.
-        FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), new FeedbackClient(Http.Client), Time);
+        // Not the Store client's 45 s limit: the report's own 70 s is the one in charge.
+        FeedbackClient = new FeedbackClient(Http.UntimedClient);
+        FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), FeedbackClient, Time);
         State = new InstalledState(this);
         _current = this;
         _ = Task.Run(Images.Trim);
@@ -80,6 +82,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>Sends reports and suggestions, and keeps the ones that can't go yet (see MainViewModel.OpenFeedback).</summary>
     public FeedbackOutbox FeedbackOutbox { get; }
+
+    /// <summary>What <see cref="FeedbackOutbox"/> sends with.</summary>
+    internal FeedbackClient FeedbackClient { get; }
 
     /// <summary>App pages fetched a moment ago or being fetched now (search results and hovers prefetch).</summary>
     public DetailsCache Details { get; }
