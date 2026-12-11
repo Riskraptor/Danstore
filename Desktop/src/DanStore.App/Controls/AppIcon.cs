@@ -277,15 +277,23 @@ internal sealed record PictureLook(double Cover, double Luminance)
 {
     private static readonly ConditionalWeakTable<Bitmap, PictureLook> Known = new();
 
+    /// <summary>
+    /// Kept for a picture that couldn't be looked at, so it isn't copied and logged again on
+    /// every theme or state change (the log goes with reports).
+    /// </summary>
+    private static readonly PictureLook Unreadable = new(double.NaN, double.NaN);
+
     /// <summary>At most this many pixels a side are looked at; a bigger picture is sampled.</summary>
     private const int Samples = 64;
 
     public static PictureLook? Of(Bitmap picture)
     {
-        if (Known.TryGetValue(picture, out var known)) return known;
-        var look = Measure(picture);
-        if (look is not null) Known.AddOrUpdate(picture, look);
-        return look;
+        if (!Known.TryGetValue(picture, out var look))
+        {
+            look = Measure(picture) ?? Unreadable;
+            Known.AddOrUpdate(picture, look);
+        }
+        return ReferenceEquals(look, Unreadable) ? null : look;
     }
 
     private static PictureLook? Measure(Bitmap picture)

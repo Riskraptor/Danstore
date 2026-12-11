@@ -107,6 +107,27 @@ public sealed class IconPlateTests
     }
 
     [AvaloniaFact]
+    public void An_unreadable_picture_is_looked_at_and_logged_once()
+    {
+        // The log goes with reports (its last 64 KB): an icon that can't be read is said once, not on every
+        // theme change or state change that asks again.
+        var root = BrowsingUiTests.TempRoot();
+        Directory.CreateDirectory(root);
+        var log = Path.Combine(root, "danstore.log");
+        DanStore.Core.Log.Initialize(log);
+        var unreadable = Picture(Colors.White);
+        unreadable.Dispose();
+
+        Assert.Null(PictureLook.Of(unreadable));
+        Assert.Null(PictureLook.Of(unreadable));
+
+        var said = File.ReadAllLines(log).Count(line => line.Contains("Couldn't look at an icon's pixels", StringComparison.Ordinal));
+        Assert.Equal(1, said);
+        // One that can be read is still looked at.
+        Assert.NotNull(PictureLook.Of(Picture(Colors.White)));
+    }
+
+    [AvaloniaFact]
     public async Task A_plate_goes_when_the_picture_does()
     {
         using var services = BrowsingUiTests.Services(BrowsingUiTests.TempRoot(), new BrowsingUiTests.FakeStore { Online = false });
