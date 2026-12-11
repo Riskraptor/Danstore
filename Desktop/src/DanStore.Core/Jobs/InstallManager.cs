@@ -360,30 +360,44 @@ public sealed partial class InstallManager
     }
 
     /// <summary>
-    /// How soon after a job starts a Pause, from the spot of the button that
-    /// started it, is taken for a second click on that button.
+    /// How soon after a click on a job's own Update, Resume or Try again
+    /// button a Pause in that same spot is taken for a second click on it.
     /// </summary>
     public static readonly TimeSpan SecondClickTime = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// The user's Pause from a button that shows up where the one that started
-    /// the job just was: on an Updates page row, Pause takes the place of
-    /// Update (and of Resume). Within <see cref="SecondClickTime"/> of the start
-    /// it is taken for a second click on that button, and ignored; the log says
-    /// so. Returns whether it paused.
+    /// The user's Pause from a button that takes the place of the one that
+    /// started the job: an Updates row's Pause (where its Update and Resume
+    /// were), and the Pause on the Downloads page and on an app's page (where
+    /// Resume or Try again was). Within <see cref="SecondClickTime"/> of a
+    /// click on that button (<see cref="InstallJob.NoteStartClick"/>) it is
+    /// taken for a second click on it, and ignored; the log says so. Update
+    /// all, Resume all and a job carrying on by itself click no button there,
+    /// so a Pause just after them pauses. Returns whether it paused.
     /// </summary>
-    public bool PauseUnlessJustStarted(InstallJob job, string how)
+    public bool PauseUnlessDoubleClick(InstallJob job, string how)
     {
-        if (!job.CanPause) return false;
-        var since = job.StartedTimestamp == 0 ? TimeSpan.MaxValue : Stopwatch.GetElapsedTime(job.StartedTimestamp);
-        if (since < SecondClickTime)
+        if (!job.CanPause || job.CancelRequested) return false;
+        if (job.LastStartClick != 0 && Stopwatch.GetElapsedTime(job.LastStartClick) is var since && since < SecondClickTime)
         {
             Log.Info(string.Create(CultureInfo.InvariantCulture,
-                $"{job.Title}: ignored {how} {since.TotalMilliseconds:0} ms after it started, as a second click on the button it took the place of."));
+                $"{job.Title}: ignored {how} {since.TotalMilliseconds:0} ms after {job.LastStartButton} was clicked in the same spot (a double click)."));
             return false;
         }
         Pause(job, how);
         return true;
+    }
+
+    /// <summary>
+    /// The user clicked a job's own Resume button (Try again, for one that
+    /// failed or was cancelled): resumes it, and notes the click, as its Pause
+    /// shows up in that spot next (see <see cref="PauseUnlessDoubleClick"/>).
+    /// </summary>
+    public void ResumeClicked(InstallJob job)
+    {
+        if (!job.CanResume) return;
+        job.NoteStartClick(job.State == JobState.Paused ? "Resume" : "Try again");
+        Resume(job);
     }
 
     /// <summary>For the log: what a job being paused was doing, for how long, and how much it had.</summary>

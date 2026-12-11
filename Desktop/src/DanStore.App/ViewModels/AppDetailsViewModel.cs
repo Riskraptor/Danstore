@@ -767,13 +767,14 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [RelayCommand]
     private void Pause()
     {
-        if (Job is { } job) Services.Installs.Pause(job, "Pause on its app page");
+        // Pause and Resume (or Try again) take each other's place: a Pause just after Resume is a double click.
+        if (Job is { } job) Services.Installs.PauseUnlessDoubleClick(job, "Pause on its app page");
     }
 
     [RelayCommand]
     private void Resume()
     {
-        if (Job is { } job) Services.Installs.Resume(job);
+        if (Job is { } job) Services.Installs.ResumeClicked(job);
     }
 
     [RelayCommand]

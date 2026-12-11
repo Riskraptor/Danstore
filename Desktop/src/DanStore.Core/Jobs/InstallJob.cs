@@ -103,6 +103,27 @@ public sealed partial class InstallJob : ObservableObject
     internal SavedPlan? SavedPlan { get; set; }
     /// <summary>When Install (or Resume) was clicked, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
     internal long StartedTimestamp { get; set; }
+    /// <summary>
+    /// When the user last clicked this job's own Update, Resume or Try again
+    /// button, where its Pause shows up next, as a <see cref="System.Diagnostics.Stopwatch"/>
+    /// timestamp; 0 for never. Update all, Resume all and a job carrying on
+    /// by itself click nothing there, and leave it be.
+    /// </summary>
+    internal long LastStartClick { get; set; }
+    /// <summary>Which button that was, for the log: "Update", "Resume" or "Try again".</summary>
+    internal string? LastStartButton { get; set; }
+
+    /// <summary>
+    /// The user clicked this job's own <paramref name="button"/> (Update, Resume
+    /// or Try again), in the spot where its Pause shows up next: a Pause there
+    /// just after is a second click on it (see <see cref="InstallManager.PauseUnlessDoubleClick"/>).
+    /// </summary>
+    public void NoteStartClick(string button)
+    {
+        LastStartClick = System.Diagnostics.Stopwatch.GetTimestamp();
+        LastStartButton = button;
+    }
+
     /// <summary>The parts of a bundle this attempt downloads instead of all of it; null for whole files.</summary>
     internal Packages.BundleSlice? Slice { get; set; }
     /// <summary>Downloading parts of the bundle failed once; this job downloads whole bundles from now on.</summary>

@@ -319,28 +319,63 @@ public sealed class PauseLogTests : IDisposable
         }
     }
 
+    private static List<string> Ignored(string log, string title) =>
+        ReadLog(log).Split(Environment.NewLine).Where(l => l.Contains($" {title}: ignored", StringComparison.Ordinal)).ToList();
+
     [Fact]
-    public async Task A_Pause_on_an_Updates_row_just_after_the_start_is_taken_for_a_second_click_and_ignored()
+    public async Task A_Pause_just_after_a_click_on_the_rows_own_Update_or_Resume_is_taken_for_a_double_click_and_ignored()
     {
         var log = Path.Combine(_dir, "danstore.log");
         Log.Initialize(log);
         var (manager, platform, bravo) = await BravoWaitingAsync();
         try
         {
-            // The row's Pause, where its Update button was, a moment after Update started it.
-            bravo.StartedTimestamp = Stopwatch.GetTimestamp();
-            Assert.False(manager.PauseUnlessJustStarted(bravo, "Pause on the Updates page"));
+            // The row's Pause, where its Update button was, a moment after Update was clicked.
+            bravo.NoteStartClick("Update");
+            Assert.False(manager.PauseUnlessDoubleClick(bravo, "Pause on the Updates page"));
             Assert.False(bravo.PauseRequested);
             Assert.Equal(JobState.Queued, bravo.State);
+            Assert.Matches(@"INFO Bravo: ignored Pause on the Updates page \d+ ms after Update was clicked in the same spot \(a double click\)\.$", Assert.Single(Ignored(log, "Bravo")));
             Assert.Empty(LinesAbout(log, "Bravo"));
-            var ignored = Assert.Single(ReadLog(log).Split(Environment.NewLine), l => l.Contains(" Bravo: ignored", StringComparison.Ordinal));
-            Assert.Matches(@"INFO Bravo: ignored Pause on the Updates page \d+ ms after it started, as a second click on the button it took the place of\.$", ignored);
 
-            // More than a second after the start, it pauses.
-            bravo.StartedTimestamp = Stopwatch.GetTimestamp() - 2 * Stopwatch.Frequency;
-            Assert.True(manager.PauseUnlessJustStarted(bravo, "Pause on the Updates page"));
+            // More than a second after the click, it pauses.
+            bravo.LastStartClick = Stopwatch.GetTimestamp() - 2 * Stopwatch.Frequency;
+            Assert.True(manager.PauseUnlessDoubleClick(bravo, "Pause on the Updates page"));
             await Until(() => bravo.State == JobState.Paused);
             Assert.Contains("paused by the user (Pause on the Updates page)", Assert.Single(LinesAbout(log, "Bravo")));
+
+            // Resume, where Pause shows up next (on the Downloads page too): a Pause at once is ignored, and says after what.
+            manager.ResumeClicked(bravo);
+            Assert.Equal(JobState.Queued, bravo.State);
+            Assert.False(manager.PauseUnlessDoubleClick(bravo, "Pause on the Downloads page"));
+            Assert.False(bravo.PauseRequested);
+            Assert.Matches(@"INFO Bravo: ignored Pause on the Downloads page \d+ ms after Resume was clicked in the same spot \(a double click\)\.$", Ignored(log, "Bravo").Last());
+        }
+        finally
+        {
+            CleanUp(manager, platform);
+        }
+    }
+
+    [Fact]
+    public async Task A_Pause_just_after_Update_all_or_Resume_all_pauses()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var (manager, platform, bravo) = await BravoWaitingAsync();
+        try
+        {
+            // Update all started Bravo a moment ago, and the user pauses its row at once: no button was clicked there.
+            bravo.StartedTimestamp = Stopwatch.GetTimestamp();
+            Assert.True(manager.PauseUnlessDoubleClick(bravo, "Pause on the Updates page"));
+            await Until(() => bravo.State == JobState.Paused);
+
+            // Resume all, then the row's Pause at once: it pauses again.
+            manager.Resume(bravo);
+            Assert.True(manager.PauseUnlessDoubleClick(bravo, "Pause on the Updates page"));
+            await Until(() => bravo.State == JobState.Paused);
+            Assert.Equal(2, LinesAbout(log, "Bravo").Count);
+            Assert.Empty(Ignored(log, "Bravo"));
         }
         finally
         {
