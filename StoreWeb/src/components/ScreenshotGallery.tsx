@@ -158,7 +158,11 @@ interface ViewerProps {
  */
 const Viewer = ({ items, title, index, onIndex, onClose, onCloseAutoFocus }: ViewerProps) => {
   const open = index !== null;
-  const current = index ?? 0;
+  // While it fades out after closing (index is null by then), the viewer keeps
+  // the item it showed last, never trailer 1 or screenshot 1 in its place.
+  const shownLast = useRef(0);
+  if (index !== null) shownLast.current = index;
+  const current = index ?? shownLast.current;
   const item = items[current];
   const shot = item?.kind === 'screenshot' ? item : undefined;
   const trailer = item?.kind === 'trailer' ? item : undefined;
@@ -272,7 +276,8 @@ const Viewer = ({ items, title, index, onIndex, onClose, onCloseAutoFocus }: Vie
               if (e.target === e.currentTarget && !swiped.current) onClose();
             }}
           >
-            {trailer?.hls && (
+            {/* Only while open: closing stops the trailer at once, with no sound during the fade. */}
+            {open && trailer?.hls && (
               <TrailerPlayer
                 key={trailer.key}
                 src={trailer.hls}

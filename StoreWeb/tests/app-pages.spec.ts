@@ -651,6 +651,26 @@ test.describe('Screenshots', () => {
     expect([...fullSize].sort()).toEqual(['shot1', 'shot2']);
   });
 
+  test('closing the viewer fetches no other full-size picture on its way out', async ({ page }) => {
+    const fullSize: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.hostname.endsWith('store-images.s-microsoft.com') && Number(url.searchParams.get('w')) >= 960) fullSize.push(url.pathname.split('.').pop()!);
+    });
+    await page.goto('/product/9N0DX20HK701');
+    await page.getByRole('button', { name: 'Open screenshot 3 of 3' }).click();
+    const viewer = page.getByTestId('screenshot-viewer');
+    await expect(viewer.getByRole('img', { name: 'Windows Terminal screenshot 3' })).toBeVisible();
+    await page.waitForTimeout(500);
+    const before = fullSize.length;
+
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+    await page.waitForTimeout(500);
+    // While it fades out, the viewer keeps showing screenshot 3 rather than fetching screenshot 1.
+    expect(fullSize.slice(before)).toEqual([]);
+  });
+
   test('Back closes the viewer and keeps the app page', async ({ page }) => {
     await page.goto('/about');
     await page.goto('/product/9N0DX20HK701');
@@ -769,6 +789,76 @@ test.describe('Trailers on the app page', () => {
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Open screenshot 1 of 3' })).toBeFocused();
+  });
+
+  test('closing the viewer starts no trailer and loads no player, and the trailer playing stops at once', async ({ page }) => {
+    type Frame = { videos: (string | null)[]; trailerPaused: boolean | null };
+    await page.addInitScript(() => {
+      const w = window as unknown as { __plays: string[]; __closing: Frame[]; __trailer?: HTMLMediaElement };
+      // Every play() asked for, by the video's name.
+      w.__plays = [];
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+        w.__plays.push(this.getAttribute('aria-label') ?? '');
+        return play.call(this);
+      };
+      // From Escape until the viewer has gone: each frame's videos, and whether the trailer was playing.
+      w.__closing = [];
+      document.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key !== 'Escape') return;
+          const frames: Frame[] = (w.__closing = []);
+          const tick = () => {
+            const viewer = document.querySelector('[data-testid="screenshot-viewer"]');
+            frames.push({
+              videos: viewer ? [...viewer.querySelectorAll('video')].map((v) => v.getAttribute('aria-label')) : [],
+              trailerPaused: w.__trailer ? w.__trailer.paused : null,
+            });
+            if (viewer && frames.length < 300) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        },
+        true,
+      );
+    });
+    const scripts: string[] = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname);
+    });
+    const asked = await stubTrailerServer(page);
+    const closing = () => page.evaluate(() => (window as unknown as { __closing: Frame[] }).__closing);
+    const plays = () => page.evaluate(() => (window as unknown as { __plays: string[] }).__plays);
+    await page.goto('/product/9PP5G1F0C2B6');
+    const viewer = page.getByTestId('screenshot-viewer');
+
+    // Closed from a screenshot: nothing of the player, during the fade or after it.
+    await page.getByRole('button', { name: 'Open screenshot 1 of 3' }).click();
+    await expect(viewer.getByRole('img', { name: 'Halo Infinite screenshot 1' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    expect((await closing()).flatMap((frame) => frame.videos)).toEqual([]);
+    expect(scripts.filter((s) => /\/assets\/hls[-.]/.test(s))).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(await plays()).toEqual([]);
+
+    // Closed from trailer 2: it stops at once, with no sound during the fade, and trailer 1 never starts.
+    await page.getByRole('button', { name: 'Play trailer 2 of 2: Halo Infinite' }).click();
+    const video = viewer.locator('video');
+    await expect(video).toHaveAttribute('aria-label', 'Halo Infinite: Trailer 2 of 2');
+    await expect.poll(() => asked.includes('v720.mp4.m3u8')).toBe(true);
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+    await video.evaluate((v: HTMLVideoElement) => ((window as unknown as { __trailer: HTMLMediaElement }).__trailer = v));
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    const frames = await closing();
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.flatMap((frame) => frame.videos)).toEqual([]);
+    expect(frames.map((frame) => frame.trailerPaused)).not.toContain(false);
+    expect(asked).not.toContain('e6307196-AVS.m3u8');
+    expect((await plays()).filter((label) => label !== 'Halo Infinite: Trailer 2 of 2')).toEqual([]);
   });
 
   test('only trailers: the row is titled “Trailers”', async ({ page }) => {
