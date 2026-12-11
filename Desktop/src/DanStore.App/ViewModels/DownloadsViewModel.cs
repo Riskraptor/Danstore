@@ -85,7 +85,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
     }
 
     [RelayCommand] private void DownloadAnyway(InstallJob job) => Services.Installs.DownloadAnyway(job);
-    [RelayCommand] private void Pause(InstallJob job) => Services.Installs.Pause(job);
+    [RelayCommand] private void Pause(InstallJob job) => Services.Installs.Pause(job, "Pause on the Downloads page");
     [RelayCommand] private void Resume(InstallJob job) => Services.Installs.Resume(job);
     [RelayCommand] private void Cancel(InstallJob job) => Services.Installs.Cancel(job);
     [RelayCommand] private void Remove(InstallJob job) => Services.Installs.Remove(job);

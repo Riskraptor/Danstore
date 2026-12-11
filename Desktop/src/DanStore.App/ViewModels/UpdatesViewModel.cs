@@ -152,7 +152,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     [RelayCommand]
     private void PauseAll()
     {
-        foreach (var job in UpdateJobs) Services.Installs.Pause(job);
+        foreach (var job in UpdateJobs) Services.Installs.Pause(job, "Pause all on the Updates page");
     }
 
     [RelayCommand]
@@ -170,7 +170,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     [RelayCommand]
     private void PauseOne(UpdateItemViewModel item)
     {
-        if (item.Job is { } job) Services.Installs.Pause(job);
+        if (item.Job is { } job) Services.Installs.Pause(job, "Pause on the Updates page");
     }
 
     [RelayCommand]

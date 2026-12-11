@@ -346,11 +346,32 @@ public sealed partial class InstallManager
         }
     }
 
-    public void Pause(InstallJob job)
+    /// <summary>The user pauses a job: it keeps what it downloaded and waits for Resume.</summary>
+    /// <param name="how">Which Pause, for the log: "Pause on the Downloads page".</param>
+    public void Pause(InstallJob job, string how = "Pause")
     {
         if (!job.CanPause) return;
+        Log.Info($"{job.Title}: paused by the user ({how}) {PausedWhile(job)}.");
         job.PauseRequested = true;
         job.Cancellation?.Cancel();
+    }
+
+    /// <summary>For the log: what a job being paused was doing, for how long, and how much it had.</summary>
+    private static string PausedWhile(InstallJob job)
+    {
+        var doing = job.State switch
+        {
+            JobState.Queued when job.WaitingForUnmetered => "while waiting for a connection that isn't metered",
+            JobState.Queued when job.WaitingForInternet => "while waiting for the internet",
+            JobState.Queued => "while waiting its turn",
+            JobState.Preparing => "while getting ready",
+            JobState.Downloading => "while downloading",
+            JobState.Verifying => "while checking the download",
+            _ => $"while {job.State}",
+        };
+        var since = job.StartedTimestamp == 0 ? "" : $", {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds:0.0} s after it started";
+        var bytes = job.Total > 0 ? $", with {job.Received:N0} of {job.Total:N0} bytes" : "";
+        return doing + since + bytes;
     }
 
     public void Resume(InstallJob job)
@@ -723,6 +744,9 @@ public sealed partial class InstallManager
             SaveQueue();
         };
         if (resume.Count > 0) Log.Info($"Resuming {resume.Count} job(s) from last time: {string.Join(", ", resume.Select(j => j.Title))}");
+        // Paused by the user last time (or before): they wait for Resume, and the log says so.
+        var keptPaused = ListOrder(Jobs).Where(j => j.State == JobState.Paused).ToList();
+        if (keptPaused.Count > 0) Log.Info($"Still paused from last time, until resumed: {string.Join(", ", keptPaused.Select(j => j.Title))}");
         foreach (var job in resume) Start(job);
         SaveQueue();
     }
@@ -876,6 +900,8 @@ public sealed partial class InstallManager
         var stopping = new List<Task>();
         foreach (var job in Jobs.Where(j => j.State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying).ToList())
         {
+            // Once, though the tray's "Pause all and quit" and then the closing both come here.
+            if (!job.PausedByQuit) Log.Info($"{job.Title}: paused because DanStore is closing, {PausedWhile(job)}; it carries on at the next start.");
             job.PausedByQuit = true;
             job.PauseRequested = true;
             try { job.Cancellation?.Cancel(); }

@@ -767,7 +767,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [RelayCommand]
     private void Pause()
     {
-        if (Job is { } job) Services.Installs.Pause(job);
+        if (Job is { } job) Services.Installs.Pause(job, "Pause on its app page");
     }
 
     [RelayCommand]
