@@ -30,9 +30,11 @@ public class PictureRetryTests
     private sealed class PictureServer(Func<int, HttpResponseMessage?> answer) : HttpMessageHandler
     {
         public int Requests;
+        public readonly ConcurrentQueue<string> Asked = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            Asked.Enqueue(request.RequestUri?.ToString() ?? "");
             var n = Interlocked.Increment(ref Requests);
             return answer(n) is { } response
                 ? Task.FromResult(response)
@@ -273,7 +275,8 @@ public class PictureRetryTests
         Assert.Equal(SearchViewModel.TileIconWidth, icon!.DecodeWidth);
         Assert.Equal("9NT1R1C2HH7J", icon.ProductId);
         Assert.Equal(ImageState.Loaded, icon.State);
-        Assert.Equal(0, server.Requests);
+        // Other pages may ask for their own pictures meanwhile; this icon isn't asked for.
+        Assert.DoesNotContain(server.Asked, u => u.Contains("apps.claude", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
