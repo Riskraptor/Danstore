@@ -149,7 +149,11 @@ public partial class MainWindow : Window
     private void OverlaysChanged()
     {
         var open = OverlayOpen;
-        if (open && !Shell.IsInert) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
+        if (open && !Shell.IsInert)
+        {
+            _focusBeforeOverlay = FocusManager?.GetFocusedElement();
+            _ringBeforeOverlay = _focusBeforeOverlay is Control { Classes: var classes } && classes.Contains(":focus-visible");
+        }
         Shell.IsInert = open;
         if (open)
         {
@@ -157,14 +161,20 @@ public partial class MainWindow : Window
             return;
         }
         var back = _focusBeforeOverlay;
+        var ring = _ringBeforeOverlay;
         _focusBeforeOverlay = null;
         RunWhenLaidOut(() =>
         {
             if (OverlayOpen) return true;
-            if (back is Control c && c.IsAttachedToVisualTree() && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Focus()) return true;
+            // With the keyboard's focus ring if it had it, so it's plain where the focus went.
+            if (back is Control c && c.IsAttachedToVisualTree() && c.IsEffectivelyVisible && c.IsEffectivelyEnabled
+                && c.Focus(ring ? NavigationMethod.Tab : NavigationMethod.Unspecified)) return true;
             return FocusPage();
         });
     }
+
+    /// <summary>Whether <see cref="_focusBeforeOverlay"/> showed the keyboard's focus ring.</summary>
+    private bool _ringBeforeOverlay;
 
     /// <summary>
     /// The dialog's safe answer when it would delete something, otherwise its
