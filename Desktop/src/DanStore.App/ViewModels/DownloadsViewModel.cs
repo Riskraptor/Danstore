@@ -4,6 +4,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Store;
 
@@ -105,7 +106,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         catch (Exception ex)
         {
             Core.Log.Error($"Fix and retry for {job.Title} failed", ex);
-            Main.Toast(ToastKind.Error, "Couldn't fix it", ex.Message);
+            Main.Toast(ToastKind.Error, "Couldn't fix it", Core.FailureText.For(ex, $"Something unexpected stopped it. {Core.FailureText.SeeLog}"));
         }
     }
 
@@ -128,6 +129,20 @@ public sealed partial class DownloadsViewModel : PageViewModel
         if (job.OutputFolder is { } folder) Services.Platform.OpenFolder(folder);
     }
 
+    /// <summary>
+    /// Report this problem: the feedback form with the failure and the log already in it. A
+    /// Store app's failure is reported as that app, which won't install; an app file from this
+    /// PC with no Store app behind it, as a problem.
+    /// </summary>
+    [RelayCommand]
+    private void ReportProblem(InstallJob job)
+    {
+        if (StoreIds.AsDirectProductId(job.ProductId) is { } id)
+            Main.OpenFeedback(FeedbackKind.AppReport, new FeedbackPrefill(id, job.Title, job.ErrorDetails, job.Error, IncludeLogByDefault: true, Reason: FeedbackReason.WontInstall));
+        else
+            Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill(job.ProductId, job.Title, job.ErrorDetails, job.Error, IncludeLogByDefault: true));
+    }
+
     [RelayCommand]
     private void OpenApp(InstallJob job)
     {
@@ -147,7 +162,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         }
         else
         {
-            Main.Toast(ToastKind.Error, "That isn't a Store link or product ID", "Try a link like apps.microsoft.com/detail/9NKSQGP7F2NH, or just the ID.");
+            Main.Toast(ToastKind.Error, "That isn't a Store link or Product ID", "Try a link like apps.microsoft.com/detail/9NKSQGP7F2NH, or just the ID.");
         }
     }
 

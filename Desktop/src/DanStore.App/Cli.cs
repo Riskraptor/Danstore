@@ -117,7 +117,7 @@ internal static partial class Cli
             var id = StoreIds.FindProductId(value);
             if (id is null)
             {
-                Console.Error.WriteLine($"error: \"{value}\" isn't a Store product ID or link.");
+                Console.Error.WriteLine($"error: \"{value}\" isn't a Store Product ID or link.");
                 return 2;
             }
             AppDetails? details = null;

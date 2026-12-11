@@ -10,7 +10,7 @@ namespace StoreAPI.Feedback;
 /// @mentions are defused, markup is escaped and the log sits in a fence the
 /// log itself cannot close.
 /// </summary>
-public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyList<string> Labels, string? GroupKey)
+public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyList<string> Labels, string? GroupKey, string? ReportId = null)
 {
     public const int MaxTitle = 120;
     /// <summary>GitHub refuses bodies over 65,536 characters; stay clearly under.</summary>
@@ -22,7 +22,10 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
     public static string Marker(string groupKey) =>
         MarkerPrefix + groupKey.Replace("<", "").Replace(">", "").Replace("--", "-") + " -->";
 
-    /// <summary>The details alone, without the hidden marker: what goes in a "seen again" comment.</summary>
+    /// <summary>
+    /// The details alone, without the hidden marker: what goes in a "seen again" comment.
+    /// They include the report id row, so a search for the id finds the comment too.
+    /// </summary>
     public string DetailsOnly()
     {
         if (GroupKey is null) return Body;
@@ -57,7 +60,9 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
         foreach (var line in (r.Message ?? "").Split('\n'))
             sb.Append("> ").Append(Plain(line)).Append('\n');
 
-        if (r.Contact is not null) sb.Append("\n**Contact:** ").Append(Plain(r.Contact)).Append('\n');
+        // A code span shows the address exactly as typed: no escaping, and no
+        // mention to defuse, so a reply goes to the right place.
+        if (r.Contact is not null) sb.Append("\n**Contact:** ").Append(CodeSpan(r.Contact)).Append('\n');
 
         var marker = groupKey is null ? "" : "\n" + Marker(groupKey) + "\n";
 
@@ -65,7 +70,7 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
         {
             var log = Defuse(r.Log);
             // The fence must be longer than any run of tildes inside the log.
-            var fence = new string('~', Math.Max(4, LongestTildeRun(log) + 1));
+            var fence = new string('~', Math.Max(4, LongestRun(log, '~') + 1));
             var frame = "\n<details><summary>DanStore log</summary>\n\n" + fence + "\n" + "\n" + fence + "\n\n</details>\n";
             var room = MaxBody - sb.Length - marker.Length - frame.Length;
             if (room > 0)
@@ -77,7 +82,7 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
         }
 
         sb.Append(marker);
-        return new FeedbackIssue(TitleFor(r), sb.ToString().TrimEnd() + "\n", labels, groupKey);
+        return new FeedbackIssue(TitleFor(r), sb.ToString().TrimEnd() + "\n", labels, groupKey, r.ReportId);
     }
 
     public static string? GroupKeyFor(FeedbackRequest r)
@@ -162,18 +167,34 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
     /// <summary>Puts a zero-width joiner after "@" so GitHub does not notify anyone.</summary>
     internal static string Defuse(string text) => Mention().Replace(text, "@" + Joiner);
 
-    private static int LongestTildeRun(string text)
+    /// <summary>
+    /// One-line text as a Markdown code span, shown exactly as written. The
+    /// fence is one backtick longer than any run inside, so nothing in the
+    /// text can close it early; a space pads text that starts or ends with a
+    /// backtick, and Markdown takes that space off again.
+    /// </summary>
+    private static string CodeSpan(string text)
+    {
+        var fence = new string('`', LongestRun(text, '`') + 1);
+        var pad = text.StartsWith('`') || text.EndsWith('`') ? " " : "";
+        return fence + pad + text + pad + fence;
+    }
+
+    private static int LongestRun(string text, char c)
     {
         int best = 0, run = 0;
-        foreach (var c in text)
+        foreach (var ch in text)
         {
-            run = c == '~' ? run + 1 : 0;
+            run = ch == c ? run + 1 : 0;
             if (run > best) best = run;
         }
         return best;
     }
 
-    [GeneratedRegex(@"@(?=[A-Za-z0-9_])")]
+    // GitHub reads an "@" after anything that isn't part of a word (a space,
+    // "-", "+", "." ...) as a mention. An email address always has a letter,
+    // digit or "_" just before its "@", so it is never touched.
+    [GeneratedRegex(@"(?<!\w)@(?=[A-Za-z0-9_])")]
     private static partial Regex Mention();
 
     [GeneratedRegex(@"\s+")]

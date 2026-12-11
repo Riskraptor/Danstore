@@ -58,6 +58,43 @@ public class FeedbackValidatorTests
     }
 
     [Fact]
+    public void A_contact_over_200_characters_is_refused_in_plain_words()
+    {
+        var (value, error) = FeedbackValidator.Validate(Good() with { Contact = new string('a', 190) + "@example.com" });
+        Assert.Null(value);
+        Assert.Equal("That email address is too long. Please use 200 characters or fewer.", error);
+    }
+
+    [Fact]
+    public void A_contact_of_exactly_200_characters_is_accepted()
+    {
+        var contact = new string('a', 188) + "@example.com";
+        Assert.Equal(200, contact.Length);
+        var (value, error) = FeedbackValidator.Validate(Good() with { Contact = contact });
+        Assert.Null(error);
+        Assert.Equal(contact, value!.Contact);
+    }
+
+    // The person can't edit an error message, so a long one is cut, not refused.
+    [Fact]
+    public void Error_text_over_1000_characters_is_cut_to_1000_not_refused()
+    {
+        var text = new string('e', 1000) + new string('f', 500);
+        var (value, error) = FeedbackValidator.Validate(Good() with { ErrorText = text });
+        Assert.Null(error);
+        Assert.Equal(new string('e', 1000), value!.ErrorText);
+    }
+
+    [Fact]
+    public void A_cut_in_the_error_text_never_splits_a_character()
+    {
+        var text = new string('e', 999) + "\U0001F600" + "tail";
+        var (value, error) = FeedbackValidator.Validate(Good() with { ErrorText = text });
+        Assert.Null(error);
+        Assert.Equal(new string('e', 999), value!.ErrorText);
+    }
+
+    [Fact]
     public void Unknown_kind_is_refused()
     {
         var (value, error) = FeedbackValidator.Validate(Good() with { Kind = "complaint" });

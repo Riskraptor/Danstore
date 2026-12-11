@@ -52,6 +52,6 @@ export async function copyToClipboard(text: string, successMessage = 'Copied to 
     notify.success(successMessage);
     return true;
   }
-  notify.error('Could not copy. Select the text and copy it manually.');
+  notify.error('Couldn’t copy. Select the text and copy it yourself.');
   return false;
 }

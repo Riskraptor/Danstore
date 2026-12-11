@@ -115,7 +115,7 @@ const TOOLS = [
   {
     to: '/packages',
     title: 'Package files',
-    text: 'Every file Microsoft publishes for an app, with checksums and a download script.',
+    text: 'Every file Microsoft publishes for an app, with a way to check each file and a download script.',
   },
   {
     to: '/query',
@@ -125,7 +125,7 @@ const TOOLS = [
   {
     to: '/convert',
     title: 'ID converter',
-    text: 'Turn one Store ID into the others, and back.',
+    text: 'Find an app’s other IDs from just one.',
   },
 ];
 
@@ -420,7 +420,8 @@ const SearchTab = () => {
                     <RateLimitTimer initialSeconds={apiErr.retryAfter ?? 60} label="Please wait" />
                   </span>
                 ) : (
-                  apiErr.message || apiErr.error || 'An unknown error occurred. Please check your connection.'
+                  // Never the error's own text: it can be raw.
+                  'We couldn’t search the Store. Check your connection and try again.'
                 )
               }
               onRetry={() => refetch()}

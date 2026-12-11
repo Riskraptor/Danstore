@@ -147,6 +147,80 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
             ? cache.ReadAsync(CategoriesKey(kind, Market), CacheJson.Default.ListStoreCategory)
             : Task.FromResult<Cached<List<StoreCategory>>?>(null);
 
+    /// <summary>How long what <see cref="WithoutEmptyCategoriesAsync"/> found is trusted.</summary>
+    public static readonly TimeSpan CategoryCheckFor = TimeSpan.FromDays(7);
+
+    /// <summary>How many categories <see cref="WithoutEmptyCategoriesAsync"/> asks about at once.</summary>
+    private const int CategoryChecksAtOnce = 4;
+
+    /// <summary>
+    /// <paramref name="categories"/> without the ones the Store lists but has no
+    /// apps in (Games' Companion, Social and Video, say). Each category not
+    /// checked in the last 7 days has its top free chart asked for one app, at
+    /// most 4 at a time, in one try each. Only a chart that says it has 0 apps
+    /// leaves its category out: one that failed or came back blank says
+    /// nothing, and is asked about again next time. What is found is saved.
+    /// </summary>
+    public async Task<IReadOnlyList<StoreCategory>> WithoutEmptyCategoriesAsync(ProductKind kind, IReadOnlyList<StoreCategory> categories, CancellationToken ct)
+    {
+        var market = Market;
+        var check = await KnownCategoryCheckAsync(kind, market).ConfigureAwait(false);
+        var toCheck = categories.Select(c => c.Id).Distinct().Where(id => check?.Checked.Contains(id) != true).ToList();
+        if (toCheck.Count == 0) return Without(check, categories);
+
+        var found = new ConcurrentDictionary<string, bool>();
+        await Parallel.ForEachAsync(toCheck, new ParallelOptions { MaxDegreeOfParallelism = CategoryChecksAtOnce, CancellationToken = ct }, async (id, token) =>
+        {
+            var url = StorefrontClient.CollectionUrl("TopFree", kind, market, 1, id, 0);
+            try
+            {
+                using var response = await http.SendAsync(() =>
+                {
+                    var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    request.Headers.Accept.ParseAdd("application/json");
+                    return request;
+                }, token, attempts: 1).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode) return;
+                if (StorefrontClient.ParseCollection("TopFree", await response.Content.ReadAsStringAsync(token).ConfigureAwait(false)).Total is { } total)
+                    found[id] = total == 0;
+            }
+            // An answer that isn't a chart (a Wi-Fi sign-in page with "200 OK", say) says nothing either.
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or StoreServiceException && !token.IsCancellationRequested)
+            {
+                Log.Info($"Checking category {id} ({kind}): {ex.Message}");
+            }
+        }).ConfigureAwait(false);
+
+        if (found.IsEmpty) return Without(check, categories);
+        // Added to a check that is still trusted, it keeps that check's time, so nothing is trusted past 7 days.
+        check = new CategoryCheck(
+            check?.CheckedUtc ?? Now(),
+            [.. check?.Checked ?? [], .. found.Keys],
+            [.. check?.Empty ?? [], .. found.Where(f => f.Value).Select(f => f.Key)]);
+        Cache?.Write(CategoryCheckKey(kind, market), check, CacheJson.Default.CategoryCheck);
+        var empty = found.Where(f => f.Value).Select(f => f.Key).ToList();
+        if (empty.Count > 0) Log.Info($"Categories with no apps ({kind}, {market.Market}): {string.Join(", ", empty)}");
+        return Without(check, categories);
+    }
+
+    /// <summary><paramref name="categories"/> without the ones a check in the last 7 days found empty; asks nothing.</summary>
+    public async Task<IReadOnlyList<StoreCategory>> WithoutKnownEmptyCategoriesAsync(ProductKind kind, IReadOnlyList<StoreCategory> categories) =>
+        Without(await KnownCategoryCheckAsync(kind, Market).ConfigureAwait(false), categories);
+
+    private static IReadOnlyList<StoreCategory> Without(CategoryCheck? check, IReadOnlyList<StoreCategory> categories) =>
+        check is null || check.Empty.Count == 0 ? categories : categories.Where(c => !check.Empty.Contains(c.Id)).ToList();
+
+    /// <summary>The saved check, while it is less than 7 days old.</summary>
+    private async Task<CategoryCheck?> KnownCategoryCheckAsync(ProductKind kind, StoreMarket market)
+    {
+        if (Cache is not { } cache) return null;
+        var saved = (await cache.ReadAsync(CategoryCheckKey(kind, market), CacheJson.Default.CategoryCheck).ConfigureAwait(false))?.Value;
+        var age = cache.UtcNow - saved?.CheckedUtc;
+        return saved is not null && age >= TimeSpan.Zero && age < CategoryCheckFor ? saved : null;
+    }
+
+    private DateTime Now() => Cache?.UtcNow ?? DateTime.UtcNow;
+
     /// <summary>
     /// The category an app's page names (in the Store's language), for opening
     /// its charts: from the list saved last time, or the Store's own when that
@@ -495,6 +569,8 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         $"collection|{market.Locale}|{kind}|{id.ToLowerInvariant()}|{size}" + (string.IsNullOrEmpty(category) ? "" : $"|{category.ToLowerInvariant()}");
 
     internal static string CategoriesKey(ProductKind kind, StoreMarket market) => $"categories|{market.Locale}|{kind}";
+
+    internal static string CategoryCheckKey(ProductKind kind, StoreMarket market) => $"categorycheck|{market.Market}|{kind}";
 
     internal static string SummariesKey(IReadOnlyList<string> ids, StoreMarket market) =>
         $"summaries|{market.Locale}|{string.Join(',', ids)}";

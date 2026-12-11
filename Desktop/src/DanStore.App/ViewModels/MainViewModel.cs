@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
@@ -13,11 +14,15 @@ using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
 
+/// <summary>How the page on screen was reached, which decides how it comes in (see Controls/PageHost).</summary>
+public enum NavigationDirection { Forward, Back, Replace }
+
 /// <summary>The window: navigation, search, the install queue badge, toasts and dialogs.</summary>
 public sealed partial class MainViewModel : ObservableObject
 {
     private static readonly string[] PackageExtensions = [".msix", ".msixbundle", ".appx", ".appxbundle"];
     private readonly Stack<PageViewModel> _back = new();
+    private readonly Stack<PageViewModel> _forward = new();
     private readonly DispatcherTimer _updateTimer;
 
     public MainViewModel(AppServices services)
@@ -48,10 +53,17 @@ public sealed partial class MainViewModel : ObservableObject
         // Back online: the page on screen tries again if it couldn't reach the Store.
         services.Connectivity.Restored += () =>
         {
+            Lightbox?.OnNetworkRestored();
             if (!CurrentPage.NeedsRetry) return;
             Log.Info($"The network changed: {CurrentPage.GetType().Name} asks the Store again.");
             CurrentPage.OnNetworkRestored();
         };
+
+        // Reports that couldn't go when they were written go once the internet is back.
+        _wasOnline = services.Desktop.IsOnline ? 1 : 0;
+        services.Desktop.NetworkChanged += OnNetworkChanged;
+        // A saved report that can't go any more is never let go without a word.
+        services.FeedbackOutbox.Dropped += () => AppServices.Post(SavedReportDropped);
 
         services.Installs.JobFinished += OnJobFinished;
         services.Installs.Jobs.CollectionChanged += OnJobsChanged;
@@ -85,12 +97,18 @@ public sealed partial class MainViewModel : ObservableObject
     public SuggestionsViewModel Suggestions { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack))]
+    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsApps), nameof(IsGames), nameof(IsLibrary), nameof(IsUpdates), nameof(IsDownloads), nameof(IsSettings), nameof(CanGoBack), nameof(CanGoForward))]
     private PageViewModel _currentPage;
+
+    /// <summary>How <see cref="CurrentPage"/> was reached; set before it changes. The first page is a <see cref="NavigationDirection.Replace"/>.</summary>
+    [ObservableProperty] private NavigationDirection _lastDirection = NavigationDirection.Replace;
 
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private DialogViewModel? _dialog;
     [ObservableProperty] private LightboxViewModel? _lightbox;
+
+    /// <summary>The feedback form, while it's open (see <see cref="OpenFeedback"/>).</summary>
+    [ObservableProperty] private FeedbackViewModel? _feedback;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DownloadsNavName))]
     private int _activeDownloads;
@@ -103,6 +121,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The rail's Downloads button for screen readers: "Downloads, 2 in progress".</summary>
     public string DownloadsNavName => ActiveDownloads > 0 ? $"Downloads, {ActiveDownloads} in progress" : "Downloads";
     public bool CanGoBack => _back.Count > 0;
+    public bool CanGoForward => _forward.Count > 0;
+
+    /// <summary>The pages Back goes through, the most recent first.</summary>
+    public IReadOnlyCollection<PageViewModel> BackStack => _back;
+
+    /// <summary>The pages Forward goes through after going back, the next one first.</summary>
+    public IReadOnlyCollection<PageViewModel> ForwardStack => _forward;
 
     public bool IsHome => CurrentPage.Nav == NavItem.Home;
     public bool IsApps => CurrentPage.Nav == NavItem.Apps;
@@ -124,6 +149,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         CurrentPage.OnActivated();
         if (args.Length > 0) HandleActivation(args);
+        // Reports saved last time, now that the window is up (and away from it).
+        _ = SendSavedReportsAsync();
         // DanStore's setup may still be finishing: what it did is said once it's done.
         var setupRunning = AppUpdater.SetupIsRunning();
         var updateFailed = !setupRunning && ExplainFailedUpdate();
@@ -201,8 +228,11 @@ public sealed partial class MainViewModel : ObservableObject
         NavigateTo(page);
     }
 
+    /// <summary>Opens a page: Back returns from it, and what Forward had is dropped.</summary>
     public void NavigateTo(PageViewModel page)
     {
+        // A shortcut, a link or a second launch: the picture viewer doesn't stay over the new page.
+        Lightbox = null;
         if (ReferenceEquals(page, CurrentPage)) return;
         CurrentPage.OnDeactivated();
         _back.Push(CurrentPage);
@@ -213,10 +243,13 @@ public sealed partial class MainViewModel : ObservableObject
             _back.Clear();
             foreach (var p in keep) _back.Push(p);
         }
+        _forward.Clear();
+        LastDirection = NavigationDirection.Forward;
         CurrentPage = page;
         page.OnActivated();
     }
 
+    /// <summary>Back (Alt+Left, the mouse's back button): the page before, or out of the picture viewer.</summary>
     [RelayCommand]
     public void GoBack()
     {
@@ -227,11 +260,75 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (_back.Count == 0) return;
         CurrentPage.OnDeactivated();
+        _forward.Push(CurrentPage);
+        LastDirection = NavigationDirection.Back;
         CurrentPage = _back.Pop();
         CurrentPage.OnActivated();
     }
 
+    /// <summary>Forward (Alt+Right, the mouse's forward button): the page Back last left.</summary>
+    [RelayCommand]
+    public void GoForward()
+    {
+        if (Lightbox is not null || _forward.Count == 0) return;
+        CurrentPage.OnDeactivated();
+        _back.Push(CurrentPage);
+        LastDirection = NavigationDirection.Forward;
+        CurrentPage = _forward.Pop();
+        CurrentPage.OnActivated();
+    }
+
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
+
+    /// <summary>The feedback form over the window: a report about an app or a problem, or a suggestion of an app or an idea.</summary>
+    public void OpenFeedback(FeedbackKind kind, FeedbackPrefill prefill)
+    {
+        Suggestions.Close();
+        var form = new FeedbackViewModel(this, kind, prefill);
+        Feedback = form;
+        // The focus goes into the form; this says what it's for.
+        Announce($"{form.Title}. {form.Intro}");
+    }
+
+    /// <summary>Closes <paramref name="form"/>, if it's still the one open.</summary>
+    public void CloseFeedback(FeedbackViewModel form)
+    {
+        if (ReferenceEquals(Feedback, form)) Feedback = null;
+    }
+
+    private int _wasOnline;
+
+    /// <summary>Raised on any thread. Back online with reports waiting: they go.</summary>
+    private void OnNetworkChanged()
+    {
+        var online = Services.Desktop.IsOnline;
+        var wasOnline = Interlocked.Exchange(ref _wasOnline, online ? 1 : 0) == 1;
+        if (online && !wasOnline && Services.FeedbackOutbox.Pending > 0) _ = SendSavedReportsAsync();
+    }
+
+    /// <summary>
+    /// Saved reports were let go (two weeks old, or ones the site won't take): one error
+    /// note however many, shown with notifications off too, offering the website's form.
+    /// </summary>
+    private void SavedReportDropped() =>
+        Toast(ToastKind.Error, "A report you saved couldn't be sent.", "You can send it on the feedback page of the DanStore website.",
+            "Open the feedback page", () => Services.Platform.OpenUri(FeedbackViewModel.FeedbackPage));
+
+    /// <summary>Sends the reports that waited, away from the window's thread.</summary>
+    private Task SendSavedReportsAsync() => Task.Run(async () =>
+    {
+        try
+        {
+            await Services.FeedbackOutbox.FlushAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't send the saved reports", ex);
+        }
+    });
+
+    /// <summary>Puts text on the clipboard: the window's, once it is shown (see MainWindow).</summary>
+    public Func<string, Task> CopyText { get; set; } = Pickers.CopyAsync;
 
     /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
     public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
@@ -240,16 +337,31 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenCategory(ProductKind kind, string name) =>
         NavigateTo(new BrowseViewModel(this, kind, new StoreCategory(name.Trim(), name.Trim()), found: false));
 
-    public void ShowScreenshots(IReadOnlyList<string> images, int index)
+    public void ShowScreenshots(IReadOnlyList<string> images, int index) => Show(new LightboxViewModel(this, images, index));
+
+    /// <summary>An app's screenshots, with their sizes and the row's copies, so the viewer shows each at once and decodes it to fit.</summary>
+    /// <param name="gone">Told when one turns out to be gone for good, so the row drops it too (and the row tells the viewer).</param>
+    public void ShowScreenshots(IReadOnlyList<ViewerPicture> pictures, int index, string appName, Action<string>? gone = null) =>
+        Show(new LightboxViewModel(this, pictures, index, appName, gone));
+
+    private void Show(LightboxViewModel viewer)
     {
-        Lightbox = new LightboxViewModel(this, images, index);
-        Announce(images.Count > 1
-            ? $"{Lightbox.SpokenPosition}. The left and right arrow keys move between pictures."
-            : Lightbox.SpokenPosition);
+        Lightbox = viewer;
+        Announce(viewer.Count > 1
+            ? $"{viewer.SpokenPosition}. The left and right arrow keys move between pictures."
+            : viewer.SpokenPosition);
     }
 
+    /// <summary>A viewer closed or replaced lets its big pictures go.</summary>
+    partial void OnLightboxChanged(LightboxViewModel? oldValue, LightboxViewModel? newValue) => oldValue?.Release();
+
+    /// <summary>Ctrl+K, F or L: the search box, which the picture viewer would cover, so it closes first.</summary>
     [RelayCommand]
-    private void FocusSearch() => FocusSearchRequested?.Invoke();
+    private void FocusSearch()
+    {
+        Lightbox = null;
+        FocusSearchRequested?.Invoke();
+    }
 
     /// <summary>
     /// While the suggestions are up, the results and their first icons are fetched
@@ -361,7 +473,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Toast(ToastKind.Error, $"Couldn't open {app.Name}", ex.Message);
+            Log.Warn($"Couldn't open {app.Name}: {Log.Causes(ex)}");
+            Toast(ToastKind.Error, $"Couldn't open {app.Name}", Core.FailureText.For(ex, "Windows didn't open it. Try opening it from the Start menu."));
         }
     }
 
@@ -435,13 +548,26 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null)
     {
+        // Notifications off: only errors, and notes that offer something to do.
         if (!Services.Settings.ShowNotifications && kind != ToastKind.Error && actionText is null) return;
+        ShowToast(kind, title, message, actionText, action);
+    }
+
+    /// <summary>
+    /// A note that answers the person's own click, such as the thanks for a
+    /// report: shown and said whatever the notifications setting, as an error is.
+    /// </summary>
+    public void Acknowledge(ToastKind kind, string title, string? message = null) => ShowToast(kind, title, message, null, null);
+
+    private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action)
+    {
         var toast = new ToastViewModel(this, kind, title, message, actionText, action);
         Toasts.Add(toast);
         while (Toasts.Count > 3) Toasts.RemoveAt(0);
         toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
         // Said as it appears; an error interrupts, anything else waits for a pause.
-        Announce(string.IsNullOrWhiteSpace(message) ? title : $"{title}. {message}", urgent: kind == ToastKind.Error);
+        var said = string.IsNullOrWhiteSpace(message) ? title : title.EndsWith('.') || title.EndsWith('?') ? $"{title} {message}" : $"{title}. {message}";
+        Announce(said, urgent: kind == ToastKind.Error);
     }
 
     /// <summary>The last words for screen readers to say when they get a moment (see <see cref="Announce"/>).</summary>
@@ -500,7 +626,8 @@ public sealed partial class MainViewModel : ObservableObject
     private void Escape()
     {
         if (Lightbox is not null) Lightbox = null;
-        else Dialog?.SecondaryCommand.Execute(null);
+        else if (Dialog is not null) Dialog.SecondaryCommand.Execute(null);
+        else if (Feedback?.CancelCommand.CanExecute(null) == true) Feedback.CancelCommand.Execute(null);
     }
 
     // ── Links and files from outside ────────────────────────────────────
@@ -601,9 +728,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void HandleLink(Uri uri)
     {
-        // danstore://app/9NKSQGP7F2NH, danstore://install/<id>, danstore://search/<words>, danstore://updates
-        var target = uri.Host.ToLowerInvariant();
-        var value = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'));
+        // danstore://app/9NKSQGP7F2NH, danstore://install/<id>, danstore://search/<words>, danstore://updates,
+        // danstore://downloads, danstore://library. Any case, with or without a trailing "/", and also
+        // without the "//" (danstore:downloads), where the page name is the path rather than the host.
+        var path = $"{uri.Host}/{uri.AbsolutePath}".Trim('/');
+        var slash = path.IndexOf('/');
+        var target = (slash < 0 ? path : path[..slash]).ToLowerInvariant();
+        var value = slash < 0 ? "" : Uri.UnescapeDataString(path[(slash + 1)..].Trim('/'));
         switch (target)
         {
             case "app" when StoreIds.FindProductId(value) is { } id:

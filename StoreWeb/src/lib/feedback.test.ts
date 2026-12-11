@@ -78,6 +78,19 @@ describe('sendReport', () => {
     expect(await sendReport(buildReport(appForm))).toEqual({ ok: false, reason: 'invalid', message: 'Please say a little more.' });
   });
 
+  it.each([
+    ['no answer at all', null],
+    ['an answer without a code', { message: 'The JSON value could not be converted to System.String.' }],
+    ['a code it doesn’t know', { error: 'Bad Request', message: 'One or more validation errors occurred.' }],
+  ])('treats a 400 with %s as something in the form, in its own words, not as the service being down', async (_what, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(body === null ? new Response('', { status: 400 }) : reply(400, body)));
+    expect(await sendReport(buildReport(appForm))).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: 'Something in the form isn’t right. Please check it and try again.',
+    });
+  });
+
   it('maps 429 to too-many with retryAfterSeconds', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(429, { error: 'too-many', retryAfterSeconds: 90, message: 'Too many.' }, { 'Retry-After': '90' })));
     expect(await sendReport(buildReport(appForm))).toMatchObject({ ok: false, reason: 'too-many', retryAfterSeconds: 90 });
@@ -90,10 +103,10 @@ describe('sendReport', () => {
     }
   });
 
-  it('maps a network error to offline', async () => {
+  it('maps a network error to offline, in its own words', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     const result = await sendReport(buildReport(appForm));
-    expect(result).toMatchObject({ ok: false, reason: 'offline' });
+    expect(result).toEqual({ ok: false, reason: 'offline', message: 'You seem to be offline. Check your connection and try again.' });
   });
 
   it.each([
@@ -105,8 +118,17 @@ describe('sendReport', () => {
     const result = await sendReport(buildReport(appForm));
     expect(result).toMatchObject({ ok: false, reason: 'github-down' });
     if (result.ok) return;
-    expect(result.message).toBe('We couldn’t send it right now.');
+    expect(result.message).toBe('We couldn’t send that. Please try again in a moment.');
     expect(result.message).not.toMatch(/DANSTORE|backend|Origin|proxy|secret/i);
+  });
+
+  it('uses the generic failure line when a known code comes without words', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(503, { error: 'github-down' })));
+    expect(await sendReport(buildReport(appForm))).toEqual({
+      ok: false,
+      reason: 'github-down',
+      message: 'We couldn’t send that. Please try again in a moment.',
+    });
   });
 
   it('treats an answer that is not JSON as the service being down', async () => {

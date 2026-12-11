@@ -17,7 +17,7 @@ import { ToolExamples } from './ToolExamples';
 import { MoreOptionsMenu } from './MoreOptionsMenu';
 import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { ChartSection } from './ChartSection';
-import { ScreenshotGallery, type Shot } from './ScreenshotGallery';
+import { ScreenshotGallery, type GalleryTrailer, type Shot } from './ScreenshotGallery';
 import { useAddons, useProductDetails } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
 import { cn, writeClipboard } from '@/lib/utils';
@@ -26,6 +26,7 @@ import { appDescription, appImage, appJsonLd, appPath, appTitle, storePageUrl } 
 import { appFacts, danstoreLink, feedbackPath, type AppFacts } from '@/lib/appFacts';
 import { heroStyle } from '@/lib/heroColor';
 import { detectIdType } from '@/lib/storeIds';
+import { mediaHeading } from '@/lib/trailers.js';
 import { safeImageUrl, safeLinkUrl, safeMultilineText } from '@/lib/safeUrl';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type Environment, type IdType, type Product } from '@/services/api';
 import { POPULAR_APPS } from '@/lib/discover';
@@ -98,7 +99,7 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
       <div className="mt-3">
         {!open && <p className="text-sm text-muted-foreground">Extra content sold or offered for this title.</p>}
         {open && isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading add-ons" />}
-        {open && error && <p className="text-sm text-muted-foreground">Add-ons could not be loaded.</p>}
+        {open && error && <p className="text-sm text-muted-foreground">We couldn’t load the add-ons. Try again in a moment.</p>}
         {data && data.addons.length === 0 && <p className="text-sm text-muted-foreground">No add-ons are listed in this market.</p>}
         {data && data.addons.length > 0 && (
           <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
@@ -295,9 +296,13 @@ const AdditionalInfo = ({ product, facts }: { product: Product; facts: AppFacts 
           </dd>
         </div>
       </dl>
+      {/* Most people only need the Product ID, above; the rest wait here, closed. */}
       {facts.identifiers.length > 0 && (
-        <div className="mt-6 border-t border-border pt-5">
-          <h3 className="text-sm font-semibold text-foreground">Identifiers</h3>
+        <details className="group mt-6 border-t border-border pt-5">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            Technical details
+            <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
           <div className="mt-3 grid gap-4 md:grid-cols-2">
             {facts.identifiers.map(({ label, value }) => (
               <div key={`${label}-${value}`} className="flex min-w-0 items-start justify-between gap-2">
@@ -309,7 +314,7 @@ const AdditionalInfo = ({ product, facts }: { product: Product; facts: AppFacts 
               </div>
             ))}
           </div>
-        </div>
+        </details>
       )}
       <Link to={feedbackPath(product)} className="mt-6 inline-flex items-center gap-2 text-sm text-primary-text hover:underline">
         <Flag className="h-4 w-4" aria-hidden="true" />
@@ -336,8 +341,14 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
   const facts = appFacts(product);
   const screenshots: Shot[] = (product.images ?? [])
     .filter((i) => i.purpose?.toLowerCase() === 'screenshot' && !!safeImageUrl(i.url))
-    .map((i) => ({ src: i.url, width: i.width, height: i.height }))
-    .slice(0, 10);
+    .map((i) => ({ src: i.url, width: i.width, height: i.height }));
+  // Kept in the backend's order, unfiltered: trailer n here is /watch/{id}/{n} and the Windows app's trailer n.
+  const trailers: GalleryTrailer[] = (product.trailers ?? []).map((t) => ({
+    image: t.image,
+    hls: t.hls,
+    width: t.width ?? undefined,
+    height: t.height ?? undefined,
+  }));
   const isGame = product.productKind?.toLowerCase() === 'game';
 
   return (
@@ -355,13 +366,13 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
       <AppHero product={product} facts={facts} environment={environment} isAppPage={isAppPage} />
 
       <div className="min-w-0 space-y-6">
-        {screenshots.length > 0 && (
+        {(screenshots.length > 0 || trailers.length > 0) && (
           <section aria-labelledby="screenshots-heading">
             <h2 id="screenshots-heading" className={SECTION_TITLE}>
-              Screenshots
+              {mediaHeading(trailers.length, screenshots.length)}
             </h2>
             <div className="mt-3">
-              <ScreenshotGallery shots={screenshots} title={facts.name} />
+              <ScreenshotGallery shots={screenshots} trailers={trailers} title={facts.name} />
             </div>
           </section>
         )}
@@ -467,12 +478,13 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
           description={
             apiErr.status === 429 ? (
               <span className="mt-2 block text-xs text-muted-foreground">
-                <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
+                <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="You can search again in" />
               </span>
             ) : apiErr.status === 404 ? (
               <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
             ) : (
-              apiErr.message || 'Failed to look up this app.'
+              // Never the error's own text: it can be raw (an exception, "status code 400").
+              'We couldn’t load this app. Check your connection and try again.'
             )
           }
           onRetry={apiErr.status === 404 ? undefined : () => refetch()}

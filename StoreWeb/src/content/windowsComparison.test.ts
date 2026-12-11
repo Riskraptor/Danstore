@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WINDOWS_COMPARISON, comparisonHighlights } from './windowsComparison';
+import { WINDOWS_COMPARISON, aheadWord, comparisonHighlights } from './windowsComparison';
 
 describe('Windows comparison data', () => {
   const { timings, features, danStoreVersion, measuredOn } = WINDOWS_COMPARISON;
@@ -28,6 +28,19 @@ describe('Windows comparison data', () => {
       timings.filter((row) => row.better === 'microsoft').length +
       features.filter((row) => row.microsoftStore.has === 'yes' && row.danStore.has !== 'yes').length;
     expect(msWins).toBeGreaterThan(0);
+  });
+
+  it('says what “ahead” means on each row: faster for a time, smaller for a size', () => {
+    const word = (id: string) => aheadWord(timings.find((row) => row.id === id)!);
+    expect(word('first-byte')).toBe('faster');
+    expect(word('install-total')).toBe('faster');
+    expect(word('update-size')).toBe('smaller');
+    expect(word('install-size')).toBe('smaller');
+    // Every size row is in MB, and every row in MB is a size (a time row may mention MB too, after its time).
+    for (const row of timings) {
+      if (aheadWord(row) === 'smaller') expect(row.danStore, row.id).toMatch(/^\d[\d.]* MB/);
+      else expect(row.danStore, row.id).not.toMatch(/^\d[\d.]* MB/);
+    }
   });
 
   it('only headlines results DanStore is ahead on', () => {

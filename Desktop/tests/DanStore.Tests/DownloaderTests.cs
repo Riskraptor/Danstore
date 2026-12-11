@@ -278,6 +278,21 @@ public sealed class DownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_server_that_wont_send_the_file_is_said_in_plain_words_with_the_status_kept_for_the_log()
+    {
+        var data = Payload(300_000);
+        using var downloader = new Downloader(new FakeServer(data) { ExpiredHost = "old.test" });
+        var path = Path.Combine(_dir, "refused.msix");
+
+        var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
+            downloader.DownloadAsync(new DownloadRequest(new Uri("https://old.test/a"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None));
+        Assert.Equal("The download server didn't send the file. Try again in a moment.", ex.Message);
+        // The status is still there for the log and for the Downloads list's own words.
+        Assert.Equal(HttpStatusCode.Forbidden, Assert.IsType<HttpRequestException>(ex.InnerException).StatusCode);
+        Assert.Contains("answered HTTP 403", DanStore.Core.Log.Causes(ex));
+    }
+
+    [Fact]
     public async Task Expired_link_is_refreshed()
     {
         var data = Payload(300_000);

@@ -494,6 +494,18 @@ public sealed class AccessibilityTests
         await Press(s, Avalonia.Input.Key.Escape);
         Assert.Null(s.Vm.Lightbox);
         await Until(() => Focused(s) == refresh);
+        // With the keyboard's focus ring, as it had before, so it's plain where the focus is.
+        Assert.Contains(":focus-visible", refresh.Classes);
+
+        // Focused without the ring (a click), it comes back without one.
+        s.Window.FocusManager!.ClearFocus();
+        refresh.Focus(Avalonia.Input.NavigationMethod.Pointer);
+        Assert.DoesNotContain(":focus-visible", refresh.Classes);
+        s.Vm.ShowScreenshots(["https://example.invalid/1.png"], 0);
+        await Until(() => Focused(s) == close);
+        await Press(s, Avalonia.Input.Key.Escape);
+        await Until(() => Focused(s) == refresh);
+        Assert.DoesNotContain(":focus-visible", refresh.Classes);
     }
 
     private static Button TileOf(Control container) =>

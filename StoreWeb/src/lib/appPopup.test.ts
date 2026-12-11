@@ -32,6 +32,13 @@ describe('the DanStore app popup', () => {
     expect(shouldShow(fresh, dec(10), '/guides/install-msix-windows', 'windows')).toBe(true);
   });
 
+  it('hidden on the trailer page, which is the video and nothing else', () => {
+    expect(shouldShow(fresh, dec(10), '/watch/9PP5G1F0C2B6/1', 'windows')).toBe(false);
+    expect(shouldShow(fresh, dec(10), '/watch/9pp5g1f0c2b6/2/', 'windows')).toBe(false);
+    // The app's own page still gets it.
+    expect(shouldShow(fresh, dec(10), '/product/9PP5G1F0C2B6', 'windows')).toBe(true);
+  });
+
   it('hidden on non-Windows', () => {
     expect(shouldShow(fresh, dec(10), '/', 'other')).toBe(false);
     expect(shouldShow(fresh, dec(10), '/product/9NKSQGP7F2NH', 'other')).toBe(false);

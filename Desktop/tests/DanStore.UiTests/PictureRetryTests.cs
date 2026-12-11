@@ -4,7 +4,10 @@ using DanStore.App.Services;
 
 namespace DanStore.UiTests;
 
-/// <summary>A picture whose request was dropped is asked for again, so it doesn't stay blank.</summary>
+/// <summary>
+/// A picture whose request was dropped is asked for again, so it doesn't stay
+/// blank; and one already on this PC never waits behind downloads.
+/// </summary>
 public class PictureRetryTests
 {
     // A 1 x 1 PNG.
@@ -56,6 +59,40 @@ public class PictureRetryTests
 
         Assert.Null(await Loader(server).LoadAsync("https://example.test/c.png", 32));
         Assert.Equal(1, server.Requests);
+    }
+
+    /// <summary>A server that takes every request and never answers.</summary>
+    private sealed class StuckServer : HttpMessageHandler
+    {
+        public int Requests;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Requests);
+            return Task.Delay(Timeout.Infinite, ct).ContinueWith<HttpResponseMessage>(_ => throw new TaskCanceledException(), TaskScheduler.Default);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_picture_on_disk_shows_at_once_while_every_download_is_stuck()
+    {
+        var server = new StuckServer();
+        var loader = new ImageLoader(BrowsingUiTests.TempRoot(), server) { Retries = [] };
+
+        // Eight downloads that never finish take every place there is for downloading.
+        var stuck = Enumerable.Range(0, 8).Select(i => loader.LoadAsync($"https://example.test/stuck{i}.png", 32)).ToList();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Volatile.Read(ref server.Requests) < 8 && DateTime.UtcNow < deadline) await Task.Delay(10);
+        Assert.Equal(8, server.Requests);
+
+        // A picture saved on an earlier visit needs none of them.
+        const string saved = "https://example.test/saved.png";
+        await File.WriteAllBytesAsync(loader.CacheFile(saved), Png);
+        var load = loader.LoadAsync(saved, 32);
+        Assert.Same(load, await Task.WhenAny(load, Task.Delay(TimeSpan.FromSeconds(3))));
+        Assert.NotNull(await load);
+        Assert.Equal(8, server.Requests);
+        Assert.All(stuck, task => Assert.False(task.IsCompleted));
     }
 
     [AvaloniaFact]

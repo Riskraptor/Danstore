@@ -24,7 +24,7 @@ import { LogoMark } from '@/components/Logo';
 import { Screenshot, ThemedHomeScreenshot, WindowFrame } from '@/components/windows/AppScreenshot';
 import { ComparisonTables } from '@/components/windows/ComparisonTables';
 import { WINDOWS_COMPARISON, comparisonHighlights } from '@/content/windowsComparison';
-import type { ScreenshotSlot } from '@/content/windowsScreenshots';
+import { SCREENSHOT_ALT, type ScreenshotSlot } from '@/content/windowsScreenshots';
 import { SITE } from '@/lib/site';
 
 const PATH = '/windows';
@@ -77,7 +77,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: PackageOpen,
     title: 'Open package files',
-    text: 'Double-click an .msix, .appx or .msixbundle file, or drag it onto the window, to install it.',
+    text: 'Double-click an app file you’ve downloaded (.msix, .appx or .msixbundle), or drag it onto the window.',
   },
   {
     icon: Link2,
@@ -92,43 +92,42 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: ShieldCheck,
     title: 'Keeps itself up to date',
-    text: 'There is nothing else to install first. DanStore updates itself, and only installs an update signed with DanStore’s own key.',
+    text: 'There is nothing else to install first, and it updates itself. DanStore only installs updates that really come from us.',
   },
 ];
 
 // Screenshots with a few words each.
-const TOUR: { slot: ScreenshotSlot; title: string; text: string; alt: string }[] = [
+// Screenshots' alt texts are in windowsScreenshots.ts, with the version they show.
+const TOUR: { slot: ScreenshotSlot; title: string; text: string }[] = [
   {
     slot: 'app-page',
     title: 'A page for every app',
     text: 'Screenshots, a description, ratings and what the app needs, with one button to install, update or open it.',
-    alt: 'Spotify’s page in DanStore for Windows, with a Get button, its rating, size, screenshots, description and details',
   },
   {
     slot: 'downloads-progress',
     title: 'Downloads you can follow',
     text: 'See how much is done, how fast it’s going and how long is left. Pause, resume or cancel at any time, and choose how many downloads run at once.',
-    alt: 'The Downloads page in DanStore for Windows, with a download in progress showing its size, speed and time left',
   },
   {
     slot: 'updates',
     title: 'Updates for every Store app',
     text: 'DanStore finds new versions of the Store apps on your PC, including ones the Microsoft Store installed, and shows each download size first. It only offers updates your PC can install, and keeps apps up to date even while it’s closed.',
-    alt: 'The Updates page in DanStore for Windows saying every app on the PC is up to date',
   },
 ];
 
 const REQUIREMENTS: { term: string; detail: string }[] = [
   { term: 'Windows', detail: 'Windows 10 version 1809 or later, or Windows 11' },
-  { term: 'Processor', detail: 'x64 (Intel or AMD) or ARM64' },
+  { term: 'Processor', detail: 'x64 (Intel or AMD) or ARM64. If you’re not sure, choose x64.' },
   { term: 'Also needed', detail: 'Nothing else to install, and no Microsoft account' },
 ];
 
 // Plain-text answers feed the FAQ structured data; `more` adds on-page links.
 const FAQS: { q: string; a: string; more?: ReactNode }[] = [
   {
-    q: 'Why does Windows SmartScreen warn me about the installer?',
-    a: 'The installer isn’t signed with a publisher certificate yet, so SmartScreen may show “Windows protected your PC” the first time you run it. Select More info, then Run anyway. To make sure the file is the one published here, compare its SHA-256 checksum with the one under Verify download.',
+    // The same as the first-run note under the download button.
+    q: 'Why does Windows warn me the first time I run DanStore?',
+    a: 'Windows may show “Windows protected your PC”, because DanStore doesn’t have a paid publisher certificate yet. Choose More info, then Run anyway. If you like, you can check the file is genuine by comparing its SHA-256 code with the one under Verify download.',
   },
   {
     q: 'Do I need a Microsoft account?',
@@ -195,9 +194,10 @@ const Hero = () => (
       <p className="mt-3 flex gap-2 text-caption text-muted-foreground">
         <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
-          The installer isn’t signed with a publisher certificate yet, so Windows SmartScreen may warn you the first time you
-          run it. Select <strong className="font-semibold text-foreground">More info</strong>, then{' '}
-          <strong className="font-semibold text-foreground">Run anyway</strong>.
+          Windows may warn you the first time you run it, because DanStore doesn’t have a paid publisher certificate yet.
+          Choose <strong className="font-semibold text-foreground">More info</strong>, then{' '}
+          <strong className="font-semibold text-foreground">Run anyway</strong>. If you like, you can check the file is
+          genuine by comparing its SHA-256 code with the one under Verify download.
         </span>
       </p>
     </div>
@@ -270,7 +270,7 @@ const Tour = () => (
             <p className="mt-1 text-body text-muted-foreground">{stop.text}</p>
           </figcaption>
           <WindowFrame>
-            <Screenshot slot={stop.slot} alt={stop.alt} sizes={TOUR_SIZES} />
+            <Screenshot slot={stop.slot} alt={SCREENSHOT_ALT[stop.slot]} sizes={TOUR_SIZES} />
           </WindowFrame>
         </figure>
       ))}

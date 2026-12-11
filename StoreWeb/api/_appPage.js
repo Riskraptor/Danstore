@@ -24,6 +24,7 @@ import {
 } from '../src/lib/appSeo.js';
 import { WINGET_HELP, appFacts, danstoreLink, feedbackPath } from '../src/lib/appFacts.js';
 import { heroStyle } from '../src/lib/heroColor.js';
+import { mediaHeading, trailerLabel, watchPath } from '../src/lib/trailers.js';
 
 /** Escapes text for HTML element content and quoted attribute values. */
 export const escapeHtml = (value) =>
@@ -124,6 +125,7 @@ const STAR = `<svg ${ICON} class="h-4 w-4 shrink-0 fill-warning text-warning"><p
 const SHARE = `<svg ${ICON}><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>`;
 const MORE = `<svg ${ICON}><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`;
 const FLAG = `<svg ${ICON} class="h-4 w-4"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>`;
+const CHEVRON = `<svg ${ICON} class="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180"><path d="m6 9 6 6 6-6"/></svg>`;
 
 const SECTION_TITLE = 'text-subtitle text-foreground';
 
@@ -183,10 +185,23 @@ const renderAdditionalInfo = (product, facts) => {
   return `<section aria-labelledby="additional-info-heading" class="fluent-card p-5 sm:p-6">
           <h2 id="additional-info-heading" class="${SECTION_TITLE}">Additional information</h2>
           <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:gap-x-6 xl:grid-cols-3">${cells.join('')}</dl>
-          ${identifiers ? `<div class="mt-6 border-t border-border pt-5"><h3 class="text-sm font-semibold text-foreground">Identifiers</h3><div class="mt-3 grid gap-4 md:grid-cols-2">${identifiers}</div></div>` : ''}
+          ${identifiers ? `<details class="group mt-6 border-t border-border pt-5"><summary class="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">Technical details${CHEVRON}</summary><div class="mt-3 grid gap-4 md:grid-cols-2">${identifiers}</div></details>` : ''}
           <a href="${escapeHtml(feedbackPath(product))}" class="mt-6 inline-flex items-center gap-2 text-sm text-primary-text hover:underline">${FLAG}Report this app</a>
         </section>`;
 };
+
+/**
+ * The chart beside an app, as QueryTab.tsx's product view picks it: a
+ * game's page shows popular games, any other app's popular apps.
+ */
+export const relatedChart = (product) =>
+  String(product?.productKind ?? '').toLowerCase() === 'game'
+    ? { media: 'games', title: 'Popular games on the Store' }
+    : { media: 'apps', title: 'Popular apps on the Store' };
+
+/** The play mark on a trailer's picture (lucide's "play"). */
+const PLAY_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
 
 /**
  * The app page itself, without the site's header and footer: what
@@ -195,12 +210,26 @@ const renderAdditionalInfo = (product, facts) => {
 export const renderAppArticle = (product, popular = []) => {
   const facts = appFacts(product);
   const id = facts.id;
-  const description = descriptionText(product.description || product.shortDescription, 6000);
+  // As the page does: the short description only when there is no description at all.
+  const description = descriptionText(product.description ?? product.shortDescription, 6000);
   const screenshots = (Array.isArray(product.images) ? product.images : [])
     .filter((image) => String(image?.purpose ?? '').toLowerCase() === 'screenshot')
     .map((image) => sized(image.url, 640))
     .filter(Boolean)
     .slice(0, 10);
+  // Pictures that link to DanStore's trailer page; no player here. Numbered
+  // over the whole list, as the page and the Windows app number them.
+  const allTrailers = Array.isArray(product.trailers) ? product.trailers : [];
+  const trailers = allTrailers
+    .map((trailer, i) => ({ n: i + 1, src: sized(trailer?.image, 640) }))
+    .filter((trailer) => trailer.src);
+  const media = [
+    ...trailers.map(
+      ({ n, src }) =>
+        `<li class="shrink-0"><a href="${escapeHtml(watchPath(id, n))}" aria-label="${escapeHtml(`Play ${trailerLabel(n, allTrailers.length).toLowerCase()}: ${facts.name}`)}" class="relative block overflow-hidden rounded-md border border-border"><img src="${escapeHtml(src)}" alt="" loading="lazy" class="h-40 sm:h-52"><span class="absolute inset-0 flex items-center justify-center" aria-hidden="true"><span class="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white">${PLAY_ICON}</span></span></a></li>`,
+    ),
+    ...screenshots.map((src, i) => `<li class="shrink-0"><img src="${escapeHtml(src)}" alt="${escapeHtml(`${facts.name} screenshot ${i + 1}`)}" loading="lazy" class="h-40 rounded-md border border-border sm:h-52"></li>`),
+  ];
   const related = popular
     .filter((app) => app && typeof app.productId === 'string' && app.productId.toUpperCase() !== id)
     .slice(0, 24)
@@ -210,7 +239,7 @@ export const renderAppArticle = (product, popular = []) => {
   return `<article class="grid items-start gap-6 lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)] lg:gap-8">
       ${renderHero(product, facts)}
       <div class="min-w-0 space-y-6">
-        ${screenshots.length ? `<section aria-labelledby="screenshots-heading"><h2 id="screenshots-heading" class="${SECTION_TITLE}">Screenshots</h2><ul class="scrollbar-none mt-3 flex gap-3 overflow-x-auto pb-1">${screenshots.map((src, i) => `<li class="shrink-0"><img src="${escapeHtml(src)}" alt="${escapeHtml(`${facts.name} screenshot ${i + 1}`)}" loading="lazy" class="h-40 rounded-md border border-border sm:h-52"></li>`).join('')}</ul></section>` : ''}
+        ${media.length ? `<section aria-labelledby="screenshots-heading"><h2 id="screenshots-heading" class="${SECTION_TITLE}">${mediaHeading(trailers.length, screenshots.length)}</h2><ul class="scrollbar-none mt-3 flex gap-3 overflow-x-auto pb-1">${media.join('')}</ul></section>` : ''}
         ${description ? `<section aria-labelledby="description-heading" class="fluent-card p-5 sm:p-6"><h2 id="description-heading" class="${SECTION_TITLE}">Description</h2><p class="mt-3 whitespace-pre-line text-body leading-relaxed text-foreground">${escapeHtml(description)}</p></section>` : ''}
         <section aria-labelledby="install-heading" class="fluent-card p-5 sm:p-6">
           <h2 id="install-heading" class="${SECTION_TITLE}">Install with winget</h2>
@@ -218,7 +247,7 @@ export const renderAppArticle = (product, popular = []) => {
           <p class="mt-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground">${escapeHtml(WINGET_HELP)}</p>
         </section>
         ${renderAdditionalInfo(product, facts)}
-        ${related ? `<section aria-labelledby="related-apps" class="fluent-card"><h2 id="related-apps" class="border-b border-border px-4 py-3 text-sm font-semibold">Popular apps on the Store</h2><ol class="grid gap-x-2 p-1.5 sm:grid-cols-2">${related}</ol></section>` : ''}
+        ${related ? `<section aria-labelledby="related-apps" class="fluent-card"><h2 id="related-apps" class="border-b border-border px-4 py-3 text-sm font-semibold">${escapeHtml(relatedChart(product).title)}</h2><ol class="grid gap-x-2 p-1.5 sm:grid-cols-2">${related}</ol></section>` : ''}
       </div>
     </article>`;
 };

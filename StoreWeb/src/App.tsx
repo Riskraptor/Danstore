@@ -31,6 +31,7 @@ import GuidePage from "./pages/guides/GuidePage";
 import Donate from "./pages/Donate";
 import Feedback from "./pages/Feedback";
 import WindowsApp from "./pages/WindowsApp";
+import Watch from "./pages/Watch";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -90,6 +91,9 @@ export const AppRoutes = () => {
           <Route path="/windows" element={<WindowsApp />} />
           <Route path="/feedback" element={<Feedback />} />
           <Route path="/donation" element={<Navigate to="/donate" replace />} />
+          {/* A trailer, as the Windows app opens it. The player's own
+              code (hls.js) loads only when a trailer plays. */}
+          <Route path="/watch/:productId/:n" element={<Watch />} />
           <Route path="/user/:id" element={<Index />} />
           <Route path="/users/:id" element={<Index />} />
 

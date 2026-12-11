@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, injectIntoTemplate, jsonForScript, renderAppBody, renderAppHead } from '../../api/_appPage.js';
+import { escapeHtml, injectIntoTemplate, jsonForScript, relatedChart, renderAppBody, renderAppHead } from '../../api/_appPage.js';
 import { renderSitemap } from '../../api/sitemap-apps.js';
 
 const template = `<!doctype html><html><head>
@@ -57,6 +57,28 @@ describe('app page pre-rendering', () => {
     expect(body).not.toContain('Broken');
   });
 
+  it('calls the related row games for a game, as the page does, and lists games there', () => {
+    const popular = [{ productId: '9NBLGGH2JHXJ', title: 'Minecraft Launcher' }];
+    const game = { ...evil, productKind: 'Game' };
+    expect(renderAppBody(game, popular)).toContain('>Popular games on the Store</h2>');
+    expect(renderAppBody(game, popular)).not.toContain('Popular apps on the Store');
+    expect(renderAppBody({ ...evil, productKind: 'Application' }, popular)).toContain('>Popular apps on the Store</h2>');
+    expect(renderAppBody({ ...evil, productKind: 'GAME' }, popular)).toContain('Popular games on the Store');
+    // The function behind the page asks the Store for the matching chart.
+    expect(relatedChart(game)).toEqual({ media: 'games', title: 'Popular games on the Store' });
+    expect(relatedChart({ ...evil, productKind: 'Application' })).toEqual({ media: 'apps', title: 'Popular apps on the Store' });
+    expect(relatedChart({})).toEqual({ media: 'apps', title: 'Popular apps on the Store' });
+  });
+
+  it('falls back to the short description only when there is no description, as the page does', () => {
+    const short = 'The short one.';
+    // An empty description is still the description: the page shows none, so the copy shows none.
+    expect(renderAppBody({ ...evil, description: '', shortDescription: short }, [])).not.toContain(short);
+    expect(renderAppBody({ ...evil, description: '', shortDescription: short }, [])).not.toContain('id="description-heading"');
+    expect(renderAppBody({ ...evil, description: undefined, shortDescription: short }, [])).toContain(short);
+    expect(renderAppBody({ ...evil, description: null, shortDescription: short }, [])).toContain(short);
+  });
+
   it('is laid out like the Store: Open in DanStore first, then the sections, then Report this app', () => {
     const body = renderAppBody(
       {
@@ -86,6 +108,68 @@ describe('app page pre-rendering', () => {
     expect(body).not.toMatch(/undefined|N\/A|NaN/);
     // No visible breadcrumb: the page itself has none (the structured data keeps it).
     expect(body).not.toContain('aria-label="Breadcrumb"');
+  });
+
+  it('puts trailers first in the row, as pictures linking to DanStore’s trailer page (no player)', () => {
+    const halo = {
+      found: true,
+      productId: '9pp5g1f0c2b6',
+      title: 'Halo "Infinite"',
+      images: [{ purpose: 'Screenshot', url: 'https://store-images.s-microsoft.com/image/shot' }],
+      trailers: [
+        { title: 'Campaign', image: 'https://store-images.s-microsoft.com/image/apps.campaign', hls: 'https://cdn.trailers.xboxservices.com/a-AVS.m3u8' },
+        { title: 'Multiplayer', image: '//store-images.s-microsoft.com/image/apps.multiplayer', hls: 'https://cdn.trailers.xboxservices.com/b-AVS.m3u8' },
+      ],
+    };
+    const body = renderAppBody(halo, []);
+    expect(body).toContain('>Trailers and screenshots</h2>');
+    const first = body.indexOf('href="/watch/9PP5G1F0C2B6/1"');
+    const second = body.indexOf('href="/watch/9PP5G1F0C2B6/2"');
+    const shot = body.indexOf('image/shot?w=640');
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeGreaterThan(first);
+    expect(shot).toBeGreaterThan(second);
+    expect(body).toContain('aria-label="Play trailer 1 of 2: Halo &quot;Infinite&quot;"');
+    expect(body).toContain('https://store-images.s-microsoft.com/image/apps.multiplayer?w=640');
+    expect(body).not.toContain('<video');
+    expect(body).not.toContain('.m3u8');
+
+    const trailersOnly = renderAppBody({ ...halo, images: [], trailers: halo.trailers.slice(0, 1) }, []);
+    expect(trailersOnly).toContain('>Trailers</h2>');
+    expect(trailersOnly).toContain('aria-label="Play trailer: Halo &quot;Infinite&quot;"');
+    expect(renderAppBody({ ...halo, trailers: [] }, [])).toContain('>Screenshots</h2>');
+  });
+
+  it('keeps the Product ID in view and the other IDs in a closed "Technical details"', () => {
+    const body = renderAppBody(
+      {
+        found: true,
+        productId: '9NKSQGP7F2NH',
+        title: 'WhatsApp',
+        packageFamilyName: '5319275A.WhatsAppDesktop_cv1g1gvanyjgm',
+        skuId: '0010',
+      },
+      [],
+    );
+    const open = body.indexOf('<details');
+    const close = body.indexOf('</details>');
+    expect(open).toBeGreaterThan(0);
+    const details = body.slice(open, close);
+    expect(details).not.toMatch(/<details[^>]*\sopen/);
+    expect(details).toMatch(/<summary[^>]*>[\s\S]*Technical details[\s\S]*<\/summary>/);
+    expect(details).toContain('5319275A.WhatsAppDesktop_cv1g1gvanyjgm');
+    expect(details).toContain('>SKU ID<');
+    // The Product ID is outside it, and the old heading is gone.
+    const productId = body.indexOf('data-testid="product-id"');
+    expect(productId).toBeGreaterThan(0);
+    expect(productId < open || productId > close).toBe(true);
+    expect(body).not.toContain('>Identifiers<');
+  });
+
+  it('has no "Technical details" when there are no other IDs', () => {
+    const body = renderAppBody({ found: true, productId: '9NKSQGP7F2NH', title: 'WhatsApp' }, []);
+    expect(body).not.toContain('Technical details');
+    expect(body).toContain('data-testid="product-id"');
   });
 
   it('tints the hero with a real colour and leaves white listings on the card surface', () => {

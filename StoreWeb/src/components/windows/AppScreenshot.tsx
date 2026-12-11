@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import {
   PLACEHOLDER_SIZE,
   SCREENSHOTS,
+  SCREENSHOT_ALT,
   screenshotSrcSet,
   screenshotUrl,
   type ScreenshotFile,
@@ -162,7 +163,7 @@ export const ThemedHomeScreenshot = ({ sizes, priority }: { sizes: string; prior
   const dark = SCREENSHOTS['home-dark'];
   const light = SCREENSHOTS['home-light'];
   // The same words whichever theme the browser picks.
-  const alt = 'The DanStore for Windows home page, with a featured app, starter packs and must-have free apps';
+  const alt = SCREENSHOT_ALT['home-light'];
 
   if (!dark || !light) {
     return <Screenshot slot={dark ? 'home-dark' : 'home-light'} alt={alt} sizes={sizes} priority={priority} />;

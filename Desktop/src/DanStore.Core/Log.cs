@@ -35,6 +35,7 @@ public static class Log
             {
                 System.Net.Http.HttpRequestException h => $" ({h.HttpRequestError}{(h.StatusCode is { } status ? $", {(int)status}" : "")})",
                 System.Net.Sockets.SocketException s => $" ({s.SocketErrorCode})",
+                Store.StoreServiceException { Detail: { } said } => $" ({said})",
                 IOException io => $" (0x{io.HResult:X8})",
                 _ => "",
             };

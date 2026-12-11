@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
@@ -104,7 +105,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Error("Check this PC failed", ex);
-            CheckSummary = $"Couldn't finish the check: {ex.Message}";
+            CheckSummary = $"Couldn't finish the check. {FailureText.For(ex)}";
         }
         finally
         {
@@ -130,7 +131,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Error("Repair failed", ex);
-            Main.Toast(ToastKind.Error, "Couldn't fix it", ex.Message);
+            Main.Toast(ToastKind.Error, "Couldn't fix it", FailureText.For(ex, $"Something unexpected stopped it. {FailureText.SeeLog}"));
         }
         finally
         {
@@ -295,6 +296,11 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand] private void OpenDataFolder() => OpenFolder(DataFolder);
     [RelayCommand] private void OpenLog() => Services.Platform.OpenUri(Services.Paths.LogFile);
     [RelayCommand] private void OpenWebsite() => Services.Platform.OpenUri(AppInfo.Website);
+
+    // Send feedback: the form over the window, about DanStore itself.
+    [RelayCommand] private void ReportProblem() => Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill());
+    [RelayCommand] private void SuggestApp() => Main.OpenFeedback(FeedbackKind.AppSuggestion, new FeedbackPrefill());
+    [RelayCommand] private void SuggestIdea() => Main.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
 
     private void OpenFolder(string path)
     {
