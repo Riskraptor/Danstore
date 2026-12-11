@@ -185,6 +185,9 @@ public sealed class ImageLoader
     /// </summary>
     internal Action<string> Note { get; set; } = Log.Info;
 
+    /// <summary>Where a picture that failed in a way nobody expected is said, once a run for each: the log, as a warning.</summary>
+    internal Action<string> Warn { get; set; } = Log.Warn;
+
     /// <summary>
     /// Says that a picture didn't load and why, with the server it came from: enough to tell a
     /// blocked or failing picture server from a dropped connection. Once a run for each
@@ -199,10 +202,12 @@ public sealed class ImageLoader
     internal static string Origin(string source) =>
         IsWeb(source) && Uri.TryCreate(source, UriKind.Absolute, out var uri) ? uri.Host : "this PC";
 
-    private static string Why(Exception ex) => ex switch
+    private static string Why(string source, Exception ex) => ex switch
     {
         HttpRequestException { StatusCode: { } status } => $"the server answered {(int)status}",
         TaskCanceledException => "no answer in time",
+        // A file's error names its path, which can name the person (C:\Users\…): its kind and code only.
+        _ when !IsWeb(source) => $"{ex.GetType().Name} (0x{ex.HResult:X8})",
         _ => Log.Causes(ex),
     };
 
@@ -234,7 +239,7 @@ public sealed class ImageLoader
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
         {
             // No answer, or not just now: it may work later.
-            NoteFailure(source, Why(ex));
+            NoteFailure(source, Why(source, ex));
             return null;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
@@ -246,7 +251,7 @@ public sealed class ImageLoader
         catch (Exception ex)
         {
             // A corrupt image must never take the app down.
-            if (_noted.TryAdd(source, 0)) Log.Warn($"A picture from {Origin(source)} didn't load: {Log.Causes(ex)}");
+            if (_noted.TryAdd(source, 0)) Warn($"A picture from {Origin(source)} didn't load: {Why(source, ex)}");
             _gone[source] = 0;
             return null;
         }

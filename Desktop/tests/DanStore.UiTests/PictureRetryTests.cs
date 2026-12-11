@@ -280,6 +280,29 @@ public class PictureRetryTests
     }
 
     [AvaloniaFact]
+    public async Task A_file_on_this_PC_that_cant_be_read_is_logged_without_its_path()
+    {
+        var notes = new ConcurrentQueue<string>();
+        var loader = Loader(new PictureServer(_ => null), retries: 0);
+        loader.Note = notes.Enqueue;
+        loader.Warn = notes.Enqueue;
+        // A folder named after its person, as C:\Users\<name> is.
+        var folder = Path.Combine(BrowsingUiTests.TempRoot(), "Jane Private");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "logo.png");
+        await File.WriteAllBytesAsync(path, Png);
+
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Null(await loader.LoadAsync(path, 32));
+
+        // What kind of error and its code: enough to tell a locked file from a missing one.
+        var line = Assert.Single(notes);
+        Assert.Equal("A picture from this PC didn't load: IOException (0x80070020)", line);
+        Assert.DoesNotContain("Jane", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("logo", line, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task A_jobs_picture_from_the_web_gives_way_to_the_installed_apps_own_logo()
     {
         var root = BrowsingUiTests.TempRoot();
