@@ -276,6 +276,72 @@ public sealed class MediaPreviewTests
         Assert.Null(s.Vm.Lightbox);
     }
 
+    [AvaloniaFact]
+    public async Task A_press_on_a_faint_arrow_leaves_the_viewer_open()
+    {
+        using var s = Open();
+        await OpenViewer(s, 3);
+        await Until(() => ViewerPicture(s).Source is not null && ViewerPicture(s).Bounds.Width > 0);
+
+        // Next pressed quickly through them all, and once too many: it stays open, at the last.
+        for (var i = 0; i < 4; i++) await Click(s, CentreOf(s, ViewerButton(s, "Next picture")));
+        Assert.NotNull(s.Vm.Lightbox);
+        Assert.Equal(2, s.Vm.Lightbox!.Index);
+        var next = ViewerButton(s, "Next picture");
+        Assert.False(next.IsEffectivelyEnabled);
+        await Click(s, CentreOf(s, next));
+        Assert.NotNull(s.Vm.Lightbox);
+        Assert.Equal(2, s.Vm.Lightbox!.Index);
+
+        // The same with Previous at the first.
+        s.Vm.Lightbox.First();
+        var previous = ViewerButton(s, "Previous picture");
+        Assert.False(previous.IsEffectivelyEnabled);
+        await Click(s, CentreOf(s, previous));
+        Assert.NotNull(s.Vm.Lightbox);
+        Assert.Equal(0, s.Vm.Lightbox!.Index);
+
+        // One picture: both arrows faint, and a press on either leaves it open.
+        await OpenViewer(s, 1);
+        foreach (var name in new[] { "Previous picture", "Next picture" })
+        {
+            var arrow = ViewerButton(s, name);
+            Assert.False(arrow.IsEffectivelyEnabled, $"{name} should be faint, and skipped by the keyboard");
+            await Click(s, CentreOf(s, arrow));
+            Assert.True(s.Vm.Lightbox is not null, $"a press on the faint {name} arrow closed the viewer");
+        }
+
+        // The backdrop beside them still closes it.
+        await Click(s, new Point(6, s.Window.Bounds.Height / 2));
+        Assert.Null(s.Vm.Lightbox);
+    }
+
+    [AvaloniaFact]
+    public async Task A_press_on_the_picture_while_it_loads_leaves_the_viewer_open()
+    {
+        using var s = Open();
+        var server = ServePictures(s, 640, 360);
+        server.HoldAbove = 500;
+        var listing = WebListing("9NSPINPRESS01", 2, 1920, 1080);
+        var (page, view) = await OpenPage(s, listing);
+        await Until(() => RowPictures(view).All(p => p.State == ImageState.Loaded));
+        page.ShowScreenshotCommand.Execute(listing.Screenshots[0]);
+        await Until(() => Spinner(s).IsEffectivelyVisible);
+
+        // The spinner sits over the middle of the picture: a press on its ring is a press on the picture.
+        var spinner = Spinner(s);
+        var ring = spinner.TranslatePoint(new Point(spinner.Bounds.Width / 2, 1), s.Window)!.Value;
+        Assert.True(BoundsIn(s, ViewerPicture(s)).Contains(ring));
+        await Click(s, ring);
+        Assert.True(s.Vm.Lightbox is not null, "a press on the spinner over the picture closed the viewer");
+        await Click(s, CentreOf(s, spinner));
+        Assert.NotNull(s.Vm.Lightbox);
+        Assert.True(Spinner(s).IsEffectivelyVisible);
+
+        server.Release.SetResult();
+        await Until(() => !Spinner(s).IsEffectivelyVisible);
+    }
+
     // ── Asking the Store's picture server ───────────────────────────────
 
     /// <summary>
