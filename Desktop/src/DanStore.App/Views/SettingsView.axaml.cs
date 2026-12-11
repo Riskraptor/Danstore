@@ -57,8 +57,8 @@ public partial class SettingsView : UserControl
         var finder = vm.Finder;
         if (!finder.HandleKey(e.Key)) return;
         e.Handled = true;
-        // The focus stays in the box, so say which line the arrows moved to.
-        if (e.Key is Key.Up or Key.Down && finder.IsOpen)
+        // The focus stays in the box, so say which line the arrows (or Enter, bringing the list back) moved to.
+        if (e.Key is Key.Up or Key.Down or Key.Enter && finder.IsOpen)
         {
             var index = finder.HighlightedIndex;
             vm.Main.Announce(index >= 0 && index < finder.Results.Count

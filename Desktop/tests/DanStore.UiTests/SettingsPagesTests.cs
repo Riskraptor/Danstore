@@ -568,6 +568,44 @@ public sealed class SettingsPagesTests
     }
 
     [AvaloniaFact]
+    public async Task Enter_with_the_matches_hidden_shows_them_before_it_opens_one()
+    {
+        using var s = Open();
+        var home = await Home(s);
+        var box = home.FindControl<TextBox>("FindBox")!;
+        var results = home.FindControl<Border>("FindResults")!;
+        var finder = s.Vm.Settings.Finder;
+        box.Focus(NavigationMethod.Tab);
+        s.Window.KeyTextInput("down");
+        await Settle(100);
+        Assert.True(results.IsVisible);
+        var first = finder.Results[0];
+
+        // Away and back: the box keeps its words, but the matches stay hidden…
+        s.Vm.Navigate(NavItem.Library);
+        await Until(() => s.Vm.CurrentPage is LibraryViewModel);
+        s.Vm.GoBack();
+        await Until(() => Shown(s) is SettingsView);
+        await Settle(300);
+        box.Focus(NavigationMethod.Tab);
+        await Settle(50);
+        Assert.False(results.IsVisible);
+
+        // …so Enter shows them, on the first line, rather than open one nobody can see.
+        await Press(s, Key.Enter);
+        await Settle(50);
+        Assert.Same(s.Vm.Settings, s.Vm.CurrentPage);
+        Assert.True(results.IsVisible);
+        Assert.Equal(0, finder.HighlightedIndex);
+        Assert.StartsWith($"{finder.Results[0].AccessibleName}, 1 of {finder.Results.Count}", s.Vm.PoliteAnnouncement);
+
+        // Now it opens the line it's on.
+        await Press(s, Key.Enter);
+        var view = await PageOf(s, first.Entry.Section);
+        await Until(() => view.RowOf(first.Entry.Key)!.Classes.Contains("found"));
+    }
+
+    [AvaloniaFact]
     public async Task A_found_row_that_cant_be_changed_says_why()
     {
         using var s = Open();

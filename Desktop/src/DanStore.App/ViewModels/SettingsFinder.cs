@@ -106,10 +106,11 @@ public sealed partial class SettingsFinder(Action<SettingEntry> open) : Observab
         switch (key)
         {
             // Closed with text in the box: the arrows bring the list back, on its first or last line.
-            case Key.Down or Key.Up when !IsOpen && !string.IsNullOrWhiteSpace(Text):
+            // So does Enter, rather than open a match that can't be seen; the next Enter opens it.
+            case Key.Down or Key.Up or Key.Enter when !IsOpen && !string.IsNullOrWhiteSpace(Text):
                 _resting = false;
                 Refresh();
-                if (Results.Count > 0) HighlightedIndex = key == Key.Down ? 0 : Results.Count - 1;
+                if (Results.Count > 0) HighlightedIndex = key == Key.Up ? Results.Count - 1 : 0;
                 return true;
             case Key.Down when IsOpen && Results.Count > 0:
                 // Past the last line goes back to the text.
@@ -118,7 +119,7 @@ public sealed partial class SettingsFinder(Action<SettingEntry> open) : Observab
             case Key.Up when IsOpen && Results.Count > 0:
                 HighlightedIndex = HighlightedIndex <= -1 ? Results.Count - 1 : HighlightedIndex - 1;
                 return true;
-            case Key.Enter when Results.Count > 0 && !string.IsNullOrWhiteSpace(Text):
+            case Key.Enter when IsOpen && Results.Count > 0:
                 Open(HighlightedIndex >= 0 && HighlightedIndex < Results.Count ? Results[HighlightedIndex] : Results[0]);
                 return true;
             case Key.Escape when Text.Length > 0:
