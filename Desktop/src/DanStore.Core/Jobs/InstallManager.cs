@@ -1662,6 +1662,14 @@ public sealed partial class InstallManager
             Plans.Invalidate(PlanKey(id, _settings()));
         _post(() =>
         {
+            // Cancel selected while "Paused" was still on its way here: the later
+            // choice wins, as it does for a job already shown paused.
+            if (state == JobState.Paused && job.CancelRequested)
+            {
+                DiscardFiles(job);
+                state = JobState.Cancelled;
+                text = "Cancelled";
+            }
             // The text and time first: the queue is saved (and the Downloads
             // page sorted) when the state changes, and must have the final word.
             job.StatusText = text;

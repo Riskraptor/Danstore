@@ -66,6 +66,11 @@ public sealed class PauseLogTests : IDisposable
             lock (_gate) _holding = true;
         }
 
+        public int Waiting
+        {
+            get { lock (_gate) return _held.Count; }
+        }
+
         public void Release()
         {
             List<Action> run;
@@ -311,6 +316,35 @@ public sealed class PauseLogTests : IDisposable
             Assert.DoesNotContain(ReadLog(log).Split(Environment.NewLine), l => l.Contains("from last time", StringComparison.Ordinal) && l.Contains("Bravo", StringComparison.Ordinal));
             Assert.Empty(LinesAbout(log, "Bravo"));
             foreach (var job in next.Jobs.Where(j => j.CanCancel).ToList()) next.Cancel(job);
+        }
+        finally
+        {
+            ui.Release();
+            CleanUp(manager, platform);
+        }
+    }
+
+    [Fact]
+    public async Task A_Cancel_while_a_pause_is_still_on_its_way_to_the_screen_cancels()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var ui = new UiThread();
+        var (manager, platform, bravo) = await BravoWaitingAsync(ui);
+        try
+        {
+            // The user pauses Bravo; it stops at once, but the UI thread is busy, so
+            // "Paused" hasn't reached the screen when the user changes their mind
+            // and selects Cancel.
+            ui.Hold();
+            manager.Pause(bravo, "Pause on the Downloads page");
+            await Until(() => ui.Waiting > 0);
+            manager.Cancel(bravo);
+            ui.Release();
+
+            // The later choice wins: cancelled on screen and in the saved queue alike.
+            Assert.Equal(JobState.Cancelled, bravo.State);
+            Assert.Equal(JobState.Cancelled, InstallManager.SavedState(bravo));
         }
         finally
         {
