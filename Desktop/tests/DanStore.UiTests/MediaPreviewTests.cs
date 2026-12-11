@@ -41,7 +41,7 @@ public sealed class MediaPreviewTests
     private static AppCard Seed(AppDetails d) =>
         new(d.ProductId, d.Title, d.Publisher, null, null, null, d.DisplayPrice, d.Price, d.Kind, null, null, false);
 
-    private static async Task<(AppDetailsViewModel Page, AppDetailsView View)> OpenPage(Session s, AppDetails details)
+    internal static async Task<(AppDetailsViewModel Page, AppDetailsView View)> OpenPage(Session s, AppDetails details)
     {
         var page = new AppDetailsViewModel(s.Vm, details.ProductId, Seed(details)) { Details = details };
         s.Vm.NavigateTo(page);
@@ -69,7 +69,7 @@ public sealed class MediaPreviewTests
     }
 
     /// <summary>A listing whose screenshots are local pictures of the given shapes.</summary>
-    private static AppDetails LocalListing(Session s, string id, params (int W, int H)[] shapes)
+    internal static AppDetails LocalListing(Session s, string id, params (int W, int H)[] shapes)
     {
         var images = shapes.Select((sh, i) => new StoreImage("screenshot", MakePng(s.Root, $"{id}-{i}-{sh.W}x{sh.H}", sh.W, sh.H), sh.W, sh.H)).ToList();
         return new AppDetails
@@ -79,10 +79,10 @@ public sealed class MediaPreviewTests
         };
     }
 
-    private static List<Button> TrailerButtons(Control view) =>
+    internal static List<Button> TrailerButtons(Control view) =>
         view.GetVisualDescendants().OfType<Button>().Where(b => NameOf(b)?.StartsWith("Play the trailer", StringComparison.Ordinal) == true).ToList();
 
-    private static List<Button> ShotButtons(Control view) =>
+    internal static List<Button> ShotButtons(Control view) =>
         view.GetVisualDescendants().OfType<Button>().Where(b => NameOf(b)?.StartsWith("Screenshot ", StringComparison.Ordinal) == true).ToList();
 
     private static Panel Layer(Session s) => s.Window.FindControl<Panel>("LightboxLayer")!;
@@ -119,7 +119,7 @@ public sealed class MediaPreviewTests
     /// <summary>The Store's trailer "title" is often a description of the picture, much too long for a card.</summary>
     internal const string LongTitle = "Tai chainsawing a locust with other gears in the background while the sun sets over a ruined city";
 
-    private static AppDetails WithTrailers(Session s, string id, params string[] titles) => LocalListing(s, id, (1920, 1080)) with
+    internal static AppDetails WithTrailers(Session s, string id, params string[] titles) => LocalListing(s, id, (1920, 1080)) with
     {
         Trailers = titles.Select((t, i) => new Trailer(t, $"https://cdn.trailers.xboxservices.com/videos/{i}/manifest.mpd",
             MakePng(s.Root, $"{id}-trailer{i}", 1920, 1080), 1920, 1080)).ToList(),
@@ -369,7 +369,7 @@ public sealed class MediaPreviewTests
     // ── The viewer while a picture loads, and when it can't ─────────────
 
     /// <summary>A pretend picture server behind the whole app, serving a <paramref name="width"/> by <paramref name="height"/> picture.</summary>
-    private static PictureServer ServePictures(Session s, int width, int height)
+    internal static PictureServer ServePictures(Session s, int width, int height)
     {
         var server = new PictureServer(File.ReadAllBytes(MakePng(s.Root, $"served-{width}x{height}", width, height)), width);
         s.Services.Images = new ImageLoader(Path.Combine(s.Root, "WebImages"), server) { Retries = [], Scale = s.Services.Images.Scale };
@@ -377,7 +377,7 @@ public sealed class MediaPreviewTests
     }
 
     /// <summary>A listing whose screenshots are on the Store's picture server, listed at <paramref name="w"/> by <paramref name="h"/>.</summary>
-    private static AppDetails WebListing(string id, int count, int w, int h)
+    internal static AppDetails WebListing(string id, int count, int w, int h)
     {
         var images = Enumerable.Range(0, count).Select(i => new StoreImage("screenshot", $"https://store-images.s-microsoft.com/image/apps.{id}.{i}.png", w, h)).ToList();
         return new AppDetails
@@ -387,7 +387,7 @@ public sealed class MediaPreviewTests
         };
     }
 
-    private static List<Picture> RowPictures(Control view) =>
+    internal static List<Picture> RowPictures(Control view) =>
         view.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "Gallery").GetVisualDescendants().OfType<Picture>().ToList();
 
     private static List<string> VisibleTexts(Session s) =>

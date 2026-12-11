@@ -442,28 +442,31 @@
   <Style Selector="Button.glass:disabled">
     <Setter Property="Opacity" Value="0.4" />
   </Style>
-  <!-- The picture viewer's strip of small pictures: faint, but the one shown is outlined in full. -->
+  <!-- The picture viewer's strip of small pictures: faint (on a solid dark ground, so the page
+       behind never shows through), but the one shown is outlined in full. -->
   <Style Selector="Button.thumb">
     <Setter Property="Padding" Value="0" />
     <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Opacity" Value="0.6" />
   </Style>
   <Style Selector="Button.thumb /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="Background" Value="#FF1C1D21" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="2" />
   </Style>
-  <Style Selector="Button.thumb:pointerover">
+  <Style Selector="Button.thumb ctl|Picture">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="Button.thumb:pointerover ctl|Picture">
     <Setter Property="Opacity" Value="0.85" />
   </Style>
   <Style Selector="Button.thumb:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="Background" Value="#FF1C1D21" />
     <Setter Property="BorderBrush" Value="#66FFFFFF" />
   </Style>
   <Style Selector="Button.thumb:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="Background" Value="#FF1C1D21" />
   </Style>
-  <Style Selector="Button.thumb.current">
+  <Style Selector="Button.thumb.current ctl|Picture">
     <Setter Property="Opacity" Value="1" />
   </Style>
   <Style Selector="Button.thumb.current /template/ ContentPresenter#PART_ContentPresenter">

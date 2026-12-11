@@ -13,6 +13,10 @@
     panel between the two places and sets the classes the styles below use.
   -->
   <UserControl.Styles>
+    <!-- The pictures row's arrow at its end: plainly faint. -->
+    <Style Selector="Button#GalleryBack:disabled, Button#GalleryForward:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
     <!-- The header in a page-wide panel: the actions to the right of the title. -->
     <!-- Set here rather than on the elements, so the layouts below can move them. -->
     <Style Selector="Grid#Header > StackPanel#TitleBlock">
