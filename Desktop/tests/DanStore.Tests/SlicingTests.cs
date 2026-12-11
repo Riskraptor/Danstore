@@ -317,6 +317,58 @@ public sealed class SlicingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_table_of_contents_read_torn_down_under_it_is_asked_for_again()
+    {
+        var (bundle, _) = Sample.Value;
+        var server = new FileServer(bundle);
+        var tearing = new TearsFirstAnswer(server);
+        using var slicer = new BundleSlicer(tearing, Signer.Verifier());
+
+        var read = await slicer.ReadAsync(BundleUrl, bundle.Length, null, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal("Contoso.Notes", read.Manifest.Identity.Name);
+        Assert.Equal(1, tearing.Torn);
+        Assert.True(server.Requests >= 2, $"{server.Requests} requests");
+    }
+
+    /// <summary>
+    /// Tears the first answer's connection down under its first read, as
+    /// SocketsHttpHandler does when a timeout fires just as the bytes arrive:
+    /// the read throws ObjectDisposedException (NetworkStream).
+    /// </summary>
+    private sealed class TearsFirstAnswer(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private int _torn;
+        public int Torn => Volatile.Read(ref _torn);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = await base.SendAsync(request, ct);
+            if (Interlocked.Exchange(ref _torn, 1) != 0) return response;
+            var torn = new StreamContent(new TornStream());
+            foreach (var header in response.Content.Headers) torn.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            response.Content = torn;
+            return response;
+        }
+
+        private sealed class TornStream : Stream
+        {
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+                ValueTask.FromException<int>(new ObjectDisposedException("System.Net.Sockets.NetworkStream"));
+            public override int Read(byte[] buffer, int offset, int count) => throw new ObjectDisposedException("System.Net.Sockets.NetworkStream");
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+    }
+
+    [Fact]
     public async Task Giving_up_on_a_shared_read_leaves_it_going_for_the_other_reader()
     {
         var (bundle, _) = Sample.Value;
