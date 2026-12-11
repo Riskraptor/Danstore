@@ -59,7 +59,7 @@ public sealed partial class InstalledItemViewModel(InstalledApp app, string? pro
 public sealed partial class LibraryViewModel : PageViewModel
 {
     /// <summary>An uninstall that failed for a reason DanStore didn't expect (Windows' words go to the log).</summary>
-    public const string UninstallFailed = "Something stopped it. Try again, or uninstall it from Settings › Apps in Windows.";
+    public const string UninstallFailed = "Something stopped it. Try again, or uninstall it in Windows Settings > Apps > Installed apps.";
 
     /// <summary>An app list file that couldn't be read (the reason goes to the log).</summary>
     public const string ListUnreadable = "DanStore couldn't open it. Check that the file is still there and no other program has it open, then try again.";

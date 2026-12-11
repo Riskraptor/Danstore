@@ -604,12 +604,13 @@ public sealed class SettingsPagesTests
     [AvaloniaFact]
     public void The_update_problem_nobody_foresaw_says_try_again()
     {
-        Assert.Equal("Couldn't update DanStore. Select Update now to try again.", SettingsViewModel.UpdateProblem(new InvalidOperationException("boom")));
+        // The note's title says "Couldn't update DanStore"; the words under it don't say it again.
+        Assert.Equal("Select Update now to try again.", SettingsViewModel.UpdateProblem(new InvalidOperationException("boom")));
         Assert.Equal("Details are in the log (Settings › About › Open log).", FailureText.SeeLog);
     }
 
     [AvaloniaFact]
-    public async Task The_store_link_choice_is_read_again_on_the_Appearance_page()
+    public void The_store_link_choice_is_read_again_on_the_Appearance_page()
     {
         var desktop = new SimulatedDesktop();
         var root = BrowsingUiTests.TempRoot();

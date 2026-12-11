@@ -496,7 +496,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         Core.Downloads.LocalFileProblem.Describe(ex, AppUpdater.SetupFolder, Core.Downloads.FolderChoice.None)
         ?? (ex is AppUpdateException or Core.Downloads.DownloadFailedException or StoreServiceException
             ? ex.Message
-            : "Couldn't update DanStore. Select Update now to try again.");
+            : "Select Update now to try again.");
 
     /// <summary>
     /// The note's "Update" after an update that didn't happen: looks for the
