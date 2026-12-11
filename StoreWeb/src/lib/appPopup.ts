@@ -6,7 +6,8 @@ import { PRODUCT_ID_RE } from './appSeo';
  * pure functions except currentPlatform(), which reads the browser's
  * navigator (and is shared with InstallPrompt).
  *
- * - Never on /windows (that page is the offer) and never on a platform that
+ * - Never on /windows (that page is the offer), never on a trailer page
+ *   (/watch/..., the video and nothing else), and never on a platform that
  *   clearly isn't Windows (phones, Mac, Linux, Chromebooks).
  * - Not now puts it away for 30 days; Download (or Open in DanStore) for 90.
  * - Ignored, it comes back on the next visit, on at most 3 visits (calendar
@@ -33,6 +34,7 @@ const resting = (state: PopupState, now: Date) => state.dismissedUntil !== undef
 
 export const shouldShow = (state: PopupState, now: Date, path: string, platform: Platform): boolean => {
   if (path.replace(/\/+$/, '') === '/windows') return false;
+  if (path.startsWith('/watch/')) return false;
   if (platform === 'other') return false;
   if (resting(state, now)) return false;
   return state.shownVisits < MAX_SHOWN_VISITS;
