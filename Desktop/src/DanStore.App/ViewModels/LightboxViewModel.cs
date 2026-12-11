@@ -59,6 +59,7 @@ public sealed partial class LightboxViewModel : ObservableObject
 
     private readonly MainViewModel _main;
     private readonly List<ViewerPicture> _pictures;
+    private readonly Action<string>? _gone;
 
     /// <summary>Big pictures decoded for this viewer, by address, with the area they were decoded for.</summary>
     private readonly Dictionary<string, (Bitmap Bitmap, Size Area)> _held = [];
@@ -77,10 +78,12 @@ public sealed partial class LightboxViewModel : ObservableObject
         : this(main, images.Select(url => new ViewerPicture(url)).ToList(), index) { }
 
     /// <param name="appName">Whose pictures they are, for the viewer's header.</param>
-    public LightboxViewModel(MainViewModel main, IReadOnlyList<ViewerPicture> pictures, int index, string appName = "")
+    /// <param name="gone">Told when a picture turns out to be gone for good, so its row can drop it too; without it, the viewer drops it itself.</param>
+    public LightboxViewModel(MainViewModel main, IReadOnlyList<ViewerPicture> pictures, int index, string appName = "", Action<string>? gone = null)
     {
         _main = main;
         _pictures = [.. pictures];
+        _gone = gone;
         AppName = appName;
         _index = Math.Clamp(index, 0, Math.Max(0, _pictures.Count - 1));
         Thumbs = MakeThumbs();
@@ -211,6 +214,41 @@ public sealed partial class LightboxViewModel : ObservableObject
         _resize.Start();
     }
 
+    /// <summary>
+    /// A picture found gone for good while the viewer is open (in the strip, or fetched
+    /// ahead): the row is told, which drops it and tells the viewer (<see cref="Drop"/>).
+    /// </summary>
+    public void PictureGone(string url)
+    {
+        if (_gone is not null) _gone(url);
+        else Drop(url);
+    }
+
+    /// <summary>
+    /// A picture gone for good leaves the viewer and the rest are renumbered. Not the one on
+    /// screen: that keeps its "Couldn't load this picture." and Try again rather than vanish.
+    /// </summary>
+    public void Drop(string url)
+    {
+        var at = _pictures.FindIndex(p => p.Url == url);
+        if (_closed || at < 0 || at == Index) return;
+        _pictures.RemoveAt(at);
+        if (_held.Remove(url, out var held))
+        {
+            _retired.Add(held.Bitmap);
+            Sweep();
+        }
+        Thumbs = MakeThumbs();
+        OnPropertyChanged(nameof(Thumbs));
+        OnPropertyChanged(nameof(Count));
+        OnPropertyChanged(nameof(HasStrip));
+        if (at < Index) Index--;
+        OnPropertyChanged(nameof(Position));
+        OnPropertyChanged(nameof(SpokenPosition));
+        OnPropertyChanged(nameof(CanPrevious));
+        OnPropertyChanged(nameof(CanNext));
+    }
+
     /// <summary>The viewer closed: it stops loading and lets all its big pictures go.</summary>
     public void Release()
     {
@@ -273,7 +311,7 @@ public sealed partial class LightboxViewModel : ObservableObject
             if (index < 0 || index >= Count) continue;
             var picture = _pictures[index];
             if (_held.TryGetValue(picture.Url, out var held) && held.Area == _area) continue;
-            await LoadBigAsync(picture);
+            if (await LoadBigAsync(picture) is null && !_closed && _main.Services.Images.IsGone(picture.Url)) PictureGone(picture.Url);
         }
         if (generation == _generation) Trim();
     }

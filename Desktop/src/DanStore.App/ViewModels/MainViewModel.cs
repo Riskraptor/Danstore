@@ -340,8 +340,9 @@ public sealed partial class MainViewModel : ObservableObject
     public void ShowScreenshots(IReadOnlyList<string> images, int index) => Show(new LightboxViewModel(this, images, index));
 
     /// <summary>An app's screenshots, with their sizes and the row's copies, so the viewer shows each at once and decodes it to fit.</summary>
-    public void ShowScreenshots(IReadOnlyList<ViewerPicture> pictures, int index, string appName) =>
-        Show(new LightboxViewModel(this, pictures, index, appName));
+    /// <param name="gone">Told when one turns out to be gone for good, so the row drops it too (and the row tells the viewer).</param>
+    public void ShowScreenshots(IReadOnlyList<ViewerPicture> pictures, int index, string appName, Action<string>? gone = null) =>
+        Show(new LightboxViewModel(this, pictures, index, appName, gone));
 
     private void Show(LightboxViewModel viewer)
     {

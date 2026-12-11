@@ -290,8 +290,11 @@ public sealed class MediaPreviewTests
         /// <summary>Refuses every resized request, whatever the size.</summary>
         public bool RefuseResizing { get; set; }
 
-        /// <summary>Refuses everything (a picture taken down).</summary>
+        /// <summary>Refuses everything (pictures taken down).</summary>
         public bool RefuseAll { get; set; }
+
+        /// <summary>Refuses these pictures (by their address without ?w=), at any size.</summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, byte> Refused { get; } = new();
 
         /// <summary>Requests for more than this width (or the picture as it is) wait for <see cref="Release"/>: a slow connection.</summary>
         public int HoldAbove { get; set; } = int.MaxValue;
@@ -305,7 +308,7 @@ public sealed class MediaPreviewTests
             var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
             var asked = int.TryParse(query["w"], out var w) ? w : 0;
             if ((asked == 0 ? width : asked) > HoldAbove) await Release.Task.WaitAsync(ct);
-            var refused = RefuseAll || (asked > 0 && (RefuseResizing || asked > width * 8));
+            var refused = RefuseAll || Refused.ContainsKey(uri.GetLeftPart(UriPartial.Path)) || (asked > 0 && (RefuseResizing || asked > width * 8));
             return refused
                 ? new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent("Bad request") }
                 : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(picture) };
@@ -432,8 +435,8 @@ public sealed class MediaPreviewTests
     {
         using var s = Open();
         var server = ServePictures(s, 640, 360);
-        server.RefuseAll = true;
         var listing = WebListing("9NREFUSED0001", 3, 1920, 1080);
+        server.Refused[listing.Screenshots[0]] = 0;
         s.Vm.ShowScreenshots(listing.ScreenshotImages.Select(i => new ViewerPicture(i.Url, i.Width, i.Height)).ToList(), 0, listing.Title);
 
         await Until(() => VisibleTexts(s).Contains("Couldn't load this picture."));
@@ -442,7 +445,7 @@ public sealed class MediaPreviewTests
         Assert.True(retry.IsEffectivelyVisible);
 
         // Fixed at the other end: Try again brings it, and the message goes.
-        server.RefuseAll = false;
+        server.Refused.Clear();
         retry.Focus(NavigationMethod.Tab);
         await Press(s, Key.Enter);
         await Until(() => ViewerPicture(s).Source is not null);
@@ -455,6 +458,7 @@ public sealed class MediaPreviewTests
         server.RefuseAll = true;
         s.Services.Internet.IsOnline = false;
         await Press(s, Key.End);
+        Assert.Equal("3 / 3", s.Vm.Lightbox!.Position);
         await Until(() => VisibleTexts(s).Contains("You're offline. Pictures will load when you're back online."));
         Assert.True(ViewerButton(s, "Try loading the picture again").IsEffectivelyVisible);
         server.RefuseAll = false;
@@ -598,5 +602,40 @@ public sealed class MediaPreviewTests
         Assert.Equal(2, s.Vm.Lightbox!.Index);
         Assert.Equal("3 / 3", s.Vm.Lightbox.Position);
         Assert.Equal([false, false, true], Thumbs(s).Select(t => t.Classes.Contains("current")));
+    }
+
+    // ── A picture that's gone ───────────────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task A_screenshot_that_cant_load_leaves_the_row()
+    {
+        using var s = Open();
+        var listing = LocalListing(s, "9NGONESHOT001", (1920, 1080), (1080, 2340), (1920, 1080));
+        // The middle picture is gone.
+        var images = listing.ScreenshotImages.ToList();
+        images[1] = images[1] with { Url = Path.Combine(s.Root, "gone.png") };
+        listing = listing with { ScreenshotImages = images, Screenshots = images.Select(i => i.Url).ToList() };
+        var (_, view) = await OpenPage(s, listing);
+
+        // It leaves the row, and the others are renumbered.
+        await Until(() => ShotButtons(view).Count == 2);
+        Assert.Equal(["Screenshot 1 of 2, show it bigger", "Screenshot 2 of 2, show it bigger"], ShotButtons(view).Select(NameOf));
+        Assert.All(RowPictures(view), p => Assert.NotEqual(ImageState.Failed, p.State));
+
+        // Nor is it in the viewer.
+        ShotButtons(view)[1].Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        Assert.Equal("2 / 2", s.Vm.Lightbox!.Position);
+        Assert.Equal(images[2].Url, s.Vm.Lightbox.Current);
+        await Press(s, Key.Escape);
+
+        // One found gone while the viewer is open (its small picture in the strip) leaves it too, and the one shown stays.
+        var pictures = new[] { listing.ScreenshotImages[0], listing.ScreenshotImages[2], images[1] with { Url = Path.Combine(s.Root, "gone-too.png") } }
+            .Select(i => new ViewerPicture(i.Url, i.Width, i.Height)).ToList();
+        s.Vm.ShowScreenshots(pictures, 1, "Contoso Paint");
+        await Until(() => s.Vm.Lightbox!.Count == 2);
+        Assert.Equal("2 / 2", s.Vm.Lightbox!.Position);
+        Assert.Equal(pictures[1].Url, s.Vm.Lightbox.Current);
+        Assert.Equal(["Show screenshot 1", "Show screenshot 2"], Thumbs(s).Select(NameOf));
     }
 }

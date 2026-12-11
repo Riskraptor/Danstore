@@ -234,9 +234,35 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string? HeroUrl => Details?.HeroUrl ?? (Details?.Screenshots.Count >= 2 ? Details.Screenshots[0] : null);
     public IReadOnlyList<string> Screenshots => Details?.Screenshots ?? [];
 
-    public IReadOnlyList<ScreenshotItem> ScreenshotItems => Details is not { } d ? []
-        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, d.ScreenshotImages.Count, i.Width, i.Height)).ToList()
-        : d.Screenshots.Select((url, n) => new ScreenshotItem(url, ImageBox.WidthFor(0, 0, ScreenshotHeight), n + 1, d.Screenshots.Count)).ToList();
+    /// <summary>The screenshots in the row, numbered among themselves: one that's gone for good isn't there.</summary>
+    public IReadOnlyList<ScreenshotItem> ScreenshotItems
+    {
+        get
+        {
+            if (Details is not { } d) return [];
+            var images = (d.ScreenshotImages.Count > 0 ? d.ScreenshotImages : d.Screenshots.Select(url => new StoreImage("screenshot", url, 0, 0)))
+                .Where(i => !_goneShots.Contains(i.Url)).ToList();
+            return images.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, images.Count, i.Width, i.Height)).ToList();
+        }
+    }
+
+    private readonly HashSet<string> _goneShots = [];
+
+    /// <summary>
+    /// A screenshot gone for good (the server has no such picture, or it isn't one) leaves
+    /// the row and the viewer, as on the website, and the rest are renumbered.
+    /// </summary>
+    public void ScreenshotGone(string url)
+    {
+        if (!_goneShots.Add(url)) return;
+        Core.Log.Info($"A screenshot of {ProductId} can't be had, so it leaves the row.");
+        OnPropertyChanged(nameof(ScreenshotItems));
+        OnPropertyChanged(nameof(GalleryItems));
+        OnPropertyChanged(nameof(HasScreenshots));
+        OnPropertyChanged(nameof(HasGallery));
+        OnPropertyChanged(nameof(GalleryTitle));
+        Main.Lightbox?.Drop(url);
+    }
 
     /// <summary>Placeholders shaped like the page, until its details arrive.</summary>
     public bool ShowSkeleton => IsLoading && Details is null;
@@ -249,7 +275,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         OnPropertyChanged(nameof(ShowSkeleton));
         OnPropertyChanged(nameof(ShowHeaderSkeleton));
     }
-    public bool HasScreenshots => Screenshots.Count > 0;
+    public bool HasScreenshots => ScreenshotItems.Count > 0;
 
     /// <summary>The listing's one-line summary, above the description, unless the description starts with it anyway.</summary>
     public string? Lead => Details is { ShortDescription: { } lead } d && !string.IsNullOrWhiteSpace(lead)
@@ -803,7 +829,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     {
         var items = ScreenshotItems;
         var pictures = items.Select(i => new ViewerPicture(i.Url, i.ListedWidth, i.ListedHeight, i.DecodeWidth)).ToList();
-        Main.ShowScreenshots(pictures, Math.Max(0, items.ToList().FindIndex(i => i.Url == url)), Title);
+        Main.ShowScreenshots(pictures, Math.Max(0, items.ToList().FindIndex(i => i.Url == url)), Title, ScreenshotGone);
     }
 
     /// <summary>

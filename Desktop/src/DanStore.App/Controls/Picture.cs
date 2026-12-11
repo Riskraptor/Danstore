@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using DanStore.App.Services;
@@ -21,6 +22,18 @@ public sealed class Picture : Panel
     public static readonly StyledProperty<Stretch> StretchProperty = Image.StretchProperty.AddOwner<Picture>();
     public static readonly StyledProperty<CornerRadius> CornerRadiusProperty = Border.CornerRadiusProperty.AddOwner<Picture>();
 
+    /// <summary>
+    /// Raised, bubbling, when the picture turns out to be gone for good: the server has no
+    /// such picture, the file isn't there, or it isn't a picture. Not for a lost connection.
+    /// </summary>
+    public static readonly RoutedEvent<RoutedEventArgs> GoneEvent = RoutedEvent.Register<Picture, RoutedEventArgs>(nameof(Gone), RoutingStrategies.Bubble);
+
+    public event EventHandler<RoutedEventArgs>? Gone
+    {
+        add => AddHandler(GoneEvent, value);
+        remove => RemoveHandler(GoneEvent, value);
+    }
+
     private readonly Skeleton _placeholder = new();
     private readonly Image _image = new() { Opacity = 0 };
 
@@ -36,6 +49,7 @@ public sealed class Picture : Panel
             // A picture that couldn't be had (or there is none) leaves a still, plain block.
             _placeholder.IsVisible = state != ImageState.Loaded;
             _placeholder.Classes.Set("still", state != ImageState.Loading);
+            if (state == ImageState.Failed && Source is { } url && AppServices.Current.Images.IsGone(url)) TellGone(url);
         };
         _placeholder.Classes.Add("still");
     }
@@ -71,6 +85,15 @@ public sealed class Picture : Panel
     }
 
     internal ImageState State => Img.GetState(_image);
+
+    /// <summary>
+    /// Says the picture is gone, once the layout is done: a missing file fails at once, in
+    /// the middle of laying out the row it's in, and the row mustn't change under it then.
+    /// </summary>
+    private void TellGone(string url) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (Source == url && State == ImageState.Failed && this.GetVisualRoot() is not null) RaiseEvent(new RoutedEventArgs(GoneEvent, this));
+    }, Avalonia.Threading.DispatcherPriority.Background);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

@@ -56,6 +56,11 @@ public partial class AppDetailsView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, e) => Lay(e.NewSize.Width);
+        // A screenshot that's gone for good leaves the row (and the viewer).
+        AddHandler(Picture.GoneEvent, (_, e) =>
+        {
+            if (e.Source is Picture { DataContext: ScreenshotItem item } && DataContext is AppDetailsViewModel vm) vm.ScreenshotGone(item.Url);
+        });
         DescriptionText.PropertyChanged += (_, e) =>
         {
             // Where the fold falls changes with the width and the font (and the words: see OnVmChanged).

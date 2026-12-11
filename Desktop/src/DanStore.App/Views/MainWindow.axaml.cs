@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
+using DanStore.App.Controls;
 using DanStore.App.ViewModels;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
@@ -43,6 +44,11 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnLightboxKeyDown, RoutingStrategies.Tunnel);
         LightboxLayer.AddHandler(GotFocusEvent, (_, e) => _viewerFocusMethod = e.NavigationMethod);
         LightboxLayer.PointerPressed += OnLightboxPressed;
+        // A small picture in the strip that's gone for good: it leaves the viewer, and its row.
+        LightboxStrip.AddHandler(Picture.GoneEvent, (_, e) =>
+        {
+            if (e.Source is Picture { DataContext: ViewerThumb thumb }) Vm?.Lightbox?.PictureGone(thumb.Url);
+        });
         // The viewer decodes its picture to the size of the area it's shown in.
         LightboxArea.SizeChanged += (_, e) => Vm?.Lightbox?.SetArea(e.NewSize);
         Activated += (_, _) => Vm?.SetWindowAway(false);
