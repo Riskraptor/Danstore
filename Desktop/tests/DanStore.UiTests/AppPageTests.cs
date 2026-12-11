@@ -223,12 +223,11 @@ public sealed class AppPageTests
         Assert.Contains(toggle, reached);
         Assert.Contains(learnMore, reached);
 
-        // A trailer plays in the browser, as a stream it can play.
+        // A trailer plays in the browser, on DanStore's trailer page.
         trailers[0].Focus();
         await Press(s, Avalonia.Input.Key.Enter);
         var trailer = Assert.Single(opened);
-        Assert.StartsWith("https://", trailer);
-        Assert.EndsWith(".m3u8", trailer);
+        Assert.Equal("https://danstore.kavangi.co.ke/watch/9PP5G1F0C2B6/1", trailer);
 
         learnMore.Focus();
         await Press(s, Avalonia.Input.Key.Enter);

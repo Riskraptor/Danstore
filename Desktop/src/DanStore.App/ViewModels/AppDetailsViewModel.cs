@@ -47,14 +47,24 @@ public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0,
     public string AccessibleName => Count > 0 ? $"Screenshot {Number} of {Count}, show it bigger" : "Screenshot, show it bigger";
 }
 
-/// <summary>A trailer's picture, in a box sized before it arrives, with a play button that opens the video in the browser.</summary>
-public sealed record TrailerItem(Trailer Trailer, double BoxWidth)
+/// <summary>
+/// A trailer's picture, in a box sized before it arrives, with a play button
+/// that opens DanStore's trailer page in the browser.
+/// </summary>
+/// <param name="Number">Its place among the listing's trailers, from 1: the trailer page's number for it.</param>
+public sealed record TrailerItem(Trailer Trailer, double BoxWidth, string ProductId = "", int Number = 1)
 {
     public string ImageUrl => Trailer.ImageUrl;
     public string Title => Trailer.Title;
     public double ButtonWidth => BoxWidth + 2;
     public int DecodeWidth => (int)Math.Ceiling(BoxWidth);
     public string AccessibleName => $"Play the trailer \"{Title}\" in your browser";
+
+    /// <summary>The title in full, then where it plays.</summary>
+    public string ToolTipText => $"{Title}\nPlays in your browser";
+
+    /// <summary>DanStore's page that plays it (see <see cref="Trailer.PageUrl"/>).</summary>
+    public string PageUrl => Trailer.PageUrl(ProductId, Number);
 }
 
 /// <summary>A line of the system requirements card: "Memory", "8 GB", and whether this PC has it.</summary>
@@ -372,7 +382,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             : null;
         AgeRatingCard = value?.AgeRatingDetails is { } rating ? new AgeRatingCard(rating) : null;
         Warnings = value?.Warnings.Select(w => new WarningItem(w.Header, w.Text, w.Url)).ToList() ?? [];
-        TrailerItems = value?.Trailers.Select(t => new TrailerItem(t, ImageBox.WidthFor(t.Width, t.Height, TrailerHeight))).ToList() ?? [];
+        TrailerItems = value?.Trailers.Select((t, i) => new TrailerItem(t, ImageBox.WidthFor(t.Width, t.Height, TrailerHeight), ProductId, i + 1)).ToList() ?? [];
         // High contrast keeps the system's own colours everywhere.
         var tint = Avalonia.Application.Current is { } app && SystemTheme.IsHighContrast(app) ? null : HeroBackdrop.Tint(value?.BackgroundColor);
         HeroTint = tint is { } c ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(c) : null;
@@ -778,11 +788,14 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [RelayCommand]
     private void ShowScreenshot(string url) => Main.ShowScreenshots(Screenshots, Screenshots.ToList().IndexOf(url));
 
-    /// <summary>Plays a trailer in the browser: DanStore has no video player of its own.</summary>
+    /// <summary>
+    /// Plays a trailer on DanStore's trailer page, in the browser: DanStore has no video
+    /// player of its own, and a browser plays the Store's stream on its own small and blurred.
+    /// </summary>
     [RelayCommand]
     private void PlayTrailer(TrailerItem? trailer)
     {
-        if (trailer is not null) Services.Platform.OpenUri(trailer.Trailer.BrowserUrl);
+        if (trailer is not null) Services.Platform.OpenUri(trailer.PageUrl);
     }
 
     [RelayCommand]

@@ -322,7 +322,7 @@
           </Border>
         </StackPanel>
 
-        <!-- Trailers, then screenshots, in one row. A trailer's play button opens the video in the browser. -->
+        <!-- Trailers, then screenshots, in one row. A trailer's play button opens DanStore's trailer page in the browser. -->
         <StackPanel x:Name="Gallery" Spacing="12" IsVisible="{Binding HasGallery}">
           <Grid ColumnDefinitions="*,Auto,Auto">
             <TextBlock Text="{Binding GalleryTitle}" Classes="section" VerticalAlignment="Center" />
@@ -347,7 +347,7 @@
                 <DataTemplate DataType="vm:TrailerItem" x:DataType="vm:TrailerItem">
                   <!-- As tall as the screenshots, sized from the listing, so nothing moves when the picture arrives. -->
                   <Button Classes="card" Width="{Binding ButtonWidth}" Height="220" Padding="0" Margin="0,0,12,0" Cursor="Hand"
-                          AutomationProperties.Name="{Binding AccessibleName}" ToolTip.Tip="Opens in your browser"
+                          AutomationProperties.Name="{Binding AccessibleName}" ToolTip.Tip="{Binding ToolTipText}"
                           Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).PlayTrailerCommand}" CommandParameter="{Binding}">
                     <Border CornerRadius="9" ClipToBounds="True">
                       <Panel>

@@ -129,6 +129,18 @@ public sealed record Trailer(string Title, string VideoUrl, string ImageUrl, int
         && uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase)
             ? new UriBuilder(uri) { Path = uri.AbsolutePath[..^4] + ".m3u8" }.Uri.AbsoluteUri
             : VideoUrl;
+
+    /// <summary>
+    /// DanStore's own page that plays a product's trailer big and with sound
+    /// (a browser plays the .m3u8 itself at 320x180 for its first half
+    /// minute): <c>https://danstore.kavangi.co.ke/watch/9PP5G1F0C2B6/1</c>.
+    /// <paramref name="number"/> counts from 1 in the order of
+    /// <see cref="AppDetails.Trailers"/>; the page lists them with the same
+    /// rules (StorefrontClient.ParseTrailers and <see cref="BrowserUrl"/>), so
+    /// keep those as they are.
+    /// </summary>
+    public static string PageUrl(string productId, int number) =>
+        $"{AppInfo.Website}/watch/{Uri.EscapeDataString(productId)}/{number}";
 }
 
 /// <summary>An age rating as the Store shows it: "ESRB", "TEEN", "For ages 13 and up", and why.</summary>
