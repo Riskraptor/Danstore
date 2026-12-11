@@ -434,7 +434,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         {
             // The bootstrapper would ask the same server with no retries, and fail the same way.
             Log.Warn($"{source.Title}: couldn't ask {new Uri(lookup).Host} for its installer: {ex.Message}");
-            throw new StoreServiceException($"Couldn't reach {source.Title}'s download server. Check your internet connection, then select Retry.", inner: ex);
+            throw new StoreServiceException($"Couldn't reach {source.Title}'s download server. Check your internet connection, then try again.", inner: ex);
         }
         if (WebBootstrappers.RealInstaller(source.Choice, answer) is not { } real)
         {

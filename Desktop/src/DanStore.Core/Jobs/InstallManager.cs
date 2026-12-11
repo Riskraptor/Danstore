@@ -741,7 +741,7 @@ public sealed partial class InstallManager
             OutputFolder = saved.OutputFolder,
             InstalledFamilyName = saved.InstalledFamilyName,
             FinishedAt = saved.FinishedAt,
-            Error = saved.Error,
+            Error = ErrorText.FromOlderVersion(saved.Error),
             ErrorDetails = saved.ErrorDetails,
             Website = saved.Website,
             SavedPlan = saved.Plan,
@@ -751,7 +751,7 @@ public sealed partial class InstallManager
         {
             case JobState.Completed or JobState.Failed or JobState.Cancelled:
                 job.State = saved.State;
-                job.StatusText = InstallJob.FinalStatusText(saved.State, request.Kind, saved.StatusText, saved.Error);
+                job.StatusText = InstallJob.FinalStatusText(saved.State, request.Kind, saved.StatusText, job.Error);
                 job.Progress = saved.State == JobState.Completed ? 1 : 0;
                 break;
             case JobState.Paused:
@@ -763,7 +763,7 @@ public sealed partial class InstallManager
             case JobState.Installing when saved.Win32:
                 // Its installer runs on its own and may have finished; running
                 // it again unasked could start a second copy.
-                job.Error = "DanStore closed while this app's installer was running. If the app isn't installed, select Retry.";
+                job.Error = "DanStore closed while the installer was running. If the app isn't installed, try again.";
                 job.State = JobState.Failed;
                 job.FinishedAt = DateTime.Now;
                 break;
@@ -1061,7 +1061,7 @@ public sealed partial class InstallManager
         {
             // A time-out, not the user: keep what was downloaded so Retry carries on from there.
             Log.Warn($"{job.Title}: timed out ({ex.Message})");
-            Fail(job, "Microsoft's servers took too long to answer. Check your internet connection, then select Retry to carry on where it stopped.");
+            Fail(job, "Microsoft's servers took too long to answer. Check your internet connection, then try again. It carries on where it stopped.");
         }
         catch (InstallFailedException ex)
         {
@@ -1167,7 +1167,7 @@ public sealed partial class InstallManager
                 if (!result.Succeeded)
                     throw new InstallFailedException($"{ex.Message} DanStore tried to fix this but couldn't: {result.Message}", ex.Code) { Remedy = ex.Remedy, Fix = ex.Fix };
                 if (result.NeedsRestart)
-                    throw new InstallFailedException($"{ex.Message} DanStore fixed it, but Windows needs a restart before it takes effect. Restart your PC, then select Retry.", ex.Code);
+                    throw new InstallFailedException("Restart your PC, then try again. DanStore fixed what stopped the install, but Windows needs a restart first.", ex.Code);
                 Set(job, j => j.StatusText = job.Kind == JobKind.Update ? "Updating…" : "Installing…");
             }
         }
@@ -1215,7 +1215,7 @@ public sealed partial class InstallManager
         {
             Set(job, j =>
             {
-                j.Error = result.NeedsRestart ? $"{result.Message} Then select Retry." : result.Message;
+                j.Error = result.NeedsRestart ? $"{result.Message} Then try again." : result.Message;
                 j.StatusText = j.Error;
             });
             return result;

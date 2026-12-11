@@ -70,14 +70,14 @@ public sealed class NotEnoughSpaceException(string drive, long shortfall, bool o
     public string For(string app) => Text(Drive, app, Shortfall, OtherDownloads);
 
     private static string Text(string drive, string what, long shortfall, bool others) =>
-        $"There isn't enough free space on {drive} for {what}{(others ? " and the other downloads" : "")}. Free up {Store.PackageNames.FormatSize(shortfall)}, then select Retry.";
+        $"There isn't enough free space on {drive}. Free up {Store.PackageNames.FormatSize(shortfall)} for {what}{(others ? " and the other downloads" : "")}, then try again.";
 }
 
 /// <summary>Another DanStore (the command line beside the window) is downloading the same file into the same folder.</summary>
 public sealed class AlreadyDownloadingException() : DownloadFailedException("This file is already downloading in another DanStore window.")
 {
     /// <summary>The message, naming the app.</summary>
-    public static string For(string app) => $"{app} is already downloading in another DanStore window. Select Retry once it has finished.";
+    public static string For(string app) => $"{app} is downloading in another DanStore window. Try again when it finishes.";
 }
 
 /// <summary>
@@ -149,7 +149,7 @@ public sealed class Downloader : IDisposable
     internal const int LockedFileAttempts = 5;
 
     /// <summary>What the line says when the network sends a sign-in page and the download has stopped waiting for the file.</summary>
-    public const string SignInPage = "Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser, sign in, then select Retry.";
+    public const string SignInPage = "This Wi-Fi wants you to sign in. It sent a sign-in page instead of the app. Open your browser, sign in, then try again.";
 
     /// <summary>A little room left on a drive so it isn't filled to the last byte.</summary>
     private const long Headroom = 64L * 1024 * 1024;
@@ -230,7 +230,7 @@ public sealed class Downloader : IDisposable
             if (attempt >= 2)
             {
                 throw new DownloadFailedException(outcome == Outcome.Damaged
-                    ? "The download was damaged on the way twice (its checksum doesn't match). Check your connection and try again."
+                    ? "The download came through damaged. Its checksum didn't match, twice. Check your connection, then try again."
                     : "The download server keeps sending a different file. Try again later.");
             }
             Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: {(outcome == Outcome.Damaged ? "checksum mismatch" : "server copy changed")}, downloading it again");
@@ -1083,10 +1083,10 @@ public sealed class Downloader : IDisposable
         SignInPageException => SignInPage,
         // The status stays on the exception inside, for the log and the Downloads list's own words.
         HttpRequestException { StatusCode: not null } => "The download server didn't send the file. Try again in a moment.",
-        HttpRequestException => "Couldn't reach the download server. Check your internet connection, then resume the download.",
-        IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Resume the download to carry on where it stopped.",
-        IOException => "The connection kept dropping. Resume the download to carry on where it stopped.",
-        OperationCanceledException => "The download server stopped answering. Resume the download to carry on where it stopped.",
+        HttpRequestException => "Couldn't reach the download server. Check your internet connection, then try again.",
+        IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Try again to carry on where it stopped.",
+        IOException => "The connection kept dropping. Try again to carry on where it stopped.",
+        OperationCanceledException => "The download server stopped answering. Try again to carry on where it stopped.",
         _ => ex.Message,
     };
 

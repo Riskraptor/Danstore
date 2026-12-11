@@ -115,7 +115,7 @@ public sealed class AppPageTests
 
         searched.SetResult();
         await Until(() => page.IsStoreOnly);
-        const string reason = "This is a bundle or an add-on rather than an app of its own, so only the Microsoft Store can install it.";
+        const string reason = "Only the Microsoft Store can install this. It's a bundle or an add-on rather than an app of its own.";
         Assert.Equal(reason, page.StoreOnlyReason);
         await Settle(100);
         Assert.Equal("Get it in the Microsoft Store", Named<Button>(view, "PrimaryButton").Content);

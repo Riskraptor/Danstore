@@ -83,7 +83,7 @@ internal sealed class Fe3CallException : Exception
         return Problem switch
         {
             Fe3Problem.TimedOut => "Microsoft's update service took too long to answer." + again,
-            Fe3Problem.Unreachable => "DanStore couldn't connect to Microsoft's update service. Check your internet connection, then try again.",
+            Fe3Problem.Unreachable => "Couldn't connect to Microsoft's update service. Check your internet connection, then try again.",
             _ => "Microsoft's update service didn't answer properly." + again,
         };
     }

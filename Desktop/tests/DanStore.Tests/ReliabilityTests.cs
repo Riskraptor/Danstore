@@ -395,7 +395,7 @@ public sealed class ReliabilityTests : IDisposable
         platform.InstallFailures.Enqueue(InstallFailedException.FromDeployment(unchecked((int)0x80073D0A), null));
         var job = await RunToEndAsync(Manager(platform).Manager, LocalPackage());
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Contains("Restart your PC, then select Retry", job.Error);
+        Assert.Contains("Restart your PC, then try again", job.Error);
         Assert.Equal(1, platform.Installs);
     }
 
@@ -511,7 +511,7 @@ public sealed class ReliabilityTests : IDisposable
 
         var job = Assert.Single(manager.Jobs);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Contains("select Retry", job.Error);
+        Assert.Contains("try again", job.Error);
         Assert.True(job.CanResume);
     }
 

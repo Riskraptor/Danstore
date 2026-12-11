@@ -63,48 +63,48 @@ public static class DeploymentErrors
 
     public static DeploymentDiagnosis Describe(int hresult, string? errorText = null) => unchecked((uint)hresult) switch
     {
-        0x80073CF0 => new("Windows couldn't open the app file; the download may be damaged.", Remedy.Redownload),
+        0x80073CF0 => new("Windows couldn't open the app file. The download may be damaged.", Remedy.Redownload),
         0x80073CF1 => new("Windows couldn't find a package this app needs."),
-        0x80073CF2 => new("Windows says the app file isn't valid; the download may be damaged.", Remedy.Redownload),
-        0x80073CF3 => new("A component this app needs is missing or too old, and Windows couldn't add it.", Remedy.AllFrameworks),
-        0x80073CF4 or 0x80070070 or 0x80070027 => new("There isn't enough free space on the system drive to install this app. Free up some space and try again."),
+        0x80073CF2 => new("Windows says the app file isn't valid. The download may be damaged.", Remedy.Redownload),
+        0x80073CF3 => new("A component this app needs is missing or too old. Windows couldn't add it.", Remedy.AllFrameworks),
+        0x80073CF4 or 0x80070070 or 0x80070027 => new("There isn't enough free space on the system drive. Free up some space, then try again."),
         0x80073CF5 => new("Windows lost access to the app file while installing it.", Remedy.WaitAndRetry),
-        0x80073CF6 => new("Windows couldn't register the app; a Windows service it needs may be turned off.", Remedy.CheckWindows),
+        0x80073CF6 => new("Windows couldn't register the app. A Windows service it needs may be turned off.", Remedy.CheckWindows),
         0x80073CF7 => new("Windows couldn't remove the old version first.", Remedy.WaitAndRetry),
         0x80073CF8 => new("The install was cancelled."),
         // Windows' own words ("Deployment of package failed. See http://go.microsoft.com/…")
         // say no more than this; they go to the log (InstallFailedException.WindowsText).
         0x80073CF9 => new(CouldNotInstall, Remedy.CheckWindows),
         0x80073CFA => new(Explain(errorText, "Windows couldn't remove the app.")),
-        0x80073CFC => new("Windows has to repair this app before it can change it. Uninstall it, then install it again."),
+        0x80073CFC => new("Windows has to repair this app first. Uninstall it, then install it again."),
         // "A prerequisite for an install could not be satisfied": a driver or
         // Windows version (no amount of frameworks helps), or a framework.
         0x80073CFD when Mentions(errorText, "driver") =>
-            new("This app needs a device driver this PC doesn't have, or a newer one. Update your graphics, audio or other device drivers, then try again.", NotForThisPc: true),
+            new("This app needs a device driver that's missing or too old. Update your graphics, audio or other drivers, then try again.", NotForThisPc: true),
         0x80073CFD when Mentions(errorText, "operating system", "OS version", "version of Windows", "Windows version", "TargetDeviceFamily") =>
             new("This app needs a newer version of Windows. Update Windows, then try again.", NotForThisPc: true),
-        0x80073CFD => new("Something this app needs isn't on this PC, or this version of Windows is too old for it.", Remedy.AllFrameworks),
+        0x80073CFD => new("Something this app needs isn't on this PC. This version of Windows may also be too old for it.", Remedy.AllFrameworks),
         0x80073CFE or 0x80073D07 => new("Windows' app database is damaged. Run \"DISM /Online /Cleanup-Image /RestoreHealth\" as administrator, restart, then try again."),
-        0x80073CFF => new("Windows is set to install only apps that come through the Microsoft Store app.", Remedy.Repair, WindowsFix.AppInstallPolicy),
+        0x80073CFF => new("Windows is set to take apps only from the Microsoft Store app.", Remedy.Repair, WindowsFix.AppInstallPolicy),
         0x80073D00 => new("Windows is updating this app right now.", Remedy.WaitAndRetry),
-        0x80073D01 or 0x80073D21 or 0x80073D22 or 0x80073D23 => new("A Windows policy blocks installing apps (often set by a tweaking tool or an organisation).", Remedy.Repair, WindowsFix.AppInstallPolicy),
+        0x80073D01 or 0x80073D21 or 0x80073D22 or 0x80073D23 => new("A Windows policy blocks installing apps. A tweaking tool or an organisation often sets it.", Remedy.Repair, WindowsFix.AppInstallPolicy),
         0x80073D02 => new("The app is in use and Windows couldn't close it. Close it and try again.", Remedy.WaitAndRetry),
         0x80073D05 => new("Windows couldn't remove the old version's data. Restart your PC, then try again."),
         0x80073D06 => new("A newer version of this app is already installed.", Remedy.AlreadyNewer),
-        0x80073D0A => new("The Windows Firewall service is turned off, and Windows won't install Store apps without it (it doesn't have to block anything).", Remedy.Repair, WindowsFix.Firewall),
+        0x80073D0A => new("The Windows Firewall service is turned off. Windows won't install Store apps without it, though it doesn't have to block anything.", Remedy.Repair, WindowsFix.Firewall),
         0x80073D0B => new("Windows couldn't move the app to its install folder.", Remedy.WaitAndRetry),
-        0x80073D0C => new("Windows couldn't use the drive it installs apps to: it says the drive isn't empty. If you changed where new apps are saved, set it back in Settings › System › Storage, then try again."),
-        0x80073D0D => new("The drive Windows installs apps to is offline. Reconnect it, or change where new apps are saved in Settings › System › Storage."),
+        0x80073D0C => new(AppsDriveNotEmpty),
+        0x80073D0D => new("The drive Windows installs apps to is offline. Reconnect it, or change where new apps are saved in Windows Settings > System > Storage."),
         0x80073D0E => new("The drive Windows installs apps to has errors. Run \"chkdsk /f\" on it, then try again."),
         0x80073D10 => new("This app doesn't support this PC's processor.", NotForThisPc: true),
-        0x80073D11 => new("This PC has reached Windows' limit of apps installed from outside the Store. Remove one, then try again."),
-        0x80073D13 => new("Windows can install apps only to an NTFS drive. Change where new apps are saved in Settings › System › Storage."),
+        0x80073D11 => new("Too many apps are installed from outside the Store. Windows has a limit. Remove one, then try again."),
+        0x80073D13 => new("Windows installs apps only to NTFS drives. Change where new apps are saved in Windows Settings > System > Storage."),
         0x80073D19 => new("Windows is signing someone out, which pauses installs.", Remedy.WaitAndRetry),
         0x80073D1B => new("SmartScreen flagged this app, so Windows won't install it."),
         0x80073D1C => new("SmartScreen took too long to check the app.", Remedy.WaitAndRetry),
-        0x80073D1D => new("This version of Windows doesn't support a way DanStore asked it to install the app. Update Windows, then try again."),
-        0x80073D1F => new("Windows can't install from a network drive. Choose a download folder on this PC in DanStore's Settings."),
-        0x80073D28 => new("This app includes a Windows service, so an administrator must install it."),
+        0x80073D1D => new("This version of Windows can't install the app this way. Update Windows, then try again."),
+        0x80073D1F => new("Windows can't install from a network drive. Choose a download folder on this PC in Settings."),
+        0x80073D28 => new("An administrator must install this app. It includes a Windows service."),
         0x80070422 => new("A Windows service needed for installs is turned off.", Remedy.CheckWindows),
         0x80070426 or 0x8007042C => new("A Windows service needed for installs isn't running.", Remedy.CheckWindows),
         0x80070005 => new("Windows refused access while installing.", Remedy.CheckWindows),
@@ -112,7 +112,7 @@ public static class DeploymentErrors
         0x8007000E => new("There isn't enough memory to install. Close some apps and try again."),
         // "The parameter is incorrect": something in the package Windows won't
         // take (characters in its name, say), or an option it won't take.
-        0x80070057 => new("Windows didn't accept the app's package: it says part of it isn't valid."),
+        0x80070057 => new("Windows didn't accept the app's package. It says part of it isn't valid."),
         0x800B0100 or 0x800B0109 or 0x800B010A or 0x800B0101 or 0x80096004 or 0x800B0004 =>
             new("Windows doesn't trust the app's signature. Check that this PC's date and time are right, then try again."),
         // The code and Windows' words go to the log and the details line, never the message.
@@ -120,6 +120,9 @@ public static class DeploymentErrors
     };
 
     private const string CouldNotInstall = "Windows couldn't install the app.";
+
+    private const string AppsDriveNotEmpty =
+        "Windows can't use the drive it installs apps to. It says the drive isn't empty. If you changed where new apps are saved, set it back in Windows Settings > System > Storage, then try again.";
 
     /// <summary>
     /// What to tell people when Windows refused to install <paramref name="app"/>,
@@ -131,14 +134,14 @@ public static class DeploymentErrors
     public static string? ForApp(int hresult, string app, bool forEveryone) => unchecked((uint)hresult) switch
     {
         0x80073D28 => forEveryone
-            ? $"{app} includes a Windows service, so an administrator must install it. Select Retry, then select Yes when Windows asks for administrator permission."
-            : $"{app} includes a Windows service, so an administrator must install it. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then select Retry.",
-        0x80073D02 => $"Windows couldn't finish because {app} or something it uses is open. Close {app}, then select Retry.",
-        0x80073CF1 => $"Windows couldn't find a package that {app} needs. Select Retry.",
-        0x80073D0C => $"Windows couldn't use the drive it installs apps to: it says the drive isn't empty. If you changed where new apps are saved, set it back in Settings › System › Storage, then select Retry.",
-        0x80073D1D => $"This version of Windows doesn't support a way DanStore asked it to install {app}. Update Windows, then select Retry.",
-        0x80070057 => $"Windows didn't accept {app}'s package: it says part of it isn't valid. Select Retry. If it fails again, only the app's publisher can fix it.",
-        _ when Describe(hresult).Message == CouldNotInstall => $"Windows couldn't install {app}. Select Retry. If it fails again, Check this PC can look for the cause.",
+            ? $"{app} needs an administrator to install it. It includes a Windows service. Try again, then select Yes when Windows asks for administrator permission."
+            : $"{app} needs an administrator to install it. It includes a Windows service. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then try again.",
+        0x80073D02 => $"{app} or something it uses is open. Windows couldn't finish while it is. Close {app}, then try again.",
+        0x80073CF1 => $"Windows couldn't find a package that {app} needs. Try again.",
+        0x80073D0C => AppsDriveNotEmpty,
+        0x80073D1D => $"This version of Windows can't install {app} this way. Update Windows, then try again.",
+        0x80070057 => $"Windows didn't accept {app}'s package. It says part of it isn't valid. Try again. If it fails again, only the app's publisher can fix it.",
+        _ when Describe(hresult).Message == CouldNotInstall => $"Windows couldn't install {app}. Try again. If it fails again, Check this PC in Settings can look for the cause.",
         _ => null,
     };
 

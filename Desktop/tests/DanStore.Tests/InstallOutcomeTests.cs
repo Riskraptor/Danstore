@@ -206,7 +206,7 @@ public sealed class InstallOutcomeTests : IDisposable
         s.Platform.ExitCode = 5;
         var job = await Run(s, DesktopApp(Installer(codes: new() { [5] = "rebootRequiredForInstall" })));
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Visual Studio Code needs a restart before it can install. Restart your PC, then select Retry.", job.Error);
+        Assert.Equal("Visual Studio Code needs a restart before it can install. Restart your PC, then try again.", job.Error);
         Assert.Equal("Exit code 5", job.ErrorDetails);
         Assert.Null(job.FollowUp);
     }
@@ -250,7 +250,7 @@ public sealed class InstallOutcomeTests : IDisposable
         s.Platform.InstallsProgram = null;
         var job = await Run(s, DesktopApp());
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("The installer closed, but Visual Studio Code doesn't show up in Installed apps yet. If its setup window is still open, finish it there.", job.Error);
+        Assert.Equal("The installer closed, but Visual Studio Code isn't in Installed apps yet. If its setup window is still open, finish it there.", job.Error);
         Assert.Equal("Exit code 0", job.ErrorDetails);
         Assert.Contains("Visual Studio Code: its installer exited, but after", ReadLog(s.Log));
     }
@@ -274,7 +274,7 @@ public sealed class InstallOutcomeTests : IDisposable
         s.Platform.ExitCode = 87;
         var job = await Run(s, DesktopApp());
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Visual Studio Code's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.", job.Error);
+        Assert.Equal("Visual Studio Code's installer stopped without saying why. Try again, or get it from the publisher's website.", job.Error);
         Assert.DoesNotContain("87", job.Error);
         Assert.Equal("Exit code 87", job.ErrorDetails);
         Assert.True(job.HasErrorDetails);
@@ -291,12 +291,12 @@ public sealed class InstallOutcomeTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0x80073CF9, "Windows couldn't install Contoso App. Select Retry. If it fails again, Check this PC can look for the cause.")]
-    [InlineData(0x80073D99, "Windows couldn't install Contoso App. Select Retry. If it fails again, Check this PC can look for the cause.")]
-    [InlineData(0x80073CF1, "Windows couldn't find a package that Contoso App needs. Select Retry.")]
-    [InlineData(0x80073D0C, "Windows couldn't use the drive it installs apps to: it says the drive isn't empty. If you changed where new apps are saved, set it back in Settings › System › Storage, then select Retry.")]
-    [InlineData(0x80073D1D, "This version of Windows doesn't support a way DanStore asked it to install Contoso App. Update Windows, then select Retry.")]
-    [InlineData(0x80070057, "Windows didn't accept Contoso App's package: it says part of it isn't valid. Select Retry. If it fails again, only the app's publisher can fix it.")]
+    [InlineData(0x80073CF9, "Windows couldn't install Contoso App. Try again. If it fails again, Check this PC in Settings can look for the cause.")]
+    [InlineData(0x80073D99, "Windows couldn't install Contoso App. Try again. If it fails again, Check this PC in Settings can look for the cause.")]
+    [InlineData(0x80073CF1, "Windows couldn't find a package that Contoso App needs. Try again.")]
+    [InlineData(0x80073D0C, "Windows can't use the drive it installs apps to. It says the drive isn't empty. If you changed where new apps are saved, set it back in Windows Settings > System > Storage, then try again.")]
+    [InlineData(0x80073D1D, "This version of Windows can't install Contoso App this way. Update Windows, then try again.")]
+    [InlineData(0x80070057, "Windows didn't accept Contoso App's package. It says part of it isn't valid. Try again. If it fails again, only the app's publisher can fix it.")]
     public void A_Windows_error_is_said_in_words_for_the_app_without_its_code(uint hresult, string expected)
     {
         var said = DeploymentErrors.ForApp(unchecked((int)hresult), "Contoso App", forEveryone: false);
@@ -308,9 +308,9 @@ public sealed class InstallOutcomeTests : IDisposable
     public void An_app_with_a_Windows_service_says_how_an_administrator_installs_it()
     {
         var code = unchecked((int)0x80073D28);
-        Assert.Equal("Contoso App includes a Windows service, so an administrator must install it. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then select Retry.",
+        Assert.Equal("Contoso App needs an administrator to install it. It includes a Windows service. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then try again.",
             DeploymentErrors.ForApp(code, "Contoso App", forEveryone: false));
-        Assert.Equal("Contoso App includes a Windows service, so an administrator must install it. Select Retry, then select Yes when Windows asks for administrator permission.",
+        Assert.Equal("Contoso App needs an administrator to install it. It includes a Windows service. Try again, then select Yes when Windows asks for administrator permission.",
             DeploymentErrors.ForApp(code, "Contoso App", forEveryone: true));
     }
 
@@ -322,14 +322,14 @@ public sealed class InstallOutcomeTests : IDisposable
             "Deployment of package failed. See http://go.microsoft.com/fwlink/?LinkId=235160 for help."));
         var job = await Run(s, _contoso);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Windows couldn't install Contoso App. Select Retry. If it fails again, Check this PC can look for the cause.", job.Error);
+        Assert.Equal("Windows couldn't install Contoso App. Try again. If it fails again, Check this PC in Settings can look for the cause.", job.Error);
         Assert.Equal("Error code 0x80073CF9", job.ErrorDetails);
         Assert.False(job.CanVisitWebsite);
         Assert.Contains("Windows said: Deployment of package failed.", ReadLog(s.Log));
 
         s.Platform.InstallFailures.Enqueue(InstallFailedException.FromDeployment(unchecked((int)0x80073D28), "The package requires a service."));
         job = await Run(s, _contoso);
-        Assert.Equal("Contoso App includes a Windows service, so an administrator must install it. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then select Retry.", job.Error);
+        Assert.Equal("Contoso App needs an administrator to install it. It includes a Windows service. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then try again.", job.Error);
         Assert.Equal("Error code 0x80073D28", job.ErrorDetails);
     }
 
@@ -341,11 +341,11 @@ public sealed class InstallOutcomeTests : IDisposable
         var s = Create(cdnStatus: _ => HttpStatusCode.ServiceUnavailable);
         var job = await Run(s, _contoso);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Microsoft's servers are busy. Select Retry in a few minutes.", job.Error);
+        Assert.Equal("Microsoft's servers are busy. Try again in a few minutes.", job.Error);
         Assert.Equal("HTTP 503", job.ErrorDetails);
 
         job = await Run(s, DesktopApp());
-        Assert.Equal("The publisher's download server is busy. Select Retry in a few minutes.", job.Error);
+        Assert.Equal("The publisher's download server is busy. Try again in a few minutes.", job.Error);
         Assert.Equal("HTTP 503", job.ErrorDetails);
     }
 
@@ -356,7 +356,7 @@ public sealed class InstallOutcomeTests : IDisposable
         var job = await Run(s, DesktopApp());
         Assert.Equal(1, s.Store.ManifestRequests);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("The publisher has moved or removed this installer. You can get Visual Studio Code from the publisher's website meanwhile.", job.Error);
+        Assert.Equal("The publisher has moved or removed this installer. You can get Visual Studio Code from their website for now.", job.Error);
         Assert.Equal("HTTP 404", job.ErrorDetails);
         Assert.Equal(VsCodeSite, job.Website);
         Assert.True(job.CanVisitWebsite);
@@ -368,7 +368,7 @@ public sealed class InstallOutcomeTests : IDisposable
         var s = Create(cdnStatus: _ => HttpStatusCode.Forbidden);
         var job = await Run(s, DesktopApp());
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("The download link was refused. Select Retry to get a fresh one.", job.Error);
+        Assert.Equal("The download link was refused. Try again to get a fresh one.", job.Error);
         Assert.Equal("HTTP 403", job.ErrorDetails);
     }
 
@@ -390,14 +390,14 @@ public sealed class InstallOutcomeTests : IDisposable
     private static readonly string[] InnoCodes = ["{EA457B21-F73E-494C-ACAB-524FDE069978}_is1"];
 
     [Theory]
-    [InlineData(1, "Code's installer couldn't start. Select Retry, or get it from the publisher's website.", true)]
+    [InlineData(1, "Code's installer couldn't start. Try again, or get it from the publisher's website.", true)]
     [InlineData(2, InstallManager.StoppedWithoutInstalling, false)]
-    [InlineData(3, "Code's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.", true)]
-    [InlineData(4, "Code's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.", true)]
+    [InlineData(3, "Code's installer stopped without saying why. Try again, or get it from the publisher's website.", true)]
+    [InlineData(4, "Code's installer stopped without saying why. Try again, or get it from the publisher's website.", true)]
     [InlineData(5, InstallManager.StoppedWithoutInstalling, false)]
-    [InlineData(6, "Code's installer was stopped by another program before it finished. Select Retry.", false)]
-    [InlineData(7, "Code's installer found it couldn't go ahead, and stopped before installing. If Code is open, close it, then select Retry.", false)]
-    [InlineData(8, "Code needs a restart before it can install. Restart your PC, then select Retry.", false)]
+    [InlineData(6, "Another program stopped Code's installer before it finished. Try again.", false)]
+    [InlineData(7, "Code's installer couldn't go ahead. It stopped before installing anything. If Code is open, close it, then try again.", false)]
+    [InlineData(8, "Code needs a restart before it can install. Restart your PC, then try again.", false)]
     public void Inno_Setup_exit_codes_are_read_the_way_Inno_means_them(int code, string expected, bool website)
     {
         // Store manifests call Inno's 8 "rebootRequiredToFinish" and its 3 "diskFull"; neither is so.
@@ -414,7 +414,7 @@ public sealed class InstallOutcomeTests : IDisposable
     [Fact]
     public void A_silent_installer_that_says_cancelled_had_a_problem_nobody_could_have_cancelled()
     {
-        const string unexplained = "Code's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.";
+        const string unexplained = "Code's installer stopped without saying why. Try again, or get it from the publisher's website.";
         // Visual Studio Code's 2 when run with its silent switches.
         Assert.Equal(unexplained, InstallManager.InterpretExit(2, Installer(silent: "/VERYSILENT"), "Code", silent: true).Message);
         // Foxit's 1603, and the Windows Installer's own "cancelled".
@@ -429,11 +429,11 @@ public sealed class InstallOutcomeTests : IDisposable
     public void Disk_full_is_only_believed_when_the_system_drive_is_nearly_full()
     {
         var installer = Installer(codes: new() { [2] = "diskFull" });
-        Assert.Equal("There isn't enough free space on the system drive to install Code. Free up some space, then select Retry.",
+        Assert.Equal("There isn't enough free space to install Code. Free up some space on the system drive, then try again.",
             InstallManager.InterpretExit(2, installer, "Code", silent: true, () => 300L << 20).Message);
-        Assert.Equal("Code's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.",
+        Assert.Equal("Code's installer stopped without saying why. Try again, or get it from the publisher's website.",
             InstallManager.InterpretExit(2, installer, "Code", silent: true, () => 80L << 30).Message);
-        Assert.Equal("Code's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.",
+        Assert.Equal("Code's installer stopped without saying why. Try again, or get it from the publisher's website.",
             InstallManager.InterpretExit(2, installer, "Code", silent: true, () => null).Message);
     }
 
@@ -445,6 +445,6 @@ public sealed class InstallOutcomeTests : IDisposable
         Assert.Equal(InstallerEnding.Restarting, InstallManager.InterpretExit(4, Installer(codes: new() { [4] = "rebootInitiated" }), "Code", silent: true).Ending);
         var first = InstallManager.InterpretExit(4, Installer(codes: new() { [4] = "rebootRequiredForInstall" }), "Code", silent: true);
         Assert.False(first.Succeeded);
-        Assert.Equal("Code needs a restart before it can install. Restart your PC, then select Retry.", first.Message);
+        Assert.Equal("Code needs a restart before it can install. Restart your PC, then try again.", first.Message);
     }
 }
