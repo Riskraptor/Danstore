@@ -138,6 +138,26 @@ public class GitHubIssueTrackerTests
         Assert.DoesNotContain("Xt", log.Text);
     }
 
+    [Fact]
+    public async Task GitHubs_message_is_never_cut_inside_a_character()
+    {
+        var log = new LogCapture();
+        // An emoji takes two UTF-16 units; this one straddles the 200-character cut.
+        var said = new string('m', 199) + "😀" + new string('z', 300);
+        var h = new Handler((_, _) => Json(HttpStatusCode.UnprocessableEntity, JsonSerializer.Serialize(new { message = said })));
+
+        await Assert.ThrowsAsync<FeedbackDeliveryException>(() => Tracker(h, log: log).FileAsync(Suggestion(), default));
+
+        var lines = log.Entries.Where(l => l.Message.Contains("422")).Select(l => l.Message).ToList();
+        Assert.NotEmpty(lines);
+        Assert.All(lines, line =>
+        {
+            Assert.Contains(new string('m', 199), line);
+            Assert.False(line.Contains('\uD83D'), "half an emoji was logged");
+            Assert.DoesNotContain("zz", line);
+        });
+    }
+
     private static FeedbackIssue Suggestion(string name = "Notion", string? reportId = null) => FeedbackIssue.Compose(new FeedbackRequest
     {
         ReportId = reportId ?? Guid.NewGuid().ToString(), Kind = "app-suggestion", AppName = name,
@@ -154,7 +174,8 @@ public class GitHubIssueTrackerTests
         await Tracker(h).FileAsync(Suggestion(reportId: id), default);
 
         var search = Assert.Single(h.Calls, c => c.Url.StartsWith("/search/issues?", StringComparison.Ordinal));
-        Assert.Contains("q=repo:owner/repo+%22" + id + "%22+in:body,comments", search.Url);
+        // Issues only: a GitHub App's token is refused a search that could also match pull requests.
+        Assert.Contains("q=repo:owner/repo+%22" + id + "%22+in:body,comments+is:issue", search.Url);
         Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
     }
 
@@ -275,6 +296,22 @@ public class GitHubIssueTrackerTests
         Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
     }
 
+    [Fact]
+    public async Task A_page_of_open_reports_that_isnt_a_list_is_logged_and_a_new_issue_filed()
+    {
+        var log = new LogCapture();
+        var h = new Handler((r, _) =>
+            r.Method == HttpMethod.Post ? Json(HttpStatusCode.Created, "{\"number\":5}")
+            : IsListing(r) ? Json(HttpStatusCode.OK, r.RequestUri!.Query.Contains("&page=1") ? JsonSerializer.Serialize(OtherReports(100)) : "{\"message\":\"odd\"}")
+            : Json(HttpStatusCode.OK, "{\"total_count\":0,\"items\":[]}"));
+
+        Assert.False((await Tracker(h, log: log).FileAsync(Suggestion(), default)).Grouped);
+
+        Assert.Contains(log.Entries, l => l.Level == LogLevel.Warning
+            && l.Message == "GitHub's page 2 of open reports wasn't a list; filing a new one");
+        Assert.Single(h.Calls, c => c.Method == HttpMethod.Post && c.Url == "/repos/owner/repo/issues");
+    }
+
     // A failed download reported twice from the app: same app, same reason, same error code.
     [Fact]
     public async Task Two_reports_of_one_app_with_the_same_reason_and_code_make_one_issue_and_one_seen_again_comment()
@@ -376,6 +413,29 @@ public class GitHubIssueTrackerTests
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("ok", await t.CheckAsync(default));
         Assert.Equal(2, h.Calls);
+    }
+
+    // The check asks GitHub after leaving its lock, so a caller arriving meanwhile is never held up by it.
+    [Fact]
+    public async Task The_status_check_asks_GitHub_outside_its_lock()
+    {
+        GitHubIssueTracker? tracker = null;
+        Task<string>? shared = null;
+        bool? secondCallerWaited = null;
+        var h = new Handler((_, _) =>
+        {
+            // Reached on the first caller's own thread, without a pause on the way. The second
+            // call itself returns at once, handing back the check in flight to wait on.
+            var second = Task.Run(() => { shared = tracker!.CheckAsync(default); });
+            secondCallerWaited ??= !second.Wait(TimeSpan.FromSeconds(5));
+            return Json(HttpStatusCode.OK, "[]");
+        });
+        tracker = Tracker(h);
+
+        Assert.Equal("ok", await tracker.CheckAsync(default));
+        Assert.False(secondCallerWaited, "the second caller waited for the lock while GitHub was asked");
+        Assert.Equal("ok", await shared!);
+        Assert.Single(h.Calls); // it shared the first check
     }
 
     [Theory]

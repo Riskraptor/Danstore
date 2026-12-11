@@ -39,6 +39,24 @@ describe('vercel.json routing', () => {
     expect(destinationFor('/packages/9NKSQGP7F2NH')).toBe('/packages.html');
     expect(destinationFor('/product/9NKSQGP7F2NH')).toBe('/api/app/9NKSQGP7F2NH');
   });
+
+  it('serves the trailer page from the app shell, for any product ID and trailer number', () => {
+    expect(destinationFor('/watch/9PP5G1F0C2B6/1')).toBe('/app-shell.html');
+    expect(destinationFor('/watch/9pp5g1f0c2b6/12')).toBe('/app-shell.html');
+    expect(destinationFor('/watch/9PP5G1F0C2B6')).toBeNull();
+  });
+});
+
+describe('vercel.json headers for the trailer page', () => {
+  const { headers } = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')) as {
+    headers: { source: string; headers: { key: string; value: string }[] }[];
+  };
+
+  it('keeps it out of search engines, even those that don’t run the page’s script', () => {
+    const watch = headers.find((h) => h.source.startsWith('/watch/'));
+    expect(watch?.headers).toContainEqual({ key: 'X-Robots-Tag', value: 'noindex' });
+    expect(new RegExp(`^${watch!.source.replace('(.*)', '.*')}$`).test('/watch/9PP5G1F0C2B6/1')).toBe(true);
+  });
 });
 
 describe('vercel.json content security policy', () => {
@@ -58,5 +76,16 @@ describe('vercel.json content security policy', () => {
 
   it('allows the inline stylesheet the prerendered pages carry', () => {
     expect(directive('style-src')).toContain("'unsafe-inline'");
+  });
+
+  it('lets trailers play: video from the trailer server through the page’s own player (blob:), and its worker', () => {
+    expect(directive('media-src')).toBe("media-src 'self' blob: https:");
+    expect(directive('worker-src')).toBe("worker-src 'self' blob:");
+  });
+
+  it('changes nothing else in the policy', () => {
+    expect(csp).toBe(
+      "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: https:; media-src 'self' blob: https:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests",
+    );
   });
 });

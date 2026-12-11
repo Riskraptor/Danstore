@@ -118,6 +118,9 @@ public class FeedbackIssueTests
     [Theory]
     [InlineData("@octocat please look at this")]
     [InlineData("hi @octocat, please look")]
+    // GitHub takes any character that isn't part of a word as the start of a mention.
+    [InlineData("ping -@octocat please")]
+    [InlineData("+@octocat thanks")]
     public void A_mention_in_the_message_is_still_defused(string message)
     {
         var issue = FeedbackIssue.Compose(Base("problem") with { Message = message });

@@ -191,9 +191,10 @@ public sealed partial record FeedbackIssue(string Title, string Body, IReadOnlyL
         return best;
     }
 
-    // An "@" that starts a word is a mention; the "@" in an email address
-    // (after a letter, digit, ".", "+" or "-") is not, and stays as it is.
-    [GeneratedRegex(@"(?<![\w.+-])@(?=[A-Za-z0-9_])")]
+    // GitHub reads an "@" after anything that isn't part of a word (a space,
+    // "-", "+", "." ...) as a mention. An email address always has a letter,
+    // digit or "_" just before its "@", so it is never touched.
+    [GeneratedRegex(@"(?<!\w)@(?=[A-Za-z0-9_])")]
     private static partial Regex Mention();
 
     [GeneratedRegex(@"\s+")]

@@ -665,7 +665,20 @@ static string SafeFileStem(string name)
     return cleaned.Length == 0 ? "installer" : cleaned.Length > 60 ? cleaned[..60] : cleaned;
 }
 
-static object ShapeCatalogProduct(DisplayCatalogModel listing)
+// Trailers as the app page and the watch page use them: hls is the link browsers play
+// (StorefrontTrailer.Hls). Always a list, empty when there are none.
+static List<object> ShapeTrailers(IReadOnlyList<StorefrontTrailer> trailers) => trailers
+    .Select(t => (object)new
+    {
+        title = t.Title,
+        image = t.ImageUrl,
+        width = t.Width > 0 ? t.Width : (int?)null,
+        height = t.Height > 0 ? t.Height : (int?)null,
+        hls = t.Hls,
+    })
+    .ToList();
+
+static object ShapeCatalogProduct(DisplayCatalogModel listing, IReadOnlyList<StorefrontTrailer> trailers)
 {
     var p = listing.Product;
     var l = p.LocalizedProperties?.FirstOrDefault();
@@ -745,6 +758,7 @@ static object ShapeCatalogProduct(DisplayCatalogModel listing)
         websiteUrl = l?.PublisherWebsiteUri,
         supportUrl = l?.SupportUri,
         backgroundColor = p.Properties?.PdpBackgroundColor,
+        trailers = ShapeTrailers(trailers),
         isWin32 = false,
     };
 }
@@ -767,7 +781,7 @@ static object ShapeStorefrontProduct(StorefrontProduct sp)
         productKind = "Application",
         rating = sp.AverageRating,
         ratingCount = sp.RatingCount,
-        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url }).ToList(),
+        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url, width = i.Width, height = i.Height }).ToList(),
         heroImage = hero,
         logoImage = logo,
         posterImage = logo,
@@ -781,6 +795,7 @@ static object ShapeStorefrontProduct(StorefrontProduct sp)
         privacyUrl = sp.PrivacyUrl,
         installerType = sp.InstallerType,
         backgroundColor = sp.BackgroundColor,
+        trailers = ShapeTrailers(sp.Trailers),
         isWin32 = true,
     };
 }
@@ -1119,6 +1134,24 @@ app.MapGet("/api/sitemap/apps", async (StorefrontClient storefront) =>
     return Results.Json(response);
 });
 
+// An app's trailers, from the storefront answer the desktop app reads (never from DisplayCatalog),
+// so trailer n is the same video on the app page, on /watch/{id}/{n} and in the app. Null when the
+// storefront couldn't be asked: the page then shows none, and the answer is kept only briefly.
+async Task<IReadOnlyList<StorefrontTrailer>?> StorefrontTrailersAsync(StorefrontClient storefront, string productId, Locale locale)
+{
+    try
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var sp = await storefront.GetProductAsync(productId, locale.MarketAsString, StorefrontLocale(locale), cts.Token);
+        return sp?.Trailers ?? [];
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Storefront trailer lookup failed for {Id}", productId);
+        return null;
+    }
+}
+
 // /api/query: product details by id/type.
 app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string? type, string? environment, string? market, string? lang) =>
 {
@@ -1158,6 +1191,10 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
             return Results.Json(win32);
         }
 
+        // Asked alongside the catalog. The storefront only has production listings.
+        var trailersTask = idType == IdentiferType.ProductID && endpoint == DCatEndpoint.Production
+            ? StorefrontTrailersAsync(storefront, cleanId, locale)
+            : null;
         var handler = new DisplayCatalogHandler(endpoint, locale);
         try
         {
@@ -1187,8 +1224,12 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
             }, statusCode: StatusCodes.Status404NotFound);
         }
 
-        var response = ShapeCatalogProduct(handler.ProductListing);
-        cache.Set(cacheKey, response, CacheOptions(ProductDetailsTtl()));
+        // Looked up by another kind of ID (a package family name, say): the product ID is known now.
+        if (trailersTask is null && endpoint == DCatEndpoint.Production && handler.ProductListing.Product.ProductId is { Length: > 0 } productId)
+            trailersTask = StorefrontTrailersAsync(storefront, productId, locale);
+        IReadOnlyList<StorefrontTrailer>? trailers = trailersTask is null ? [] : await trailersTask;
+        var response = ShapeCatalogProduct(handler.ProductListing, trailers ?? []);
+        cache.Set(cacheKey, response, CacheOptions(trailers is null ? TimeSpan.FromMinutes(2) : ProductDetailsTtl()));
         return Results.Json(response);
     });
 });

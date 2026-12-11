@@ -197,8 +197,9 @@ export default defineConfig(({ mode }) => {
           if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
           // Libraries only lazy chunks use go with those chunks, not into
           // vendor (which every page loads): the command palette (cmdk), the
-          // toaster (sonner) and the package results table (checkbox, switch).
-          if (/[\\/]node_modules[\\/](cmdk|sonner|@radix-ui[\\/]react-(checkbox|switch))[\\/]/.test(id)) return undefined;
+          // toaster (sonner), the package results table (checkbox, switch)
+          // and the trailer player (hls.js, loaded when a trailer plays).
+          if (/[\\/]node_modules[\\/](cmdk|sonner|hls\.js|@radix-ui[\\/]react-(checkbox|switch))[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },
