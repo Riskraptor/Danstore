@@ -6,14 +6,14 @@
 export const PAGE_UPDATED = {
   '/about': '2026-10-25',
   '/contact': '2026-12-10',
-  '/feedback': '2026-12-10',
+  '/feedback': '2026-12-11',
   '/privacy': '2026-12-11',
   '/terms': '2026-08-19',
   '/disclaimer': '2026-08-19',
   '/copyright': '2026-08-19',
   '/affiliate-disclosure': '2026-08-19',
   '/donate': '2026-10-25',
-  '/windows': '2026-12-09',
+  '/windows': '2026-12-11',
 } as const;
 
 export type DatedPage = keyof typeof PAGE_UPDATED;
