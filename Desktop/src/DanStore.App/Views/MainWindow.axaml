@@ -288,7 +288,7 @@
         <Button x:Name="LightboxClose" Classes="glass round" HorizontalAlignment="Right" Margin="0,0,20,0" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
           <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
         </Button>
-        <Image Grid.Row="1" Margin="80,0" svc:Img.Url="{Binding Current}" svc:Img.DecodeWidth="1400" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
+        <Image x:Name="LightboxPicture" Grid.Row="1" Margin="80,0" svc:Img.Url="{Binding Current}" svc:Img.DecodeWidth="1400" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
         <!-- Faint at the ends rather than gone, so the focus never falls out of the viewer with them. -->
         <Button x:Name="LightboxPrevious" Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Left" Margin="20,0" Command="{Binding PreviousCommand}" IsEnabled="{Binding CanPrevious}" ToolTip.Tip="Previous picture" AutomationProperties.Name="Previous picture">
           <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="14" Height="14" Foreground="White" />

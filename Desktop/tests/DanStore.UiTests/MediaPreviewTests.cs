@@ -236,4 +236,43 @@ public sealed class MediaPreviewTests
         Assert.Null(s.Vm.Lightbox);
         Assert.Same(s.Vm.Library, s.Vm.CurrentPage);
     }
+
+    private static Image ViewerPicture(Session s) => s.Window.FindControl<Image>("LightboxPicture")!;
+
+    private static async Task Click(Session s, Point point, MouseButton button = MouseButton.Left)
+    {
+        s.Window.MouseMove(point);
+        s.Window.MouseDown(point, button);
+        s.Window.MouseUp(point, button);
+        await Settle(150);
+    }
+
+    private static Point CentreOf(Session s, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), s.Window)!.Value;
+
+    [AvaloniaFact]
+    public async Task A_press_beside_the_picture_closes_the_viewer_but_not_one_on_the_picture_or_its_buttons()
+    {
+        using var s = Open();
+        await OpenViewer(s, 3, 1);
+        await Until(() => ViewerPicture(s).Source is not null && ViewerPicture(s).Bounds.Width > 0);
+
+        // On the picture, and on its buttons: it stays open.
+        await Click(s, CentreOf(s, ViewerPicture(s)));
+        Assert.NotNull(s.Vm.Lightbox);
+        await Click(s, CentreOf(s, ViewerButton(s, "Next picture")));
+        Assert.Equal(2, s.Vm.Lightbox!.Index);
+
+        // On the dark backdrop beside it: closed.
+        await Click(s, new Point(6, s.Window.Bounds.Height / 2));
+        Assert.Null(s.Vm.Lightbox);
+
+        // The mouse's Back button and Escape still close it.
+        await OpenViewer(s, 3);
+        await Click(s, CentreOf(s, ViewerPicture(s)), MouseButton.XButton1);
+        Assert.Null(s.Vm.Lightbox);
+        await OpenViewer(s, 3);
+        await Press(s, Key.Escape);
+        Assert.Null(s.Vm.Lightbox);
+    }
 }

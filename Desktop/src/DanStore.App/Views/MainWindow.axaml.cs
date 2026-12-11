@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         // In the picture viewer the arrow keys move between pictures, wherever the focus is (or isn't).
         AddHandler(KeyDownEvent, OnLightboxKeyDown, RoutingStrategies.Tunnel);
         LightboxLayer.AddHandler(GotFocusEvent, (_, e) => _viewerFocusMethod = e.NavigationMethod);
+        LightboxLayer.PointerPressed += OnLightboxPressed;
         Activated += (_, _) => Vm?.SetWindowAway(false);
         Deactivated += (_, _) => Vm?.SetWindowAway(true);
         ToastList.ContainerPrepared += (_, e) => HoldWhileInUse(e.Container);
@@ -357,6 +358,21 @@ public partial class MainWindow : Window
             default:
                 return;
         }
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// A press on the dark backdrop, or the empty space around the picture, closes the viewer,
+    /// as on the website; one on the picture, a button or what's marked "keep-open" doesn't.
+    /// </summary>
+    private void OnLightboxPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Vm?.Lightbox is not { } lightbox || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        for (var v = e.Source as Visual; v is not null && v != LightboxLayer; v = v.GetVisualParent())
+        {
+            if (v is Button or Image || (v is StyledElement element && element.Classes.Contains("keep-open"))) return;
+        }
+        lightbox.Close();
         e.Handled = true;
     }
 
