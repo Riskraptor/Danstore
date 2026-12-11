@@ -613,10 +613,34 @@ public sealed class FeedbackUiTests
     private const string FeedbackPage = AppInfo.Website + "/feedback";
 
     [AvaloniaFact]
+    public async Task A_report_turned_away_while_the_site_is_being_updated_is_saved_to_send_later()
+    {
+        // The site still on its last version has no /api/feedback yet: 404. Not an error to the person.
+        var store = BrowsingUiTests.ChartsStore();
+        store.Answers["/api/feedback"] = (System.Net.HttpStatusCode.NotFound, "");
+        using var s = OpenWith(store);
+        s.Vm.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
+        var form = s.Vm.Feedback!;
+        await Form(s);
+        form.Message = "Apps for drawing, please.";
+
+        form.SendCommand.Execute(null);
+        await Until(() => s.Vm.Feedback is null);
+        Assert.Null(form.Status);
+        Assert.False(form.OffersFeedbackPage);
+        Assert.Contains(s.Vm.Toasts, t => t.Title == "We'll send it as soon as we can");
+        Assert.DoesNotContain(s.Vm.Toasts, t => t.Kind == ToastKind.Error);
+        Assert.StartsWith("We'll send it as soon as we can. ", s.Vm.PoliteAnnouncement);
+        await Until(() => Shows(s.Window, "It's saved on this PC and will go on its own as soon as it can."));
+        Assert.Equal(1, s.Services.FeedbackOutbox.Pending);
+    }
+
+    [AvaloniaFact]
     public async Task A_report_the_site_wont_take_from_here_points_to_the_feedback_page()
     {
+        // About the report itself (422: the site can't take it as it is): sending it again won't help.
         var store = BrowsingUiTests.ChartsStore();
-        store.Answers["/api/feedback"] = (System.Net.HttpStatusCode.Forbidden, "");
+        store.Answers["/api/feedback"] = (System.Net.HttpStatusCode.UnprocessableEntity, "");
         using var s = OpenWith(store);
         var opened = new List<string>();
         ((SimulatedPlatform)s.Services.Platform).Opening = opened.Add;

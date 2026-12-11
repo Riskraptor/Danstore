@@ -22,7 +22,9 @@ public abstract record FeedbackSendResult
     /// <summary>
     /// Couldn't be filed now, through no fault of the report: no connection
     /// (<see cref="Offline"/>), no answer in time (<see cref="Timeout"/>), or
-    /// trouble at the site's end (its own word, such as "github-down", or "http-500").
+    /// trouble at the site's end (its own word, such as "github-down", or "http-500";
+    /// also "http-404" and the like, since the address is DanStore's own and those
+    /// mean the site is being updated or set up).
     /// </summary>
     public sealed record Later(string Reason) : FeedbackSendResult
     {
@@ -38,9 +40,8 @@ public abstract record FeedbackSendResult
     }
 
     /// <summary>
-    /// The site will never take it from here, however often it's tried (401, 403, 404, 405,
-    /// 410, 413 or 422: the address has gone, or this copy of DanStore isn't let in), so it
-    /// isn't kept. <paramref name="Reason"/>: "http-403", say.
+    /// The site will never take this report, however often it's tried (413 or 422: it is
+    /// about the report itself), so it isn't kept. <paramref name="Reason"/>: "http-413", say.
     /// </summary>
     public sealed record Rejected(string Reason) : FeedbackSendResult;
 
@@ -123,11 +124,16 @@ public sealed class FeedbackClient(HttpClient http)
             case HttpStatusCode.TooManyRequests:
                 var wait = RetryAfter(response) ?? (answer?.RetryAfterSeconds is int seconds and > 0 ? TimeSpan.FromSeconds(seconds) : TimeSpan.FromHours(1));
                 return new FeedbackSendResult.TooMany(wait, Words(answer?.Message) ?? "You've sent a lot of reports. Please try again later.");
-            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed
-                or HttpStatusCode.Gone or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnprocessableEntity:
-                // The address has gone or this copy isn't let in: trying again would only be turned away again.
+            case HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnprocessableEntity:
+                // About this report itself: trying it again would only be turned away again.
                 Log.Warn($"The DanStore site won't take a report from here: HTTP {status}");
                 return new FeedbackSendResult.Rejected($"http-{status}");
+            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed
+                or HttpStatusCode.Gone:
+                // The address is DanStore's own, so this is the site mid-update or wrongly set up
+                // (say, the backend still on a version without /api/feedback): kept and tried again.
+                Log.Warn($"The DanStore site turned a report away for now: HTTP {status}");
+                return new FeedbackSendResult.Later($"http-{status}");
             default:
                 // not-set-up, github-refused, github-down, any other trouble at the site's end.
                 var reason = status >= 500 && Words(answer?.Error) is { } error ? error : $"http-{status}";

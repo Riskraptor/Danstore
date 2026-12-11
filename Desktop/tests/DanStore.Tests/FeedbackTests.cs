@@ -360,14 +360,15 @@ public sealed class FeedbackTests : IDisposable
     [InlineData(200, "sent")]
     [InlineData(400, "invalid")]
     [InlineData(429, "too-many")]
-    // Never going to work from here: the address is gone, or this copy isn't let in.
-    [InlineData(401, "rejected")]
-    [InlineData(403, "rejected")]
-    [InlineData(404, "rejected")]
-    [InlineData(405, "rejected")]
-    [InlineData(410, "rejected")]
+    // About this report itself: it would be turned away however often it went.
     [InlineData(413, "rejected")]
     [InlineData(422, "rejected")]
+    // The address is DanStore's own, so these mean the site is being updated or set up: in a while it will take it.
+    [InlineData(401, "later")]
+    [InlineData(403, "later")]
+    [InlineData(404, "later")]
+    [InlineData(405, "later")]
+    [InlineData(410, "later")]
     // Might well work in a while.
     [InlineData(408, "later")]
     [InlineData(500, "later")]
@@ -380,6 +381,7 @@ public sealed class FeedbackTests : IDisposable
         var result = await new FeedbackClient(new HttpClient(site)).SendAsync(Problem(), CancellationToken.None);
         Assert.Equal(expected, WhatToDo(result));
         if (result is FeedbackSendResult.Rejected rejected) Assert.Equal($"http-{status}", rejected.Reason);
+        if (result is FeedbackSendResult.Later later) Assert.Equal($"http-{status}", later.Reason);
     }
 
     [Fact]
@@ -721,15 +723,44 @@ public sealed class FeedbackTests : IDisposable
         var dropped = 0;
         outbox.Dropped += () => dropped++;
         await outbox.SubmitAsync(Problem());
-        site.Answer = () => Json(HttpStatusCode.Forbidden, "");
+        site.Answer = () => Json(HttpStatusCode.UnprocessableEntity, "");
         time.Now += TimeSpan.FromHours(1);
         Assert.Equal(0, await outbox.FlushAsync());
         Assert.Equal(0, outbox.Pending);
         Assert.Equal(1, dropped);
 
         // Sent from the form: not kept, the form says so.
-        Assert.Equal(new FeedbackSendResult.Rejected("http-403"), await outbox.SubmitAsync(Problem()));
+        site.Answer = () => Json(HttpStatusCode.RequestEntityTooLarge, "");
+        Assert.Equal(new FeedbackSendResult.Rejected("http-413"), await outbox.SubmitAsync(Problem()));
         Assert.Equal(0, outbox.Pending);
+    }
+
+    [Fact]
+    public async Task A_report_the_site_cant_find_while_it_is_being_updated_is_kept_and_sent_when_it_can()
+    {
+        // The site still on its last version answers 404 at /api/feedback: kept on this PC, not let go.
+        var (site, time, outbox) = Outbox(() => Json(HttpStatusCode.NotFound, ""));
+        var dropped = 0;
+        outbox.Dropped += () => dropped++;
+        var report = Problem();
+        Assert.Equal(new FeedbackSendResult.Later("http-404"), await outbox.SubmitAsync(report));
+        Assert.Equal(1, outbox.Pending);
+        Assert.Contains(report.ReportId, File.ReadAllText(Path.Combine(_dir, "feedback-outbox.json")));
+
+        // An hour on, still 404: still kept, and nothing said about letting it go.
+        time.Advance(TimeSpan.FromHours(1));
+        await Until(() => site.Posts.Count == 2);
+        Assert.Equal(0, await outbox.FlushAsync());
+        Assert.Equal(1, outbox.Pending);
+        Assert.Equal(0, dropped);
+
+        // Updated by the next hour: it goes then, with the same report id.
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Advance(TimeSpan.FromHours(1));
+        await Until(() => site.Posts.Count == 3);
+        await Until(() => outbox.Pending == 0);
+        Assert.All(site.PostedIds, id => Assert.Equal(report.ReportId, id));
+        Assert.Equal(0, dropped);
     }
 
     [Fact]
@@ -755,13 +786,13 @@ public sealed class FeedbackTests : IDisposable
         Assert.Equal(0, await outbox.FlushAsync());
         Assert.Equal(1, dropped);
 
-        // One turned down and one never let in, in the same flush: once again.
+        // One turned down and one the site will never take, in the same flush: once again.
         site.Answer = GithubDown;
         await outbox.SubmitAsync(Problem("A third report, which the site will turn down."));
-        await outbox.SubmitAsync(Problem("A fourth report, which the site won't let in."));
+        await outbox.SubmitAsync(Problem("A fourth report, which the site will never take."));
         var answers = new Queue<HttpResponseMessage>([
             Json(HttpStatusCode.BadRequest, """{"error":"invalid","message":"Please tell us the name of the app."}"""),
-            Json(HttpStatusCode.Gone, ""),
+            Json(HttpStatusCode.UnprocessableEntity, ""),
         ]);
         site.Answer = answers.Dequeue;
         time.Now += TimeSpan.FromHours(1);
