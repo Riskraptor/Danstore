@@ -434,6 +434,14 @@
     <Setter Property="Background" Value="#26FFFFFF" />
     <Setter Property="Foreground" Value="White" />
   </Style>
+  <!-- Nothing that way (the viewer's arrows at the ends): still there, faint. -->
+  <Style Selector="Button.glass:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="BorderBrush" Value="#1FFFFFFF" />
+  </Style>
+  <Style Selector="Button.glass:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
   <Style Selector="Button.round">
     <Setter Property="CornerRadius" Value="999" />
     <Setter Property="Width" Value="36" />

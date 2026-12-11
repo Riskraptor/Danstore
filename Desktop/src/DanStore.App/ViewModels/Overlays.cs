@@ -108,12 +108,19 @@ public sealed partial class LightboxViewModel(MainViewModel main, IReadOnlyList<
     public bool CanPrevious => Index > 0;
     public bool CanNext => Index < Images.Count - 1;
 
-    [RelayCommand] public void Previous() { if (CanPrevious) Move(-1); }
-    [RelayCommand] public void Next() { if (CanNext) Move(1); }
+    [RelayCommand] public void Previous() { if (CanPrevious) MoveTo(Index - 1); }
+    [RelayCommand] public void Next() { if (CanNext) MoveTo(Index + 1); }
 
-    private void Move(int by)
+    /// <summary>The first picture (Home).</summary>
+    public void First() => MoveTo(0);
+
+    /// <summary>The last picture (End).</summary>
+    public void Last() => MoveTo(Images.Count - 1);
+
+    private void MoveTo(int index)
     {
-        Index += by;
+        if (index < 0 || index >= Images.Count || index == Index) return;
+        Index = index;
         // The focus stays on the arrow button, so say which picture is showing now.
         main.Announce(SpokenPosition);
     }

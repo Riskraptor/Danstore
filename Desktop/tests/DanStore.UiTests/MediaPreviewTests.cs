@@ -144,4 +144,60 @@ public sealed class MediaPreviewTests
         Assert.Equal(["Launch trailer"], Texts(trailers[1]));
         Assert.Equal("Launch trailer\nPlays in your browser", ToolTip.GetTip(trailers[1]));
     }
+
+    // ── The picture viewer and the keyboard ─────────────────────────────
+
+    private static Button ViewerButton(Session s, string name) =>
+        Layer(s).GetVisualDescendants().OfType<Button>().First(b => NameOf(b) == name);
+
+    private static async Task<List<string>> OpenViewer(Session s, int count, int index = 0)
+    {
+        var files = Enumerable.Range(0, count).Select(i => MakePng(s.Root, $"viewer-{i}", 640, 360)).ToList();
+        s.Vm.ShowScreenshots(files, index);
+        await Until(() => Focused(s) == s.Window.FindControl<Button>("LightboxClose"));
+        return files;
+    }
+
+    [AvaloniaFact]
+    public async Task The_viewer_keeps_the_focus_and_the_arrow_keys_at_the_last_picture()
+    {
+        using var s = Open();
+        await OpenViewer(s, 3);
+
+        // Next, twice, to the last picture: the focus stays in the viewer.
+        ViewerButton(s, "Next picture").Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        await Press(s, Key.Enter);
+        Assert.Equal(2, s.Vm.Lightbox!.Index);
+        Assert.True(InViewer(s), $"the focus went to {Focused(s)}");
+        // The arrow keys still move between pictures, and Tab stays in the viewer.
+        await Press(s, Key.Left);
+        Assert.Equal(1, s.Vm.Lightbox!.Index);
+        for (var i = 0; i < 6; i++)
+        {
+            await Press(s, Key.Tab);
+            Assert.True(InViewer(s), $"Tab left the viewer for {Focused(s)}");
+        }
+
+        // The same at the first picture, with Previous.
+        ViewerButton(s, "Previous picture").Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        Assert.Equal(0, s.Vm.Lightbox!.Index);
+        Assert.True(InViewer(s), $"the focus went to {Focused(s)}");
+        await Press(s, Key.Right);
+        Assert.Equal(1, s.Vm.Lightbox!.Index);
+
+        // Home and End go to the ends.
+        await Press(s, Key.End);
+        Assert.Equal(2, s.Vm.Lightbox!.Index);
+        await Press(s, Key.Home);
+        Assert.Equal(0, s.Vm.Lightbox!.Index);
+
+        // Even with the focus lost, the keys still work the viewer, and Tab comes back into it.
+        s.Window.FocusManager!.ClearFocus();
+        await Press(s, Key.Right);
+        Assert.Equal(1, s.Vm.Lightbox!.Index);
+        await Press(s, Key.Tab);
+        Assert.True(InViewer(s), $"Tab went to {Focused(s)}");
+    }
 }

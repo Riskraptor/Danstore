@@ -39,8 +39,9 @@ public partial class MainWindow : Window
         Opened += (_, _) => UseBackdropFallbackIfNeeded();
         // Tab starts in the page, not in the title bar.
         Opened += (_, _) => FocusPageSoon();
-        // In the picture viewer the arrow keys move between pictures.
-        LightboxLayer.AddHandler(KeyDownEvent, OnLightboxKeyDown);
+        // In the picture viewer the arrow keys move between pictures, wherever the focus is (or isn't).
+        AddHandler(KeyDownEvent, OnLightboxKeyDown, RoutingStrategies.Tunnel);
+        LightboxLayer.AddHandler(GotFocusEvent, (_, e) => _viewerFocusMethod = e.NavigationMethod);
         Activated += (_, _) => Vm?.SetWindowAway(false);
         Deactivated += (_, _) => Vm?.SetWindowAway(true);
         ToastList.ContainerPrepared += (_, e) => HoldWhileInUse(e.Container);
@@ -99,10 +100,43 @@ public partial class MainWindow : Window
                     RunWhenLaidOut(() => FocusAgain(page, focus.Element, focus.Visible), orElse: FocusPage);
                 else FocusPageSoon();
                 break;
-            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox) or nameof(MainViewModel.Feedback):
+            case nameof(MainViewModel.Lightbox):
+                if (_lightbox is not null) _lightbox.PropertyChanged -= OnLightboxChanged;
+                _lightbox = Vm?.Lightbox;
+                if (_lightbox is not null) _lightbox.PropertyChanged += OnLightboxChanged;
+                OverlaysChanged();
+                break;
+            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Feedback):
                 OverlaysChanged();
                 break;
         }
+    }
+
+    /// <summary>The picture viewer whose changes are followed (see <see cref="OnLightboxChanged"/>).</summary>
+    private LightboxViewModel? _lightbox;
+
+    /// <summary>How the focus last came into the viewer: by the keyboard, it moves on with its ring showing.</summary>
+    private NavigationMethod _viewerFocusMethod;
+
+    private void OnLightboxChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // At the first or last picture its arrow turns off, and the focus with it: it goes to the other arrow.
+        if (e.PropertyName is nameof(LightboxViewModel.CanNext) or nameof(LightboxViewModel.CanPrevious)) RunWhenLaidOut(KeepFocusInViewer);
+    }
+
+    /// <summary>
+    /// The focus is somewhere in the viewer that can take it; if not (its arrow turned off at an
+    /// end), it goes to the other arrow, else Close: never out of the viewer, nor nowhere.
+    /// </summary>
+    private bool KeepFocusInViewer()
+    {
+        if (Vm?.Lightbox is not { } lightbox || Vm.Dialog is not null || Vm.Feedback is not null) return true;
+        if (FocusManager?.GetFocusedElement() is Control { IsEffectivelyEnabled: true, IsEffectivelyVisible: true } focused && LightboxLayer.IsVisualAncestorOf(focused)) return true;
+        Button target = !lightbox.CanNext && lightbox.CanPrevious ? LightboxPrevious
+            : !lightbox.CanPrevious && lightbox.CanNext ? LightboxNext
+            : LightboxClose;
+        var method = _viewerFocusMethod is NavigationMethod.Tab or NavigationMethod.Directional ? NavigationMethod.Tab : NavigationMethod.Unspecified;
+        return target.Focus(method);
     }
 
     private bool OverlayOpen => Vm is { } vm && (vm.Dialog is not null || vm.Lightbox is not null || vm.Feedback is not null);
@@ -280,20 +314,38 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// While the picture viewer is open (and nothing over it), Left, Right, Home and End move
+    /// between its pictures wherever the focus is, even nowhere; Tab from outside it goes back in.
+    /// </summary>
     private void OnLightboxKeyDown(object? sender, KeyEventArgs e)
     {
-        if (Vm?.Lightbox is not { } lightbox || e.KeyModifiers != KeyModifiers.None) return;
+        if (Vm?.Lightbox is not { } lightbox || Vm.Dialog is not null || Vm.Feedback is not null) return;
+        if (e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            if (FocusManager?.GetFocusedElement() is Visual inside && LightboxLayer.IsVisualAncestorOf(inside)) return;
+            e.Handled = LightboxClose.Focus(NavigationMethod.Tab);
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
         switch (e.Key)
         {
             case Key.Left:
                 lightbox.Previous();
-                e.Handled = true;
                 break;
             case Key.Right:
                 lightbox.Next();
-                e.Handled = true;
                 break;
+            case Key.Home:
+                lightbox.First();
+                break;
+            case Key.End:
+                lightbox.Last();
+                break;
+            default:
+                return;
         }
+        e.Handled = true;
     }
 
     private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)

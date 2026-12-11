@@ -282,17 +282,18 @@
 
     <!-- Screenshots -->
     <Panel x:Name="LightboxLayer" IsVisible="{Binding Lightbox, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#EB0B0C0F">
-      <!-- The arrow keys move between pictures (MainWindow.axaml.cs); Tab stays in the viewer. -->
+      <!-- The arrow keys, Home and End move between pictures (MainWindow.axaml.cs); Tab stays in the viewer. -->
       <Grid DataContext="{Binding Lightbox}" RowDefinitions="56,*,56" x:DataType="vm:LightboxViewModel" KeyboardNavigation.TabNavigation="Cycle"
             AutomationProperties.Name="Picture viewer">
         <Button x:Name="LightboxClose" Classes="glass round" HorizontalAlignment="Right" Margin="0,0,20,0" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
           <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
         </Button>
         <Image Grid.Row="1" Margin="80,0" svc:Img.Url="{Binding Current}" svc:Img.DecodeWidth="1400" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
-        <Button Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Left" Margin="20,0" Command="{Binding PreviousCommand}" IsVisible="{Binding CanPrevious}" ToolTip.Tip="Previous picture" AutomationProperties.Name="Previous picture">
+        <!-- Faint at the ends rather than gone, so the focus never falls out of the viewer with them. -->
+        <Button x:Name="LightboxPrevious" Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Left" Margin="20,0" Command="{Binding PreviousCommand}" IsEnabled="{Binding CanPrevious}" ToolTip.Tip="Previous picture" AutomationProperties.Name="Previous picture">
           <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="14" Height="14" Foreground="White" />
         </Button>
-        <Button Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Right" Margin="20,0" Command="{Binding NextCommand}" IsVisible="{Binding CanNext}" ToolTip.Tip="Next picture" AutomationProperties.Name="Next picture">
+        <Button x:Name="LightboxNext" Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Right" Margin="20,0" Command="{Binding NextCommand}" IsEnabled="{Binding CanNext}" ToolTip.Tip="Next picture" AutomationProperties.Name="Next picture">
           <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="14" Height="14" Foreground="White" />
         </Button>
         <TextBlock Grid.Row="2" Text="{Binding Position}" Foreground="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
