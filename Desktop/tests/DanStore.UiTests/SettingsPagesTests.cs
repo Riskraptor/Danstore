@@ -2,9 +2,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -648,12 +650,20 @@ public sealed class SettingsPagesTests
             await Press(s, Key.Down);
             await Shot(s, $"after-{look}-find", 400);
             Assert.True(s.Vm.Settings.Finder.Results.Count > 1);
+            // The match the arrow keys are on stands out from the list, high contrast too,
+            // and its words show on it.
+            var on = home.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("suggestion") && b.Classes.Contains("highlighted"));
+            var fill = ColorOf(on.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter").Background);
+            Assert.NotEqual(ColorOf(home.FindControl<Border>("FindResults")!.Background), fill);
+            Assert.All(on.GetVisualDescendants().OfType<TextBlock>(), t => Assert.NotEqual(fill, ColorOf(t.Foreground)));
         }
         finally
         {
             if (look == "high-contrast") SystemTheme.Apply(Application.Current!, new PlatformColorValues());
         }
     }
+
+    private static Color? ColorOf(IBrush? brush) => (brush as ISolidColorBrush)?.Color;
 
     [AvaloniaTheory]
     [InlineData("light")]

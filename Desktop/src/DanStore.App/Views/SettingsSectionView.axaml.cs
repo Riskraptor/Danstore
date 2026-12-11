@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DanStore.App.Services;
@@ -26,6 +27,12 @@ public partial class SettingsSectionView : UserControl
     private SettingsSectionViewModel? _page;
 
     public SettingsSectionView() => InitializeComponent();
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", SettingsView.IsContrast(ActualThemeVariant));
+    }
 
     protected override void OnDataContextChanged(EventArgs e)
     {

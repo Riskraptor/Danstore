@@ -4,6 +4,8 @@ using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Styling;
+using DanStore.App.Services;
 using DanStore.App.ViewModels;
 
 namespace DanStore.App.Views;
@@ -29,6 +31,18 @@ public partial class SettingsView : UserControl
     }
 
     private SettingsViewModel? Vm => DataContext as SettingsViewModel;
+
+    /// <summary>
+    /// Whether <paramref name="theme"/> is one of Windows' high-contrast themes. Settings' views
+    /// carry the "contrast" class then, for the hover and highlight looks those themes need.
+    /// </summary>
+    internal static bool IsContrast(ThemeVariant theme) => theme == SystemTheme.HighContrastDark || theme == SystemTheme.HighContrastLight;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", IsContrast(ActualThemeVariant));
+    }
 
     private void OnFindKeyDown(object? sender, KeyEventArgs e)
     {

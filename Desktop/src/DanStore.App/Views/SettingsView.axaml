@@ -42,6 +42,18 @@
     <Style Selector="Button.category TextBlock.cardtitle">
       <Setter Property="AutomationProperties.HeadingLevel" Value="2" />
     </Style>
+    <!-- In a high-contrast theme ("contrast", SettingsView.axaml.cs) the card under the pointer
+         and the match the arrow keys are on take the theme's highlight colours, as Windows'
+         own lists do; the soft fills above are the page's colour there, so they'd not show. -->
+    <Style Selector=".contrast Button.category:pointerover /template/ ContentPresenter#PART_ContentPresenter, .contrast Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter, .contrast Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector=".contrast Button.category:pointerover TextBlock, .contrast Button.suggestion:pointerover TextBlock, .contrast Button.suggestion.highlighted TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    </Style>
+    <Style Selector=".contrast Button.category:pointerover PathIcon, .contrast Button.suggestion:pointerover PathIcon, .contrast Button.suggestion.highlighted PathIcon">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <ScrollViewer x:Name="PageScroller">
