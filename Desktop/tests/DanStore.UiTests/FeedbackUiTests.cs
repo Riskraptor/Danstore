@@ -45,12 +45,6 @@ public sealed class FeedbackUiTests
         return new Session(window, vm, services, root);
     }
 
-    /// <summary>
-    /// A click where the control is on screen, as a person would: looking first.
-    /// Sections that arrive late (an app's reviews and related apps) push what's
-    /// under them down, on a slow machine after it was scrolled into view, so the
-    /// press waits until the control is the thing under the pointer.
-    /// </summary>
     /// <summary>Opens a failed line's Details, where "Report this problem" is.</summary>
     private static async Task OpenDetails(Session s, InstallJob job)
     {
@@ -61,6 +55,12 @@ public sealed class FeedbackUiTests
         await Until(() => job.ShowErrorMore);
     }
 
+    /// <summary>
+    /// A click where the control is on screen, as a person would: looking first.
+    /// Sections that arrive late (an app's reviews and related apps) push what's
+    /// under them down, on a slow machine after it was scrolled into view, so the
+    /// press waits until the control is the thing under the pointer.
+    /// </summary>
     private static async Task Click(Session s, Control control)
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);

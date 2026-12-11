@@ -66,7 +66,7 @@ public sealed class NotEnoughSpaceException(string drive, long shortfall, bool o
     /// <summary>Other downloads on the same drive count in what's needed.</summary>
     public bool OtherDownloads { get; } = otherDownloads;
 
-    /// <summary>The message, naming the app: "There isn't enough free space on drive C: for Spotify and the other downloads. Free up 1.2 GB, then select Retry."</summary>
+    /// <summary>The message, naming the app: "There isn't enough free space on drive C:. Free up 1.2 GB for Spotify and the other downloads, then try again."</summary>
     public string For(string app) => Text(Drive, app, Shortfall, OtherDownloads);
 
     private static string Text(string drive, string what, long shortfall, bool others) =>
