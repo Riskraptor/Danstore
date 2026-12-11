@@ -56,7 +56,7 @@ public static class SettingsIndex
         new("connections", "Connections per download", SettingsSection.Downloads, "Flash", "parallel", "pieces", "faster", "speed", "threads"),
         new("at-once", "Downloads at once", SettingsSection.Downloads, "AppsList", "parallel", "together", "simultaneous", "queue", "many"),
         new("speed-limit", "Speed limit", SettingsSection.Downloads, "DataUsage", "bandwidth", "throttle", "slow", "speed", "cap"),
-        new("metered", "Pause downloads on metered connections", SettingsSection.Downloads, "DataUsage", "data", "hotspot", "mobile", "phone", "limited", "wait"),
+        new("metered", "Pause downloads on metered connections", SettingsSection.Downloads, "Cellular", "data", "hotspot", "mobile", "phone", "limited", "wait"),
         new("tray", "Keep running in the tray until downloads finish", SettingsSection.Downloads, "ArrowDownload", "background", "close", "closing", "taskbar", "hide"),
         new("sign-in", "Finish unfinished downloads when I sign in", SettingsSection.Downloads, "ArrowSync", "startup", "start", "resume", "background", "restart"),
 

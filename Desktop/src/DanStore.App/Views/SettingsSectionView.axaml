@@ -211,7 +211,7 @@
         </Border>
         <Border Classes="setting" AutomationProperties.AutomationId="metered">
           <Grid ColumnDefinitions="Auto,*,Auto">
-            <PathIcon Data="{StaticResource Icon.DataUsage}" />
+            <PathIcon Data="{StaticResource Icon.Cellular}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Pause downloads on metered connections" TextWrapping="Wrap" />
               <TextBlock Text="On a connection with a data limit, like a phone hotspot, new downloads wait until you're off it" Classes="caption" TextWrapping="Wrap" />

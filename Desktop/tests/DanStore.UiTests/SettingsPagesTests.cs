@@ -360,17 +360,34 @@ public sealed class SettingsPagesTests
         foreach (var section in Sections)
         {
             var view = await OpenAndWait(s, section);
-            foreach (var row in view.SettingRows)
+            // Every row on the page, those without a key too: each must have one.
+            var rows = view.FindControl<ContentControl>("Rows")!.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("setting")).ToList();
+            Assert.NotEmpty(rows);
+            foreach (var row in rows)
+            {
+                var title = row.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text;
+                Assert.True(KeyOf(row) is { Length: > 0 }, $"A row on {section} ('{title}') has no AutomationId, so the index can't know it");
+            }
+            Assert.Equal(rows, view.SettingRows);
+
+            var icons = new List<Geometry?>();
+            foreach (var row in rows)
             {
                 var key = KeyOf(row)!;
                 seen.Add((key, section));
                 var entry = SettingsIndex.ByKey(key);
                 Assert.True(entry is not null, $"The row '{key}' on {section} has no entry in SettingsIndex");
                 Assert.Equal(section, entry.Section);
-                // The index says what the row says.
+                // The index says what the row says, and shows the row's icon.
                 Assert.True(Shows(row, entry.Title), $"The row '{key}' doesn't show its title '{entry.Title}'");
-                Assert.True(Application.Current!.TryFindResource("Icon." + entry.Icon, out _), $"No icon {entry.Icon}");
+                Assert.True(Application.Current!.TryFindResource("Icon." + entry.Icon, out var icon), $"No icon {entry.Icon}");
+                // (DanStore's own row shows its logo.)
+                if (row.GetVisualDescendants().OfType<PathIcon>().FirstOrDefault()?.Data is not { } shown) continue;
+                Assert.True(ReferenceEquals(icon, shown), $"The row '{key}' shows another icon than Icon.{entry.Icon}");
+                icons.Add(shown);
             }
+            // No two rows on a page look alike.
+            Assert.Equal(icons.Count, icons.Distinct().Count());
         }
         Assert.Equal(seen.Count, seen.Select(r => r.Key).Distinct().Count());
         Assert.Equal(SettingsIndex.Entries.Select(e => (e.Key, e.Section)).OrderBy(e => e.Key), seen.OrderBy(e => e.Key));
