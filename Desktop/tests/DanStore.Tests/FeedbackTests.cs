@@ -293,11 +293,17 @@ public sealed class FeedbackTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(45), new FeedbackClient(http.Client).Wait);
 
         // And in practice, with the limits scaled down: a site slower than the Store client's own
-        // limit, but within the report's, is waited for; over the Store client it would be cut short.
+        // limit, but within the report's, is waited for...
         using var slow = new StoreHttp(new FakeSite { Delay = TimeSpan.FromSeconds(1.5) }) { RequestTimeout = TimeSpan.FromSeconds(0.5) };
         Assert.IsType<FeedbackSendResult.Sent>(await new FeedbackClient(slow.UntimedClient) { Timeout = TimeSpan.FromSeconds(10) }.SendAsync(Problem(), CancellationToken.None));
+        // ...while over the Store client a wait is cut short at that limit, long before the report's own.
+        // The site here never answers: one that answers later can win the race against the limit's timer
+        // on a busy machine (a Windows CI run once got Sent from the 1.5 s site above).
+        using var silent = new StoreHttp(new FakeSite { Delay = TimeSpan.FromMinutes(5) }) { RequestTimeout = TimeSpan.FromSeconds(0.5) };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         Assert.Equal(new FeedbackSendResult.Later("timeout"),
-            await new FeedbackClient(slow.Client) { Timeout = TimeSpan.FromSeconds(10) }.SendAsync(Problem(), CancellationToken.None));
+            await new FeedbackClient(silent.Client) { Timeout = TimeSpan.FromSeconds(30) }.SendAsync(Problem(), CancellationToken.None));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), $"Cut short after {clock.Elapsed}, not at the Store client's 0.5 s limit");
     }
 
     [Fact]
