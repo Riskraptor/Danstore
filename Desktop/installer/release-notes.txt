@@ -1,8 +1,8 @@
-DanStore 1.2.0: a new app page, a way to tell us what's wrong, and smoother browsing.
-- App pages look like the Microsoft Store's, with the app's own artwork behind the top of the page, related apps and more about the app.
-- Report a problem with DanStore or with an app, or suggest an app or an idea, from inside DanStore. Reports written while you're offline are sent once you're back online.
-- Trailers play in full quality, on DanStore's trailer page in your browser.
-- A bigger, smoother picture viewer: the picture shows at once, small pictures along the bottom take you to any other, and it says plainly when a picture can't load or you're offline.
-- Charts no longer show empty categories, and ask the Store again when it sends nothing back.
-- Smoother navigation: Back keeps your place, Forward works, and pages move the Windows 11 way.
-- Plainer words when something goes wrong, keyboard fixes in the picture viewer and the pictures row, and many smaller fixes.
+DanStore 1.2.1: steadier downloads, short error messages and a new Settings.
+- A dropped connection no longer stops a download with "Something unexpected stopped this". DanStore asks for the missing part again and carries on.
+- Calmer on a shaky connection: fewer repeat requests after a hiccup, and the log says when a download was retried or paused, and why.
+- A failed download is one short line, as in the Microsoft Store. Details shows the rest, the error code and Report this problem.
+- Messages throughout DanStore are shorter and in plainer words.
+- App icons that didn't load are tried again when you come back to the page or get back online.
+- Settings opens on a short page of cards, like Windows 11, each leading to its own page, and Find a setting takes you straight to any option.
+- A quick second click on Update or Resume no longer pauses it, and a pause or cancel just before you close DanStore is kept.
