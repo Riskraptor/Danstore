@@ -45,15 +45,32 @@ public sealed class FeedbackUiTests
         return new Session(window, vm, services, root);
     }
 
-    /// <summary>A click where the control is on screen, as a person would.</summary>
+    /// <summary>
+    /// A click where the control is on screen, as a person would: looking first.
+    /// Sections that arrive late (an app's reviews and related apps) push what's
+    /// under them down, on a slow machine after it was scrolled into view, so the
+    /// press waits until the control is the thing under the pointer.
+    /// </summary>
     private static async Task Click(Session s, Control control)
     {
-        control.BringIntoView();
-        await Settle(150);
-        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), s.Window)!.Value;
-        s.Window.MouseMove(point);
-        s.Window.MouseDown(point, MouseButton.Left);
-        s.Window.MouseUp(point, MouseButton.Left);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            await Settle(150);
+            control.BringIntoView();
+            s.Window.UpdateLayout();
+            // Measured and pressed with nothing run between, so nothing can move in between.
+            if (control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), s.Window) is { } point
+                && s.Window.InputHitTest(point) is Visual hit && (hit == control || hit.GetVisualAncestors().Contains(control)))
+            {
+                s.Window.MouseMove(point);
+                s.Window.MouseDown(point, MouseButton.Left);
+                s.Window.MouseUp(point, MouseButton.Left);
+                break;
+            }
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"After 30 s, {control.Name ?? control.GetType().Name} still isn't where it can be clicked");
+        }
         await Settle(150);
     }
 
@@ -85,6 +102,25 @@ public sealed class FeedbackUiTests
         store.Posted.Where(b => b.Contains("\"reportId\"", StringComparison.Ordinal)).Select(b => JsonDocument.Parse(b).RootElement).ToList();
 
     // ── An app's page ───────────────────────────────────────────────────
+
+    /// <summary>
+    /// What a slow machine did to the test below (CI, December 2026): the reviews and
+    /// related apps came just after the link was scrolled into view and pushed it out
+    /// of sight, so the click met nothing. Here a tall section lands mid-click.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task A_link_pushed_down_while_the_click_waits_is_still_the_one_clicked()
+    {
+        using var s = OpenWith(BrowsingUiTests.ChartsStore());
+        var page = await OpenPage(s, Details("9NBLGGH5R558", "Microsoft To Do", "Lists for every day."));
+        var link = Named<Button>(page, "ReportLink");
+        var parent = (Panel)link.Parent!;
+        _ = Task.Delay(50).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            parent.Children.Insert(parent.Children.IndexOf(link), new Border { Height = 1500 })));
+        await Click(s, link);
+        await Until(() => s.Vm.Feedback is not null, 5);
+        Assert.Equal(FeedbackKind.AppReport, s.Vm.Feedback!.Kind);
+    }
 
     [AvaloniaTheory]
     [InlineData(ThemeChoice.Light)]
