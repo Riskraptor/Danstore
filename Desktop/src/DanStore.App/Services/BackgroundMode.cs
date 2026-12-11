@@ -90,7 +90,7 @@ public sealed class BackgroundMode : IDisposable
             Services.Settings.ShownTrayNote = true;
             Services.SaveSettings();
             Services.Desktop.Notify("DanStore is still finishing in the background",
-                "It closes by itself when your downloads and installs are done. Select its icon in the corner of the taskbar to open it.",
+                "It closes by itself when your downloads and installs finish. Select its icon in the corner of the taskbar to open it.",
                 "danstore://downloads");
         }
         Refresh();
@@ -282,7 +282,7 @@ public sealed class BackgroundMode : IDisposable
             JobState.Completed when job.Kind == JobKind.Download => ($"{job.Title} downloaded", job.OutputFolder, "danstore://downloads", false),
             JobState.Completed when job.WasUpToDate => ($"{job.Title} is up to date", job.Version is { } v ? $"Version {v} is the newest for this PC" : null, page, false),
             JobState.Completed => ($"{job.Title} is {(job.Kind == JobKind.Update ? "updated" : "installed")}", FinishedMessage(job), page, false),
-            JobState.Failed => ($"Couldn't {(job.Kind == JobKind.Update ? "update" : job.Kind == JobKind.Download ? "download" : "install")} {job.Title}", job.Error, "danstore://downloads", true),
+            JobState.Failed => ($"Couldn't {(job.Kind == JobKind.Update ? "update" : job.Kind == JobKind.Download ? "download" : "install")} {job.Title}", ErrorText.Brief(job.Error), "danstore://downloads", true),
             _ => null,
         };
     }

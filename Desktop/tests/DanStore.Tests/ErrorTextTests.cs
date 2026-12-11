@@ -1,5 +1,6 @@
 using DanStore.Core;
 using DanStore.Core.Downloads;
+using DanStore.Core.Jobs;
 
 namespace DanStore.Tests;
 
@@ -139,5 +140,66 @@ public sealed class ErrorTextTests
     {
         Assert.Null(ErrorText.Brief(null));
         Assert.Equal("", ErrorText.Brief(""));
+    }
+
+    // ---- The failed line ----
+
+    [Fact]
+    public void A_failed_job_gives_its_headline_the_rest_and_everything_for_screen_readers()
+    {
+        var job = new InstallJob(new JobRequest { Title = "Claude", ProductId = "9NT1R1C2HH7J" })
+        {
+            Error = LocalFileProblem.Unexpected,
+            ErrorDetails = "Error code 0x80004005",
+            State = JobState.Failed,
+        };
+
+        Assert.Equal("Something went wrong.", job.ErrorHeadline);
+        Assert.Equal("Try again. If it keeps happening, select Report this problem under Details.", job.ErrorMore);
+        Assert.True(job.HasErrorMore);
+        Assert.Equal($"{LocalFileProblem.Unexpected} Error code 0x80004005", job.ErrorSpoken);
+        // Saved whole, and the status the other pages fall back on is the whole message too.
+        Assert.Equal(LocalFileProblem.Unexpected, job.Error);
+        Assert.Equal(LocalFileProblem.Unexpected, job.StatusText);
+    }
+
+    [Fact]
+    public void A_one_sentence_failure_has_nothing_more_and_no_code_to_say()
+    {
+        var job = new InstallJob(new JobRequest { Title = "Sample" }) { Error = "The installer was cancelled.", State = JobState.Failed };
+
+        Assert.Equal("The installer was cancelled.", job.ErrorHeadline);
+        Assert.Null(job.ErrorMore);
+        Assert.False(job.HasErrorMore);
+        Assert.Equal("The installer was cancelled.", job.ErrorSpoken);
+    }
+
+    [Fact]
+    public void The_headline_follows_the_error_as_it_changes()
+    {
+        var job = new InstallJob(new JobRequest { Title = "Sample" }) { State = JobState.Failed };
+        var changed = new List<string?>();
+        job.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        job.Error = "Microsoft's servers are busy. Try again in a few minutes.";
+        job.ErrorDetails = "HTTP 503";
+
+        Assert.Equal("Microsoft's servers are busy.", job.ErrorHeadline);
+        Assert.Contains(nameof(InstallJob.ErrorHeadline), changed);
+        Assert.Contains(nameof(InstallJob.ErrorMore), changed);
+        Assert.Contains(nameof(InstallJob.HasErrorMore), changed);
+        Assert.Contains(nameof(InstallJob.ErrorSpoken), changed);
+        Assert.Equal("Microsoft's servers are busy. Try again in a few minutes. HTTP 503", job.ErrorSpoken);
+    }
+
+    [Fact]
+    public void Details_left_open_close_when_the_job_tries_again()
+    {
+        var job = new InstallJob(new JobRequest { Title = "Sample" }) { Error = LocalFileProblem.Unexpected, State = JobState.Failed };
+        job.ShowErrorMore = true;
+
+        job.State = JobState.Queued;
+
+        Assert.False(job.ShowErrorMore);
     }
 }

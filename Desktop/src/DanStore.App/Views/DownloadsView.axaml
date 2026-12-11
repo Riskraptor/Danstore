@@ -85,19 +85,39 @@
                     </TextBlock.IsVisible>
                   </TextBlock>
                   <TextBlock x:Name="StopHint" Text="{Binding StopHint}" Classes="caption tertiary" TextWrapping="Wrap" IsVisible="{Binding HasStopHint}" />
-                  <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
-                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding IsFailed}">
-                    <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
-                    <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
-                                         AutomationProperties.LiveSetting="Assertive" AutomationProperties.HelpText="{Binding ErrorDetails}" />
-                    <!-- The code, for whoever looks into it; never in the message itself. -->
-                    <SelectableTextBlock x:Name="ErrorDetails" Grid.Row="1" Grid.Column="1" Text="{Binding ErrorDetails}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" Margin="0,2,0,0"
-                                         IsVisible="{Binding HasErrorDetails}" />
-                    <!-- The feedback form, with this failure and the log in it. -->
-                    <Button x:Name="ReportProblem" Grid.Row="2" Grid.Column="1" Classes="link" Content="Report this problem" FontSize="12" Margin="0,4,0,0" HorizontalAlignment="Left"
-                            AutomationProperties.Name="{Binding Title, StringFormat='Report this problem with {0}'}"
-                            Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ReportProblemCommand}" CommandParameter="{Binding}" />
-                  </Grid>
+                  <!-- A failure is one short red line, as in the Microsoft Store: its headline, then Details for the rest.
+                       The status line above hides itself when it would only repeat it. -->
+                  <StackPanel Spacing="6" IsVisible="{Binding IsFailed}">
+                    <!-- The headline ends in "…" with Details right after it; all of it is in the tooltip and read out. -->
+                    <Grid ColumnDefinitions="Auto,*,Auto" HorizontalAlignment="Left">
+                      <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBlock x:Name="ErrorHeadline" Grid.Column="1" Text="{Binding ErrorHeadline}" Foreground="{DynamicResource DangerBrush}" FontSize="12"
+                                 MaxLines="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Error}"
+                                 AutomationProperties.LiveSetting="Assertive" AutomationProperties.HelpText="{Binding ErrorSpoken}" />
+                      <ToggleButton x:Name="ErrorMoreToggle" Grid.Column="2" Classes="subtle expander" IsChecked="{Binding ShowErrorMore}" Padding="5,1" Margin="8,-2,0,-2"
+                                    VerticalAlignment="Center" AutomationProperties.Name="{Binding Title, StringFormat='Details of the problem with {0}'}"
+                                    AutomationProperties.HelpText="What went wrong in full, its error code, and Report this problem">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <TextBlock Text="Details" FontSize="12" Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" />
+                          <PathIcon Classes="chevron" Data="{StaticResource Icon.ChevronDownSmall}" Width="9" Height="9" Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+                    </Grid>
+                    <!-- Details: the rest of the message, the code and the report, in grey; Tab goes on into it from Details. -->
+                    <Border x:Name="ErrorMoreBlock" IsVisible="{Binding ShowErrorMore}" Background="{DynamicResource SubtleBrush}" CornerRadius="6" Padding="10,8" Margin="19,0,0,0">
+                      <StackPanel Spacing="4">
+                        <SelectableTextBlock x:Name="ErrorMore" Text="{Binding ErrorMore}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap"
+                                             IsVisible="{Binding HasErrorMore}" />
+                        <!-- The code, for whoever looks into it; never in the message itself. -->
+                        <SelectableTextBlock x:Name="ErrorDetails" Text="{Binding ErrorDetails}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11"
+                                             IsVisible="{Binding HasErrorDetails}" />
+                        <!-- The feedback form, with this failure and the log in it. -->
+                        <Button x:Name="ReportProblem" Classes="link" Content="Report this problem" FontSize="12" Margin="0,2,0,0" HorizontalAlignment="Left"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Report this problem with {0}'}"
+                                Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ReportProblemCommand}" CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <Button Content="Download anyway" IsVisible="{Binding CanDownloadAnyway}" ToolTip.Tip="Don't wait for an unlimited connection"
