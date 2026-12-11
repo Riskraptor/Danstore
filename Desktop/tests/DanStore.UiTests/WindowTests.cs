@@ -58,6 +58,7 @@ public sealed class WindowTests
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
         window.Show();
         vm.Navigate(NavItem.Settings);
+        vm.OpenSettings(SettingsSection.Troubleshooting);
         var settings = vm.Settings;
 
         await settings.RunCheckCommand.ExecuteAsync(null);

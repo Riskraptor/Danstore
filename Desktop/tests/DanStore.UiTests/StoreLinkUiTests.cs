@@ -188,6 +188,7 @@ public sealed class StoreLinkUiTests
         var window = new MainWindow { DataContext = s.Vm, Width = 1280, Height = 820 };
         window.Show();
         s.Vm.Navigate(NavItem.Settings);
+        s.Vm.OpenSettings(SettingsSection.Appearance);
         Dispatcher.UIThread.RunJobs();
         return (window, s);
     }
@@ -222,10 +223,11 @@ public sealed class StoreLinkUiTests
             Assert.Null(Visible<TextBlock>(window, t => t.Text == Offer));
             Assert.Null(Visible<Button>(window, b => b.Content as string == "Choose in Windows Settings"));
 
-            // Changed back to the Microsoft Store: Settings offers it again next time it opens.
+            // Changed back to the Microsoft Store: Settings offers it again next time its page opens.
             s.Desktop.OpensStoreLinks = false;
             s.Vm.Navigate(NavItem.Home);
             s.Vm.Navigate(NavItem.Settings);
+            s.Vm.OpenSettings(SettingsSection.Appearance);
             await Until(() => Visible<TextBlock>(window, t => t.Text == Offer) is not null);
             Assert.NotNull(Visible<Button>(window, b => b.Content as string == "Choose in Windows Settings"));
         }
@@ -242,6 +244,7 @@ public sealed class StoreLinkUiTests
         using var s = Open();
         s.Desktop.CanOpenSettings = false;
         s.Vm.Navigate(NavItem.Settings);
+        s.Vm.OpenSettings(SettingsSection.Appearance);
         s.Vm.Settings.ChooseStoreLinkAppCommand.Execute(null);
         var note = Assert.Single(s.Vm.Toasts);
         Assert.Equal(ToastKind.Error, note.Kind);

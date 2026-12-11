@@ -47,6 +47,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         }.Select(m => new MarketChoice(m.Item1, m.Item2)));
         Markets = markets;
         _market = markets.FirstOrDefault(m => m.Code.Equals(s.Market ?? "", StringComparison.OrdinalIgnoreCase)) ?? markets[0];
+        Finder = new SettingsFinder(entry => Main.OpenSettings(entry.Section, entry.Key));
     }
 
     public override string Title => "Settings";
@@ -66,6 +67,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         OnPropertyChanged(nameof(ThemeSystem));
         OnPropertyChanged(nameof(ThemeLight));
         OnPropertyChanged(nameof(ThemeDark));
+        SummariesChanged?.Invoke();
     }
 
     // Installing
@@ -239,6 +241,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         S.Market = string.IsNullOrEmpty(value.Code) ? null : value.Code;
         Services.SaveSettings();
+        SummariesChanged?.Invoke();
         Main.Toast(ToastKind.Info, "Region changed", "Prices and charts follow the new region from your next search.");
     }
 
@@ -248,12 +251,6 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string StoreLinksText => OpensStoreLinks
         ? "DanStore opens Microsoft Store links."
         : "Make links to the Microsoft Store open here. Choose DanStore for them once, in Windows Settings.";
-
-    public override void OnActivated()
-    {
-        base.OnActivated();
-        ReadStoreLinkChoice();
-    }
 
     /// <summary>Reads again whether the user chose DanStore for Store links (they choose in Windows Settings).</summary>
     public void ReadStoreLinkChoice() => OpensStoreLinks = Services.Desktop.OpensStoreLinks;
@@ -270,17 +267,79 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string SystemText => Services.Platform.OsDescription;
     public string DataFolder => Services.Paths.Root;
 
-    [ObservableProperty] private string _appUpdateText = "";
+    /// <summary>"DanStore 1.2.0", on the home's DanStore card.</summary>
+    public string ProductText => $"DanStore {AppInfo.VersionText}";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private string _appUpdateText = "";
     [ObservableProperty] private bool _appUpdateAvailable;
-    [ObservableProperty] private bool _isCheckingApp;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _isCheckingApp;
     [ObservableProperty] private bool _isInstallingApp;
     [ObservableProperty] private double _appUpdateProgress;
+
+    private const string UpToDateText = "DanStore is up to date";
+
+    /// <summary>
+    /// The DanStore card's line under its version: what the last check for
+    /// DanStore updates found, or what's happening now. Never empty, so the card
+    /// keeps its height.
+    /// </summary>
+    public string AppStatusText =>
+        AppUpdateText.Length > 0 ? AppUpdateText
+        : IsCheckingApp ? "Checking for updates…"
+        : "Not checked for updates yet";
+
+    partial void OnAppUpdateTextChanged(string value) => SummariesChanged?.Invoke();
+    partial void OnAppUpdateAvailableChanged(bool value) => SummariesChanged?.Invoke();
 
     private void Save(Action change, params string[] also)
     {
         change();
         Services.SaveSettings();
         foreach (var name in also) OnPropertyChanged(name);
+        SummariesChanged?.Invoke();
+    }
+
+    // ── The home ────────────────────────────────────────────────────────
+
+    /// <summary>"Find a setting", on the home.</summary>
+    public SettingsFinder Finder { get; }
+
+    /// <summary>Something a page's card summarises changed (see <see cref="SummaryOf"/>).</summary>
+    public event Action? SummariesChanged;
+
+    /// <summary>What's set on <paramref name="section"/>'s page, for its card on the home: a few short phrases.</summary>
+    public IReadOnlyList<string> SummaryOf(SettingsSection section) => section switch
+    {
+        SettingsSection.Appearance => [S.Theme switch { ThemeChoice.Light => "Light theme", ThemeChoice.Dark => "Dark theme", _ => "System theme" }, RegionName],
+        SettingsSection.Installing =>
+        [
+            InstallForAllUsers ? "Everyone on this PC" : PreferUserScope ? "Just for me" : "Desktop apps for all accounts",
+            .. LaunchAfterInstall ? new[] { "Opens apps after installing" } : [],
+            .. KeepInstallers ? new[] { "Keeps installer files" } : [],
+        ],
+        SettingsSection.Downloads => [ConnectionsText, $"{S.ParallelDownloads} at once", SpeedIndex == 0 ? "No speed limit" : $"{SpeedChoices[SpeedIndex]} limit"],
+        SettingsSection.Updates =>
+        [
+            !CheckUpdatesAutomatically ? "Checks when you ask" : InstallUpdatesAutomatically ? "Updates apps automatically" : "Checks automatically",
+            ShowNotifications ? "Notifications on" : "Notifications off",
+        ],
+        SettingsSection.Troubleshooting => ["Check this PC, clear pictures, send feedback"],
+        _ =>
+        [
+            $"Version {AppInfo.VersionText}",
+            .. AppUpdateAvailable ? new[] { "Update available" } : AppUpdateText == UpToDateText ? ["Up to date"] : Array.Empty<string>(),
+        ],
+    };
+
+    /// <summary>The region's name: the one chosen, or Windows' own when it's automatic.</summary>
+    private string RegionName
+    {
+        get
+        {
+            if (Market.Code.Length > 0) return Market.Name;
+            var code = StoreMarket.FromSystem().Market;
+            return Markets.FirstOrDefault(m => m.Code.Equals(code, StringComparison.OrdinalIgnoreCase))?.Name ?? Market.Name;
+        }
     }
 
     public void SetDownloadFolder(string? folder)
@@ -335,7 +394,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             _release = await _updater.CheckAsync(CancellationToken.None);
             AppUpdateAvailable = _release is not null;
-            AppUpdateText = _release is { } r ? $"DanStore {r.Version.ToString(3)} is available" : "DanStore is up to date";
+            AppUpdateText = _release is { } r ? $"DanStore {r.Version.ToString(3)} is available" : UpToDateText;
             if (_release is { } found && quiet)
             {
                 Main.Toast(ToastKind.Info, $"DanStore {found.Version.ToString(3)} is available", found.Notes, "Update", () => _ = InstallAppUpdate());
@@ -425,13 +484,13 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>
     /// The note's "Update" after an update that didn't happen: looks for the
-    /// new version again and installs it, or opens Settings to say why not.
+    /// new version again and installs it, or opens Settings › About to say why not.
     /// </summary>
     public async Task UpdateAgainAsync()
     {
         await CheckAppUpdateAsync(quiet: false);
         if (_release is not null) await InstallAppUpdate();
-        else Main.Navigate(NavItem.Settings);
+        else Main.OpenSettings(SettingsSection.About);
     }
 
     public static ThemeVariant VariantFor(ThemeChoice theme) => theme switch

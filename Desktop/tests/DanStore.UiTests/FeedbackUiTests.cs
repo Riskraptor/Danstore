@@ -461,7 +461,8 @@ public sealed class FeedbackUiTests
     {
         using var s = OpenWith(BrowsingUiTests.ChartsStore());
         s.Vm.Navigate(NavItem.Settings);
-        await Until(() => ViewOf(s) is SettingsView { Bounds.Width: > 0 });
+        s.Vm.OpenSettings(SettingsSection.Troubleshooting);
+        await Until(() => ViewOf(s) is SettingsSectionView { Bounds.Width: > 0 });
         await Settle(200);
         var view = ViewOf(s);
         Assert.True(Shows(view, "Send feedback"));

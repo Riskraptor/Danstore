@@ -257,7 +257,14 @@ public sealed class AccessibilityTests
         var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
         await Check("Downloads", () => job.State == JobState.Installing);
         s.Vm.Navigate(NavItem.Settings);
-        await Check("Settings", () => s.Window.GetVisualDescendants().OfType<ToggleSwitch>().Any(t => t.IsEffectivelyVisible));
+        await Check("Settings", () => s.Window.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("category") && b.IsEffectivelyVisible) == 6);
+        // Each of Settings' pages, with its switches, sliders, lists and buttons.
+        foreach (var section in Enum.GetValues<SettingsSection>())
+        {
+            s.Vm.OpenSettings(section);
+            await Check($"Settings › {SettingsIndex.NameOf(section)}", () => s.Window.GetVisualDescendants().OfType<SettingsSectionView>()
+                .Any(v => ReferenceEquals(v.DataContext, s.Vm.CurrentPage) && v.SettingRows.Any(r => r.IsEffectivelyVisible)));
+        }
         s.Vm.ShowScreenshots(["https://example.invalid/1.png", "https://example.invalid/2.png", "https://example.invalid/3.png"], 1);
         await Check("Picture viewer", () => s.Vm.Lightbox is not null);
         s.Vm.Lightbox = null;
@@ -395,10 +402,17 @@ public sealed class AccessibilityTests
             await Until(() => Headings(ViewOf(s)).Any(h => h.Level == 1));
             Assert.Equal([(1, title)], Headings(ViewOf(s)).Where(h => h.Level == 1));
         }
+        // Settings' home: a card for each of its pages, one level down.
         var settings = Headings(ViewOf(s));
-        Assert.Contains((2, "Appearance"), settings);
+        Assert.Contains((2, "Appearance and region"), settings);
         Assert.Contains((2, "Updates and notifications"), settings);
         Assert.Contains((2, "About"), settings);
+        // One of those pages: its name is its heading, and its groups one level down.
+        s.Vm.OpenSettings(SettingsSection.Downloads);
+        await Until(() => ViewOf(s) is SettingsSectionView && Headings(ViewOf(s)).Any(h => h.Level == 1));
+        var downloads = Headings(ViewOf(s));
+        Assert.Equal([(1, "Downloads")], downloads.Where(h => h.Level == 1));
+        Assert.Contains((2, "Running in the background"), downloads);
     }
 
     [AvaloniaFact]
