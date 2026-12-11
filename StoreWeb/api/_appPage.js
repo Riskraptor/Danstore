@@ -24,6 +24,7 @@ import {
 } from '../src/lib/appSeo.js';
 import { WINGET_HELP, appFacts, danstoreLink, feedbackPath } from '../src/lib/appFacts.js';
 import { heroStyle } from '../src/lib/heroColor.js';
+import { mediaHeading, trailerLabel, watchPath } from '../src/lib/trailers.js';
 
 /** Escapes text for HTML element content and quoted attribute values. */
 export const escapeHtml = (value) =>
@@ -198,6 +199,10 @@ export const relatedChart = (product) =>
     ? { media: 'games', title: 'Popular games on the Store' }
     : { media: 'apps', title: 'Popular apps on the Store' };
 
+/** The play mark on a trailer's picture (lucide's "play"). */
+const PLAY_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+
 /**
  * The app page itself, without the site's header and footer: what
  * QueryTab.tsx's product view shows, in the same order and words.
@@ -212,6 +217,19 @@ export const renderAppArticle = (product, popular = []) => {
     .map((image) => sized(image.url, 640))
     .filter(Boolean)
     .slice(0, 10);
+  // Pictures that link to DanStore's trailer page; no player here. Numbered
+  // over the whole list, as the page and the Windows app number them.
+  const allTrailers = Array.isArray(product.trailers) ? product.trailers : [];
+  const trailers = allTrailers
+    .map((trailer, i) => ({ n: i + 1, src: sized(trailer?.image, 640) }))
+    .filter((trailer) => trailer.src);
+  const media = [
+    ...trailers.map(
+      ({ n, src }) =>
+        `<li class="shrink-0"><a href="${escapeHtml(watchPath(id, n))}" aria-label="${escapeHtml(`Play ${trailerLabel(n, allTrailers.length).toLowerCase()}: ${facts.name}`)}" class="relative block overflow-hidden rounded-md border border-border"><img src="${escapeHtml(src)}" alt="" loading="lazy" class="h-40 sm:h-52"><span class="absolute inset-0 flex items-center justify-center" aria-hidden="true"><span class="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white">${PLAY_ICON}</span></span></a></li>`,
+    ),
+    ...screenshots.map((src, i) => `<li class="shrink-0"><img src="${escapeHtml(src)}" alt="${escapeHtml(`${facts.name} screenshot ${i + 1}`)}" loading="lazy" class="h-40 rounded-md border border-border sm:h-52"></li>`),
+  ];
   const related = popular
     .filter((app) => app && typeof app.productId === 'string' && app.productId.toUpperCase() !== id)
     .slice(0, 24)
@@ -221,7 +239,7 @@ export const renderAppArticle = (product, popular = []) => {
   return `<article class="grid items-start gap-6 lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)] lg:gap-8">
       ${renderHero(product, facts)}
       <div class="min-w-0 space-y-6">
-        ${screenshots.length ? `<section aria-labelledby="screenshots-heading"><h2 id="screenshots-heading" class="${SECTION_TITLE}">Screenshots</h2><ul class="scrollbar-none mt-3 flex gap-3 overflow-x-auto pb-1">${screenshots.map((src, i) => `<li class="shrink-0"><img src="${escapeHtml(src)}" alt="${escapeHtml(`${facts.name} screenshot ${i + 1}`)}" loading="lazy" class="h-40 rounded-md border border-border sm:h-52"></li>`).join('')}</ul></section>` : ''}
+        ${media.length ? `<section aria-labelledby="screenshots-heading"><h2 id="screenshots-heading" class="${SECTION_TITLE}">${mediaHeading(trailers.length, screenshots.length)}</h2><ul class="scrollbar-none mt-3 flex gap-3 overflow-x-auto pb-1">${media.join('')}</ul></section>` : ''}
         ${description ? `<section aria-labelledby="description-heading" class="fluent-card p-5 sm:p-6"><h2 id="description-heading" class="${SECTION_TITLE}">Description</h2><p class="mt-3 whitespace-pre-line text-body leading-relaxed text-foreground">${escapeHtml(description)}</p></section>` : ''}
         <section aria-labelledby="install-heading" class="fluent-card p-5 sm:p-6">
           <h2 id="install-heading" class="${SECTION_TITLE}">Install with winget</h2>

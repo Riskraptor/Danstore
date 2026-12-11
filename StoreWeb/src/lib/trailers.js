@@ -17,6 +17,10 @@ export const watchPath = (productId, n) => `/watch/${String(productId).toUpperCa
 /** "Trailer 1 of 2", or just "Trailer" when the app has one. */
 export const trailerLabel = (n, count) => (count > 1 ? `Trailer ${n} of ${count}` : 'Trailer');
 
+/** The app page's heading over its row of trailers and screenshots. */
+export const mediaHeading = (trailers, screenshots) =>
+  trailers > 0 && screenshots > 0 ? 'Trailers and screenshots' : trailers > 0 ? 'Trailers' : 'Screenshots';
+
 /** The Store's own title for a trailer, when it is short enough to read as one. */
 export const shortTrailerTitle = (title) => {
   const text = typeof title === 'string' ? title.trim() : '';

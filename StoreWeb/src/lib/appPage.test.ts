@@ -110,6 +110,36 @@ describe('app page pre-rendering', () => {
     expect(body).not.toContain('aria-label="Breadcrumb"');
   });
 
+  it('puts trailers first in the row, as pictures linking to DanStore’s trailer page (no player)', () => {
+    const halo = {
+      found: true,
+      productId: '9pp5g1f0c2b6',
+      title: 'Halo "Infinite"',
+      images: [{ purpose: 'Screenshot', url: 'https://store-images.s-microsoft.com/image/shot' }],
+      trailers: [
+        { title: 'Campaign', image: 'https://store-images.s-microsoft.com/image/apps.campaign', hls: 'https://cdn.trailers.xboxservices.com/a-AVS.m3u8' },
+        { title: 'Multiplayer', image: '//store-images.s-microsoft.com/image/apps.multiplayer', hls: 'https://cdn.trailers.xboxservices.com/b-AVS.m3u8' },
+      ],
+    };
+    const body = renderAppBody(halo, []);
+    expect(body).toContain('>Trailers and screenshots</h2>');
+    const first = body.indexOf('href="/watch/9PP5G1F0C2B6/1"');
+    const second = body.indexOf('href="/watch/9PP5G1F0C2B6/2"');
+    const shot = body.indexOf('image/shot?w=640');
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeGreaterThan(first);
+    expect(shot).toBeGreaterThan(second);
+    expect(body).toContain('aria-label="Play trailer 1 of 2: Halo &quot;Infinite&quot;"');
+    expect(body).toContain('https://store-images.s-microsoft.com/image/apps.multiplayer?w=640');
+    expect(body).not.toContain('<video');
+    expect(body).not.toContain('.m3u8');
+
+    const trailersOnly = renderAppBody({ ...halo, images: [], trailers: halo.trailers.slice(0, 1) }, []);
+    expect(trailersOnly).toContain('>Trailers</h2>');
+    expect(trailersOnly).toContain('aria-label="Play trailer: Halo &quot;Infinite&quot;"');
+    expect(renderAppBody({ ...halo, trailers: [] }, [])).toContain('>Screenshots</h2>');
+  });
+
   it('keeps the Product ID in view and the other IDs in a closed "Technical details"', () => {
     const body = renderAppBody(
       {

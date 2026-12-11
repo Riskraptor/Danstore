@@ -671,6 +671,114 @@ test.describe('Screenshots', () => {
   });
 });
 
+// A game with two trailers and three screenshots. The trailer server answers
+// with a playlist in the Store's shape; its pieces never arrive.
+const TRAILERS = 'https://cdn.trailers.xboxservices.com/trailers/53D0C6AE/is/content/microsoftassets/';
+const withTrailers = {
+  ...withScreenshots,
+  productId: '9PP5G1F0C2B6',
+  title: 'Halo Infinite',
+  productKind: 'Game',
+  trailers: [
+    { title: 'Halo Infinite - Campaign', image: 'https://store-images.s-microsoft.com/image/apps.campaign', width: 1920, height: 1080, hls: `${TRAILERS}e6307196-AVS.m3u8` },
+    { title: 'Operation Infinite', image: 'https://store-images.s-microsoft.com/image/apps.operation', width: 1920, height: 1080, hls: `${TRAILERS}d8418c63-AVS.m3u8` },
+  ],
+};
+const TRAILER_MASTER = `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",LANGUAGE="en",NAME="[Original]",DEFAULT=YES,AUTOSELECT=YES,URI="audio-en.mp4.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2",AUDIO="audio"
+v360.mp4.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="audio"
+v720.mp4.m3u8
+`;
+
+test.describe('Trailers on the app page', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubApi(page, { product: withTrailers });
+    await page.route('**/store-images.s-microsoft.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+  });
+
+  const stubTrailerServer = async (page: Page) => {
+    const asked: string[] = [];
+    await page.route('https://cdn.trailers.xboxservices.com/**', (route) => {
+      const file = new URL(route.request().url()).pathname.split('/').pop()!;
+      asked.push(file);
+      const headers = { 'Access-Control-Allow-Origin': '*' };
+      if (file.endsWith('-AVS.m3u8')) return route.fulfill({ status: 200, contentType: 'application/x-mpegURL', headers, body: TRAILER_MASTER });
+      if (file.endsWith('.m3u8')) {
+        const name = file.replace(/\.m3u8$/, '');
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/x-mpegURL',
+          headers,
+          body: `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:35\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI="${name}-init.mp4"\n#EXTINF:34.0,\n${name}-1.m4s\n#EXT-X-ENDLIST\n`,
+        });
+      }
+      // Pieces of video never arrive: the player stays waiting.
+      return new Promise<void>(() => {});
+    });
+    return asked;
+  };
+
+  test('come first in the row, under “Trailers and screenshots”, each with a play badge', async ({ page }) => {
+    await page.goto('/product/9PP5G1F0C2B6');
+    await expect(page.getByRole('heading', { level: 2, name: 'Trailers and screenshots' })).toBeVisible();
+    const row = page.locator('section[aria-labelledby="screenshots-heading"] ul > li button');
+    await expect(row).toHaveCount(5);
+    expect(await row.evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')))).toEqual([
+      'Play trailer 1 of 2: Halo Infinite',
+      'Play trailer 2 of 2: Halo Infinite',
+      'Open screenshot 1 of 3',
+      'Open screenshot 2 of 3',
+      'Open screenshot 3 of 3',
+    ]);
+    await expect(row.nth(0).locator('[data-play-badge]')).toBeVisible();
+    await expect(row.nth(2).locator('[data-play-badge]')).toHaveCount(0);
+  });
+
+  test('a trailer plays in the viewer with the trailer player, with sound, and steps on to the screenshots', async ({ page }) => {
+    const scripts: string[] = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname);
+    });
+    const asked = await stubTrailerServer(page);
+    await page.goto('/product/9PP5G1F0C2B6');
+    await expect(page.getByRole('button', { name: 'Play trailer 1 of 2: Halo Infinite' })).toBeVisible();
+    // Nothing of the player until a trailer is opened.
+    expect(scripts.filter((s) => /\/assets\/hls[-.]/.test(s))).toEqual([]);
+    expect(asked).toEqual([]);
+
+    await page.getByRole('button', { name: 'Play trailer 1 of 2: Halo Infinite' }).click();
+    const viewer = page.getByTestId('screenshot-viewer');
+    await expect(viewer.getByText('Trailer 1 of 2')).toBeVisible();
+    const video = viewer.locator('video');
+    await expect(video).toHaveAttribute('aria-label', 'Halo Infinite: Trailer 1 of 2');
+    await expect.poll(() => asked.find((f) => /^v\d+\.mp4\.m3u8$/.test(f))).toBe('v720.mp4.m3u8');
+    expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false);
+    await expect(viewer.getByRole('button', { name: 'Show trailer 2' })).toBeVisible();
+
+    await viewer.getByRole('button', { name: 'Next picture' }).click();
+    await expect(viewer.getByText('Trailer 2 of 2')).toBeVisible();
+    await expect(viewer.locator('video')).toHaveAttribute('aria-label', 'Halo Infinite: Trailer 2 of 2');
+
+    await viewer.getByRole('button', { name: 'Next picture' }).click();
+    await expect(viewer.getByRole('img', { name: 'Halo Infinite screenshot 1' })).toBeVisible();
+    await expect(viewer.getByText('1 / 3')).toBeVisible();
+    await expect(viewer.locator('video')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Open screenshot 1 of 3' })).toBeFocused();
+  });
+
+  test('only trailers: the row is titled “Trailers”', async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await stubApi(page, { product: { ...withTrailers, images: [] } });
+    await page.goto('/product/9PP5G1F0C2B6');
+    await expect(page.getByRole('heading', { level: 2, name: 'Trailers', exact: true })).toBeVisible();
+  });
+});
+
 test.describe('Moving between pages', () => {
   test('an app picked at the bottom of a page opens at the top', async ({ page }) => {
     await stubApi(page);

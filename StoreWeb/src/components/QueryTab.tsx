@@ -17,7 +17,7 @@ import { ToolExamples } from './ToolExamples';
 import { MoreOptionsMenu } from './MoreOptionsMenu';
 import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { ChartSection } from './ChartSection';
-import { ScreenshotGallery, type Shot } from './ScreenshotGallery';
+import { ScreenshotGallery, type GalleryTrailer, type Shot } from './ScreenshotGallery';
 import { useAddons, useProductDetails } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
 import { cn, writeClipboard } from '@/lib/utils';
@@ -26,6 +26,7 @@ import { appDescription, appImage, appJsonLd, appPath, appTitle, storePageUrl } 
 import { appFacts, danstoreLink, feedbackPath, type AppFacts } from '@/lib/appFacts';
 import { heroStyle } from '@/lib/heroColor';
 import { detectIdType } from '@/lib/storeIds';
+import { mediaHeading } from '@/lib/trailers.js';
 import { safeImageUrl, safeLinkUrl, safeMultilineText } from '@/lib/safeUrl';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type Environment, type IdType, type Product } from '@/services/api';
 import { POPULAR_APPS } from '@/lib/discover';
@@ -341,6 +342,13 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
   const screenshots: Shot[] = (product.images ?? [])
     .filter((i) => i.purpose?.toLowerCase() === 'screenshot' && !!safeImageUrl(i.url))
     .map((i) => ({ src: i.url, width: i.width, height: i.height }));
+  // Kept in the backend's order, unfiltered: trailer n here is /watch/{id}/{n} and the Windows app's trailer n.
+  const trailers: GalleryTrailer[] = (product.trailers ?? []).map((t) => ({
+    image: t.image,
+    hls: t.hls,
+    width: t.width ?? undefined,
+    height: t.height ?? undefined,
+  }));
   const isGame = product.productKind?.toLowerCase() === 'game';
 
   return (
@@ -358,13 +366,13 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
       <AppHero product={product} facts={facts} environment={environment} isAppPage={isAppPage} />
 
       <div className="min-w-0 space-y-6">
-        {screenshots.length > 0 && (
+        {(screenshots.length > 0 || trailers.length > 0) && (
           <section aria-labelledby="screenshots-heading">
             <h2 id="screenshots-heading" className={SECTION_TITLE}>
-              Screenshots
+              {mediaHeading(trailers.length, screenshots.length)}
             </h2>
             <div className="mt-3">
-              <ScreenshotGallery shots={screenshots} title={facts.name} />
+              <ScreenshotGallery shots={screenshots} trailers={trailers} title={facts.name} />
             </div>
           </section>
         )}

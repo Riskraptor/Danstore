@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickStartLevel, shortTrailerTitle, trailerLabel, watchPath } from './trailers.js';
+import { mediaHeading, pickStartLevel, shortTrailerTitle, trailerLabel, watchPath } from './trailers.js';
 
 // The rungs of a Store trailer, in the order the playlist lists them (Halo Infinite, December 2026).
 const halo = [
@@ -46,6 +46,12 @@ describe('trailer names', () => {
     expect(shortTrailerTitle('x'.repeat(61))).toBeUndefined();
     expect(shortTrailerTitle('   ')).toBeUndefined();
     expect(shortTrailerTitle(undefined)).toBeUndefined();
+  });
+
+  it('title the app page’s row by what is in it', () => {
+    expect(mediaHeading(2, 5)).toBe('Trailers and screenshots');
+    expect(mediaHeading(1, 0)).toBe('Trailers');
+    expect(mediaHeading(0, 5)).toBe('Screenshots');
   });
 
   it('link to DanStore’s trailer page, as the Windows app opens it', () => {
