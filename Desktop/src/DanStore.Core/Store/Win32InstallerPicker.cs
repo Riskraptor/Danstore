@@ -56,7 +56,7 @@ public static class Win32InstallerPicker
         var language = uiLanguage.ToLowerInvariant();
         var forThisPc = Runnables(manifest, systemArchitecture).ToList();
         return forThisPc.Count > 0 && forThisPc.All(i => LocaleRank(i.Locale, language) == Foreign)
-            ? "This app's installer isn't offered in your language or in English, so DanStore didn't choose one for you. You can get it from the publisher's website."
+            ? "There's no installer in your language or in English. DanStore didn't choose one for you. You can get it from the publisher's website."
             : null;
     }
 

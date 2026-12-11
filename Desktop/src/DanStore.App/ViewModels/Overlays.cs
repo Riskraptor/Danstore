@@ -49,7 +49,13 @@ public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, s
 
     public ToastKind Kind { get; } = kind;
     public string Title { get; } = title;
-    public string? Message { get; } = message;
+    /// <summary>
+    /// What the note says under its title. An error with somewhere to go for the rest (its
+    /// action: "Details" opens Downloads) says its headline, and the details only when
+    /// they're short (<see cref="Core.ErrorText.Brief"/>). Screen readers hear all of it
+    /// (see <see cref="MainViewModel.Announce"/>).
+    /// </summary>
+    public string? Message { get; } = kind == ToastKind.Error && actionText is not null ? Core.ErrorText.Brief(message) : message;
     public string? ActionText { get; } = actionText;
     public bool HasAction => ActionText is not null;
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);

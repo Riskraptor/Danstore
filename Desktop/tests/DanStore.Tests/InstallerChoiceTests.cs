@@ -97,7 +97,7 @@ public class InstallerChoiceTests
 
         Assert.Null(Win32InstallerPicker.Pick(manifest, "x64", "en-US", preferUserScope: true));
         Assert.Equal(
-            "This app's installer isn't offered in your language or in English, so DanStore didn't choose one for you. You can get it from the publisher's website.",
+            "There's no installer in your language or in English. DanStore didn't choose one for you. You can get it from the publisher's website.",
             Win32InstallerPicker.WhyNone(manifest, "x64", "en-US"));
 
         // Someone whose Windows is in German gets the German one.

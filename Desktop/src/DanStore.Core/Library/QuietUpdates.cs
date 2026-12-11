@@ -67,7 +67,7 @@ public static class QuietUpdates
 
         var failed = jobs.Where(j => j.State == JobState.Failed).ToList();
         if (failed.Count == 1)
-            notes.Add(new QuietNote($"Couldn't update {failed[0].Title}", failed[0].Error, "danstore://downloads", true));
+            notes.Add(new QuietNote($"Couldn't update {failed[0].Title}", ErrorText.Brief(failed[0].Error, failed[0].Title), "danstore://downloads", true));
         else if (failed.Count > 1)
             notes.Add(new QuietNote($"Couldn't update {failed.Count} apps", "Open DanStore to see why and try again.", "danstore://downloads", true));
         return notes;

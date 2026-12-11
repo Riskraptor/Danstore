@@ -534,12 +534,16 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>
     /// A job's icon can be a logo file inside the app's old version folder,
     /// gone once the app updates: use the logo of the version installed now.
+    /// The installed app's own logo also stands in for the Store's picture,
+    /// which needs the internet and may not have come.
     /// </summary>
     private void RefreshJobIcons()
     {
         foreach (var job in Services.Installs.Jobs)
         {
-            if (job.ProductId is not { } id || (job.IconUrl is not null && !InstallManager.IsMissingFile(job.IconUrl))) continue;
+            if (job.ProductId is not { } id) continue;
+            var web = job.IconUrl?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true;
+            if (job.IconUrl is not null && !web && !InstallManager.IsMissingFile(job.IconUrl)) continue;
             if (Services.State.FindProduct(id)?.LogoPath is { } logo && logo != job.IconUrl && File.Exists(logo)) job.IconUrl = logo;
         }
     }

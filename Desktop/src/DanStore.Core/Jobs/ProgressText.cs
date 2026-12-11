@@ -33,7 +33,7 @@ public static class ProgressText
     /// The network answers with a sign-in page (hotel or airport Wi-Fi) instead
     /// of the app: the download keeps trying and carries on once the user signs in.
     /// </summary>
-    public const string WaitingForSignIn = "Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser and sign in; the download then carries on by itself.";
+    public const string WaitingForSignIn = "Waiting for you to sign in to this Wi-Fi. Open your browser and sign in. The download then carries on by itself.";
 
     /// <summary>
     /// "Waiting for the internet… 48 MB of 120 MB downloaded so far" when the

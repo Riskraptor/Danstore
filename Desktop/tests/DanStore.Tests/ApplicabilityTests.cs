@@ -166,7 +166,7 @@ public sealed class ApplicabilityTests : IDisposable
         Assert.Null(Applicability.Check(requirements, PcWithUnknownDrivers()));
 
         var none = Applicability.Check(requirements, Pc());
-        Assert.Equal("This app needs the AMD graphics driver (version 32.2620 or newer), which isn't installed on this PC. If this PC has AMD hardware, install AMD's latest driver first.",
+        Assert.Equal("This app needs the AMD graphics driver. Version 32.2620 or newer isn't installed on this PC. If this PC has AMD hardware, install AMD's latest driver first.",
             none!.Describe("This app"));
     }
 
@@ -181,7 +181,7 @@ public sealed class ApplicabilityTests : IDisposable
         Assert.Null(Applicability.Check(new PackageRequirements { DeviceFamilies = ["target 9"] }, Pc()));
 
         var newer = Applicability.Check(new PackageRequirements { MinWindowsVersion = new Version(10, 0, 26200, 0) }, Pc());
-        Assert.Equal("This app needs Windows build 26200 or newer (this PC has build 26100). Update Windows first.", newer!.Describe("This app"));
+        Assert.Equal("This app needs Windows build 26200 or newer. This PC has build 26100. Update Windows first.", newer!.Describe("This app"));
         // The monthly patch number never decides it.
         Assert.Null(Applicability.Check(new PackageRequirements { MinWindowsVersion = new Version(10, 0, 26100, 5000) }, Pc()));
     }
@@ -214,7 +214,7 @@ public sealed class ApplicabilityTests : IDisposable
     {
         var ex = Assert.Throws<InstallBlockedException>(() => PackagePlanner.Plan(AmdFiles(), Amd(), "x64", Win11, (_, _) => null, pc: Pc()));
         Assert.Equal(UnmetKind.Driver, ex.Unmet!.Kind);
-        Assert.StartsWith("This app needs the AMD graphics driver (version 32.2620 or newer)", ex.Message);
+        Assert.StartsWith("This app needs the AMD graphics driver. Version 32.2620 or newer", ex.Message);
         Assert.EndsWith("DanStore didn't download anything.", ex.Message);
 
         // Without driver information (and by default) it leaves the check to Windows.
@@ -226,9 +226,9 @@ public sealed class ApplicabilityTests : IDisposable
     public void App_page_note_explains_a_newer_version_this_pc_cant_install()
     {
         var pc = Pc(AmdAt("32.2520.0.0"));
-        Assert.Equal("A newer version (10.26.20224.0) needs a newer AMD graphics driver (you have 32.2520, it needs 32.2620). Update your AMD driver first.",
+        Assert.Equal("Version 10.26.20224.0 needs a newer AMD graphics driver. You have 32.2520, and it needs 32.2620. Update your AMD driver first.",
             Applicability.Note(Amd(), pc, new Version(10, 25, 20179, 0)));
-        Assert.Equal("The newest version (10.26.20224.0) needs a newer AMD graphics driver (you have 32.2520, it needs 32.2620). DanStore updates to 10.25.20179.0, the newest this PC can run.",
+        Assert.Equal("Version 10.26.20224.0 needs a newer AMD graphics driver. You have 32.2520, and it needs 32.2620. DanStore updates to 10.25.20179.0, the newest this PC can run.",
             Applicability.Note(Amd(), pc, new Version(10, 19, 50010, 0)));
         Assert.Null(Applicability.Note(Amd(), Pc(AmdAt("32.2620.0.0")), new Version(10, 25, 20179, 0)));
         Assert.Null(Applicability.Note(Amd(), pc, new Version(10, 26, 20224, 0)));
@@ -284,7 +284,7 @@ public sealed class ApplicabilityTests : IDisposable
         Assert.Null(checker.Compare(Amd(), InstalledAmd("10.25.20179.0"), PcProfile.Of(platform), blocked));
         var note = Assert.Single(blocked).Value;
         Assert.Equal("10.26.20224.0", note.NewVersion);
-        Assert.Contains("you have 32.2520, it needs 32.2620", note.Note);
+        Assert.Contains("You have 32.2520, and it needs 32.2620", note.Note);
 
         // An older install is offered the newest version that fits.
         blocked.Clear();
@@ -313,7 +313,7 @@ public sealed class ApplicabilityTests : IDisposable
         var blocked = new Dictionary<string, BlockedUpdate>();
         Assert.Null(new UpdateChecker(new StoreService(new StoreHttp(), platform, () => StoreMarket.UnitedStates), platform, new LibraryStore(new AppPaths(_dir)))
             .Compare(Amd(), installed, PcProfile.Of(platform), blocked));
-        Assert.StartsWith("The update to 10.26.20224.0 didn't install: It needs a newer AMD graphics driver.", Assert.Single(blocked).Value.Note);
+        Assert.StartsWith("The update to 10.26.20224.0 didn't install. It needs a newer AMD graphics driver.", Assert.Single(blocked).Value.Note);
 
         // It doesn't wear off after a week: it's held until something changes...
         var held = new LibraryStore(new AppPaths(_dir)).HeldUpdateDetails("9NZ1BJQN6BHL", PcProfile.Of(platform).Fingerprint);
@@ -356,7 +356,7 @@ public sealed class ApplicabilityTests : IDisposable
 
         var explained = Applicability.ExplainFailure(refused, requirements, Pc(AmdAt("32.2520.0.0")), "AMD Software 10.26.20224.0");
         Assert.NotNull(explained);
-        Assert.Equal("AMD Software 10.26.20224.0 needs a newer AMD graphics driver (you have 32.2520, it needs 32.2620). Update your AMD driver first.", explained.Message);
+        Assert.Equal("AMD Software 10.26.20224.0 needs a newer AMD graphics driver. You have 32.2520, and it needs 32.2620. Update your AMD driver first.", explained.Message);
         Assert.True(explained.NotForThisPc);
         Assert.Equal(Remedy.None, explained.Remedy);
         Assert.Equal(refused.Code, explained.Code);

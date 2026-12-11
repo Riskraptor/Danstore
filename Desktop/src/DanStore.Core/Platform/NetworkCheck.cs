@@ -64,7 +64,7 @@ public sealed class NetworkCheck
             var hint = tlsFailed && clock is { Status: not CheckStatus.Ok }
                 ? " This PC's clock is the likely cause."
                 : tlsFailed
-                    ? " A proxy, antivirus or VPN that inspects secure connections can cause this; so can missing root certificates."
+                    ? " The cause may be a proxy, antivirus or VPN that checks secure connections, or missing root certificates."
                     : " A firewall, proxy or VPN may be in the way.";
             // Some servers answering and others not (twice) is more often a
             // passing hiccup than something on this PC: worth knowing, not a blocker.
@@ -116,22 +116,22 @@ public sealed class NetworkCheck
         if (inHostsFile.Count > 0)
         {
             return (new SystemCheckItem(title, CheckStatus.Problem,
-                $"This PC's hosts file blocks {string.Join(", ", inHostsFile)}. DanStore needs {(inHostsFile.Count == 1 ? "it" : "them")} to find and download apps.",
+                $"This PC's hosts file blocks Microsoft's Store servers. DanStore needs {string.Join(", ", inHostsFile)} to find and download apps.",
                 WindowsFix.HostsFile), reachable);
         }
         if (sinkholed.Count > 0)
         {
             return (new SystemCheckItem(title, CheckStatus.Problem,
-                $"{string.Join(", ", sinkholed)} {(sinkholed.Count == 1 ? "is" : "are")} blocked by your DNS server or a filter (Pi-hole, AdGuard, NextDNS, a router or antivirus setting). Allow {(sinkholed.Count == 1 ? "it" : "them")} there."),
+                $"Your DNS server or a filter blocks Microsoft's Store servers. Allow {string.Join(", ", sinkholed)} where {(sinkholed.Count == 1 ? "it's" : "they're")} blocked: Pi-hole, AdGuard, NextDNS, a router or an antivirus setting."),
                 reachable);
         }
         if (unresolved.Count == hosts.Count)
         {
-            return (new SystemCheckItem(title, CheckStatus.Problem, "This PC can't look up any of Microsoft's servers. Check that it's connected to the internet."), reachable);
+            return (new SystemCheckItem(title, CheckStatus.Problem, "This PC can't find Microsoft's servers. Check that it's connected to the internet."), reachable);
         }
         if (unresolved.Count > 0)
         {
-            return (new SystemCheckItem(title, CheckStatus.Problem, $"This PC can't look up {string.Join(", ", unresolved)}. Its DNS server may be filtering it."), reachable);
+            return (new SystemCheckItem(title, CheckStatus.Problem, $"This PC can't find some of Microsoft's servers. Its DNS server may be filtering {string.Join(", ", unresolved)}."), reachable);
         }
         return (new SystemCheckItem(title, CheckStatus.Ok, "Found and not blocked"), reachable);
     }
@@ -146,7 +146,7 @@ public sealed class NetworkCheck
         if (off <= ClockTolerance) return new("Clock", CheckStatus.Ok, "Right");
         var amount = off.TotalDays >= 2 ? $"{off.TotalDays:0} days" : off.TotalHours >= 2 ? $"{off.TotalHours:0} hours" : $"{off.TotalMinutes:0} minutes";
         return new("Clock", CheckStatus.Problem,
-            $"This PC's clock is {amount} {(skew > TimeSpan.Zero ? "ahead" : "behind")}, so secure connections fail. Turn on \"Set time automatically\" in Settings › Time & language (the Windows Time service must be on).");
+            $"This PC's clock is {amount} {(skew > TimeSpan.Zero ? "ahead" : "behind")}. Secure connections fail until it's right. Turn on \"Set time automatically\" in Windows Settings > Time & language. The Windows Time service must be on.");
     }
 
     private sealed record Probe(string Url, DateTimeOffset? Date, string? Failure, bool Tls);

@@ -57,7 +57,7 @@ internal static class Program
         {
             // Last resort: say what happened instead of vanishing.
             Core.Log.Error("DanStore stopped", ex);
-            ShowFatal($"DanStore had to close because something unexpected went wrong.\n\nYour downloads are kept and carry on next time. Details are in {new Core.Settings.AppPaths().LogFile}");
+            ShowFatal($"DanStore had to close because something went wrong.\n\nYour downloads are kept and carry on next time. Details are in {new Core.Settings.AppPaths().LogFile}");
             return 1;
         }
     }

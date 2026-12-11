@@ -45,6 +45,16 @@ public sealed class FeedbackUiTests
         return new Session(window, vm, services, root);
     }
 
+    /// <summary>Opens a failed line's Details, where "Report this problem" is.</summary>
+    private static async Task OpenDetails(Session s, InstallJob job)
+    {
+        Avalonia.Controls.Primitives.ToggleButton? details = null;
+        await Until(() => (details = ViewOf(s).GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+            .FirstOrDefault(b => b.DataContext == job && b.Name == "ErrorMoreToggle")) is { IsEffectivelyVisible: true });
+        await Click(s, details!);
+        await Until(() => job.ShowErrorMore);
+    }
+
     /// <summary>
     /// A click where the control is on screen, as a person would: looking first.
     /// Sections that arrive late (an app's reviews and related apps) push what's
@@ -287,6 +297,8 @@ public sealed class FeedbackUiTests
         var gone = s.Services.Installs.Enqueue(new JobRequest { Title = "Gone", ProductId = "9NBLGGH5R558", Kind = JobKind.LocalPackage, LocalPath = missing });
         await Until(() => gone.IsFailed);
 
+        // The report is under Details, with the rest of what went wrong.
+        await OpenDetails(s, gone);
         Button? report = null;
         await Until(() => (report = ViewOf(s).GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == gone && b.Name == "ReportProblem")) is { IsEffectivelyVisible: true });
         Assert.Equal("Report this problem with Gone", NameOf(report!));
@@ -368,6 +380,8 @@ public sealed class FeedbackUiTests
         await Until(() => gone.IsFailed);
         Assert.Null(gone.ProductId);
 
+        // The report is under Details, with the rest of what went wrong.
+        await OpenDetails(s, gone);
         Button? report = null;
         await Until(() => (report = ViewOf(s).GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == gone && b.Name == "ReportProblem")) is { IsEffectivelyVisible: true });
         await Click(s, report!);

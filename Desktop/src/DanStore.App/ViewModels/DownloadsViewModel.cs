@@ -107,7 +107,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         catch (Exception ex)
         {
             Core.Log.Error($"Fix and retry for {job.Title} failed", ex);
-            Main.Toast(ToastKind.Error, "Couldn't fix it", Core.FailureText.For(ex, $"Something unexpected stopped it. {Core.FailureText.SeeLog}"));
+            Main.Toast(ToastKind.Error, "Couldn't fix it", Core.FailureText.For(ex, "Something went wrong. Try again."));
         }
     }
 

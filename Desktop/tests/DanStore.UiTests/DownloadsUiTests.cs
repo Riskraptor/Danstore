@@ -203,7 +203,9 @@ public sealed class DownloadsUiTests
         await Settle(200);
         row = Rows(s).First(r => r.DataContext == gone);
         shown = row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
-        Assert.Single(shown, t => t == gone.Error);
+        // Its headline, that is: the rest waits under Details.
+        Assert.Single(shown, t => t == gone.ErrorHeadline);
+        if (gone.ErrorMore is { } more) Assert.DoesNotContain(shown, t => t?.Contains(more, StringComparison.Ordinal) == true);
     }
 
     [AvaloniaFact]

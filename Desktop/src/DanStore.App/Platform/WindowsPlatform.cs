@@ -461,7 +461,7 @@ public sealed partial class WindowsPlatform : IPlatform
             Log.Warn($"Couldn't start {fileName}: {ex.NativeErrorCode} {ex.Message}");
             throw new InstallFailedException(LocalFileProblem.InstallerWontStart(fileName, ex.NativeErrorCode), ex.NativeErrorCode, ex);
         }
-        if (process is null) throw new InstallFailedException($"Windows didn't start {Path.GetFileName(fileName)}. Select Retry.");
+        if (process is null) throw new InstallFailedException($"Windows didn't start {Path.GetFileName(fileName)}. Try again.");
         using (process)
         {
             // An installer is never killed halfway; cancelling stops waiting only.
