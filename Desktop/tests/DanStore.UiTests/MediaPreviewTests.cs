@@ -200,4 +200,40 @@ public sealed class MediaPreviewTests
         await Press(s, Key.Tab);
         Assert.True(InViewer(s), $"Tab went to {Focused(s)}");
     }
+
+    private static async Task Shortcut(Session s, Key key, PhysicalKey physical)
+    {
+        s.Window.KeyPress(key, RawInputModifiers.Control, physical, null);
+        s.Window.KeyRelease(key, RawInputModifiers.Control, physical, null);
+        await Settle(150);
+    }
+
+    [AvaloniaFact]
+    public async Task A_shortcut_closes_the_picture_viewer_first()
+    {
+        using var s = Open();
+        var (page, _) = await OpenPage(s, LocalListing(s, "9NSHORTCUT01", (1920, 1080), (1920, 1080)));
+
+        // Ctrl+2: the Apps page, with the viewer gone rather than left over it.
+        s.Vm.ShowScreenshots(page.Screenshots, 0);
+        await Until(() => Focused(s) == s.Window.FindControl<Button>("LightboxClose"));
+        await Shortcut(s, Key.D2, PhysicalKey.Digit2);
+        Assert.Null(s.Vm.Lightbox);
+        Assert.Same(s.Vm.Apps, s.Vm.CurrentPage);
+        Assert.False(Layer(s).IsVisible);
+
+        // Ctrl+F: the search box, which the viewer would have covered.
+        s.Vm.ShowScreenshots(page.Screenshots, 1);
+        await Until(() => Focused(s) == s.Window.FindControl<Button>("LightboxClose"));
+        await Shortcut(s, Key.F, PhysicalKey.F);
+        Assert.Null(s.Vm.Lightbox);
+        await Settle(200);
+        Assert.Same(s.Window.FindControl<TextBox>("SearchBox"), Focused(s));
+
+        // A link from outside (a second launch, a danstore:// link) opens its page without the viewer over it.
+        s.Vm.ShowScreenshots(page.Screenshots, 0);
+        s.Vm.HandleActivation(["danstore://library"]);
+        Assert.Null(s.Vm.Lightbox);
+        Assert.Same(s.Vm.Library, s.Vm.CurrentPage);
+    }
 }

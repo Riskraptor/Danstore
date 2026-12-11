@@ -230,6 +230,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Opens a page: Back returns from it, and what Forward had is dropped.</summary>
     public void NavigateTo(PageViewModel page)
     {
+        // A shortcut, a link or a second launch: the picture viewer doesn't stay over the new page.
+        Lightbox = null;
         if (ReferenceEquals(page, CurrentPage)) return;
         CurrentPage.OnDeactivated();
         _back.Push(CurrentPage);
@@ -342,8 +344,13 @@ public sealed partial class MainViewModel : ObservableObject
             : Lightbox.SpokenPosition);
     }
 
+    /// <summary>Ctrl+K, F or L: the search box, which the picture viewer would cover, so it closes first.</summary>
     [RelayCommand]
-    private void FocusSearch() => FocusSearchRequested?.Invoke();
+    private void FocusSearch()
+    {
+        Lightbox = null;
+        FocusSearchRequested?.Invoke();
+    }
 
     /// <summary>
     /// While the suggestions are up, the results and their first icons are fetched

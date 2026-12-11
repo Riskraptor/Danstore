@@ -166,6 +166,8 @@ public partial class MainWindow : Window
         RunWhenLaidOut(() =>
         {
             if (OverlayOpen) return true;
+            // Already put somewhere on purpose (Ctrl+K closed the viewer for the search box): it stays there.
+            if (FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } now && Shell.IsVisualAncestorOf(now)) return true;
             // With the keyboard's focus ring if it had it, so it's plain where the focus went.
             if (back is Control c && c.IsAttachedToVisualTree() && c.IsEffectivelyVisible && c.IsEffectivelyEnabled
                 && c.Focus(ring ? NavigationMethod.Tab : NavigationMethod.Unspecified)) return true;
