@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using DanStore.Core;
 using DanStore.Core.Downloads;
@@ -35,12 +37,54 @@ public sealed class PauseLogTests : IDisposable
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("") });
     }
 
-    private InstallManager Manager(FakePlatform platform)
+    /// <summary>
+    /// The UI thread, as the manager sees it: changes run at once, unless held
+    /// (as when the UI thread is busy), when they wait until released. A job
+    /// being paused then stays in its state while it stops.
+    /// </summary>
+    private sealed class UiThread
+    {
+        private readonly Lock _gate = new();
+        private readonly Queue<Action> _held = new();
+        private bool _holding;
+
+        public void Post(Action change)
+        {
+            lock (_gate)
+            {
+                if (_holding)
+                {
+                    _held.Enqueue(change);
+                    return;
+                }
+            }
+            change();
+        }
+
+        public void Hold()
+        {
+            lock (_gate) _holding = true;
+        }
+
+        public void Release()
+        {
+            List<Action> run;
+            lock (_gate)
+            {
+                _holding = false;
+                run = [.. _held];
+                _held.Clear();
+            }
+            foreach (var change in run) change();
+        }
+    }
+
+    private InstallManager Manager(FakePlatform platform, Action<Action>? post = null)
     {
         var settings = new AppSettings();
         var paths = new AppPaths(_dir);
         var store = new StoreService(new StoreHttp(new NoStore()), platform, () => StoreMarket.UnitedStates);
-        return new InstallManager(store, platform, new Downloader(new FastDownloadTests.ScriptedServer(new byte[4096])), new LibraryStore(paths), () => settings, paths, a => a())
+        return new InstallManager(store, platform, new Downloader(new FastDownloadTests.ScriptedServer(new byte[4096])), new LibraryStore(paths), () => settings, paths, post ?? (a => a()))
         {
             BusyRetryDelay = TimeSpan.FromMilliseconds(10),
             Network = new NetworkCheck(resolve: (_, _) => Task.FromResult(new[] { IPAddress.Parse("23.45.67.89") }), readHosts: () => null),
@@ -79,6 +123,9 @@ public sealed class PauseLogTests : IDisposable
     {
         var log = Path.Combine(_dir, "danstore.log");
         Log.Initialize(log);
+        // A PC that writes "2,1" for 2.1: the log still says "2.1 s".
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
         var platform = new FakePlatform { Proceed = new SemaphoreSlim(0) };
         var manager = Manager(platform);
         manager.EnablePersistence(QueueFile);
@@ -120,8 +167,117 @@ public sealed class PauseLogTests : IDisposable
         }
         finally
         {
+            CultureInfo.CurrentCulture = culture;
             foreach (var job in manager.Jobs.Where(j => j.CanCancel).ToList()) manager.Cancel(job);
             platform.Proceed.Release(4);
+        }
+    }
+
+    /// <summary>Alpha installing (held there), and Bravo waiting its turn behind it.</summary>
+    private async Task<(InstallManager Manager, FakePlatform Platform, InstallJob Bravo)> BravoWaitingAsync(UiThread? ui = null)
+    {
+        var platform = new FakePlatform { Proceed = new SemaphoreSlim(0) };
+        var manager = Manager(platform, ui is null ? null : ui.Post);
+        manager.EnablePersistence(QueueFile);
+        var alpha = manager.Enqueue(LocalPackage("Alpha"));
+        await Until(() => alpha.State == JobState.Installing);
+        var bravo = manager.Enqueue(LocalPackage("Bravo"));
+        await Until(() => bravo.StatusText == ProgressText.WaitingForInstall);
+        return (manager, platform, bravo);
+    }
+
+    private static void CleanUp(InstallManager manager, FakePlatform platform)
+    {
+        foreach (var job in manager.Jobs.Where(j => j.CanCancel).ToList()) manager.Cancel(job);
+        platform.Proceed!.Release(4);
+    }
+
+    [Fact]
+    public async Task A_second_Pause_while_the_first_takes_effect_says_nothing_more()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var ui = new UiThread();
+        var (manager, platform, bravo) = await BravoWaitingAsync(ui);
+        try
+        {
+            // Two Pauses before the first has taken effect (Bravo still shows as waiting).
+            ui.Hold();
+            manager.Pause(bravo, "Pause on the Updates page");
+            Assert.True(bravo.CanPause);
+            manager.Pause(bravo, "Pause all on the Updates page");
+            ui.Release();
+            await Until(() => bravo.State == JobState.Paused);
+
+            // One line, naming the Pause that did it.
+            Assert.Contains("(Pause on the Updates page)", Assert.Single(LinesAbout(log, "Bravo")));
+        }
+        finally
+        {
+            ui.Release();
+            CleanUp(manager, platform);
+        }
+    }
+
+    [Fact]
+    public async Task A_job_the_user_paused_stays_paused_when_DanStore_closes_as_it_stops()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var ui = new UiThread();
+        var (manager, platform, bravo) = await BravoWaitingAsync(ui);
+        try
+        {
+            // The user pauses Bravo, and DanStore closes while Bravo is still stopping.
+            ui.Hold();
+            manager.Pause(bravo, "Pause on the Downloads page");
+            manager.PauseForQuit();
+            ui.Release();
+            await Until(() => bravo.State == JobState.Paused);
+            manager.Shutdown(TimeSpan.FromSeconds(10));
+
+            // Saved as paused, not as one to carry on: the user's pause isn't lost.
+            Assert.Equal(JobState.Paused, InstallManager.SavedState(bravo));
+            Assert.DoesNotContain(LinesAbout(log, "Bravo"), l => l.Contains("DanStore is closing", StringComparison.Ordinal));
+            var next = Manager(new FakePlatform { Proceed = new SemaphoreSlim(0) });
+            next.EnablePersistence(QueueFile);
+            Assert.Equal(JobState.Paused, next.Jobs.Single(j => j.Title == "Bravo").State);
+            Assert.Contains("Still paused from last time, until resumed: Bravo", ReadLog(log));
+            foreach (var job in next.Jobs.Where(j => j.CanCancel).ToList()) next.Cancel(job);
+        }
+        finally
+        {
+            ui.Release();
+            CleanUp(manager, platform);
+        }
+    }
+
+    [Fact]
+    public async Task A_Pause_on_an_Updates_row_just_after_the_start_is_taken_for_a_second_click_and_ignored()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var (manager, platform, bravo) = await BravoWaitingAsync();
+        try
+        {
+            // The row's Pause, where its Update button was, a moment after Update started it.
+            bravo.StartedTimestamp = Stopwatch.GetTimestamp();
+            Assert.False(manager.PauseUnlessJustStarted(bravo, "Pause on the Updates page"));
+            Assert.False(bravo.PauseRequested);
+            Assert.Equal(JobState.Queued, bravo.State);
+            Assert.Empty(LinesAbout(log, "Bravo"));
+            var ignored = Assert.Single(ReadLog(log).Split(Environment.NewLine), l => l.Contains(" Bravo: ignored", StringComparison.Ordinal));
+            Assert.Matches(@"INFO Bravo: ignored Pause on the Updates page \d+ ms after it started, as a second click on the button it took the place of\.$", ignored);
+
+            // More than a second after the start, it pauses.
+            bravo.StartedTimestamp = Stopwatch.GetTimestamp() - 2 * Stopwatch.Frequency;
+            Assert.True(manager.PauseUnlessJustStarted(bravo, "Pause on the Updates page"));
+            await Until(() => bravo.State == JobState.Paused);
+            Assert.Contains("paused by the user (Pause on the Updates page)", Assert.Single(LinesAbout(log, "Bravo")));
+        }
+        finally
+        {
+            CleanUp(manager, platform);
         }
     }
 }

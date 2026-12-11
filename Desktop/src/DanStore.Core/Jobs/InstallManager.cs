@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using DanStore.Core.Downloads;
 using DanStore.Core.Library;
@@ -351,9 +352,37 @@ public sealed partial class InstallManager
     public void Pause(InstallJob job, string how = "Pause")
     {
         if (!job.CanPause) return;
-        Log.Info($"{job.Title}: paused by the user ({how}) {PausedWhile(job)}.");
+        // A second Pause while the job is still stopping from the first changes nothing, and says nothing.
+        if (!job.PauseRequested) Log.Info($"{job.Title}: paused by the user ({how}) {PausedWhile(job)}.");
         job.PauseRequested = true;
         job.Cancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// How soon after a job starts a Pause, from the spot of the button that
+    /// started it, is taken for a second click on that button.
+    /// </summary>
+    public static readonly TimeSpan SecondClickTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The user's Pause from a button that shows up where the one that started
+    /// the job just was: on an Updates page row, Pause takes the place of
+    /// Update (and of Resume). Within <see cref="SecondClickTime"/> of the start
+    /// it is taken for a second click on that button, and ignored; the log says
+    /// so. Returns whether it paused.
+    /// </summary>
+    public bool PauseUnlessJustStarted(InstallJob job, string how)
+    {
+        if (!job.CanPause) return false;
+        var since = job.StartedTimestamp == 0 ? TimeSpan.MaxValue : Stopwatch.GetElapsedTime(job.StartedTimestamp);
+        if (since < SecondClickTime)
+        {
+            Log.Info(string.Create(CultureInfo.InvariantCulture,
+                $"{job.Title}: ignored {how} {since.TotalMilliseconds:0} ms after it started, as a second click on the button it took the place of."));
+            return false;
+        }
+        Pause(job, how);
+        return true;
     }
 
     /// <summary>For the log: what a job being paused was doing, for how long, and how much it had.</summary>
@@ -369,8 +398,9 @@ public sealed partial class InstallManager
             JobState.Verifying => "while checking the download",
             _ => $"while {job.State}",
         };
-        var since = job.StartedTimestamp == 0 ? "" : $", {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds:0.0} s after it started";
-        var bytes = job.Total > 0 ? $", with {job.Received:N0} of {job.Total:N0} bytes" : "";
+        // The log is read by us, the same way on every PC: "2.1 s", "1,234".
+        var since = job.StartedTimestamp == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $", {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds:0.0} s after it started");
+        var bytes = job.Total > 0 ? string.Create(CultureInfo.InvariantCulture, $", with {job.Received:N0} of {job.Total:N0} bytes") : "";
         return doing + since + bytes;
     }
 
@@ -900,13 +930,15 @@ public sealed partial class InstallManager
         var stopping = new List<Task>();
         foreach (var job in Jobs.Where(j => j.State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying).ToList())
         {
+            if (job.RunTask is { } task) stopping.Add(task);
+            // Paused by the user and still stopping: it stays paused, not carried on at the next start.
+            if (job.PauseRequested && !job.PausedByQuit) continue;
             // Once, though the tray's "Pause all and quit" and then the closing both come here.
             if (!job.PausedByQuit) Log.Info($"{job.Title}: paused because DanStore is closing, {PausedWhile(job)}; it carries on at the next start.");
             job.PausedByQuit = true;
             job.PauseRequested = true;
             try { job.Cancellation?.Cancel(); }
             catch (ObjectDisposedException) { }
-            if (job.RunTask is { } task) stopping.Add(task);
         }
         SaveQueue();
         return stopping;

@@ -170,7 +170,9 @@ public sealed partial class UpdatesViewModel : PageViewModel
     [RelayCommand]
     private void PauseOne(UpdateItemViewModel item)
     {
-        if (item.Job is { } job) Services.Installs.Pause(job, "Pause on the Updates page");
+        // The row's Pause shows up where its Update (or Resume) button was: a Pause
+        // just after the start is a second click on that button, and is ignored.
+        if (item.Job is { } job) Services.Installs.PauseUnlessJustStarted(job, "Pause on the Updates page");
     }
 
     [RelayCommand]
