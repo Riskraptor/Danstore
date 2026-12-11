@@ -591,6 +591,65 @@ public sealed class SettingsPagesTests
     }
 
     [AvaloniaFact]
+    public async Task A_found_row_that_only_shows_how_things_are_says_that_not_unavailable()
+    {
+        // DanStore already opens Store links: the row has no button, only its status.
+        var desktop = new SimulatedDesktop { OpensStoreLinks = true };
+        var root = BrowsingUiTests.TempRoot();
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), desktop, new StoreHttp(BrowsingUiTests.ChartsStore()));
+        services.Settings.Theme = ThemeChoice.Light;
+        DanStore.App.App.ApplyTheme(ThemeChoice.Light);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        using var s = new Session(window, vm, services, root);
+        var finder = s.Vm.Settings.Finder;
+
+        async Task<string> Find(string words, string key, SettingsSection section)
+        {
+            var home = await Home(s);
+            home.FindControl<TextBox>("FindBox")!.Focus(NavigationMethod.Tab);
+            s.Window.KeyTextInput(words);
+            await Settle(100);
+            Assert.Equal(key, finder.Results[0].Entry.Key);
+            await Press(s, Key.Enter);
+            await PageOf(s, section);
+            var title = SettingsIndex.ByKey(key)!.Title;
+            await Until(() => s.Vm.PoliteAnnouncement.StartsWith(title, StringComparison.Ordinal));
+            return s.Vm.PoliteAnnouncement.TrimEnd('\u200B');
+        }
+
+        Assert.Equal("Microsoft Store links. DanStore opens Microsoft Store links.", await Find("store links", "store-links", SettingsSection.Appearance));
+
+        // DanStore's own update installing: its row's buttons wait, and that's what it says.
+        s.Vm.Settings.AppUpdateAvailable = true;
+        s.Vm.Settings.IsInstallingApp = true;
+        try
+        {
+            Assert.Equal("DanStore for Windows. DanStore is updating.", await Find("danstore for windows", "about", SettingsSection.About));
+        }
+        finally
+        {
+            s.Vm.Settings.IsInstallingApp = false;
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_found_row_with_no_reason_or_status_says_its_title_and_caption()
+    {
+        using var s = Open();
+        var settings = s.Vm.Settings;
+        Assert.Equal("This PC. Checks what installs need.", settings.NothingToChangeSays("this-pc", "Checks what installs need"));
+        Assert.Equal("Speed limit. Off…", settings.NothingToChangeSays("speed-limit", "Off…"));
+        Assert.Equal("Image cache", settings.NothingToChangeSays("image-cache", null));
+        // A reason the row waits on is still said as one.
+        settings.CheckUpdatesAutomatically = false;
+        Assert.Equal("Keep apps up to date, even when DanStore is closed, unavailable. Turn on Check for app updates automatically first.",
+            settings.NothingToChangeSays("auto-update", "Installs updates in the background"));
+        settings.CheckUpdatesAutomatically = true;
+    }
+
+    [AvaloniaFact]
     public async Task Enter_opens_the_first_match_and_shows_its_row()
     {
         using var s = Open();

@@ -62,13 +62,34 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     /// <summary>
-    /// Why the row <paramref name="key"/> (a key in SettingsIndex) can't be changed just now,
-    /// when nothing in it can be: said as "Find a setting" opens it.
+    /// What "Find a setting" says as it opens the row <paramref name="key"/> (a key in SettingsIndex)
+    /// when nothing in it can be used just now. "Unavailable" only when the row waits on something,
+    /// with why; otherwise how things are: the row's status, else its <paramref name="caption"/>.
     /// </summary>
-    public string? WhyUnavailable(string key) => key switch
+    public string NothingToChangeSays(string key, string? caption)
+    {
+        var title = SettingsIndex.ByKey(key)?.Title ?? key;
+        if (WhyUnavailable(key) is { } why) return $"{title}, unavailable. {why}";
+        var shows = (StatusOf(key) ?? caption)?.Trim();
+        return string.IsNullOrEmpty(shows) ? title
+            : shows.EndsWith('.') || shows.EndsWith('…') ? $"{title}. {shows}"
+            : $"{title}. {shows}.";
+    }
+
+    /// <summary>Why the row can't be changed just now, when it waits on another setting or a task.</summary>
+    private string? WhyUnavailable(string key) => key switch
     {
         "auto-update" when !CheckUpdatesAutomatically => "Turn on Check for app updates automatically first.",
         "check-pc" when IsChecking => "Check this PC is already running.",
+        _ => null,
+    };
+
+    /// <summary>What the row shows in place of a control just now: there's nothing to do, nothing to wait for.</summary>
+    private string? StatusOf(string key) => key switch
+    {
+        "store-links" when OpensStoreLinks => StoreLinksText,
+        "about" when IsInstallingApp => "DanStore is updating.",
+        "about" when IsCheckingApp => "Checking for updates…",
         _ => null,
     };
 

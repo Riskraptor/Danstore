@@ -84,9 +84,9 @@ public partial class SettingsSectionView : UserControl
         if (target is not null) target.Focus(NavigationMethod.Tab);
         else
         {
-            // Nothing in it can be changed just now (its switch waits on another): say so, and why.
-            var title = SettingsIndex.ByKey(key)?.Title ?? key;
-            page.Main.Announce(page.Settings.WhyUnavailable(key) is { } why ? $"{title}, unavailable. {why}" : $"{title}, unavailable just now.");
+            // Nothing in it can be used just now: say why (its switch waits on another), or how things are.
+            var caption = row.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("caption") && t.IsEffectivelyVisible)?.Text;
+            page.Main.Announce(page.Settings.NothingToChangeSays(key, caption));
         }
         row.Classes.Add("found");
         DispatcherTimer.RunOnce(() => row.Classes.Remove("found"), FoundFor);
