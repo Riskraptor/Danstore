@@ -351,7 +351,8 @@ public sealed partial class InstallManager
     /// <param name="how">Which Pause, for the log: "Pause on the Downloads page".</param>
     public void Pause(InstallJob job, string how = "Pause")
     {
-        if (!job.CanPause) return;
+        // A job the user cancelled, still stopping, stays cancelled (a Pause all can come just after).
+        if (!job.CanPause || job.CancelRequested) return;
         // A second Pause while the job is still stopping from the first changes nothing, and says nothing.
         if (!job.PauseRequested) Log.Info($"{job.Title}: paused by the user ({how}) {PausedWhile(job)}.");
         job.PauseRequested = true;
@@ -412,6 +413,7 @@ public sealed partial class InstallManager
 
     public void Cancel(InstallJob job)
     {
+        job.CancelRequested = true;
         job.PauseRequested = false;
         if (job.State == JobState.Paused)
         {
@@ -444,6 +446,7 @@ public sealed partial class InstallManager
         job.Cancellation = cts;
         job.PauseRequested = false;
         job.PausedByQuit = false;
+        job.CancelRequested = false;
         job.WaitingForUnmetered = false;
         job.WaitingForInternet = false;
         job.Error = null;
@@ -912,12 +915,20 @@ public sealed partial class InstallManager
     }
 
     /// <summary>
-    /// How a job is written down. One paused (or being paused) because
+    /// How a job is written down, also while it is still stopping: DanStore
+    /// can close before the UI thread shows how it stopped. One the user
+    /// cancelled stays cancelled. One paused (or being paused) because
     /// DanStore was closing is saved as waiting, so it carries on by itself
-    /// next time; one the user paused stays paused.
+    /// next time; one the user paused (or is pausing) stays paused.
     /// </summary>
-    internal static JobState SavedState(InstallJob job) =>
-        job.PausedByQuit && !job.IsFinished && job.State != JobState.Installing ? JobState.Queued : job.State;
+    internal static JobState SavedState(InstallJob job)
+    {
+        if (job.IsFinished) return job.State;
+        if (job.CancelRequested) return JobState.Cancelled;
+        if (job.State == JobState.Installing) return job.State;
+        if (job.PausedByQuit) return JobState.Queued;
+        return job.PauseRequested ? JobState.Paused : job.State;
+    }
 
     /// <summary>
     /// DanStore is closing: stops what is downloading or waiting, keeping
@@ -931,6 +942,8 @@ public sealed partial class InstallManager
         foreach (var job in Jobs.Where(j => j.State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying).ToList())
         {
             if (job.RunTask is { } task) stopping.Add(task);
+            // Cancelled by the user and still stopping: it stays cancelled, not paused to come back.
+            if (job.CancelRequested) continue;
             // Paused by the user and still stopping: it stays paused, not carried on at the next start.
             if (job.PauseRequested && !job.PausedByQuit) continue;
             // Once, though the tray's "Pause all and quit" and then the closing both come here.

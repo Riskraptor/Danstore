@@ -253,6 +253,73 @@ public sealed class PauseLogTests : IDisposable
     }
 
     [Fact]
+    public async Task A_job_the_user_paused_stays_paused_when_DanStore_closes_before_the_pause_shows()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var ui = new UiThread();
+        var (manager, platform, bravo) = await BravoWaitingAsync(ui);
+        try
+        {
+            // The user pauses Bravo, and DanStore closes at once: the UI thread,
+            // busy closing, still shows Bravo waiting when the queue is saved.
+            ui.Hold();
+            manager.Pause(bravo, "Pause on the Downloads page");
+            manager.Shutdown(TimeSpan.FromSeconds(10));
+            Assert.Equal(JobState.Queued, bravo.State);
+
+            // Saved as paused: it waits for Resume at the next start.
+            Assert.Equal(JobState.Paused, InstallManager.SavedState(bravo));
+            Assert.DoesNotContain(LinesAbout(log, "Bravo"), l => l.Contains("DanStore is closing", StringComparison.Ordinal));
+            var next = Manager(new FakePlatform { Proceed = new SemaphoreSlim(0) });
+            next.EnablePersistence(QueueFile);
+            Assert.Equal(JobState.Paused, next.Jobs.Single(j => j.Title == "Bravo").State);
+            Assert.Contains("Still paused from last time, until resumed: Bravo", ReadLog(log));
+            foreach (var job in next.Jobs.Where(j => j.CanCancel).ToList()) next.Cancel(job);
+        }
+        finally
+        {
+            ui.Release();
+            CleanUp(manager, platform);
+        }
+    }
+
+    [Fact]
+    public async Task A_job_the_user_cancelled_does_not_come_back_when_DanStore_closes_as_it_stops()
+    {
+        var log = Path.Combine(_dir, "danstore.log");
+        Log.Initialize(log);
+        var ui = new UiThread();
+        var (manager, platform, bravo) = await BravoWaitingAsync(ui);
+        try
+        {
+            // The user cancels Bravo, and DanStore closes before the UI thread
+            // shows it cancelled. (A Pause all while it stops changes nothing.)
+            ui.Hold();
+            manager.Cancel(bravo);
+            manager.Pause(bravo, "Pause all on the Updates page");
+            manager.Shutdown(TimeSpan.FromSeconds(10));
+            Assert.False(bravo.IsFinished);
+
+            // Not paused for the quit, nor saved as one to carry on: it stays cancelled.
+            Assert.Equal(JobState.Cancelled, InstallManager.SavedState(bravo));
+            var next = Manager(new FakePlatform { Proceed = new SemaphoreSlim(0) });
+            next.EnablePersistence(QueueFile);
+            Assert.Equal(JobState.Cancelled, next.Jobs.Single(j => j.Title == "Bravo").State);
+            // Only Alpha, whose install DanStore left to finish, carries on.
+            Assert.Contains("Resuming 1 job(s) from last time: Alpha", ReadLog(log));
+            Assert.DoesNotContain(ReadLog(log).Split(Environment.NewLine), l => l.Contains("from last time", StringComparison.Ordinal) && l.Contains("Bravo", StringComparison.Ordinal));
+            Assert.Empty(LinesAbout(log, "Bravo"));
+            foreach (var job in next.Jobs.Where(j => j.CanCancel).ToList()) next.Cancel(job);
+        }
+        finally
+        {
+            ui.Release();
+            CleanUp(manager, platform);
+        }
+    }
+
+    [Fact]
     public async Task A_Pause_on_an_Updates_row_just_after_the_start_is_taken_for_a_second_click_and_ignored()
     {
         var log = Path.Combine(_dir, "danstore.log");

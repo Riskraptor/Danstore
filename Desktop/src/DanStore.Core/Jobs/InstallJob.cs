@@ -65,6 +65,8 @@ public sealed partial class InstallJob : ObservableObject
     internal InstallSource? Source { get; set; }
     /// <summary>Paused because DanStore was closing, not by the user: it carries on at the next start.</summary>
     internal bool PausedByQuit { get; set; }
+    /// <summary>The user cancelled this attempt; it may still be stopping. Nothing pauses it then, so it can't come back.</summary>
+    internal bool CancelRequested { get; set; }
     /// <summary>The user chose to download this one even on a metered connection.</summary>
     public bool AllowMetered { get; internal set; }
     /// <summary>
