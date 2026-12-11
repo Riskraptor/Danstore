@@ -271,12 +271,18 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string ProductText => $"DanStore {AppInfo.VersionText}";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private string _appUpdateText = "";
-    [ObservableProperty] private bool _appUpdateAvailable;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _appUpdateAvailable;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _isCheckingApp;
+
+    /// <summary>The last check for DanStore updates failed, the quiet one at startup too.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _appCheckFailed;
     [ObservableProperty] private bool _isInstallingApp;
     [ObservableProperty] private double _appUpdateProgress;
 
     private const string UpToDateText = "DanStore is up to date";
+
+    /// <summary>On the DanStore card and About's card when the last check failed.</summary>
+    public const string CheckFailedText = "Couldn't check for updates";
 
     /// <summary>
     /// The DanStore card's line under its version: what the last check for
@@ -284,12 +290,14 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// keeps its height.
     /// </summary>
     public string AppStatusText =>
-        AppUpdateText.Length > 0 ? AppUpdateText
+        AppCheckFailed && !AppUpdateAvailable && !IsCheckingApp ? CheckFailedText
+        : AppUpdateText.Length > 0 ? AppUpdateText
         : IsCheckingApp ? "Checking for updates…"
         : "Not checked for updates yet";
 
     partial void OnAppUpdateTextChanged(string value) => SummariesChanged?.Invoke();
     partial void OnAppUpdateAvailableChanged(bool value) => SummariesChanged?.Invoke();
+    partial void OnAppCheckFailedChanged(bool value) => SummariesChanged?.Invoke();
 
     private void Save(Action change, params string[] also)
     {
@@ -311,9 +319,12 @@ public sealed partial class SettingsViewModel : PageViewModel
     public IReadOnlyList<string> SummaryOf(SettingsSection section) => section switch
     {
         SettingsSection.Appearance => [S.Theme switch { ThemeChoice.Light => "Light theme", ThemeChoice.Dark => "Dark theme", _ => "System theme" }, RegionName],
+        // Two switches, each said for itself: desktop apps just for you or for every
+        // account, and Store apps for everyone on the PC too.
         SettingsSection.Installing =>
         [
-            InstallForAllUsers ? "Everyone on this PC" : PreferUserScope ? "Just for me" : "Desktop apps for all accounts",
+            PreferUserScope ? "Just for me" : "Desktop apps for all accounts",
+            .. InstallForAllUsers ? new[] { "Store apps for everyone" } : [],
             .. LaunchAfterInstall ? new[] { "Opens apps after installing" } : [],
             .. KeepInstallers ? new[] { "Keeps installer files" } : [],
         ],
@@ -327,7 +338,10 @@ public sealed partial class SettingsViewModel : PageViewModel
         _ =>
         [
             $"Version {AppInfo.VersionText}",
-            .. AppUpdateAvailable ? new[] { "Update available" } : AppUpdateText == UpToDateText ? ["Up to date"] : Array.Empty<string>(),
+            .. AppUpdateAvailable ? new[] { "Update available" }
+                : AppCheckFailed ? [CheckFailedText]
+                : AppUpdateText == UpToDateText ? ["Up to date"]
+                : Array.Empty<string>(),
         ],
     };
 
@@ -393,6 +407,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         try
         {
             _release = await _updater.CheckAsync(CancellationToken.None);
+            AppCheckFailed = false;
             AppUpdateAvailable = _release is not null;
             AppUpdateText = _release is { } r ? $"DanStore {r.Version.ToString(3)} is available" : UpToDateText;
             if (_release is { } found && quiet)
@@ -403,6 +418,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Warn($"Self-update check: {ex.Message}");
+            AppCheckFailed = true;
             if (!quiet) AppUpdateText = "Couldn't check for updates right now";
         }
         finally

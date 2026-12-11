@@ -225,6 +225,18 @@ public sealed class SettingsPagesTests
 
         Assert.Equal("Light theme · Kenya", Summary(SettingsSection.Appearance));
         Assert.Equal("Just for me · Opens apps after installing", Summary(SettingsSection.Installing));
+        // Each switch said for itself: one doesn't hide the other.
+        settings.InstallForAllUsers = true;
+        settings.LaunchAfterInstall = false;
+        await Settle(100);
+        Assert.Equal("Just for me · Store apps for everyone", Summary(SettingsSection.Installing));
+        settings.PreferUserScope = false;
+        await Settle(100);
+        Assert.Equal("Desktop apps for all accounts · Store apps for everyone", Summary(SettingsSection.Installing));
+        settings.PreferUserScope = true;
+        settings.InstallForAllUsers = false;
+        settings.LaunchAfterInstall = true;
+        await Settle(100);
         Assert.Equal("16 connections · 3 at once · No speed limit", Summary(SettingsSection.Downloads));
         Assert.Equal("Checks automatically · Notifications on", Summary(SettingsSection.Updates));
         Assert.Equal("Check this PC, clear pictures, send feedback", Summary(SettingsSection.Troubleshooting));
@@ -243,7 +255,7 @@ public sealed class SettingsPagesTests
         settings.AppUpdateAvailable = true;
         await Settle(100);
         Assert.Equal("Dark theme · United Kingdom", Summary(SettingsSection.Appearance));
-        Assert.Equal("Everyone on this PC · Opens apps after installing · Keeps installer files", Summary(SettingsSection.Installing));
+        Assert.Equal("Just for me · Store apps for everyone · Opens apps after installing · Keeps installer files", Summary(SettingsSection.Installing));
         Assert.Equal("8 connections · 2 at once · 2 MB/s limit", Summary(SettingsSection.Downloads));
         Assert.Equal("Updates apps automatically · Notifications off", Summary(SettingsSection.Updates));
         Assert.Equal($"Version {AppInfo.VersionText} · Update available", Summary(SettingsSection.About));
@@ -539,6 +551,45 @@ public sealed class SettingsPagesTests
     }
 
     // ── What assumed one Settings page ─────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task A_check_for_updates_that_failed_says_so_on_the_DanStore_card_and_About()
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        // The website turns the check down.
+        store.Answers["/downloads/windows/latest.json"] = (System.Net.HttpStatusCode.Forbidden, "");
+        var root = BrowsingUiTests.TempRoot();
+        var services = BrowsingUiTests.Services(root, store);
+        services.Settings.Theme = ThemeChoice.Light;
+        DanStore.App.App.ApplyTheme(ThemeChoice.Light);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        using var s = new Session(window, vm, services, root);
+        var home = await Home(s);
+        var settings = s.Vm.Settings;
+        string About() => s.Vm.SettingsPage(SettingsSection.About).SummaryText;
+
+        // The quiet check at startup: nothing pops up, but the card doesn't claim it never looked.
+        await settings.CheckAppUpdateAsync(quiet: true);
+        await Settle(100);
+        Assert.Empty(s.Vm.Toasts);
+        Assert.True(Shows(home, "Couldn't check for updates"));
+        Assert.Equal($"Version {AppInfo.VersionText} · Couldn't check for updates", About());
+
+        // Asked for: the same short words on the card.
+        await settings.CheckAppUpdateAsync(quiet: false);
+        await Settle(100);
+        Assert.True(Shows(home, "Couldn't check for updates"));
+        Assert.Equal($"Version {AppInfo.VersionText} · Couldn't check for updates", About());
+
+        // Once a check gets through, that's what shows.
+        store.Answers.Clear();
+        await settings.CheckAppUpdateAsync(quiet: false);
+        await Settle(100);
+        Assert.True(Shows(home, "DanStore is up to date"));
+        Assert.Equal($"Version {AppInfo.VersionText} · Up to date", About());
+    }
 
     [AvaloniaFact]
     public async Task Update_again_opens_About_when_there_is_nothing_to_install()
