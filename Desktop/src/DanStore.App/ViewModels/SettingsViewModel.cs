@@ -458,7 +458,9 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             Log.Warn($"Self-update check: {ex.Message}");
             AppCheckFailed = true;
+            // Under the version on About too, unless an update found before still stands.
             if (!quiet) AppUpdateText = "Couldn't check for updates right now";
+            else if (!AppUpdateAvailable) AppUpdateText = CheckFailedText;
         }
         finally
         {

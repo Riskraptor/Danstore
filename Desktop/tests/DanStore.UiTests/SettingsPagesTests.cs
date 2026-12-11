@@ -762,6 +762,12 @@ public sealed class SettingsPagesTests
         Assert.Empty(s.Vm.Toasts);
         Assert.True(Shows(home, "Couldn't check for updates"));
         Assert.Equal($"Version {AppInfo.VersionText} · Couldn't check for updates", About());
+        // Nor does the About page, under the version.
+        s.Vm.OpenSettings(SettingsSection.About);
+        var about = await PageOf(s, SettingsSection.About);
+        Assert.True(Shows(about.RowOf("about")!, "Couldn't check for updates"));
+        s.Vm.GoBack();
+        await Until(() => Shown(s) is SettingsView);
 
         // Asked for: the same short words on the card.
         await settings.CheckAppUpdateAsync(quiet: false);
