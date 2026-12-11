@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using DanStore.Core.Serialization;
 using DanStore.Core.Settings;
@@ -55,6 +56,12 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
 
     /// <summary>The file was there but couldn't be read, and isn't moved aside yet: nothing may be saved over it.</summary>
     private bool _unreadable;
+
+    /// <summary>
+    /// A save in a flush failed, so the file still lists reports already sent or let go:
+    /// after a restart they'd go again. It's saved again at the next chance.
+    /// </summary>
+    private bool _unsaved;
 
     /// <summary>Set while a flush runs; done when it ends.</summary>
     private TaskCompletionSource? _flushing;
@@ -228,11 +235,13 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         lock (_gate)
         {
             now = time.GetUtcNow();
+            // The last save didn't take: now's the next chance.
+            if (_unsaved) SaveInFlush();
             if (Items.RemoveAll(i => now - i.CreatedAt >= KeepFor) is var old and > 0)
             {
                 Log.Warn(old == 1 ? "Let go of a report that couldn't be sent for 14 days." : $"Let go of {old} reports that couldn't be sent for 14 days.");
                 _dropped += old;
-                Save();
+                SaveInFlush();
             }
             due = Items.Where(i => i.NextTry is not { } next || next <= now + DueLeeway).ToList();
         }
@@ -271,7 +280,7 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
                         item.NextTry = Next(later, now);
                         break;
                 }
-                Save();
+                SaveInFlush();
             }
             // Too many: the rest would be turned away too.
             if (result is FeedbackSendResult.TooMany) break;
@@ -279,11 +288,30 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         return sent;
     }
 
-    /// <summary>While reports wait, a flush every hour; none once none do. Called holding the gate.</summary>
+    /// <summary>
+    /// Saves after a flush has sent or let go of reports. If it can't be saved, that's said once
+    /// and it's saved again at the next chance (the next flush, at the latest the hourly try),
+    /// so nothing goes twice or is said twice after a restart. Called holding the gate.
+    /// </summary>
+    private void SaveInFlush()
+    {
+        if (Save())
+        {
+            if (_unsaved) Log.Info("Saved the reports waiting to be sent after all.");
+            _unsaved = false;
+        }
+        else if (!_unsaved)
+        {
+            _unsaved = true;
+            Log.Error("Couldn't update the saved reports on this PC; trying again at the next chance.");
+        }
+    }
+
+    /// <summary>While reports wait (or the file is behind), a flush every hour; none once none do. Called holding the gate.</summary>
     private void KeepTrying()
     {
         if (_disposed) return;
-        if (Items.Count > 0)
+        if (Items.Count > 0 || _unsaved)
         {
             _timer ??= time.CreateTimer(_ => _ = TryAgainAsync(), null, RetryEvery, RetryEvery);
         }
@@ -316,7 +344,8 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
 
     /// <summary>
     /// What the file holds. A file that is there but can't be read (broken, or held open by
-    /// another program) is moved aside first, so the reports in it are never written over.
+    /// another program) is moved aside first, so the reports in it are never written over;
+    /// one that can't be moved yet is read again at the next save (<see cref="ReadAgain"/>).
     /// </summary>
     private List<FeedbackOutboxItem> Load()
     {
@@ -345,8 +374,10 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
         {
             if (File.Exists(path))
             {
-                var aside = $"{path}.bad-{time.GetUtcNow():yyyyMMdd-HHmmss}";
-                for (var n = 2; File.Exists(aside); n++) aside = $"{path}.bad-{time.GetUtcNow():yyyyMMdd-HHmmss}-{n}";
+                // The same digits in any language (Thai's calendar would make 2026 "2569").
+                var when = time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                var aside = $"{path}.bad-{when}";
+                for (var n = 2; File.Exists(aside); n++) aside = $"{path}.bad-{when}-{n}";
                 File.Move(path, aside);
                 Log.Error($"Moved the outbox that couldn't be read aside, to {Path.GetFileName(aside)}.");
             }
@@ -373,7 +404,32 @@ public sealed class FeedbackOutbox(string path, FeedbackClient client, TimeProvi
     /// <summary>Writes the reports waiting to the file; false when they couldn't be. Called holding the gate.</summary>
     private bool Save()
     {
-        if (_unreadable) MoveAside();
+        if (_unreadable) ReadAgain();
         return !_unreadable && JsonFile.TrySave(path, new FeedbackOutboxFile { Items = Items }, CoreJson.Default.FeedbackOutboxFile);
+    }
+
+    /// <summary>
+    /// The file couldn't be read at first, nor moved aside (another program had it open). Before
+    /// anything is saved, it's read again: if it reads now, its reports join those since (each
+    /// once) and are sent like them. Only one that still can't be read is moved aside. Called
+    /// holding the gate.
+    /// </summary>
+    private void ReadAgain()
+    {
+        try
+        {
+            var file = File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), CoreJson.Default.FeedbackOutboxFile) : null;
+            var known = Items.Select(i => i.Report.ReportId).ToHashSet();
+            var found = file?.Items?.Where(i => i?.Report is not null && known.Add(i.Report.ReportId)).ToList() ?? [];
+            Items.InsertRange(0, found);
+            _unreadable = false;
+            if (found.Count > 0) Log.Info(found.Count == 1 ? "Read the saved report after all." : $"Read the {found.Count} saved reports after all.");
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Still can't be read: moved aside if it can be, never written over.
+        }
+        MoveAside();
     }
 }

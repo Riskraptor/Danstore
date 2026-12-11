@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -844,21 +845,119 @@ public sealed class FeedbackTests : IDisposable
     {
         if (!OperatingSystem.IsWindows()) return; // Only Windows keeps others out of an open file.
         var file = Path.Combine(_dir, "feedback-outbox.json");
-        File.WriteAllText(file, """{"items":[]}""");
-        var (_, _, outbox) = Outbox(GithubDown);
+        // A report an earlier run kept.
+        var (site, time, earlierRun) = Outbox(GithubDown);
+        var kept = Problem("The Library page shows an app twice.");
+        Assert.Equal(new FeedbackSendResult.Later("github-down"), await earlierRun.SubmitAsync(kept));
+        earlierRun.Dispose();
+        var onDisk = File.ReadAllText(file);
+
+        // This run starts while another program (a backup, say) has the file open.
+        var outbox = new FeedbackOutbox(file, new FeedbackClient(new HttpClient(site)), time);
         using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             // Can't be read, nor moved aside: so nothing is saved over it.
             Assert.Equal(new FeedbackSendResult.NotSaved("github-down"), await outbox.SubmitAsync(Problem()));
             Assert.Equal(0, outbox.Pending);
         }
-        Assert.Equal("""{"items":[]}""", File.ReadAllText(file));
+        Assert.Equal(onDisk, File.ReadAllText(file));
         Assert.Empty(Directory.GetFiles(_dir, "feedback-outbox.json.bad*"));
 
-        // Free again: it's moved aside first, then the report is saved.
-        Assert.Equal(new FeedbackSendResult.Later("github-down"), await outbox.SubmitAsync(Problem()));
-        Assert.Equal(1, outbox.Pending);
-        Assert.Equal("""{"items":[]}""", File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "feedback-outbox.json.bad*"))));
+        // Free again by the next save: it's read after all, not moved aside, and its report is kept with the new one.
+        var report = Problem();
+        Assert.Equal(new FeedbackSendResult.Later("github-down"), await outbox.SubmitAsync(report));
+        Assert.Equal(2, outbox.Pending);
+        Assert.Empty(Directory.GetFiles(_dir, "feedback-outbox.json.bad*"));
+
+        // And both go.
+        site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(2, await outbox.FlushAsync());
+        Assert.Equal(0, outbox.Pending);
+        Assert.Equal(2, site.PostedIds.Count(id => id == kept.ReportId));
+        Assert.Equal(2, site.PostedIds.Count(id => id == report.ReportId));
+    }
+
+    [Fact]
+    public void A_broken_outbox_file_is_named_the_same_in_any_language()
+    {
+        var file = Path.Combine(_dir, "feedback-outbox.json");
+        File.WriteAllText(file, "{ not json");
+        // Thai, with its own calendar, where 2026 is 2569.
+        var thai = (CultureInfo)new CultureInfo("th-TH").Clone();
+        thai.DateTimeFormat.Calendar = new ThaiBuddhistCalendar();
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = thai;
+        try
+        {
+            var (_, _, outbox) = Outbox();
+            Assert.Equal(0, outbox.Pending);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+        Assert.Equal(Path.Combine(_dir, "feedback-outbox.json.bad-20261210-090000"), Assert.Single(Directory.GetFiles(_dir, "feedback-outbox.json.bad*")));
+    }
+
+    /// <summary>The tests that read the log, which one file serves for every test: one at a time, with the others that do.</summary>
+    [Collection(DownloadsQueueTests.LogCollection)]
+    public sealed class WithTheLog : IDisposable
+    {
+        private readonly string _dir = Directory.CreateTempSubdirectory("danstore-feedback-log-").FullName;
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_dir, recursive: true); }
+            catch (IOException) { }
+        }
+
+        private static int Lines(string log, string words)
+        {
+            using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Split('\n').Count(line => line.Contains("ERROR", StringComparison.Ordinal) && line.Contains(words, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_save_that_fails_during_a_flush_is_tried_again_and_logged_once()
+        {
+            var log = Path.Combine(_dir, "danstore.log");
+            Log.Initialize(log);
+            var file = Path.Combine(_dir, "feedback-outbox.json");
+            var site = new FakeSite { Answer = GithubDown };
+            var time = new ManualTime();
+            var outbox = new FeedbackOutbox(file, new FeedbackClient(new HttpClient(site)), time);
+            var first = Problem("One.");
+            var second = Problem("Two.");
+            await outbox.SubmitAsync(first);
+            await outbox.SubmitAsync(second);
+            Assert.Equal(2, outbox.Pending);
+
+            // Both go, but the file can't be saved just then (a folder stands where its new copy is written).
+            site.Answer = () => Json(HttpStatusCode.OK, """{"ok":true,"grouped":false}""");
+            Directory.CreateDirectory(file + ".tmp");
+            time.Now += TimeSpan.FromHours(1);
+            Assert.Equal(2, await outbox.FlushAsync());
+            Assert.Equal(0, outbox.Pending);
+            // Said once, though both saves failed.
+            Assert.Equal(1, Lines(log, "update the saved reports"));
+            Assert.Contains(first.ReportId, File.ReadAllText(file));
+
+            // Saving works again: the hourly try saves it, though nothing is left to send, and says nothing more.
+            Directory.Delete(file + ".tmp");
+            Assert.Equal(1, time.Timers);
+            time.Advance(FeedbackOutbox.RetryEvery);
+            await Until(() => !File.ReadAllText(file).Contains(first.ReportId, StringComparison.Ordinal));
+            Assert.Equal(1, Lines(log, "update the saved reports"));
+            await Until(() => time.Timers == 0);
+
+            // DanStore restarted: nothing goes twice.
+            var restarted = new FeedbackOutbox(file, new FeedbackClient(new HttpClient(site)), time);
+            Assert.Equal(0, restarted.Pending);
+            Assert.Equal(0, await restarted.FlushAsync());
+            Assert.Equal(2, site.PostedIds.Count(id => id == first.ReportId));
+        }
     }
 
     // ── The log that goes with a report ─────────────────────────────────
