@@ -1215,7 +1215,7 @@ public sealed partial class InstallManager
         {
             Set(job, j =>
             {
-                j.Error = result.NeedsRestart ? $"{result.Message} Then try again." : result.Message;
+                j.Error = AfterRepair(result);
                 j.StatusText = j.Error;
             });
             return result;
@@ -1226,6 +1226,21 @@ public sealed partial class InstallManager
             Resume(job);
         });
         return result;
+    }
+
+    /// <summary>
+    /// What a fix that didn't get the job going again says: what to do first (the
+    /// headline), then what the fix did. "Restart your PC to finish." becomes the
+    /// headline rather than being said twice.
+    /// </summary>
+    internal static string AfterRepair(RepairResult result)
+    {
+        var did = result.Message.Replace("Restart your PC to finish.", "", StringComparison.Ordinal).Trim();
+        if (!result.Succeeded)
+            return $"Couldn't turn everything back on. {did}{(result.NeedsRestart ? " Restart your PC, then try again." : "")}".TrimEnd();
+        return did.Length == 0 || did == "Fixed."
+            ? "Restart your PC, then try again. DanStore fixed what stopped the install, but Windows needs a restart first."
+            : $"Restart your PC, then try again. {did}";
     }
 
     internal async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
