@@ -103,7 +103,7 @@ public static class DeploymentErrors
         0x80073D1B => new("SmartScreen flagged this app, so Windows won't install it."),
         0x80073D1C => new("SmartScreen took too long to check the app.", Remedy.WaitAndRetry),
         0x80073D1D => new("This version of Windows can't install the app this way. Update Windows, then try again."),
-        0x80073D1F => new("Windows can't install from a network drive. Choose a download folder on this PC in Settings."),
+        0x80073D1F => new("Windows can't install from a network drive. Choose a download folder on this PC in DanStore's Settings."),
         0x80073D28 => new("An administrator must install this app. It includes a Windows service."),
         0x80070422 => new("A Windows service needed for installs is turned off.", Remedy.CheckWindows),
         0x80070426 or 0x8007042C => new("A Windows service needed for installs isn't running.", Remedy.CheckWindows),
@@ -136,12 +136,12 @@ public static class DeploymentErrors
         0x80073D28 => forEveryone
             ? $"{app} needs an administrator to install it. It includes a Windows service. Try again, then select Yes when Windows asks for administrator permission."
             : $"{app} needs an administrator to install it. It includes a Windows service. Turn on \"Make Store apps available to everyone on this PC\" in Settings, then try again.",
-        0x80073D02 => $"{app} or something it uses is open. Windows couldn't finish while it is. Close {app}, then try again.",
+        0x80073D02 => $"{app} or something it uses is still open. Close {app}, then try again. Windows can't finish installing while it's open.",
         0x80073CF1 => $"Windows couldn't find a package that {app} needs. Try again.",
         0x80073D0C => AppsDriveNotEmpty,
         0x80073D1D => $"This version of Windows can't install {app} this way. Update Windows, then try again.",
         0x80070057 => $"Windows didn't accept {app}'s package. It says part of it isn't valid. Try again. If it fails again, only the app's publisher can fix it.",
-        _ when Describe(hresult).Message == CouldNotInstall => $"Windows couldn't install {app}. Try again. If it fails again, Check this PC in Settings can look for the cause.",
+        _ when Describe(hresult).Message == CouldNotInstall => $"Windows couldn't install {app}. Try again. If it fails again, use Check this PC in Settings to look for the cause.",
         _ => null,
     };
 

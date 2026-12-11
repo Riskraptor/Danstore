@@ -64,7 +64,7 @@ public sealed class NetworkCheck
             var hint = tlsFailed && clock is { Status: not CheckStatus.Ok }
                 ? " This PC's clock is the likely cause."
                 : tlsFailed
-                    ? " A proxy, antivirus or VPN that checks secure connections may be the cause. So can missing root certificates."
+                    ? " The cause may be a proxy, antivirus or VPN that checks secure connections, or missing root certificates."
                     : " A firewall, proxy or VPN may be in the way.";
             // Some servers answering and others not (twice) is more often a
             // passing hiccup than something on this PC: worth knowing, not a blocker.

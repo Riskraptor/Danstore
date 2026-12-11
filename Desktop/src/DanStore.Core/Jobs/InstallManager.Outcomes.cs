@@ -43,7 +43,7 @@ public static class OutcomeText
         $"Another program stopped {app}'s installer before it finished. Try again.";
 
     public static string CannotGoAhead(string app) =>
-        $"{app}'s installer couldn't go ahead. It stopped before installing anything. If {app} is open, close it, then try again.";
+        $"Close {app}, then try again. Its installer couldn't go ahead and stopped before installing anything.";
 
     public static string RestartFirst(string app) =>
         $"{app} needs a restart before it can install. Restart your PC, then try again.";

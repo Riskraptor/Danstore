@@ -291,8 +291,8 @@ public sealed class InstallOutcomeTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0x80073CF9, "Windows couldn't install Contoso App. Try again. If it fails again, Check this PC in Settings can look for the cause.")]
-    [InlineData(0x80073D99, "Windows couldn't install Contoso App. Try again. If it fails again, Check this PC in Settings can look for the cause.")]
+    [InlineData(0x80073CF9, "Windows couldn't install Contoso App. Try again. If it fails again, use Check this PC in Settings to look for the cause.")]
+    [InlineData(0x80073D99, "Windows couldn't install Contoso App. Try again. If it fails again, use Check this PC in Settings to look for the cause.")]
     [InlineData(0x80073CF1, "Windows couldn't find a package that Contoso App needs. Try again.")]
     [InlineData(0x80073D0C, "Windows can't use the drive it installs apps to. It says the drive isn't empty. If you changed where new apps are saved, set it back in Windows Settings > System > Storage, then try again.")]
     [InlineData(0x80073D1D, "This version of Windows can't install Contoso App this way. Update Windows, then try again.")]
@@ -322,7 +322,7 @@ public sealed class InstallOutcomeTests : IDisposable
             "Deployment of package failed. See http://go.microsoft.com/fwlink/?LinkId=235160 for help."));
         var job = await Run(s, _contoso);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Windows couldn't install Contoso App. Try again. If it fails again, Check this PC in Settings can look for the cause.", job.Error);
+        Assert.Equal("Windows couldn't install Contoso App. Try again. If it fails again, use Check this PC in Settings to look for the cause.", job.Error);
         Assert.Equal("Error code 0x80073CF9", job.ErrorDetails);
         Assert.False(job.CanVisitWebsite);
         Assert.Contains("Windows said: Deployment of package failed.", ReadLog(s.Log));
@@ -396,7 +396,7 @@ public sealed class InstallOutcomeTests : IDisposable
     [InlineData(4, "Code's installer stopped without saying why. Try again, or get it from the publisher's website.", true)]
     [InlineData(5, InstallManager.StoppedWithoutInstalling, false)]
     [InlineData(6, "Another program stopped Code's installer before it finished. Try again.", false)]
-    [InlineData(7, "Code's installer couldn't go ahead. It stopped before installing anything. If Code is open, close it, then try again.", false)]
+    [InlineData(7, "Close Code, then try again. Its installer couldn't go ahead and stopped before installing anything.", false)]
     [InlineData(8, "Code needs a restart before it can install. Restart your PC, then try again.", false)]
     public void Inno_Setup_exit_codes_are_read_the_way_Inno_means_them(int code, string expected, bool website)
     {
