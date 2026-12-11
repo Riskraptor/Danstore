@@ -3,6 +3,7 @@
         xmlns:vm="using:DanStore.App.ViewModels"
         xmlns:svc="using:DanStore.App.Services"
         xmlns:ctl="using:DanStore.App.Controls"
+        xmlns:views="using:DanStore.App.Views"
         x:Class="DanStore.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="DanStore"
@@ -17,6 +18,7 @@
 
   <Window.KeyBindings>
     <KeyBinding Gesture="Alt+Left" Command="{Binding GoBackCommand}" />
+    <KeyBinding Gesture="Alt+Right" Command="{Binding GoForwardCommand}" />
     <KeyBinding Gesture="Ctrl+K" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+L" Command="{Binding FocusSearchCommand}" />
@@ -210,8 +212,10 @@
         <!-- Page area: a soft layer over the window backdrop -->
         <Border Grid.Column="1" CornerRadius="10,0,0,0" ClipToBounds="True"
                 Background="{DynamicResource LayerBrush}" BorderBrush="{DynamicResource LayerStrokeBrush}" BorderThickness="1,1,0,0">
-          <TransitioningContentControl x:Name="PageHost" Classes="page" Content="{Binding CurrentPage}"
-                                       AutomationProperties.LandmarkType="Main" AutomationProperties.Name="{Binding CurrentPage.Title}" />
+          <!-- The page. Back and Forward find the pages they lead to as they were left (Controls/PageHost). -->
+          <ctl:PageHost x:Name="PageHost" Direction="{Binding LastDirection}" BackPages="{Binding BackStack}" ForwardPages="{Binding ForwardStack}"
+                        Page="{Binding CurrentPage}"
+                        AutomationProperties.LandmarkType="Main" AutomationProperties.Name="{Binding CurrentPage.Title}" />
         </Border>
       </Grid>
     </ctl:InertGrid>
@@ -253,6 +257,12 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
+    <!-- Reports and suggestions (Views/FeedbackView): over the notes, as a dialog is, so none covers Send;
+         the thanks shows once the form has closed -->
+    <Panel x:Name="FeedbackLayer" IsVisible="{Binding Feedback, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">
+      <views:FeedbackView x:Name="FeedbackForm" DataContext="{Binding Feedback}" />
+    </Panel>
+
     <!-- Questions -->
     <Panel x:Name="DialogLayer" IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">
       <Border Classes="flyout pop" Width="440" Padding="24,22" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding Dialog}">
@@ -272,20 +282,66 @@
 
     <!-- Screenshots -->
     <Panel x:Name="LightboxLayer" IsVisible="{Binding Lightbox, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#EB0B0C0F">
-      <!-- The arrow keys move between pictures (MainWindow.axaml.cs); Tab stays in the viewer. -->
-      <Grid DataContext="{Binding Lightbox}" RowDefinitions="56,*,56" x:DataType="vm:LightboxViewModel" KeyboardNavigation.TabNavigation="Cycle"
+      <!-- The arrow keys, Home and End move between pictures (MainWindow.axaml.cs); Tab stays in the viewer. -->
+      <Grid DataContext="{Binding Lightbox}" RowDefinitions="56,*,Auto" x:DataType="vm:LightboxViewModel" KeyboardNavigation.TabNavigation="Cycle"
             AutomationProperties.Name="Picture viewer">
-        <Button x:Name="LightboxClose" Classes="glass round" HorizontalAlignment="Right" Margin="0,0,20,0" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
-          <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
-        </Button>
-        <Image Grid.Row="1" Margin="80,0" svc:Img.Url="{Binding Current}" svc:Img.DecodeWidth="1400" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
-        <Button Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Left" Margin="20,0" Command="{Binding PreviousCommand}" IsVisible="{Binding CanPrevious}" ToolTip.Tip="Previous picture" AutomationProperties.Name="Previous picture">
-          <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="14" Height="14" Foreground="White" />
-        </Button>
-        <Button Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Right" Margin="20,0" Command="{Binding NextCommand}" IsVisible="{Binding CanNext}" ToolTip.Tip="Next picture" AutomationProperties.Name="Next picture">
-          <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="14" Height="14" Foreground="White" />
-        </Button>
-        <TextBlock Grid.Row="2" Text="{Binding Position}" Foreground="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+        <!-- The header: whose pictures on the left; where you are and Close on the right. -->
+        <Grid ColumnDefinitions="*,Auto" Margin="24,0,20,0">
+          <TextBlock x:Name="LightboxTitle" Text="{Binding AppName}" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" Margin="0,0,16,0" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+            <TextBlock Text="{Binding Position}" Foreground="#CCFFFFFF" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <Button x:Name="LightboxClose" Classes="glass round" VerticalAlignment="Center" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
+              <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
+            </Button>
+          </StackPanel>
+        </Grid>
+        <!-- The picture fits this area, whose size the viewer is told so it decodes just that (MainWindow.axaml.cs).
+             The row's small copy shows stretched until the big one comes; a press on the empty space around it closes the viewer. -->
+        <Panel x:Name="LightboxArea" Grid.Row="1" Margin="80,0,80,12">
+          <Image x:Name="LightboxPicture" Source="{Binding Shown}" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
+          <!-- Over the picture, it takes no pointer: a press on it is a press on the picture. -->
+          <ctl:ProgressRing x:Name="LightboxSpinner" Width="28" Height="28" IsIndeterminate="True" Opacity="0.75" IsVisible="{Binding ShowSpinner}"
+                            IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Loading picture" />
+          <Border x:Name="LightboxProblem" Classes="keep-open" IsVisible="{Binding HasProblem}" Background="#E61C1D21" BorderBrush="#33FFFFFF" BorderThickness="1"
+                  CornerRadius="8" Padding="24,18" MaxWidth="380" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel Spacing="14">
+              <TextBlock Text="{Binding Problem}" Foreground="White" TextWrapping="Wrap" TextAlignment="Center" />
+              <Button Classes="glass" HorizontalAlignment="Center" Content="Try again" Command="{Binding TryAgainCommand}" AutomationProperties.Name="Try loading the picture again" />
+            </StackPanel>
+          </Border>
+        </Panel>
+        <!-- Faint at the ends rather than gone, so the focus never falls out of the viewer with them. A faint
+             arrow takes no pointer, so each sits on a clear "keep-open" ground: one press too many never closes the viewer. -->
+        <Border Grid.Row="1" Classes="keep-open" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="20,0">
+          <Button x:Name="LightboxPrevious" Classes="glass round" Width="44" Height="44" Command="{Binding PreviousCommand}" IsEnabled="{Binding CanPrevious}" ToolTip.Tip="Previous picture" AutomationProperties.Name="Previous picture">
+            <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="14" Height="14" Foreground="White" />
+          </Button>
+        </Border>
+        <Border Grid.Row="1" Classes="keep-open" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="20,0">
+          <Button x:Name="LightboxNext" Classes="glass round" Width="44" Height="44" Command="{Binding NextCommand}" IsEnabled="{Binding CanNext}" ToolTip.Tip="Next picture" AutomationProperties.Name="Next picture">
+            <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="14" Height="14" Foreground="White" />
+          </Button>
+        </Border>
+        <!-- The strip of small pictures (the row's own copies): one Tab stop; the one shown is outlined. -->
+        <ScrollViewer x:Name="LightboxStrip" Grid.Row="2" IsVisible="{Binding HasStrip}" HorizontalAlignment="Center" Margin="20,0,20,14"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Thumbs}" KeyboardNavigation.TabNavigation="Once">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ViewerThumb">
+                <Button Classes="thumb" Classes.current="{Binding IsCurrent}" AutomationProperties.Name="{Binding Name}"
+                        Command="{Binding $parent[ItemsControl].((vm:LightboxViewModel)DataContext).ShowThumbCommand}" CommandParameter="{Binding}">
+                  <ctl:Picture Width="{Binding BoxWidth}" Height="56" DecodeWidth="{Binding DecodeWidth}" ListedWidth="{Binding ListedWidth}" Source="{Binding Url}" Stretch="UniformToFill" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </Grid>
     </Panel>
   </Panel>

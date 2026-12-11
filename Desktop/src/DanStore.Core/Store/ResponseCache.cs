@@ -40,6 +40,9 @@ public sealed class ResponseCache
     public TimeSpan KeepFor { get; }
     public long MaxBytes { get; }
 
+    /// <summary>The time by this cache's clock.</summary>
+    internal DateTime UtcNow => _utcNow();
+
     /// <summary>The saved answer for <paramref name="key"/>, or null when there is none worth showing.</summary>
     public Cached<T>? Read<T>(string key, JsonTypeInfo<T> type)
     {

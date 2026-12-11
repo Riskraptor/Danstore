@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SCREENSHOTS, SCREENSHOT_SLOTS, SMALL_WIDTH, type ScreenshotSlot } from './windowsScreenshots';
+import { SCREENSHOTS, SCREENSHOT_ALT, SCREENSHOT_SLOTS, SCREENSHOT_VERSION, SMALL_WIDTH, type ScreenshotSlot } from './windowsScreenshots';
+import { WINDOWS_COMPARISON } from './windowsComparison';
 
 const dir = fileURLToPath(new URL('../../public/screenshots/windows/', import.meta.url));
 
@@ -39,6 +40,21 @@ describe('Windows app screenshots', () => {
         expect(imageSize(small)?.width, `${slot}-${SMALL_WIDTH}.${file.format}`).toBe(SMALL_WIDTH);
       }
     }
+  });
+
+  it('says which DanStore version they show, from the site’s one app version, and names no other', () => {
+    expect(SCREENSHOT_VERSION).toBe(WINDOWS_COMPARISON.danStoreVersion);
+    expect(SCREENSHOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    const versions = /\d+\.\d+(?:\.\d+)+/g;
+    for (const slot of SCREENSHOT_SLOTS) {
+      const alt = SCREENSHOT_ALT[slot];
+      expect(alt, slot).toContain(`DanStore ${SCREENSHOT_VERSION} for Windows`);
+      expect(alt.match(versions), `${slot}: ${alt}`).toEqual([SCREENSHOT_VERSION]);
+    }
+    // The folder's README points at that one version instead of writing its own down.
+    const readme = readFileSync(`${dir}README.md`, 'utf8');
+    expect(readme.match(versions), 'README.md names a version: point at danStoreVersion instead').toBeNull();
+    expect(readme).toContain('danStoreVersion');
   });
 
   it('lists every screenshot in the folder, so none is left unused', () => {

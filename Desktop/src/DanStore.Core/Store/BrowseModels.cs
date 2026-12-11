@@ -31,6 +31,12 @@ public sealed record StoreCategory(string Id, string Title)
     }
 }
 
+/// <summary>
+/// Which categories' charts were checked for apps (by <see cref="StoreCategory.Id"/>),
+/// when the first of them was, and which had none.
+/// </summary>
+public sealed record CategoryCheck(DateTime CheckedUtc, List<string> Checked, List<string> Empty);
+
 /// <summary>An app the Store suggests while someone types.</summary>
 public sealed record SuggestedApp(string ProductId, string Title, string? IconUrl, string? Subtitle, ProductKind Kind);
 

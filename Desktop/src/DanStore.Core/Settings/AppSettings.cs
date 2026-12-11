@@ -108,7 +108,13 @@ public static class JsonFile
         return fallback();
     }
 
-    public static void Save<T>(string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
+    public static void Save<T>(string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) => TrySave(path, value, type);
+
+    /// <summary>
+    /// Writes <paramref name="value"/> to <paramref name="path"/> whole or not at all (through a
+    /// .tmp file); false when it couldn't be written, which is logged.
+    /// </summary>
+    public static bool TrySave<T>(string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
     {
         try
         {
@@ -116,10 +122,12 @@ public static class JsonFile
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(value, type));
             File.Move(tmp, path, overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Warn($"Couldn't save {Path.GetFileName(path)}: {ex.Message}");
+            return false;
         }
     }
 

@@ -65,6 +65,9 @@
 
       <ctl:EmptyState IsVisible="{Binding IsEmpty}" Margin="0,60,0,0" Icon="{StaticResource Icon.Search}"
                       Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}" ActionText="{Binding EmptyActionText}" Command="{Binding EmptyActionCommand}" />
+      <!-- Nothing at all for these words: they can go to the DanStore team as a suggestion. -->
+      <Button x:Name="SuggestApp" Classes="link" HorizontalAlignment="Center" Margin="0,4,0,0" IsVisible="{Binding CanSuggest}"
+              Content="Can't find it? Suggest this app" Command="{Binding SuggestAppCommand}" />
 
       <!-- As many columns as fit, like the Apps page. -->
       <ItemsControl x:Name="ResultTiles" Classes="tiles" ItemsSource="{Binding TileResults}" IsVisible="{Binding ShowTiles}" ItemTemplate="{StaticResource AppTile}"

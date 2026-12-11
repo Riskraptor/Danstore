@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Check, CircleDashed, Minus } from 'lucide-react';
 import { LogoMark } from '@/components/Logo';
-import { WINDOWS_COMPARISON, type Better, type Support } from '@/content/windowsComparison';
+import { WINDOWS_COMPARISON, aheadWord, type Better, type Support } from '@/content/windowsComparison';
 import { formatMonth } from '@/content/pageDates';
 
 const cell = 'px-4 py-3 align-top';
@@ -92,14 +92,12 @@ const SupportAnswer = ({ support }: { support: Support }) => {
   );
 };
 
-const TimingAnswer = ({ value, ahead }: { value: string; ahead: boolean }) => (
+// The result that is ahead is in bold with a plain word after it, "(faster)"
+// or "(smaller)" as the row measures: words, not a badge.
+const TimingAnswer = ({ value, ahead, word }: { value: string; ahead: boolean; word: string }) => (
   <>
     <span className={ahead ? 'font-semibold text-foreground' : 'text-foreground'}>{value}</span>
-    {ahead && (
-      <span className="ml-1.5 inline-flex translate-y-[-1px] items-center rounded-full bg-success/10 px-1.5 text-[0.6875rem] font-semibold leading-[1.125rem] text-success">
-        Better
-      </span>
-    )}
+    {ahead && <span className="text-muted-foreground"> ({word})</span>}
   </>
 );
 
@@ -148,8 +146,8 @@ export const ComparisonTables = () => {
         rows={timings.map((row) => ({
           id: row.id,
           title: row.what,
-          danStore: <TimingAnswer value={row.danStore} ahead={isAhead(row.better, 'danstore')} />,
-          microsoftStore: <TimingAnswer value={row.microsoftStore} ahead={isAhead(row.better, 'microsoft')} />,
+          danStore: <TimingAnswer value={row.danStore} ahead={isAhead(row.better, 'danstore')} word={aheadWord(row)} />,
+          microsoftStore: <TimingAnswer value={row.microsoftStore} ahead={isAhead(row.better, 'microsoft')} word={aheadWord(row)} />,
         }))}
       >
         <Head first="Task" />
@@ -160,10 +158,10 @@ export const ComparisonTables = () => {
                 {row.what}
               </th>
               <td className={`${cell} ${ours}`}>
-                <TimingAnswer value={row.danStore} ahead={isAhead(row.better, 'danstore')} />
+                <TimingAnswer value={row.danStore} ahead={isAhead(row.better, 'danstore')} word={aheadWord(row)} />
               </td>
               <td className={cell}>
-                <TimingAnswer value={row.microsoftStore} ahead={isAhead(row.better, 'microsoft')} />
+                <TimingAnswer value={row.microsoftStore} ahead={isAhead(row.better, 'microsoft')} word={aheadWord(row)} />
               </td>
             </tr>
           ))}

@@ -27,10 +27,19 @@ namespace StoreLib.Services
 
 
         public DisplayCatalogHandler(DCatEndpoint SelectedEndpoint, Locale Locale)
-        {
             // One process-wide client: a new HttpClient per handler meant a new
             // connection pool (and TLS handshake) for nearly every upstream call.
-            this._httpClient = MSHttpClient.Shared;
+            : this(SelectedEndpoint, Locale, MSHttpClient.Shared)
+        {
+        }
+
+        /// <summary>
+        /// The same, through the given client: a host passes the one it holds
+        /// (StoreAPI's is MSHttpClient.Shared), so its tests can stand in for DisplayCatalog.
+        /// </summary>
+        public DisplayCatalogHandler(DCatEndpoint SelectedEndpoint, Locale Locale, MSHttpClient httpClient)
+        {
+            this._httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
 
             this.SelectedEndpoint = SelectedEndpoint;
             this.SelectedLocale = Locale;

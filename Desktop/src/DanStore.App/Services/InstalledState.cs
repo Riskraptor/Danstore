@@ -80,7 +80,7 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             Log.Warn($"Update check failed: {ex.Message}");
             UpdateError = ex is HttpRequestException or Core.Store.StoreServiceException
                 ? "Couldn't reach the Store. Check your internet connection."
-                : ex.Message;
+                : Core.FailureText.For(ex, "Couldn't finish checking for updates. Try again in a moment.");
         }
         finally
         {

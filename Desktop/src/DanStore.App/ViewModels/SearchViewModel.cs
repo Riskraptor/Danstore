@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
 
@@ -113,6 +114,14 @@ public sealed partial class SearchViewModel : PageViewModel
         else Filter = SearchFilter.All;
     }
 
+    /// <summary>Nothing at all came up for these words: they can be sent as a suggestion.</summary>
+    public bool CanSuggest => IsEmpty && _all.Count == 0;
+
+    /// <summary>Can't find it? Suggest this app: the form, with the words already in it.</summary>
+    [RelayCommand]
+    private void SuggestApp() =>
+        Main.OpenFeedback(FeedbackKind.AppSuggestion, new FeedbackPrefill(AppName: Query, Message: $"I'd like DanStore to have: {Query}"));
+
     partial void OnFilterChanged(SearchFilter value) => Apply();
     partial void OnFreeOnlyChanged(bool value) => Apply();
 
@@ -222,7 +231,7 @@ public sealed partial class SearchViewModel : PageViewModel
         // A new page only adds to the end; a filter change only removes or restores rows.
         Results.SyncTo(visible, ReferenceEquals, r => r);
         IsEmpty = _received && Results.Count == 0;
-        foreach (var name in new[] { nameof(CountText), nameof(EmptyTitle), nameof(EmptyMessage), nameof(EmptyActionText) })
+        foreach (var name in new[] { nameof(CountText), nameof(EmptyTitle), nameof(EmptyMessage), nameof(EmptyActionText), nameof(CanSuggest) })
             OnPropertyChanged(name);
     }
 

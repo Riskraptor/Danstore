@@ -30,7 +30,13 @@ public sealed class BrowsingUiTests
         public volatile bool Online = true;
         public TimeSpan OfflineDelay { get; init; }
         public Dictionary<string, Func<CancellationToken, Task<string>>> Routes { get; } = [];
+
+        /// <summary>Answers other than "200 OK", by URL (the site turning a report down, say).</summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, (HttpStatusCode Status, string Body)> Answers { get; } = new();
         public System.Collections.Concurrent.ConcurrentQueue<string> Requests { get; } = new();
+
+        /// <summary>What reached it by post (reports from the feedback form), in order.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<string> Posted { get; } = new();
         public int Cancelled => Volatile.Read(ref _cancelled);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -43,6 +49,10 @@ public sealed class BrowsingUiTests
                 if (OfflineDelay > TimeSpan.Zero) await Task.Delay(OfflineDelay, ct);
                 throw new HttpRequestException("No network (test)");
             }
+            if (request.Method == HttpMethod.Post && request.Content is not null) Posted.Enqueue(await request.Content.ReadAsStringAsync(ct));
+            var answer = Answers.FirstOrDefault(a => url.Contains(a.Key, StringComparison.Ordinal));
+            if (answer.Key is not null)
+                return new HttpResponseMessage(answer.Value.Status) { Content = new StringContent(answer.Value.Body, Encoding.UTF8, "application/json") };
             var route = Routes.FirstOrDefault(r => url.Contains(r.Key, StringComparison.Ordinal));
             if (route.Value is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
             try
@@ -363,7 +373,7 @@ public sealed class BrowsingUiTests
             var skeleton = new Skeleton { Width = 120, Height = 20 };
             ((Panel)window.Content!).Children.Add(skeleton);
             Dispatcher.UIThread.RunJobs();
-            var page = window.GetVisualDescendants().OfType<TransitioningContentControl>().Single(t => t.Classes.Contains("page"));
+            var pages = window.GetVisualDescendants().OfType<PageHost>().Single();
             var home = vm.Home;
             home.Heroes.Add(Hero("9AAAAAAAAAAA"));
             home.Heroes.Add(Hero("9BBBBBBBBBBB"));
@@ -371,21 +381,21 @@ public sealed class BrowsingUiTests
 
             Assert.True(skeleton.IsAnimated);
             Assert.True(skeleton.IsTicking);
-            Assert.NotNull(page.PageTransition);
+            Assert.True(pages.Animates);
             Assert.True(home.IsRotating);
 
             Motion.Set(true);
             Assert.Contains(Motion.ReduceMotionClass, window.Classes);
             Assert.False(skeleton.IsAnimated);
             Assert.False(skeleton.IsTicking);
-            Assert.Null(page.PageTransition);
+            Assert.False(pages.Animates);
             Assert.False(home.IsRotating);
 
             Motion.Set(false);
             Assert.DoesNotContain(Motion.ReduceMotionClass, window.Classes);
             Assert.True(skeleton.IsAnimated);
             Assert.True(skeleton.IsTicking);
-            Assert.NotNull(page.PageTransition);
+            Assert.True(pages.Animates);
             Assert.True(home.IsRotating);
         }
         finally

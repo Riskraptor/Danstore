@@ -158,6 +158,26 @@ public sealed class StoreHttpTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task A_server_error_is_said_in_plain_words_and_its_status_kept_for_the_log(HttpStatusCode status)
+    {
+        using var http = new StoreHttp(new Recorder(_ => new HttpResponseMessage(status)));
+
+        var store = await Assert.ThrowsAsync<StoreServiceException>(() => http.GetStringAsync("https://displaycatalog.mp.microsoft.com/v7.0/products?x=1", CancellationToken.None));
+        Assert.Equal("The Store didn't answer. Try again in a moment.", store.Message);
+        Assert.Equal((int)status, store.StatusCode);
+        // What the server said stays for the log, never for the person.
+        Assert.Equal($"displaycatalog.mp.microsoft.com answered HTTP {(int)status}.", store.Detail);
+        Assert.Contains($"answered HTTP {(int)status}", DanStore.Core.Log.Causes(store));
+
+        // DanStore's own website (its update) is named as that, not the Store.
+        var website = await Assert.ThrowsAsync<StoreServiceException>(() => http.GetBytesAsync(DanStore.Core.AppInfo.UpdateManifestUrl, CancellationToken.None));
+        Assert.Equal("DanStore's website didn't answer. Try again in a moment.", website.Message);
+        Assert.DoesNotContain("HTTP", website.Message);
+    }
+
     [Fact]
     public void The_shared_handler_races_connects_and_keeps_connections()
     {

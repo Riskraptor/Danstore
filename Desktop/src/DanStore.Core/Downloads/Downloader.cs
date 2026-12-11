@@ -879,7 +879,7 @@ public sealed class Downloader : IDisposable
                     continue;
                 }
                 var error = new HttpRequestException($"The download server answered HTTP {(int)response.StatusCode}.", null, response.StatusCode);
-                if (!IsRetryable(error, ct)) throw new DownloadFailedException(error.Message, error);
+                if (!IsRetryable(error, ct)) throw new DownloadFailedException(Describe(error, request.Path), error);
                 throw error;
             }
             catch (Exception ex) when (IsRetryable(ex, ct) && (!Internet.IsOnline || Stopwatch.GetElapsedTime(started) < Patience))
@@ -1081,7 +1081,8 @@ public sealed class Downloader : IDisposable
     private static string Describe(Exception ex, string path) => LocalFileProblem.Describe(ex, FolderOf(path)) ?? ex switch
     {
         SignInPageException => SignInPage,
-        HttpRequestException { StatusCode: { } code } => $"The download server answered HTTP {(int)code}.",
+        // The status stays on the exception inside, for the log and the Downloads list's own words.
+        HttpRequestException { StatusCode: not null } => "The download server didn't send the file. Try again in a moment.",
         HttpRequestException => "Couldn't reach the download server. Check your internet connection, then resume the download.",
         IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Resume the download to carry on where it stopped.",
         IOException => "The connection kept dropping. Resume the download to carry on where it stopped.",

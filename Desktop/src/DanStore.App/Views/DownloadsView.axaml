@@ -5,7 +5,7 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.DownloadsView"
              x:DataType="vm:DownloadsViewModel">
-  <ScrollViewer>
+  <ScrollViewer x:Name="PageScroller">
     <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1100">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Spacing="4">
@@ -28,8 +28,8 @@
         <Grid ColumnDefinitions="Auto,*,Auto">
           <PathIcon Data="{StaticResource Icon.Link}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
           <!-- The hint fits on one line even in the narrowest window (and would end in "…" rather than be cut mid-word). -->
-          <TextBox x:Name="LinkBox" Grid.Column="1" Classes="hinted" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or product ID, like 9NKSQGP7F2NH"
-                   AutomationProperties.Name="Store link or product ID" AutomationProperties.HelpText="Paste a link to an app in the Microsoft Store, or its product ID, then press Enter to install it">
+          <TextBox x:Name="LinkBox" Grid.Column="1" Classes="hinted" Margin="14,0,10,0" Text="{Binding LinkText}" Watermark="Paste a Store link or Product ID, like 9NKSQGP7F2NH"
+                   AutomationProperties.Name="Store link or Product ID" AutomationProperties.HelpText="Paste a link to an app in the Microsoft Store, or its Product ID, then press Enter to install it">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding InstallFromLinkCommand}" />
             </TextBox.KeyBindings>
@@ -86,13 +86,17 @@
                   </TextBlock>
                   <TextBlock x:Name="StopHint" Text="{Binding StopHint}" Classes="caption tertiary" TextWrapping="Wrap" IsVisible="{Binding HasStopHint}" />
                   <!-- A failure is said once, here, in full; the status line above hides itself when it would only repeat it. -->
-                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" IsVisible="{Binding IsFailed}">
+                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding IsFailed}">
                     <PathIcon Data="{StaticResource Icon.ErrorCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
                     <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
                                          AutomationProperties.LiveSetting="Assertive" AutomationProperties.HelpText="{Binding ErrorDetails}" />
                     <!-- The code, for whoever looks into it; never in the message itself. -->
                     <SelectableTextBlock x:Name="ErrorDetails" Grid.Row="1" Grid.Column="1" Text="{Binding ErrorDetails}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" Margin="0,2,0,0"
                                          IsVisible="{Binding HasErrorDetails}" />
+                    <!-- The feedback form, with this failure and the log in it. -->
+                    <Button x:Name="ReportProblem" Grid.Row="2" Grid.Column="1" Classes="link" Content="Report this problem" FontSize="12" Margin="0,4,0,0" HorizontalAlignment="Left"
+                            AutomationProperties.Name="{Binding Title, StringFormat='Report this problem with {0}'}"
+                            Command="{Binding $parent[UserControl].((vm:DownloadsViewModel)DataContext).ReportProblemCommand}" CommandParameter="{Binding}" />
                   </Grid>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

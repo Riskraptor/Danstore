@@ -28,7 +28,8 @@ public partial class LibraryView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            vm.Main.Toast(ToastKind.Error, "Couldn't save the list", ex.Message);
+            Core.Log.Warn($"Saving the app list failed: {Core.Log.Causes(ex)}");
+            vm.Main.Toast(ToastKind.Error, "Couldn't save the list", "DanStore couldn't save it there. Try another folder.");
         }
     }
 
@@ -43,7 +44,8 @@ public partial class LibraryView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            vm.Main.Toast(ToastKind.Error, "Couldn't read that file", ex.Message);
+            Core.Log.Warn($"Reading an app list failed: {Core.Log.Causes(ex)}");
+            vm.Main.Toast(ToastKind.Error, "Couldn't read that file", LibraryViewModel.ListUnreadable);
         }
     }
 }

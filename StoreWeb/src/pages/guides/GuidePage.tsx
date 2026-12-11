@@ -40,7 +40,7 @@ const GuidePage = () => {
 
       {guide.faqs && guide.faqs.length > 0 && (
         <section className="mt-12 max-w-[68ch]" aria-labelledby="faq-heading">
-          <h2 id="faq-heading" className="text-xl font-semibold tracking-[-0.015em] text-foreground">
+          <h2 id="faq-heading" className="text-xl font-semibold text-foreground">
             Frequently asked questions
           </h2>
           <dl className="mt-4 divide-y divide-border border-y border-border">
@@ -57,7 +57,7 @@ const GuidePage = () => {
       <AdSlot placement="in-article" />
 
       <section className="mt-12" aria-labelledby="related-heading">
-        <h2 id="related-heading" className="text-xl font-semibold tracking-[-0.015em] text-foreground">
+        <h2 id="related-heading" className="text-xl font-semibold text-foreground">
           More guides
         </h2>
         <ul className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -65,7 +65,7 @@ const GuidePage = () => {
             <li key={g.slug}>
               <Link
                 to={`/guides/${g.slug}`}
-                className="block h-full rounded-lg border border-border p-4 text-[0.9375rem] font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary"
+                className="block h-full rounded-lg border border-border p-4 text-[0.9375rem] font-medium text-foreground transition-colors hover:border-foreground/20 hover:text-primary-text"
               >
                 {g.title}
               </Link>

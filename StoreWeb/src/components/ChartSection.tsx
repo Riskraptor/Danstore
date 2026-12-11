@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { AppIcon } from './AppIcon';
 import { Skeleton } from './ui/skeleton';
 import { useChart } from '@/hooks/useStoreApi';
+import { useInView } from '@/hooks/useInView';
 import { useRegion } from '@/contexts/RegionContext';
 import { appPath } from '@/lib/appSeo';
 import { marketName } from '@/lib/region';
@@ -21,6 +22,8 @@ interface ChartSectionProps {
   excludeId?: string;
   /** Shown instead when the chart cannot be loaded. */
   fallback?: ReactNode;
+  /** Load the chart (and its icons) only once the visitor scrolls to it. */
+  whenVisible?: boolean;
 }
 
 /** A titled panel holding a ranked list of apps. */
@@ -29,15 +32,17 @@ export const ListPanel = ({
   title,
   meta,
   columns = 1,
+  panelRef,
   children,
 }: {
   id: string;
   title: string;
   meta?: string;
   columns?: 1 | 2;
+  panelRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) => (
-  <section aria-labelledby={id} className="fluent-card">
+  <section ref={panelRef} aria-labelledby={id} className="fluent-card">
     <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
       <h2 id={id} className="text-sm font-semibold text-foreground">
         {title}
@@ -66,8 +71,10 @@ export const ListRow = ({ to, rank, icon, name, detail }: { to: string; rank?: n
 );
 
 /** A Microsoft Store chart as a ranked list of links to app pages. */
-export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1, excludeId, fallback = null }: ChartSectionProps) => {
-  const { data, isPending, isError } = useChart(chart, media, limit + 1);
+export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1, excludeId, fallback = null, whenVisible = false }: ChartSectionProps) => {
+  // Until then the panel holds its place with placeholder rows.
+  const [panelRef, inView] = useInView<HTMLElement>(whenVisible);
+  const { data, isPending, isError } = useChart(chart, media, limit + 1, !whenVisible || inView);
   const { region } = useRegion();
   const exclude = excludeId?.toUpperCase();
   // Each app keeps its place in the chart: leaving one out must not renumber the rest.
@@ -79,7 +86,7 @@ export const ChartSection = ({ id, title, chart, media, limit = 10, columns = 1,
   if (isError || (!isPending && apps.length === 0)) return <>{fallback}</>;
 
   return (
-    <ListPanel id={id} title={title} meta={`Microsoft Store, ${marketName(region.market)}`} columns={columns}>
+    <ListPanel id={id} title={title} meta={`Microsoft Store, ${marketName(region.market)}`} columns={columns} panelRef={panelRef}>
       {isPending
         ? Array.from({ length: Math.min(limit, 8) }, (_, i) => (
             <li key={i} className="flex items-center gap-3 px-2.5 py-2" aria-hidden="true">

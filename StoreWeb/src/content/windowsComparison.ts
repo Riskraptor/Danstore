@@ -22,6 +22,8 @@ export interface TimingRow {
   microsoftStore: string;
   danStore: string;
   better: Better;
+  /** What the row measures: a time, unless it is a download size. */
+  measures?: 'size';
   /** A headline version of this row for the strip at the top of the page. */
   highlight?: {
     /** DanStore's result, short: "1.5 s". */
@@ -137,6 +139,7 @@ export const WINDOWS_COMPARISON = {
       microsoftStore: '36 MB',
       danStore: '209 MB',
       better: 'microsoft',
+      measures: 'size',
     },
     {
       id: 'install-size',
@@ -144,6 +147,7 @@ export const WINDOWS_COMPARISON = {
       microsoftStore: '87 MB',
       danStore: '28 MB: only the parts this PC needs',
       better: 'danstore',
+      measures: 'size',
     },
   ] satisfies TimingRow[] as TimingRow[],
 
@@ -228,6 +232,9 @@ export const WINDOWS_COMPARISON = {
     },
   ] satisfies FeatureRow[] as FeatureRow[],
 };
+
+/** The word after the result that is ahead on a row: a shorter time is faster, a download smaller. */
+export const aheadWord = (row: TimingRow): 'faster' | 'smaller' => (row.measures === 'size' ? 'smaller' : 'faster');
 
 /** The rows shown as headline numbers at the top of the page, in order. */
 export const comparisonHighlights = () =>

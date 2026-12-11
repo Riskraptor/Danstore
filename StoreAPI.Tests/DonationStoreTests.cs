@@ -42,13 +42,15 @@ public class DonationStoreTests : IDisposable
     [Fact]
     public void Persists_and_reloads_records_and_totals()
     {
-        var store = new DonationStore(_dir, NullLogger.Instance);
+        using var store = new DonationStore(_dir, NullLogger.Instance);
         Assert.True(store.IsPersistent);
         Assert.Equal(AddResult.Added, store.TryAdd(Record("a", 3m)));
         Assert.Equal(AddResult.Added, store.TryAdd(Record("b", 4.5m, donor: "d2")));
         Assert.Equal(AddResult.Added, store.TryAdd(Record("c", 10m, currency: "EUR", donor: "d2", subscription: true)));
+        // A restart: the old process lets go of the ledger before the new one reads it.
+        store.Dispose();
 
-        var reloaded = new DonationStore(_dir, NullLogger.Instance);
+        using var reloaded = new DonationStore(_dir, NullLogger.Instance);
         var totals = reloaded.Totals();
 
         Assert.Equal(3, totals.Count);
@@ -62,7 +64,7 @@ public class DonationStoreTests : IDisposable
     [Fact]
     public void Deduplicates_by_message_id_and_by_transaction_id()
     {
-        var store = new DonationStore(_dir, NullLogger.Instance);
+        using var store = new DonationStore(_dir, NullLogger.Instance);
         Assert.Equal(AddResult.Added, store.TryAdd(Record("m1", transactionId: "tx-1")));
         Assert.Equal(AddResult.Duplicate, store.TryAdd(Record("m1", transactionId: "tx-other")));
         Assert.Equal(AddResult.Duplicate, store.TryAdd(Record("m2", transactionId: "TX-1")));
@@ -72,7 +74,7 @@ public class DonationStoreTests : IDisposable
     [Fact]
     public void Test_deliveries_are_stored_but_never_counted_or_listed()
     {
-        var store = new DonationStore(_dir, NullLogger.Instance);
+        using var store = new DonationStore(_dir, NullLogger.Instance);
         Assert.Equal(AddResult.Added, store.TryAdd(Record("t1", isTest: true, transactionId: KofiWebhookParser.TestTransactionId)));
         Assert.Equal(AddResult.Added, store.TryAdd(Record("t2", isTest: true, transactionId: KofiWebhookParser.TestTransactionId)));
 
@@ -84,7 +86,7 @@ public class DonationStoreTests : IDisposable
     [Fact]
     public void Recent_respects_public_flag_since_and_order()
     {
-        var store = new DonationStore(_dir, NullLogger.Instance);
+        using var store = new DonationStore(_dir, NullLogger.Instance);
         var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         store.TryAdd(Record("old", receivedAt: t0));
         store.TryAdd(Record("private", isPublic: false, receivedAt: t0.AddMinutes(1)));
@@ -105,15 +107,34 @@ public class DonationStoreTests : IDisposable
     [Fact]
     public void Survives_a_torn_line_in_the_ledger()
     {
-        var store = new DonationStore(_dir, NullLogger.Instance);
+        using var store = new DonationStore(_dir, NullLogger.Instance);
         store.TryAdd(Record("ok"));
+        // The crash: the process ends, leaving half a line at the end of the ledger.
+        store.Dispose();
         File.AppendAllText(Path.Combine(_dir, DonationStore.FileName), "{\"Id\":\"broken\",\"Amou\n");
 
-        var reloaded = new DonationStore(_dir, NullLogger.Instance);
+        using var reloaded = new DonationStore(_dir, NullLogger.Instance);
 
         Assert.Equal(1, reloaded.Totals().Count);
         Assert.True(reloaded.IsPersistent);
         Assert.Equal(AddResult.Added, reloaded.TryAdd(Record("after")));
+    }
+
+    [Fact]
+    public void Lets_go_of_the_ledger_when_disposed()
+    {
+        var store = new DonationStore(_dir, NullLogger.Instance);
+        store.TryAdd(Record("kept"));
+
+        store.Dispose();
+        store.Dispose(); // Twice is harmless: the host disposes it at shutdown too.
+
+        // Nothing else holds the file, so even an exclusive open works.
+        using (File.Open(store.FilePath!, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        Assert.False(store.IsPersistent);
+        // Late webhooks still count in memory instead of throwing.
+        Assert.Equal(AddResult.Added, store.TryAdd(Record("late")));
+        Assert.Equal(2, store.Totals().Count);
     }
 
     [Fact]
@@ -123,7 +144,7 @@ public class DonationStoreTests : IDisposable
         var blocker = Path.Combine(_dir, "not-a-dir");
         File.WriteAllText(blocker, "x");
 
-        var store = new DonationStore(blocker, NullLogger.Instance);
+        using var store = new DonationStore(blocker, NullLogger.Instance);
 
         Assert.False(store.IsPersistent);
         Assert.Equal(AddResult.Added, store.TryAdd(Record("mem")));
@@ -133,7 +154,7 @@ public class DonationStoreTests : IDisposable
     [Fact]
     public void Memory_only_when_no_directory_configured()
     {
-        var store = new DonationStore(null, NullLogger.Instance);
+        using var store = new DonationStore(null, NullLogger.Instance);
         Assert.False(store.IsPersistent);
         Assert.Null(store.FilePath);
         Assert.Equal(AddResult.Added, store.TryAdd(Record("x")));

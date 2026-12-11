@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, ExternalLink, Loader2, Link as LinkIcon, Server, Share2, Star } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, Flag, Link as LinkIcon, Loader2, Server, Share2, Star } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldSelect } from './FieldSelect';
@@ -14,18 +14,20 @@ import { EmptyState } from './ui/EmptyStates';
 import { SEO } from './SEO';
 import { InstallOptions } from './InstallOptions';
 import { ToolExamples } from './ToolExamples';
+import { MoreOptionsMenu } from './MoreOptionsMenu';
 import { fieldLabelClass, toolFormClass, toolGridClass } from '@/lib/toolStyles';
 import { ChartSection } from './ChartSection';
-import { StoreImage } from './StoreImage';
-import { ScreenshotGallery, type Shot } from './ScreenshotGallery';
+import { ScreenshotGallery, type GalleryTrailer, type Shot } from './ScreenshotGallery';
 import { useAddons, useProductDetails } from '@/hooks/useStoreApi';
 import { useSession } from '@/contexts/SessionContext';
-import { copyToClipboard } from '@/lib/utils';
+import { cn, writeClipboard } from '@/lib/utils';
 import { absoluteUrl } from '@/lib/site';
-import { appDescription, appImage, appJsonLd, appPath, appTitle, storePageUrl, versionOf } from '@/lib/appSeo';
-import { detectIdType, formatIdType } from '@/lib/storeIds';
-import { describeWindowsVersion, formatBytes } from '@/lib/packages';
-import { safeImageUrl, safeLinkUrl, safeMultilineText, safeText } from '@/lib/safeUrl';
+import { appDescription, appImage, appJsonLd, appPath, appTitle, storePageUrl } from '@/lib/appSeo';
+import { appFacts, danstoreLink, feedbackPath, type AppFacts } from '@/lib/appFacts';
+import { heroStyle } from '@/lib/heroColor';
+import { detectIdType } from '@/lib/storeIds';
+import { mediaHeading } from '@/lib/trailers.js';
+import { safeImageUrl, safeLinkUrl, safeMultilineText } from '@/lib/safeUrl';
 import { ID_TYPES, ENVIRONMENTS, getApiError, type Environment, type IdType, type Product } from '@/services/api';
 import { POPULAR_APPS } from '@/lib/discover';
 
@@ -42,96 +44,26 @@ interface QueryTabProps {
 const isIdType = (value: string | null): value is IdType => !!value && ID_TYPES.some((t) => t.id === value);
 const isEnvironment = (value: string | null): value is Environment => !!value && ENVIRONMENTS.some((e) => e.id === value);
 
-const formatDate = (value?: string | null) => {
-  if (!value) return undefined;
-  const d = new Date(value);
-  // DisplayCatalog uses 0001-01-01 for "unknown".
-  if (Number.isNaN(d.getTime()) || d.getFullYear() < 1990) return undefined;
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-};
-
-// Capabilities worth explaining; the rest are shown by name.
-const CAPABILITY_LABELS: Record<string, string> = {
-  runFullTrust: 'Full trust (classic desktop app)',
-  internetClient: 'Internet access',
-  internetClientServer: 'Internet access, incoming and outgoing',
-  privateNetworkClientServer: 'Home and work networks',
-  broadFileSystemAccess: 'Access to all files',
-  webcam: 'Camera',
-  microphone: 'Microphone',
-  location: 'Location',
-  picturesLibrary: 'Pictures library',
-  videosLibrary: 'Videos library',
-  musicLibrary: 'Music library',
-  documentsLibrary: 'Documents library',
-  removableStorage: 'Removable storage',
-  bluetooth: 'Bluetooth',
-  appointments: 'Calendar',
-  contacts: 'Contacts',
-  userAccountInformation: 'Account information',
-  allowElevation: 'Can request administrator rights',
-};
-
-const describePrice = (product: Product) => {
-  const display = safeText(product.displayPrice, 24);
-  if (display) return display;
-  if (!product.price) return undefined;
-  if (product.price.amount === 0) return 'Free';
-  try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency: product.price.currency || 'USD' }).format(product.price.amount);
-  } catch {
-    return String(product.price.amount);
-  }
-};
-
-const Fact = ({ label, value }: { label: string; value?: string | null }) =>
-  value ? (
-    <div className="px-4 py-3">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 break-words text-sm text-foreground">{value}</dd>
-    </div>
-  ) : null;
-
-const IdRow = ({ label, value }: { label: string; value?: string | null }) => {
-  const text = safeText(value, 200);
-  if (!text) return null;
-  return (
-    <div className="flex items-center justify-between gap-2 bg-card px-4 py-3">
-      <div className="min-w-0">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="mt-0.5 break-all font-mono text-[0.8125rem] text-foreground">{text}</p>
-      </div>
-      <CopyButton value={text} label={`Copy ${label}`} />
-    </div>
-  );
-};
-
-/** A titled panel on the app page. */
-const Panel = ({ title, children, action, id }: { title: string; children: React.ReactNode; action?: React.ReactNode; id?: string }) => (
-  <section aria-labelledby={id} className="fluent-card">
-    <div className="flex items-center justify-between gap-3 px-5 pt-4">
-      <h2 id={id} className="text-[0.9375rem] font-medium text-foreground">
-        {title}
-      </h2>
-      {action}
-    </div>
-    <div className="p-5 pt-3">{children}</div>
-  </section>
-);
+// The app page's section headings, as the Store sets them. The server-rendered
+// copy (api/_appPage.js) uses the same classes and words.
+const SECTION_TITLE = 'text-subtitle text-foreground';
 
 const Description = ({ text }: { text?: string | null }) => {
   const [expanded, setExpanded] = useState(false);
   const clean = safeMultilineText(text, 6000);
   if (!clean) return null;
-  const long = clean.length > 280;
+  const long = clean.length > 400;
   return (
-    <div>
-      <p className={`whitespace-pre-line text-[0.9375rem] leading-relaxed text-muted-foreground ${!expanded && long ? 'line-clamp-4' : ''}`}>{clean}</p>
+    <section aria-labelledby="description-heading" className="fluent-card p-5 sm:p-6">
+      <h2 id="description-heading" className={SECTION_TITLE}>
+        Description
+      </h2>
+      <p className={cn('mt-3 whitespace-pre-line text-body leading-relaxed text-foreground', !expanded && long && 'line-clamp-6')}>{clean}</p>
       {long && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium text-primary hover:underline"
+          className="mt-2 flex items-center gap-1 text-[0.8125rem] font-medium text-primary-text hover:underline"
           aria-expanded={expanded}
         >
           {expanded ? (
@@ -140,12 +72,12 @@ const Description = ({ text }: { text?: string | null }) => {
             </>
           ) : (
             <>
-              Read more <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              Show more <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             </>
           )}
         </button>
       )}
-    </div>
+    </section>
   );
 };
 
@@ -153,37 +85,242 @@ const Addons = ({ productId, environment }: { productId: string; environment: En
   const [open, setOpen] = useState(false);
   const { data, isLoading, error } = useAddons(productId, open, environment);
   return (
-    <Panel
-      id="addons-heading"
-      title={data ? `Add-ons and DLC (${data.totalAddons})` : 'Add-ons and DLC'}
-      action={
-        !open && (
+    <section aria-labelledby="addons-heading" className="fluent-card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="addons-heading" className={SECTION_TITLE}>
+          {data ? `Add-ons and DLC (${data.totalAddons})` : 'Add-ons and DLC'}
+        </h2>
+        {!open && (
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
             Show add-ons
           </Button>
-        )
+        )}
+      </div>
+      <div className="mt-3">
+        {!open && <p className="text-sm text-muted-foreground">Extra content sold or offered for this title.</p>}
+        {open && isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading add-ons" />}
+        {open && error && <p className="text-sm text-muted-foreground">We couldn’t load the add-ons. Try again in a moment.</p>}
+        {data && data.addons.length === 0 && <p className="text-sm text-muted-foreground">No add-ons are listed in this market.</p>}
+        {data && data.addons.length > 0 && (
+          <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+            {data.addons.map((addon) => (
+              <li key={addon.productId} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm">{appFacts(addon).name}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{addon.productId}</p>
+                </div>
+                <Link to={appPath(addon.productId)} className="shrink-0 text-[0.8125rem] text-primary-text hover:underline">
+                  Details
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+};
+
+interface AppHeroProps {
+  product: Product;
+  facts: AppFacts;
+  environment: Environment;
+  /** On the app's own page the title is the page's <h1>, and on wide screens the hero is a column of its own. */
+  isAppPage: boolean;
+}
+
+/**
+ * The top of the app page, as in the Microsoft Store: icon, name, publisher
+ * and rating, then Open in DanStore, Get packages, Share and the "…" menu.
+ * Tinted with the app's own colour when the listing has a real one; the
+ * text and buttons then take colours that read on it (lib/heroColor.js).
+ */
+const AppHero = ({ product, facts, environment, isAppPage }: AppHeroProps) => {
+  const Heading = isAppPage ? 'h1' : 'h2';
+  const tint = heroStyle(product);
+  // On a tint the link colour is pulled towards the text colour to read (on some, all the
+  // way): an underline keeps links looking like links.
+  const linkClass = cn('text-primary-text hover:underline', tint && 'underline underline-offset-2');
+  const [note, setNote] = useState<string | null>(null);
+  const noteTimer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(noteTimer.current), []);
+
+  const pageUrl = absoluteUrl(appPath(product.productId));
+  const packagesHref = `/packages/${encodeURIComponent(product.productId)}?type=ProductId${environment !== 'Production' ? `&environment=${environment}` : ''}`;
+
+  const say = (text: string) => {
+    setNote(text);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(null), 4000);
+  };
+
+  const copyLink = async () => say((await writeClipboard(pageUrl)) ? 'Link copied' : 'Couldn’t copy the link');
+
+  const share = async () => {
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: facts.name, text: `${facts.name} on DanStore`, url: pageUrl });
+        return;
+      } catch (err) {
+        // Closed without sharing: nothing to say. Anything else: copy instead.
+        if ((err as Error)?.name === 'AbortError') return;
       }
-    >
-      {!open && <p className="text-sm text-muted-foreground">Extra content sold or offered for this title.</p>}
-      {open && isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading add-ons" />}
-      {open && error && <p className="text-sm text-muted-foreground">Add-ons could not be loaded.</p>}
-      {data && data.addons.length === 0 && <p className="text-sm text-muted-foreground">No add-ons are listed in this market.</p>}
-      {data && data.addons.length > 0 && (
-        <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
-          {data.addons.map((addon) => (
-            <li key={addon.productId} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-              <div className="min-w-0">
-                <p className="truncate text-sm">{safeText(addon.title, 120) ?? addon.productId}</p>
-                <p className="font-mono text-xs text-muted-foreground">{addon.productId}</p>
-              </div>
-              <Link to={appPath(addon.productId)} className="shrink-0 text-[0.8125rem] text-primary hover:underline">
-                Details
-              </Link>
-            </li>
-          ))}
-        </ul>
+    }
+    await copyLink();
+  };
+
+  return (
+    <section
+      data-testid="app-hero"
+      aria-labelledby="app-name"
+      className={cn(
+        'animate-fade-in rounded-lg border border-border p-5 sm:p-6',
+        isAppPage && 'lg:sticky lg:top-20',
+        tint ? 'text-foreground' : 'bg-card text-card-foreground',
       )}
-    </Panel>
+      style={tint ? ({ backgroundColor: tint.backgroundColor, ...tint.vars } as CSSProperties) : undefined}
+    >
+      <div className={cn('flex items-start gap-4 sm:gap-5', isAppPage && 'lg:flex-col lg:gap-4')}>
+        <AppIcon src={product.logoImage ?? product.posterImage} size={88} />
+        <div className="min-w-0 flex-1">
+          <Heading id="app-name" className="break-words text-title text-foreground">
+            {facts.name}
+          </Heading>
+          {facts.publisher && (
+            <Link
+              data-testid="app-publisher"
+              to={`/?q=${encodeURIComponent(facts.publisher)}`}
+              className={cn('mt-1 inline-block text-sm', linkClass)}
+            >
+              {facts.publisher}
+            </Link>
+          )}
+          {facts.rating && (
+            <p data-testid="app-rating" className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-foreground">
+              <Star className="h-4 w-4 shrink-0 fill-warning text-warning" aria-hidden="true" />
+              <span className="sr-only">Rated</span>
+              <span className="font-semibold">{facts.rating.value}</span>
+              <span className="sr-only">out of 5</span>
+              {facts.rating.count && <span className="text-muted-foreground">{facts.rating.count}</span>}
+            </p>
+          )}
+          {facts.details.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{facts.details.join(' · ')}</p>}
+        </div>
+      </div>
+
+      <div data-testid="app-actions" className="mt-5 flex flex-wrap gap-2">
+        <Button asChild size="lg" className={cn('basis-full sm:basis-auto', isAppPage && 'lg:basis-full')}>
+          <a href={danstoreLink(product.productId)}>Open in DanStore</a>
+        </Button>
+        <Button asChild variant="outline" size="lg" className={cn('flex-1 sm:flex-none', isAppPage && 'lg:flex-1')}>
+          <Link to={packagesHref}>Get packages</Link>
+        </Button>
+        <Button type="button" variant="outline" size="lg" onClick={share}>
+          <Share2 aria-hidden="true" />
+          Share
+        </Button>
+        <MoreOptionsMenu
+          items={[
+            { label: 'Microsoft Store', href: storePageUrl(product.productId), external: true, icon: <ExternalLink /> },
+            { label: 'Copy link', onSelect: copyLink, icon: <LinkIcon /> },
+            { label: 'Report this app', href: feedbackPath(product), icon: <Flag /> },
+          ]}
+        />
+      </div>
+      {/* Always present, so screen readers announce what appears in it. */}
+      <p role="status" className="text-[0.8125rem] text-foreground">
+        {note && <span className="mt-2 block">{note}</span>}
+      </p>
+      <p className="mt-4 text-xs text-muted-foreground">
+        Don’t have DanStore yet?{' '}
+        <Link to="/windows" className={linkClass}>
+          Get it for Windows
+        </Link>
+      </p>
+    </section>
+  );
+};
+
+const InfoTerm = ({ children }: { children: React.ReactNode }) => <dt className="text-sm font-semibold text-foreground">{children}</dt>;
+
+/** "Additional information", in the Store's grid: only what the listing gives, then Report this app. */
+const AdditionalInfo = ({ product, facts }: { product: Product; facts: AppFacts }) => {
+  const links = facts.links.map((link) => ({ ...link, href: safeLinkUrl(link.url) })).filter((link) => link.href);
+  return (
+    <section aria-labelledby="additional-info-heading" className="fluent-card p-5 sm:p-6">
+      <h2 id="additional-info-heading" className={SECTION_TITLE}>
+        Additional information
+      </h2>
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:gap-x-6 xl:grid-cols-3">
+        {facts.info.map(({ label, value }) => (
+          <div key={label}>
+            <InfoTerm>{label}</InfoTerm>
+            <dd className="mt-1 break-words text-sm text-muted-foreground">{value}</dd>
+          </div>
+        ))}
+        {links.length > 0 && (
+          <div>
+            <InfoTerm>Publisher info</InfoTerm>
+            <dd className="mt-1 text-sm">
+              <ul className="space-y-1">
+                {links.map(({ label, href }) => (
+                  <li key={label}>
+                    <a href={href!} target="_blank" rel="noopener noreferrer nofollow" className="text-primary-text hover:underline">
+                      {label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
+        {facts.permissions.length > 0 && (
+          <div>
+            <InfoTerm>This app can</InfoTerm>
+            <dd className="mt-1 text-sm text-muted-foreground">
+              <ul className="space-y-1">
+                {facts.permissions.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
+        <div>
+          <InfoTerm>Product ID</InfoTerm>
+          <dd className="mt-1 flex items-center gap-1">
+            <span data-testid="product-id" className="select-all font-mono text-sm text-foreground">
+              {facts.id}
+            </span>
+            <CopyButton value={facts.id} label="Copy Product ID" />
+          </dd>
+        </div>
+      </dl>
+      {/* Most people only need the Product ID, above; the rest wait here, closed. */}
+      {facts.identifiers.length > 0 && (
+        <details className="group mt-6 border-t border-border pt-5">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            Technical details
+            <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {facts.identifiers.map(({ label, value }) => (
+              <div key={`${label}-${value}`} className="flex min-w-0 items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">{label}</p>
+                  <p className="mt-0.5 break-all font-mono text-[0.8125rem] text-foreground">{value}</p>
+                </div>
+                <CopyButton value={value} label={`Copy ${label}`} />
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      <Link to={feedbackPath(product)} className="mt-6 inline-flex items-center gap-2 text-sm text-primary-text hover:underline">
+        <Flag className="h-4 w-4" aria-hidden="true" />
+        Report this app
+      </Link>
+    </section>
   );
 };
 
@@ -194,51 +331,28 @@ interface ProductViewProps {
   isAppPage: boolean;
 }
 
+/**
+ * An app, laid out like its Microsoft Store page: the hero on the left (on
+ * top on narrow screens), then screenshots, description, winget, additional
+ * information, add-ons and related apps. The details tool (/query) shows
+ * the same in one column beside its form.
+ */
 const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
-  const Heading = isAppPage ? 'h1' : 'h2';
-  const title = safeText(product.title, 160) ?? product.productId;
-  const developer = safeText(product.developer, 100);
-  const publisher = safeText(product.publisher, 100);
-  const rating = typeof product.rating === 'number' && product.rating > 0 && product.rating <= 5 ? product.rating : null;
-  // Remembered by URL, so the next app looked up gets its own chance.
-  const [failedHero, setFailedHero] = useState<string | null>(null);
-  const [loadedHero, setLoadedHero] = useState<string | null>(null);
-  const hero = safeImageUrl(product.heroImage) && product.heroImage !== failedHero ? product.heroImage : null;
+  const facts = appFacts(product);
   const screenshots: Shot[] = (product.images ?? [])
     .filter((i) => i.purpose?.toLowerCase() === 'screenshot' && !!safeImageUrl(i.url))
-    .map((i) => ({ src: i.url, width: i.width, height: i.height }))
-    .slice(0, 10);
-  const price = describePrice(product);
+    .map((i) => ({ src: i.url, width: i.width, height: i.height }));
+  // Kept in the backend's order, unfiltered: trailer n here is /watch/{id}/{n} and the Windows app's trailer n.
+  const trailers: GalleryTrailer[] = (product.trailers ?? []).map((t) => ({
+    image: t.image,
+    hls: t.hls,
+    width: t.width ?? undefined,
+    height: t.height ?? undefined,
+  }));
   const isGame = product.productKind?.toLowerCase() === 'game';
-  const updated = formatDate(product.lastUpdated ?? product.lastModified);
-  const released = formatDate(product.releaseDate);
-  const currentVersion = versionOf(product.currentPackage);
-  const shareUrl = absoluteUrl(`/share/${encodeURIComponent(product.productId)}`);
-  const storeUrl = storePageUrl(product.productId);
-  const website = safeLinkUrl(product.websiteUrl);
-  const support = safeLinkUrl(product.supportUrl);
-  const privacy = safeLinkUrl(product.privacyUrl);
-
-  const share = async () => {
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, text: `${title} on DanStore`, url: shareUrl });
-        return;
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-      }
-    }
-    copyToClipboard(shareUrl, 'Link copied');
-  };
-
-  const capabilities = (product.capabilities ?? []).filter((c) => !c.includes('.'));
-  const category = safeText(product.category, 40) ?? (isGame ? 'Game' : 'App');
-  const meta = [category, price, product.isWin32 ? 'Installer (exe/msi)' : null, updated ? `Updated ${updated}` : null].filter(
-    (m): m is string => !!m,
-  );
 
   return (
-    <div className="space-y-4">
+    <div className={cn('grid items-start gap-6', isAppPage && 'lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)] lg:gap-8')}>
       {/* Matches what api/app/[id].js serves to crawlers for this page. Apps
           from test environments are not real Store listings: kept out of search. */}
       <SEO
@@ -249,152 +363,30 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
         jsonLd={environment === 'Production' ? appJsonLd(product) : undefined}
         noindex={environment !== 'Production'}
       />
-      <div className="animate-fade-in overflow-hidden fluent-card">
-        {hero && (
-          <div className={`h-32 overflow-hidden border-b border-border sm:h-44 ${loadedHero === hero ? 'bg-muted' : 'shimmer'}`}>
-            <StoreImage
-              key={hero}
-              src={hero}
-              requestWidth={1200}
-              minNaturalWidth={600}
-              onUnavailable={() => setFailedHero(hero)}
-              onLoaded={() => setLoadedHero(hero)}
-              className="h-full w-full object-cover"
-            />
-          </div>
-        )}
-        <div className="p-5 sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
-            <AppIcon
-              src={product.logoImage ?? product.posterImage}
-              size={88}
-              className={`rounded-2xl border border-border bg-card ${hero ? '-mt-14 sm:-mt-16' : ''}`}
-            />
-            <div className="min-w-0 flex-1">
-              <Heading className="text-2xl tracking-[-0.02em] text-foreground sm:text-[1.75rem]">{title}</Heading>
-              {(developer || publisher) && (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {developer ?? publisher}
-                  {developer && publisher && publisher !== developer && <> · Published by {publisher}</>}
-                </p>
-              )}
-              <p className="mt-3 text-[0.8125rem] leading-6 text-muted-foreground">
-                {rating !== null && (
-                  <span className="whitespace-nowrap">
-                    <Star className="-mt-0.5 mr-1 inline h-3.5 w-3.5 fill-warning text-warning" aria-hidden="true" />
-                    <span className="font-medium text-foreground">{rating.toFixed(1)}</span>
-                    {product.ratingCount ? ` (${product.ratingCount.toLocaleString()} ratings)` : null}
-                  </span>
-                )}
-                {meta.map((m, i) => (
-                  <span key={m}>
-                    {(rating !== null || i > 0) && (
-                      <>
-                        {' '}
-                        <span className="mx-1 opacity-60" aria-hidden="true">
-                          ·
-                        </span>{' '}
-                      </>
-                    )}
-                    <span className="whitespace-nowrap">{m}</span>
-                  </span>
-                ))}
-              </p>
+      <AppHero product={product} facts={facts} environment={environment} isAppPage={isAppPage} />
+
+      <div className="min-w-0 space-y-6">
+        {(screenshots.length > 0 || trailers.length > 0) && (
+          <section aria-labelledby="screenshots-heading">
+            <h2 id="screenshots-heading" className={SECTION_TITLE}>
+              {mediaHeading(trailers.length, screenshots.length)}
+            </h2>
+            <div className="mt-3">
+              <ScreenshotGallery shots={screenshots} trailers={trailers} title={facts.name} />
             </div>
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Button asChild className="flex-1 sm:flex-none">
-              <Link to={`/packages/${encodeURIComponent(product.productId)}?type=ProductId${environment !== 'Production' ? `&environment=${environment}` : ''}`}>
-                Get packages
-              </Link>
-            </Button>
-            <Button variant="outline" asChild>
-              <a href={storeUrl} target="_blank" rel="noopener noreferrer" aria-label="Microsoft Store (opens in a new tab)">
-                <span>
-                  <span className="hidden sm:inline">Microsoft </span>Store
-                </span>
-                <ExternalLink className="opacity-60" aria-hidden="true" />
-              </a>
-            </Button>
-            <Button variant="ghost" onClick={share} className="px-3 sm:px-4" aria-label="Share">
-              <Share2 aria-hidden="true" />
-              <span className="hidden sm:inline">Share</span>
-            </Button>
-          </div>
-
-          <div className="mt-6 border-t border-border pt-5">
-            <Description text={product.description ?? product.shortDescription} />
-          </div>
-        </div>
-      </div>
-
-      <InstallOptions productId={product.productId} />
-
-      {screenshots.length > 0 && (
-        <Panel id="screenshots-heading" title="Screenshots">
-          <ScreenshotGallery shots={screenshots} title={title} />
-        </Panel>
-      )}
-
-      <Panel id="requirements-heading" title="Requirements and package">
-        <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 sm:[&>*:last-child:nth-child(odd)]:col-span-2 [&>*]:bg-card">
-          <Fact label="Requires" value={describeWindowsVersion(product.minWindowsVersion)} />
-          <Fact label="Architectures" value={product.architectures?.length ? product.architectures.join(', ') : undefined} />
-          <Fact label="Download size" value={product.downloadSize ? formatBytes(product.downloadSize) : undefined} />
-          <Fact label="Installed size" value={product.installSize ? formatBytes(product.installSize) : undefined} />
-          <Fact label="Current version" value={currentVersion} />
-          <Fact label="First released" value={released} />
-        </dl>
-        {capabilities.length > 0 && (
-          <div className="mt-5">
-            <h3 className="text-[0.8125rem] font-medium text-foreground">Permissions it declares</h3>
-            <ul className="mt-2 flex flex-wrap gap-1.5">
-              {capabilities.map((c) => (
-                <li key={c} className="rounded border border-border px-2 py-0.5 text-xs text-muted-foreground" title={c}>
-                  {CAPABILITY_LABELS[c] ?? c}
-                </li>
-              ))}
-            </ul>
-          </div>
+          </section>
         )}
-        {(website || support || privacy) && (
-          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem]">
-            {website && (
-              <a href={website} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
-                Publisher website
-              </a>
-            )}
-            {support && (
-              <a href={support} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
-                Support
-              </a>
-            )}
-            {privacy && (
-              <a href={privacy} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">
-                Privacy policy
-              </a>
-            )}
-          </div>
-        )}
-      </Panel>
 
-      <Panel id="identifiers-heading" title="Identifiers">
-        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-md border border-border bg-border md:grid-cols-2 md:[&>*:last-child:nth-child(odd)]:col-span-2">
-          <IdRow label="Product ID" value={product.productId} />
-          <IdRow label="Package family name" value={product.packageFamilyName} />
-          <IdRow label="Windows Update category ID" value={product.wuCategoryId} />
-          <IdRow label="SKU ID" value={product.skuId} />
-          {product.alternateIds?.map((id) => (
-            <IdRow key={`${id.type}-${id.value}`} label={formatIdType(id.type)} value={id.value} />
-          ))}
-        </div>
-      </Panel>
+        <Description text={product.description ?? product.shortDescription} />
 
-      {product.hasAddons && <Addons productId={product.productId} environment={environment} />}
+        <InstallOptions productId={product.productId} headingClassName={SECTION_TITLE} className="sm:p-6" />
 
-      {environment === 'Production' && (
-        <div className="pt-4">
+        <AdditionalInfo product={product} facts={facts} />
+
+        {product.hasAddons && <Addons productId={product.productId} environment={environment} />}
+
+        {environment === 'Production' && (
+          // Loaded only when the visitor scrolls down to it.
           <ChartSection
             id="related-apps"
             title={isGame ? 'Popular games on the Store' : 'Popular apps on the Store'}
@@ -403,9 +395,10 @@ const ProductView = ({ product, environment, isAppPage }: ProductViewProps) => {
             excludeId={product.productId}
             limit={8}
             columns={2}
+            whenVisible
           />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
@@ -472,6 +465,39 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
   };
 
   const apiErr = error ? getApiError(error) : null;
+  const isAppPage = !!initialProductId;
+
+  const results = (
+    <>
+      {urlId && isPending && <SkeletonProductDetail wide={isAppPage} />}
+
+      {apiErr && !data && (
+        <EmptyState
+          type={apiErr.status === 429 ? 'rateLimit' : apiErr.status === 404 ? 'query' : 'error'}
+          retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
+          description={
+            apiErr.status === 429 ? (
+              <span className="mt-2 block text-xs text-muted-foreground">
+                <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="You can search again in" />
+              </span>
+            ) : apiErr.status === 404 ? (
+              <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
+            ) : (
+              // Never the error's own text: it can be raw (an exception, "status code 400").
+              'We couldn’t load this app. Check your connection and try again.'
+            )
+          }
+          onRetry={apiErr.status === 404 ? undefined : () => refetch()}
+          retryText="Try again"
+        />
+      )}
+
+      {data?.found && <ProductView product={data} environment={requestEnv} isAppPage={isAppPage} />}
+    </>
+  );
+
+  // An app's own page is the app, as in the Store: no lookup form beside it.
+  if (isAppPage) return <div className="min-w-0">{results}</div>;
 
   return (
     <div className={toolGridClass}>
@@ -543,30 +569,7 @@ const QueryTab = ({ initialProductId }: QueryTabProps) => {
             examples={EXAMPLES}
           />
         )}
-
-        {urlId && isPending && <SkeletonProductDetail />}
-
-        {apiErr && !data && (
-          <EmptyState
-            type={apiErr.status === 429 ? 'rateLimit' : apiErr.status === 404 ? 'query' : 'error'}
-            retryAfter={apiErr.status === 429 ? apiErr.retryAfter : undefined}
-            description={
-              apiErr.status === 429 ? (
-                <span className="mt-2 block text-xs text-muted-foreground">
-                  <RateLimitTimer initialSeconds={apiErr.retryAfter || 60} label="Limit resets in" />
-                </span>
-              ) : apiErr.status === 404 ? (
-                <NotFoundHelp id={urlId} typeLabel={ID_TYPES.find((t) => t.id === requestType)?.label} />
-              ) : (
-                apiErr.message || 'Failed to look up this app.'
-              )
-            }
-            onRetry={apiErr.status === 404 ? undefined : () => refetch()}
-            retryText="Try again"
-          />
-        )}
-
-        {data?.found && <ProductView product={data} environment={requestEnv} isAppPage={!!initialProductId} />}
+        {results}
       </div>
     </div>
   );

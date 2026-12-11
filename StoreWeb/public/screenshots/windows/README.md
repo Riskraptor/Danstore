@@ -27,6 +27,14 @@ so the page never looks broken while screenshots are missing.
 
 Use real screenshots of the released app only, never mock-ups.
 
-The files here now are DanStore 1.1.0 on Windows 11, captured from the
-app's own window (PrintWindow, so nothing else on the screen gets in) and
-scaled from 1600×1025 to 1280×820.
+The files here show the DanStore version named by `danStoreVersion` in
+`StoreWeb/src/content/windowsComparison.ts`, the site's one app version
+(the alt texts say it, from `SCREENSHOT_VERSION`). When that version is
+raised, capture all of them again from the new version. They were
+captured on Windows 11 from the app's own window (PrintWindow, so nothing
+else on the screen gets in) and scaled from 1600×1025 to 1280×820.
+
+Known problem: `downloads-progress` was captured from a build just before
+the release, and shows Visual Studio Code at the Store listing's version
+rather than the version its setup really installs, which the released app
+shows. Capture it again from the released app.

@@ -62,8 +62,9 @@ export const useKeyboardShortcuts = (onOpenCommandPalette?: () => void) => {
                     searchInput?.focus();
                     break;
                 case 'Escape':
-                    // Blur any focused element
-                    (document.activeElement as HTMLElement)?.blur();
+                    // Blur any focused element, unless this Escape was already
+                    // handled (closing the DanStore card moves the focus itself).
+                    if (!event.defaultPrevented) (document.activeElement as HTMLElement)?.blur();
                     break;
             }
         }

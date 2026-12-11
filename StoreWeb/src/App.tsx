@@ -12,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import { AutoUpdate } from "@/components/AutoUpdate";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { ScrollToTop } from "@/components/ScrollToTop";
+import { AppPopup } from "@/components/AppPopup";
 import { onNotice } from "@/lib/notify";
 
 // Every page ships in the main bundle on purpose. Code-split chunks were a
@@ -28,7 +29,9 @@ import AffiliateDisclosure from "./pages/legal/AffiliateDisclosure";
 import GuidesIndex from "./pages/guides/GuidesIndex";
 import GuidePage from "./pages/guides/GuidePage";
 import Donate from "./pages/Donate";
+import Feedback from "./pages/Feedback";
 import WindowsApp from "./pages/WindowsApp";
+import Watch from "./pages/Watch";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -86,7 +89,11 @@ export const AppRoutes = () => {
               cover visits the service worker answers. */}
           <Route path="/donate" element={<Donate />} />
           <Route path="/windows" element={<WindowsApp />} />
+          <Route path="/feedback" element={<Feedback />} />
           <Route path="/donation" element={<Navigate to="/donate" replace />} />
+          {/* A trailer, as the Windows app opens it. The player's own
+              code (hls.js) loads only when a trailer plays. */}
+          <Route path="/watch/:productId/:n" element={<Watch />} />
           <Route path="/user/:id" element={<Index />} />
           <Route path="/users/:id" element={<Index />} />
 
@@ -131,6 +138,9 @@ const App = () => (
   <AppProviders>
     <BrowserRouter>
       <ScrollToTop />
+      {/* Before the page, so it comes first in the tab order. It renders
+          nothing until React runs in the browser, never in build-time HTML. */}
+      <AppPopup />
       <AppRoutes />
     </BrowserRouter>
   </AppProviders>

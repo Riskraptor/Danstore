@@ -144,7 +144,8 @@ internal static partial class WindowsRepair
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException or Win32Exception)
             {
-                failed.Add($"{DeploymentErrors.Describe(fix)}: {ex.Message}");
+                // Windows' own words ("Access is denied") go to the log below.
+                failed.Add($"{DeploymentErrors.Describe(fix)}: Windows didn't allow the change.");
                 Log.Error($"Repair {fix} failed", ex);
             }
         }
