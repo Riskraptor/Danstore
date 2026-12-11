@@ -77,7 +77,8 @@ public sealed class AppServices : IDisposable
     public LibraryStore Library { get; }
     public InstallManager Installs { get; }
     public UpdateChecker Updates { get; }
-    public ImageLoader Images { get; }
+    /// <summary>Pictures: icons, screenshots, banners (tests put one with a pretend picture server here).</summary>
+    public ImageLoader Images { get; internal set; }
     public InstalledState State { get; }
 
     /// <summary>Sends reports and suggestions, and keeps the ones that can't go yet (see MainViewModel.OpenFeedback).</summary>

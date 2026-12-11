@@ -288,7 +288,20 @@
         <Button x:Name="LightboxClose" Classes="glass round" HorizontalAlignment="Right" Margin="0,0,20,0" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
           <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
         </Button>
-        <Image x:Name="LightboxPicture" Grid.Row="1" Margin="80,0" svc:Img.Url="{Binding Current}" svc:Img.DecodeWidth="1400" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
+        <!-- The picture fits this area, whose size the viewer is told so it decodes just that (MainWindow.axaml.cs).
+             The row's small copy shows stretched until the big one comes; a press on the empty space around it closes the viewer. -->
+        <Panel x:Name="LightboxArea" Grid.Row="1" Margin="80,0">
+          <Image x:Name="LightboxPicture" Source="{Binding Shown}" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
+          <ctl:ProgressRing x:Name="LightboxSpinner" Width="28" Height="28" IsIndeterminate="True" Opacity="0.75" IsVisible="{Binding ShowSpinner}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Loading picture" />
+          <Border x:Name="LightboxProblem" Classes="keep-open" IsVisible="{Binding HasProblem}" Background="#E61C1D21" BorderBrush="#33FFFFFF" BorderThickness="1"
+                  CornerRadius="8" Padding="24,18" MaxWidth="380" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel Spacing="14">
+              <TextBlock Text="{Binding Problem}" Foreground="White" TextWrapping="Wrap" TextAlignment="Center" />
+              <Button Classes="glass" HorizontalAlignment="Center" Content="Try again" Command="{Binding TryAgainCommand}" AutomationProperties.Name="Try loading the picture again" />
+            </StackPanel>
+          </Border>
+        </Panel>
         <!-- Faint at the ends rather than gone, so the focus never falls out of the viewer with them. -->
         <Button x:Name="LightboxPrevious" Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Left" Margin="20,0" Command="{Binding PreviousCommand}" IsEnabled="{Binding CanPrevious}" ToolTip.Tip="Previous picture" AutomationProperties.Name="Previous picture">
           <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="14" Height="14" Foreground="White" />

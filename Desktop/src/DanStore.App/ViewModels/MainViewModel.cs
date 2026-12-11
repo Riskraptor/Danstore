@@ -53,6 +53,7 @@ public sealed partial class MainViewModel : ObservableObject
         // Back online: the page on screen tries again if it couldn't reach the Store.
         services.Connectivity.Restored += () =>
         {
+            Lightbox?.OnNetworkRestored();
             if (!CurrentPage.NeedsRetry) return;
             Log.Info($"The network changed: {CurrentPage.GetType().Name} asks the Store again.");
             CurrentPage.OnNetworkRestored();
@@ -336,13 +337,22 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenCategory(ProductKind kind, string name) =>
         NavigateTo(new BrowseViewModel(this, kind, new StoreCategory(name.Trim(), name.Trim()), found: false));
 
-    public void ShowScreenshots(IReadOnlyList<string> images, int index)
+    public void ShowScreenshots(IReadOnlyList<string> images, int index) => Show(new LightboxViewModel(this, images, index));
+
+    /// <summary>An app's screenshots, with their sizes and the row's copies, so the viewer shows each at once and decodes it to fit.</summary>
+    public void ShowScreenshots(IReadOnlyList<ViewerPicture> pictures, int index, string appName) =>
+        Show(new LightboxViewModel(this, pictures, index, appName));
+
+    private void Show(LightboxViewModel viewer)
     {
-        Lightbox = new LightboxViewModel(this, images, index);
-        Announce(images.Count > 1
-            ? $"{Lightbox.SpokenPosition}. The left and right arrow keys move between pictures."
-            : Lightbox.SpokenPosition);
+        Lightbox = viewer;
+        Announce(viewer.Count > 1
+            ? $"{viewer.SpokenPosition}. The left and right arrow keys move between pictures."
+            : viewer.SpokenPosition);
     }
+
+    /// <summary>A viewer closed or replaced lets its big pictures go.</summary>
+    partial void OnLightboxChanged(LightboxViewModel? oldValue, LightboxViewModel? newValue) => oldValue?.Release();
 
     /// <summary>Ctrl+K, F or L: the search box, which the picture viewer would cover, so it closes first.</summary>
     [RelayCommand]

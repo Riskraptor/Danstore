@@ -43,6 +43,8 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnLightboxKeyDown, RoutingStrategies.Tunnel);
         LightboxLayer.AddHandler(GotFocusEvent, (_, e) => _viewerFocusMethod = e.NavigationMethod);
         LightboxLayer.PointerPressed += OnLightboxPressed;
+        // The viewer decodes its picture to the size of the area it's shown in.
+        LightboxArea.SizeChanged += (_, e) => Vm?.Lightbox?.SetArea(e.NewSize);
         Activated += (_, _) => Vm?.SetWindowAway(false);
         Deactivated += (_, _) => Vm?.SetWindowAway(true);
         ToastList.ContainerPrepared += (_, e) => HoldWhileInUse(e.Container);
@@ -104,7 +106,17 @@ public partial class MainWindow : Window
             case nameof(MainViewModel.Lightbox):
                 if (_lightbox is not null) _lightbox.PropertyChanged -= OnLightboxChanged;
                 _lightbox = Vm?.Lightbox;
-                if (_lightbox is not null) _lightbox.PropertyChanged += OnLightboxChanged;
+                if (_lightbox is not null)
+                {
+                    _lightbox.PropertyChanged += OnLightboxChanged;
+                    // Its area once laid out (the same size as last time gives no SizeChanged).
+                    var viewer = _lightbox;
+                    RunWhenLaidOut(() =>
+                    {
+                        if (LightboxArea.Bounds is { Width: > 0, Height: > 0 } area) viewer.SetArea(area.Size);
+                        return LightboxArea.Bounds.Width > 0;
+                    });
+                }
                 OverlaysChanged();
                 break;
             case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Feedback):
@@ -122,7 +134,9 @@ public partial class MainWindow : Window
     private void OnLightboxChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         // At the first or last picture its arrow turns off, and the focus with it: it goes to the other arrow.
-        if (e.PropertyName is nameof(LightboxViewModel.CanNext) or nameof(LightboxViewModel.CanPrevious)) RunWhenLaidOut(KeepFocusInViewer);
+        // So does "Try again" once the picture has come.
+        if (e.PropertyName is nameof(LightboxViewModel.CanNext) or nameof(LightboxViewModel.CanPrevious) or nameof(LightboxViewModel.HasProblem))
+            RunWhenLaidOut(KeepFocusInViewer);
     }
 
     /// <summary>

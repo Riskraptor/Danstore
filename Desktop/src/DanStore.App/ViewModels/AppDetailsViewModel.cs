@@ -799,7 +799,12 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     private void OpenInMicrosoftStore() => Services.Platform.OpenUri(StoreIds.StoreAppUrl(ProductId));
 
     [RelayCommand]
-    private void ShowScreenshot(string url) => Main.ShowScreenshots(Screenshots, Screenshots.ToList().IndexOf(url));
+    private void ShowScreenshot(string url)
+    {
+        var items = ScreenshotItems;
+        var pictures = items.Select(i => new ViewerPicture(i.Url, i.ListedWidth, i.ListedHeight, i.DecodeWidth)).ToList();
+        Main.ShowScreenshots(pictures, Math.Max(0, items.ToList().FindIndex(i => i.Url == url)), Title);
+    }
 
     /// <summary>
     /// Plays a trailer on DanStore's trailer page, in the browser: DanStore has no video

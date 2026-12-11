@@ -293,16 +293,22 @@ public sealed class MediaPreviewTests
         /// <summary>Refuses everything (a picture taken down).</summary>
         public bool RefuseAll { get; set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        /// <summary>Requests for more than this width (or the picture as it is) wait for <see cref="Release"/>: a slow connection.</summary>
+        public int HoldAbove { get; set; } = int.MaxValue;
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var uri = request.RequestUri!;
             Asked.Enqueue(uri.ToString());
             var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
             var asked = int.TryParse(query["w"], out var w) ? w : 0;
+            if ((asked == 0 ? width : asked) > HoldAbove) await Release.Task.WaitAsync(ct);
             var refused = RefuseAll || (asked > 0 && (RefuseResizing || asked > width * 8));
-            return Task.FromResult(refused
+            return refused
                 ? new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent("Bad request") }
-                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(picture) });
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(picture) };
         }
     }
 
@@ -355,5 +361,186 @@ public sealed class MediaPreviewTests
         server.RefuseAll = true;
         Assert.Null(await loader.LoadAsync(StoreImageUrl.Replace("12345", "99999"), 400));
         Assert.Equal(4, server.Asked.Count);
+    }
+
+    // ── The viewer while a picture loads, and when it can't ─────────────
+
+    /// <summary>A pretend picture server behind the whole app, serving a <paramref name="width"/> by <paramref name="height"/> picture.</summary>
+    private static PictureServer ServePictures(Session s, int width, int height)
+    {
+        var server = new PictureServer(File.ReadAllBytes(MakePng(s.Root, $"served-{width}x{height}", width, height)), width);
+        s.Services.Images = new ImageLoader(Path.Combine(s.Root, "WebImages"), server) { Retries = [], Scale = s.Services.Images.Scale };
+        return server;
+    }
+
+    /// <summary>A listing whose screenshots are on the Store's picture server, listed at <paramref name="w"/> by <paramref name="h"/>.</summary>
+    private static AppDetails WebListing(string id, int count, int w, int h)
+    {
+        var images = Enumerable.Range(0, count).Select(i => new StoreImage("screenshot", $"https://store-images.s-microsoft.com/image/apps.{id}.{i}.png", w, h)).ToList();
+        return new AppDetails
+        {
+            ProductId = id, Title = "Contoso Paint", Publisher = "Contoso", DisplayPrice = "Free", Price = 0,
+            ScreenshotImages = images, Screenshots = images.Select(i => i.Url).ToList(), Description = "An app.",
+        };
+    }
+
+    private static List<Picture> RowPictures(Control view) =>
+        view.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "Gallery").GetVisualDescendants().OfType<Picture>().ToList();
+
+    private static List<string> VisibleTexts(Session s) =>
+        Layer(s).GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
+
+    private static Control Spinner(Session s) => s.Window.FindControl<Control>("LightboxSpinner")!;
+
+    [AvaloniaFact]
+    public async Task The_viewer_shows_the_small_picture_while_the_big_one_loads()
+    {
+        using var s = Open();
+        var server = ServePictures(s, 640, 360);
+        server.HoldAbove = 500;
+        var listing = WebListing("9NSMALLFIRST1", 2, 1920, 1080);
+        var (page, view) = await OpenPage(s, listing);
+        await Until(() => RowPictures(view).All(p => p.State == ImageState.Loaded));
+        var small = s.Services.Images.TryGetCached(listing.Screenshots[0], page.ScreenshotItems[0].DecodeWidth, 1920);
+        Assert.NotNull(small);
+
+        // Opened from the row, and laid out at once (no waiting, so no time for the spinner).
+        page.ShowScreenshotCommand.Execute(listing.Screenshots[0]);
+        s.Window.UpdateLayout();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var opened = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(s.Vm.Lightbox!.Area.Width > 0);
+        // The row's copy at once, stretched to fit, and no spinner yet.
+        Assert.Same(small, ViewerPicture(s).Source);
+        Assert.False(Spinner(s).IsEffectivelyVisible);
+        // The big one is slow: after a moment a quiet spinner, which a screen reader calls "Loading picture".
+        await Until(() => Spinner(s).IsEffectivelyVisible);
+        Assert.True(opened.ElapsedMilliseconds >= 250, $"the spinner showed after {opened.ElapsedMilliseconds} ms");
+        Assert.Equal("Loading picture", NameOf(Spinner(s)));
+        Assert.Same(small, ViewerPicture(s).Source);
+
+        server.Release.SetResult();
+        await Until(() => ViewerPicture(s).Source is Bitmap big && !ReferenceEquals(big, small));
+        Assert.True(((Bitmap)ViewerPicture(s).Source!).PixelSize.Width > small.PixelSize.Width);
+        Assert.False(Spinner(s).IsEffectivelyVisible);
+        // Never wider than the picture is listed.
+        Assert.All(server.Asked, url => Assert.True(!url.Contains("w=") || int.Parse(System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["w"]!) <= 1920, url));
+    }
+
+    [AvaloniaFact]
+    public async Task The_viewer_says_when_a_picture_cant_load_and_offers_Try_again()
+    {
+        using var s = Open();
+        var server = ServePictures(s, 640, 360);
+        server.RefuseAll = true;
+        var listing = WebListing("9NREFUSED0001", 3, 1920, 1080);
+        s.Vm.ShowScreenshots(listing.ScreenshotImages.Select(i => new ViewerPicture(i.Url, i.Width, i.Height)).ToList(), 0, listing.Title);
+
+        await Until(() => VisibleTexts(s).Contains("Couldn't load this picture."));
+        var retry = ViewerButton(s, "Try loading the picture again");
+        Assert.Equal("Try again", retry.Content);
+        Assert.True(retry.IsEffectivelyVisible);
+
+        // Fixed at the other end: Try again brings it, and the message goes.
+        server.RefuseAll = false;
+        retry.Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        await Until(() => ViewerPicture(s).Source is not null);
+        Assert.DoesNotContain("Couldn't load this picture.", VisibleTexts(s));
+
+        // The focus, on Try again as it went, stays in the viewer.
+        await Until(() => InViewer(s));
+
+        // Offline (the last picture, not fetched ahead): it says so, and the picture comes by itself once the internet is back.
+        server.RefuseAll = true;
+        s.Services.Internet.IsOnline = false;
+        await Press(s, Key.End);
+        await Until(() => VisibleTexts(s).Contains("You're offline. Pictures will load when you're back online."));
+        Assert.True(ViewerButton(s, "Try loading the picture again").IsEffectivelyVisible);
+        server.RefuseAll = false;
+        s.Services.Internet.IsOnline = true;
+        s.Vm.Lightbox!.OnNetworkRestored();
+        await Until(() => !s.Vm.Lightbox!.HasProblem && ViewerPicture(s).Source is not null);
+        Assert.DoesNotContain("You're offline. Pictures will load when you're back online.", VisibleTexts(s));
+    }
+
+    // ── Decoding only what's shown ──────────────────────────────────────
+
+    private static Panel Area(Session s) => s.Window.FindControl<Panel>("LightboxArea")!;
+
+    [AvaloniaFact]
+    public async Task The_viewer_decodes_a_phone_screenshot_to_its_shown_size()
+    {
+        using var s = Open();
+        var (page, view) = await OpenPage(s, LocalListing(s, "9NPHONESHOT01", (1080, 2340), (1920, 1080)));
+        ShotButtons(view)[0].Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        await Until(() => s.Vm.Lightbox is { IsLoading: false, HeldCount: > 0 });
+
+        var decoded = ((Bitmap)ViewerPicture(s).Source!).PixelSize;
+        var scaling = s.Window.RenderScaling;
+        Assert.True(decoded.Height <= Area(s).Bounds.Height * scaling + 1, $"decoded {decoded} for an area {Area(s).Bounds.Size}");
+        Assert.True(decoded.Width <= 1080, $"decoded {decoded}");
+        // Shown as big as it fits: tall, not a thumbnail.
+        Assert.True(decoded.Height >= Area(s).Bounds.Height * scaling - 2, $"decoded {decoded} for an area {Area(s).Bounds.Size}");
+
+        // A landscape one fits the width instead, and never past its own 1920.
+        await Press(s, Key.Right);
+        await Until(() => s.Vm.Lightbox is { IsLoading: false } v && v.Index == 1 && ViewerPicture(s).Source is Bitmap b && b.PixelSize.Width > 300);
+        decoded = ((Bitmap)ViewerPicture(s).Source!).PixelSize;
+        Assert.True(decoded.Width <= Area(s).Bounds.Width * scaling + 1 && decoded.Height <= Area(s).Bounds.Height * scaling + 1, $"decoded {decoded} for an area {Area(s).Bounds.Size}");
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_the_viewer_lets_its_full_size_pictures_go()
+    {
+        using var s = Open();
+        var shapes = Enumerable.Range(0, 6).Select(i => i % 2 == 0 ? (1080, 2340) : (1920, 1080)).ToArray();
+        var listing = LocalListing(s, "9NLETGO000001", shapes);
+        var (_, view) = await OpenPage(s, listing);
+        ShotButtons(view)[0].Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        var viewer = s.Vm.Lightbox!;
+        var widths = new List<int>();
+        for (var i = 0; i < shapes.Length; i++)
+        {
+            await Until(() => viewer is { IsLoading: false } && viewer.Index == i && viewer.HeldCount > 0);
+            widths.Add(((Bitmap)ViewerPicture(s).Source!).PixelSize.Width);
+            // Only the one shown and its neighbours are kept while it's open.
+            Assert.True(viewer.HeldCount <= 3, $"{viewer.HeldCount} kept at picture {i + 1}");
+            if (i < shapes.Length - 1) await Press(s, Key.Right);
+        }
+
+        await Press(s, Key.Escape);
+        Assert.Null(s.Vm.Lightbox);
+        Assert.Equal(0, viewer.HeldCount);
+        Assert.Null(viewer.Shown);
+        // Nor are they in the shared cache, at the old 1400 or at the size they were shown.
+        for (var i = 0; i < shapes.Length; i++)
+        {
+            Assert.Null(s.Services.Images.TryGetCached(listing.Screenshots[i], 1400));
+            Assert.Null(s.Services.Images.TryGetCached(listing.Screenshots[i], widths[i]));
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task The_shared_picture_cache_is_capped_by_size_not_count()
+    {
+        var root = BrowsingUiTests.TempRoot();
+        var loader = new ImageLoader(Path.Combine(root, "Images")) { Retries = [] };
+        Assert.Equal(150L * 1024 * 1024, loader.MemoryLimit);
+
+        // Room for three 100x100 pictures: the fourth and fifth push out the least recently shown.
+        loader.MemoryLimit = 3 * 100 * 100 * 4;
+        var files = Enumerable.Range(0, 5).Select(i => MakePng(root, $"cap-{i}", 100, 100)).ToList();
+        foreach (var file in files.Take(3)) Assert.NotNull(await loader.LoadAsync(file, 100));
+        Assert.NotNull(loader.TryGetCached(files[0], 100)); // shown again: now the most recent
+        foreach (var file in files.Skip(3)) Assert.NotNull(await loader.LoadAsync(file, 100));
+
+        Assert.True(loader.MemoryUsed <= loader.MemoryLimit, $"{loader.MemoryUsed} bytes kept");
+        Assert.NotNull(loader.TryGetCached(files[0], 100));
+        Assert.Null(loader.TryGetCached(files[1], 100));
+        Assert.Null(loader.TryGetCached(files[2], 100));
+        Assert.NotNull(loader.TryGetCached(files[4], 100));
     }
 }
