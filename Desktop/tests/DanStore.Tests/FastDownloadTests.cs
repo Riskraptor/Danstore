@@ -157,6 +157,40 @@ public sealed class FastDownloadTests : IDisposable
         Assert.True(server.Requests >= 2, $"{server.Requests} requests");
     }
 
+    [Theory]
+    // At a read of the body under way (RunSegmentAsync).
+    [InlineData(256 * 1024)]
+    // At the very first read (ConnectAsync).
+    [InlineData(0)]
+    public async Task A_pause_that_tears_the_connection_down_stops_as_a_pause_not_a_failure(int after)
+    {
+        var data = Payload(3 * MB);
+        using var pause = new CancellationTokenSource();
+        var server = new ScriptedServer(data)
+        {
+            // The pause lands, and its cancelling tears the connection down under the read.
+            BeforeChunk = (n, _, sent, _) =>
+            {
+                if (n != 1 || sent < after) return Task.CompletedTask;
+                pause.Cancel();
+                return Task.FromException(new ObjectDisposedException("System.Net.Sockets.NetworkStream"));
+            },
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMinutes(5),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+        var request = Request(data, "paused-torn.msix");
+
+        var stopped = await Record.ExceptionAsync(() => downloader.DownloadAsync(request, null, pause.Token));
+
+        // A cancellation, which the install manager turns into Paused; not a failure, not "unexpected".
+        Assert.IsAssignableFrom<OperationCanceledException>(stopped);
+        Assert.Equal(1, server.Requests);
+    }
+
     [Fact]
     public async Task A_reply_whose_header_timeout_fired_during_its_first_read_is_asked_for_again()
     {
@@ -359,6 +393,8 @@ public sealed class FastDownloadTests : IDisposable
         public Func<int, long, long, CancellationToken, Task>? BeforeChunk { get; init; }
         /// <summary>An error status to answer request n with instead of the file.</summary>
         public Func<int, HttpStatusCode?>? Status { get; init; }
+        /// <summary>How long request n waits before its <see cref="Status"/> answer (none: at once).</summary>
+        public Func<int, TimeSpan>? StatusDelay { get; init; }
         /// <summary>Connections drop after this many bytes (0: never).</summary>
         public int DropAfterBytes { get; set; }
         /// <summary>While true, every request gets a Wi-Fi sign-in page instead of the file.</summary>
@@ -393,7 +429,11 @@ public sealed class FastDownloadTests : IDisposable
                 partial = SupportsRanges;
             }
             Log.Enqueue((n, from, to));
-            if (Status?.Invoke(n) is { } status) return new HttpResponseMessage(status);
+            if (Status?.Invoke(n) is { } status)
+            {
+                if (StatusDelay?.Invoke(n) is { } wait && wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+                return new HttpResponseMessage(status);
+            }
             if (SignInPage?.Invoke() == true)
             {
                 var page = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<!DOCTYPE html><html><body>Sign in to Wi-Fi</body></html>") };

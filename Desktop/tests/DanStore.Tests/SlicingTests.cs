@@ -331,12 +331,30 @@ public sealed class SlicingTests : IDisposable
         Assert.True(server.Requests >= 2, $"{server.Requests} requests");
     }
 
+    [Fact]
+    public async Task A_table_of_contents_read_torn_down_by_giving_up_stops_as_a_cancellation()
+    {
+        var (bundle, _) = Sample.Value;
+        var server = new FileServer(bundle);
+        using var giveUp = new CancellationTokenSource();
+        // The caller gives up, and that tears the connection down under the read.
+        var tearing = new TearsFirstAnswer(server, onTear: giveUp.Cancel);
+        using var slicer = new BundleSlicer(tearing, Signer.Verifier());
+
+        var stopped = await Record.ExceptionAsync(() => slicer.ReadAsync(BundleUrl, bundle.Length, null, null, giveUp.Token).WaitAsync(TimeSpan.FromSeconds(20)));
+
+        Assert.IsAssignableFrom<OperationCanceledException>(stopped);
+        Assert.Equal(1, tearing.Torn);
+        Assert.Equal(1, server.Requests);
+    }
+
     /// <summary>
     /// Tears the first answer's connection down under its first read, as
     /// SocketsHttpHandler does when a timeout fires just as the bytes arrive:
     /// the read throws ObjectDisposedException (NetworkStream).
+    /// <paramref name="onTear"/> runs just before, as whatever fired would.
     /// </summary>
-    private sealed class TearsFirstAnswer(HttpMessageHandler inner) : DelegatingHandler(inner)
+    private sealed class TearsFirstAnswer(HttpMessageHandler inner, Action? onTear = null) : DelegatingHandler(inner)
     {
         private int _torn;
         public int Torn => Volatile.Read(ref _torn);
@@ -345,17 +363,25 @@ public sealed class SlicingTests : IDisposable
         {
             var response = await base.SendAsync(request, ct);
             if (Interlocked.Exchange(ref _torn, 1) != 0) return response;
-            var torn = new StreamContent(new TornStream());
+            var torn = new StreamContent(new TornStream(onTear));
             foreach (var header in response.Content.Headers) torn.Headers.TryAddWithoutValidation(header.Key, header.Value);
             response.Content = torn;
             return response;
         }
 
-        private sealed class TornStream : Stream
+        private sealed class TornStream(Action? onTear) : Stream
         {
-            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
-                ValueTask.FromException<int>(new ObjectDisposedException("System.Net.Sockets.NetworkStream"));
-            public override int Read(byte[] buffer, int offset, int count) => throw new ObjectDisposedException("System.Net.Sockets.NetworkStream");
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+            {
+                onTear?.Invoke();
+                return ValueTask.FromException<int>(new ObjectDisposedException("System.Net.Sockets.NetworkStream"));
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                onTear?.Invoke();
+                throw new ObjectDisposedException("System.Net.Sockets.NetworkStream");
+            }
             public override bool CanRead => true;
             public override bool CanSeek => false;
             public override bool CanWrite => false;

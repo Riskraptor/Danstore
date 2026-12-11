@@ -447,10 +447,12 @@ public sealed class BundleSlicer : IDisposable
                 await stream.ReadExactlyAsync(data, ct).ConfigureAwait(false);
                 if (stream.ReadByte() >= 0) throw new PackageVerificationException("The download server sent more than asked.");
             }
-            catch (ObjectDisposedException ex) when (!ct.IsCancellationRequested)
+            catch (ObjectDisposedException ex)
             {
                 // SocketsHttpHandler tore the connection down under the read (a timeout firing
                 // just as the bytes came): a dropped connection, which FetchAsync asks for again.
+                // Torn down because the caller gave up, it stays a cancellation.
+                ct.ThrowIfCancellationRequested();
                 throw new IOException("The connection was closed.", ex);
             }
             return data;

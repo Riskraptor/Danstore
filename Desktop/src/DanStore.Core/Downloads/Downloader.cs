@@ -766,11 +766,13 @@ public sealed class Downloader : IDisposable
                     {
                         throw new IOException("The connection stalled.");
                     }
-                    catch (ObjectDisposedException ex) when (!ct.IsCancellationRequested)
+                    catch (ObjectDisposedException ex)
                     {
                         // A timer fired just as the last read's bytes arrived, and SocketsHttpHandler
                         // tore the connection down under the reply: a dropped connection, asked for again.
+                        // A pause or cancel that tore it down stays a pause or cancel.
                         // (Only here, at the read: an ObjectDisposedException anywhere else is a real bug.)
+                        ct.ThrowIfCancellationRequested();
                         throw new IOException("The connection was closed.", ex);
                     }
                 }
@@ -967,10 +969,14 @@ public sealed class Downloader : IDisposable
             }
             // From here on, only the stall timeout applies.
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
-            // The header timeout fired during the last read, after its bytes came: the handler
-            // has torn this connection down, so it isn't handed on to be read from.
-            ct.ThrowIfCancellationRequested();
-            if (timeout.IsCancellationRequested) throw new IOException("The download server stopped answering.");
+            if (timeout.IsCancellationRequested)
+            {
+                // Cancelled during the last read, after its bytes came: the handler has torn this
+                // connection down, so it isn't handed on to be read from. A pause or cancel
+                // (the token this one is linked to) stays one; otherwise the header timeout fired.
+                ct.ThrowIfCancellationRequested();
+                throw new IOException("The download server stopped answering.");
+            }
             return new Connection(response, stream, buffer, read);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
@@ -979,11 +985,12 @@ public sealed class Downloader : IDisposable
             response.Dispose();
             throw new IOException("The download server stopped answering.", ex);
         }
-        catch (ObjectDisposedException ex) when (!ct.IsCancellationRequested)
+        catch (ObjectDisposedException ex)
         {
             // As in the read loop: the connection was torn down under a read of the reply.
             stream?.Dispose();
             response.Dispose();
+            ct.ThrowIfCancellationRequested();
             throw new IOException("The connection was closed.", ex);
         }
         catch
