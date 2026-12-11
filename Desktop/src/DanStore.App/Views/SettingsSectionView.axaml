@@ -60,7 +60,7 @@
       <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
     </Style>
     <!-- In a high-contrast theme every text is the one colour, so the link takes the theme's
-         link colour under the pointer ("contrast", SettingsView.axaml.cs). -->
+         link colour under the pointer (the window's "contrast" class, MainWindow.axaml.cs). -->
     <Style Selector=".contrast Button.crumb:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>

@@ -49,17 +49,39 @@ public sealed partial class SettingsFinder(Action<SettingEntry> open) : Observab
 
     public string NoMatchesText => $"No settings match \"{Text.Trim()}\"";
 
-    partial void OnTextChanged(string value) => Refresh();
+    /// <summary>
+    /// Closed as the page was left: the focus coming back to the box with the page
+    /// doesn't bring the list back over the cards. Typing, a click in the box or the
+    /// arrow keys do.
+    /// </summary>
+    private bool _resting;
+
+    partial void OnTextChanged(string value)
+    {
+        _resting = false;
+        Refresh();
+    }
 
     partial void OnHighlightedIndexChanged(int value)
     {
         for (var i = 0; i < Results.Count; i++) Results[i].IsHighlighted = i == value;
     }
 
-    /// <summary>Shows the list again (the box got the focus back) if there's text in it.</summary>
-    public void Show()
+    /// <summary>
+    /// Shows the list again (the box got the focus back) if there's text in it; after
+    /// the page was left, only when <paramref name="asked"/> (a click in the box).
+    /// </summary>
+    public void Show(bool asked = false)
     {
-        if (!IsOpen && !string.IsNullOrWhiteSpace(Text)) Refresh();
+        if (asked) _resting = false;
+        if (!_resting && !IsOpen && !string.IsNullOrWhiteSpace(Text)) Refresh();
+    }
+
+    /// <summary>The page was left: the list closes, and stays closed until asked for (<see cref="_resting"/>).</summary>
+    public void Rest()
+    {
+        Close();
+        _resting = true;
     }
 
     /// <summary>Hides the list, keeping the text.</summary>
@@ -83,6 +105,12 @@ public sealed partial class SettingsFinder(Action<SettingEntry> open) : Observab
     {
         switch (key)
         {
+            // Closed with text in the box: the arrows bring the list back, on its first or last line.
+            case Key.Down or Key.Up when !IsOpen && !string.IsNullOrWhiteSpace(Text):
+                _resting = false;
+                Refresh();
+                if (Results.Count > 0) HighlightedIndex = key == Key.Down ? 0 : Results.Count - 1;
+                return true;
             case Key.Down when IsOpen && Results.Count > 0:
                 // Past the last line goes back to the text.
                 HighlightedIndex = HighlightedIndex + 1 >= Results.Count ? -1 : HighlightedIndex + 1;

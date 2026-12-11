@@ -478,6 +478,53 @@ public sealed class AccessibilityTests
         Assert.NotEmpty(shellPeer.GetChildren());
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_suggestion_the_arrow_keys_are_on_stands_out_high_contrast_too(bool highContrast)
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/autosuggest?"] = _ => Task.FromResult(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sf-autosuggest.json")));
+        var root = BrowsingUiTests.TempRoot();
+        var services = BrowsingUiTests.Services(root, store);
+        services.Settings.Theme = ThemeChoice.Dark;
+        DanStore.App.App.ApplyTheme(ThemeChoice.Dark);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        using var s = new Session(window, vm, services, root);
+        if (highContrast)
+            SystemTheme.Apply(Application.Current!, new Avalonia.Platform.PlatformColorValues { ContrastPreference = Avalonia.Platform.ColorContrastPreference.High }, HighContrastColors.NightSky);
+        try
+        {
+            // Once the window has put the focus on the first page's heading.
+            await Until(() => Focused(s) is TextBlock);
+            await Settle(200);
+            var box = window.FindControl<TextBox>("SearchBox")!;
+            box.Focus(Avalonia.Input.NavigationMethod.Tab);
+            vm.SearchText = "netflix";
+            vm.Suggestions.TextChanged("netflix");
+            await Until(() => vm.Suggestions.IsOpen && vm.Suggestions.Items.Count > 0);
+            await Settle(100);
+            await Press(s, Avalonia.Input.Key.Down);
+            var list = (Border)window.FindControl<Avalonia.Controls.Primitives.Popup>("SuggestionsPopup")!.Child!;
+            await Until(() => list.GetVisualDescendants().OfType<Button>().Any(b => b.Classes.Contains("highlighted")));
+            await Settle(100);
+
+            static Avalonia.Media.Color? ColorOf(Avalonia.Media.IBrush? brush) => (brush as Avalonia.Media.ISolidColorBrush)?.Color;
+            var on = list.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("highlighted"));
+            var fill = ColorOf(on.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(p => p.Name == "PART_ContentPresenter").Background);
+            // It stands out from the list, and its words show on it.
+            Assert.NotEqual(ColorOf(list.Background), fill);
+            Assert.All(on.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible), t => Assert.NotEqual(fill, ColorOf(t.Foreground)));
+            if (highContrast) Assert.Equal(HighContrastColors.NightSky.Highlight, fill);
+        }
+        finally
+        {
+            if (highContrast) SystemTheme.Apply(Application.Current!, new Avalonia.Platform.PlatformColorValues());
+        }
+    }
+
     [AvaloniaFact]
     public async Task The_picture_viewer_takes_the_arrow_keys_and_Escape_gives_the_focus_back()
     {

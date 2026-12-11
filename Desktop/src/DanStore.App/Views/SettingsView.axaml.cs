@@ -4,8 +4,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Styling;
-using DanStore.App.Services;
+using Avalonia.Threading;
 using DanStore.App.ViewModels;
 
 namespace DanStore.App.Views;
@@ -23,26 +22,34 @@ public partial class SettingsView : UserControl
         // Escape too, though the window's own Escape (for its dialogs) has already seen it.
         FindBox.AddHandler(KeyDownEvent, OnFindKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         FindBox.GotFocus += (_, _) => Vm?.Finder.Show();
-        // Leaving the box hides its matches, unless it's for one of them (a click).
+        // A click in the box brings its matches back, after the page was left too.
+        FindBox.AddHandler(PointerPressedEvent, (_, _) => Vm?.Finder.Show(asked: true), RoutingStrategies.Tunnel, handledEventsToo: true);
+        // Leaving the box hides its matches, unless it's for one of them: a press on the list
+        // (which comes before the focus moves). Once let go, they close if the focus went elsewhere.
         FindBox.LostFocus += (_, _) =>
         {
-            if (!FindResults.IsPointerOver) Vm?.Finder.Close();
+            if (!_pressingMatch) Vm?.Finder.Close();
         };
+        FindResults.AddHandler(PointerPressedEvent, (_, _) => _pressingMatch = true, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // Let go anywhere on the page, before a match's click.
+        AddHandler(PointerReleasedEvent, (_, _) => LetGo(), RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    /// <summary>A press on one of the matches is under way (see the constructor).</summary>
+    private bool _pressingMatch;
+
+    private void LetGo()
+    {
+        if (!_pressingMatch) return;
+        _pressingMatch = false;
+        // After the click: one chosen has closed them already; otherwise, if the focus isn't back in the box, they go.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!FindBox.IsFocused) Vm?.Finder.Close();
+        });
     }
 
     private SettingsViewModel? Vm => DataContext as SettingsViewModel;
-
-    /// <summary>
-    /// Whether <paramref name="theme"/> is one of Windows' high-contrast themes. Settings' views
-    /// carry the "contrast" class then, for the hover and highlight looks those themes need.
-    /// </summary>
-    internal static bool IsContrast(ThemeVariant theme) => theme == SystemTheme.HighContrastDark || theme == SystemTheme.HighContrastLight;
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", IsContrast(ActualThemeVariant));
-    }
 
     private void OnFindKeyDown(object? sender, KeyEventArgs e)
     {

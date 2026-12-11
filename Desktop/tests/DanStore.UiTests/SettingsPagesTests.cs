@@ -353,6 +353,18 @@ public sealed class SettingsPagesTests
         Assert.Contains((2, "Running in the background"), Headings(await OpenAndWait(s, SettingsSection.Downloads)));
     }
 
+    [AvaloniaFact]
+    public async Task The_two_search_landmarks_say_which_is_which()
+    {
+        using var s = Open();
+        await Home(s);
+        var landmarks = s.Window.GetVisualDescendants().OfType<Control>()
+            .Where(c => c.IsEffectivelyVisible && AutomationProperties.GetLandmarkType(c) == AutomationLandmarkType.Search)
+            .Select(c => ControlAutomationPeer.CreatePeerForElement(c).GetName())
+            .ToList();
+        Assert.Equal(["Search the Store", "Find a setting"], landmarks);
+    }
+
     private static async Task<SettingsSectionView> OpenAndWait(Session s, SettingsSection section)
     {
         s.Vm.OpenSettings(section);
@@ -499,6 +511,83 @@ public sealed class SettingsPagesTests
         await Settle(80);
         Assert.True(results.IsVisible);
         Assert.Equal("Theme", finder.Results[0].Title);
+    }
+
+    [AvaloniaFact]
+    public async Task The_matches_close_when_the_focus_or_the_page_moves_on_even_under_the_pointer()
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Home);
+        var home = await Home(s);
+        var box = home.FindControl<TextBox>("FindBox")!;
+        var results = home.FindControl<Border>("FindResults")!;
+        var finder = s.Vm.Settings.Finder;
+        box.Focus(NavigationMethod.Tab);
+        s.Window.KeyTextInput("down");
+        await Settle(100);
+        Assert.True(results.IsVisible);
+
+        // The pointer resting on the list doesn't keep it open once Tab moves on.
+        s.Window.MouseMove(results.TranslatePoint(new Point(60, 24), s.Window)!.Value);
+        await Settle(50);
+        Assert.True(results.IsPointerOver);
+        await Press(s, Key.Tab);
+        Assert.NotSame(box, Focused(s));
+        Assert.False(results.IsVisible);
+        // Back in the box with the keyboard, they show again.
+        box.Focus(NavigationMethod.Tab);
+        await Settle(50);
+        Assert.True(results.IsVisible);
+
+        // Another page closes them…
+        s.Vm.GoBack();
+        await Until(() => s.Vm.CurrentPage is HomeViewModel);
+        Assert.False(finder.IsOpen);
+        // …and coming back with the focus in the box doesn't put them over the cards again.
+        s.Vm.GoForward();
+        await Until(() => Shown(s) is SettingsView);
+        await Settle(300);
+        box.Focus(NavigationMethod.Tab);
+        await Settle(50);
+        Assert.Equal("down", box.Text);
+        Assert.False(results.IsVisible);
+        // Down brings them back, on the first line.
+        await Press(s, Key.Down);
+        Assert.True(results.IsVisible);
+        Assert.Equal(0, finder.HighlightedIndex);
+        Assert.StartsWith(finder.Results[0].AccessibleName, s.Vm.PoliteAnnouncement);
+        // So does a click in the box.
+        s.Vm.GoBack();
+        await Until(() => s.Vm.CurrentPage is HomeViewModel);
+        s.Vm.GoForward();
+        await Until(() => Shown(s) is SettingsView);
+        await Settle(300);
+        Assert.False(results.IsVisible);
+        await Click(s, box);
+        Assert.True(results.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task A_found_row_that_cant_be_changed_says_why()
+    {
+        using var s = Open();
+        s.Vm.Settings.CheckUpdatesAutomatically = false;
+        var home = await Home(s);
+        var box = home.FindControl<TextBox>("FindBox")!;
+        box.Focus(NavigationMethod.Tab);
+        s.Window.KeyTextInput("keep apps up to date");
+        await Settle(100);
+        Assert.Equal("auto-update", s.Vm.Settings.Finder.Results[0].Entry.Key);
+        await Press(s, Key.Enter);
+
+        var view = await PageOf(s, SettingsSection.Updates);
+        var row = view.RowOf("auto-update")!;
+        await Until(() => s.Vm.PoliteAnnouncement.Contains("unavailable", StringComparison.Ordinal));
+        Assert.Equal("Keep apps up to date, even when DanStore is closed, unavailable. Turn on Check for app updates automatically first.",
+            s.Vm.PoliteAnnouncement.TrimEnd('\u200B'));
+        Assert.Contains("found", row.Classes);
+        // Its switch has nothing to give the focus to.
+        Assert.False(Focused(s) is Visual v && row.IsVisualAncestorOf(v));
     }
 
     [AvaloniaFact]

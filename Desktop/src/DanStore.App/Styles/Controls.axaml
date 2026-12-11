@@ -725,6 +725,17 @@
   <Style Selector="Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
   </Style>
+  <!-- In a high-contrast theme those fills are the page's colour, so they'd not show: the line
+       takes the theme's highlight colours, as Windows' own lists do ("contrast", MainWindow.axaml.cs). -->
+  <Style Selector=".contrast Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter, .contrast Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector=".contrast Button.suggestion:pointerover TextBlock, .contrast Button.suggestion.highlighted TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector=".contrast Button.suggestion:pointerover PathIcon, .contrast Button.suggestion.highlighted PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
 
   <!-- Banner changes cross-fade (pages come in through Controls/PageHost) -->
   <Style Selector="TransitioningContentControl.hero">

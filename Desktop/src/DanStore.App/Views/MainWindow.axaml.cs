@@ -76,6 +76,21 @@ public partial class MainWindow : Window
         container.LostFocus += (_, _) => { focus = container.IsKeyboardFocusWithin; Update(); };
     }
 
+    /// <summary>
+    /// Whether <paramref name="theme"/> is one of Windows' high-contrast themes. The window
+    /// carries the "contrast" class then, for the looks styles give only those themes
+    /// (a soft fill is the page's own colour there, so a line under the pointer, or the
+    /// one the arrow keys are on, takes the theme's highlight colours instead).
+    /// </summary>
+    internal static bool IsContrast(Avalonia.Styling.ThemeVariant theme) =>
+        theme == Services.SystemTheme.HighContrastDark || theme == Services.SystemTheme.HighContrastLight;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", IsContrast(ActualThemeVariant));
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);

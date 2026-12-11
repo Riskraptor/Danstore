@@ -42,16 +42,17 @@
     <Style Selector="Button.category TextBlock.cardtitle">
       <Setter Property="AutomationProperties.HeadingLevel" Value="2" />
     </Style>
-    <!-- In a high-contrast theme ("contrast", SettingsView.axaml.cs) the card under the pointer
-         and the match the arrow keys are on take the theme's highlight colours, as Windows'
-         own lists do; the soft fills above are the page's colour there, so they'd not show. -->
-    <Style Selector=".contrast Button.category:pointerover /template/ ContentPresenter#PART_ContentPresenter, .contrast Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter, .contrast Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
+    <!-- In a high-contrast theme (the window's "contrast" class, MainWindow.axaml.cs) the card
+         under the pointer takes the theme's highlight colours, as Windows' own lists do; the soft
+         fills above are the page's colour there, so they'd not show. The matches below are
+         suggestion lines, as in the title bar's search (Styles/Controls.axaml). -->
+    <Style Selector=".contrast Button.category:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     </Style>
-    <Style Selector=".contrast Button.category:pointerover TextBlock, .contrast Button.suggestion:pointerover TextBlock, .contrast Button.suggestion.highlighted TextBlock">
+    <Style Selector=".contrast Button.category:pointerover TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     </Style>
-    <Style Selector=".contrast Button.category:pointerover PathIcon, .contrast Button.suggestion:pointerover PathIcon, .contrast Button.suggestion.highlighted PathIcon">
+    <Style Selector=".contrast Button.category:pointerover PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     </Style>
   </UserControl.Styles>
@@ -61,7 +62,7 @@
       <!-- The title, and "Find a setting" beside it. -->
       <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,20">
         <TextBlock Text="Settings" Classes="title" VerticalAlignment="Center" />
-        <Panel Grid.Column="1" Width="300" VerticalAlignment="Center" Margin="24,0,0,0" AutomationProperties.LandmarkType="Search">
+        <Panel Grid.Column="1" Width="300" VerticalAlignment="Center" Margin="24,0,0,0" AutomationProperties.LandmarkType="Search" AutomationProperties.Name="Find a setting">
           <!-- Up, Down, Enter and Escape are handled in SettingsView.axaml.cs, with the matches below. -->
           <TextBox x:Name="FindBox" Classes="search" Text="{Binding Finder.Text}" Watermark="Find a setting"
                    AutomationProperties.Name="Find a setting"

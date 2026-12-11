@@ -54,6 +54,24 @@ public sealed partial class SettingsViewModel : PageViewModel
     public override NavItem Nav => NavItem.Settings;
     private AppSettings S => Services.Settings;
 
+    public override void OnDeactivated()
+    {
+        base.OnDeactivated();
+        // Off the home: "Find a setting"'s matches don't wait over the cards for the way back.
+        Finder.Rest();
+    }
+
+    /// <summary>
+    /// Why the row <paramref name="key"/> (a key in SettingsIndex) can't be changed just now,
+    /// when nothing in it can be: said as "Find a setting" opens it.
+    /// </summary>
+    public string? WhyUnavailable(string key) => key switch
+    {
+        "auto-update" when !CheckUpdatesAutomatically => "Turn on Check for app updates automatically first.",
+        "check-pc" when IsChecking => "Check this PC is already running.",
+        _ => null,
+    };
+
     // Appearance
     public bool ThemeSystem { get => S.Theme == ThemeChoice.System; set { if (value) SetTheme(ThemeChoice.System); } }
     public bool ThemeLight { get => S.Theme == ThemeChoice.Light; set { if (value) SetTheme(ThemeChoice.Light); } }

@@ -6,7 +6,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DanStore.App.Services;
@@ -27,12 +26,6 @@ public partial class SettingsSectionView : UserControl
     private SettingsSectionViewModel? _page;
 
     public SettingsSectionView() => InitializeComponent();
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", SettingsView.IsContrast(ActualThemeVariant));
-    }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
@@ -74,13 +67,13 @@ public partial class SettingsSectionView : UserControl
             if (RowOf(key) is { Bounds.Height: > 0 } row && ReferenceEquals(_page.Main.CurrentPage, _page))
             {
                 _page.Reveal = null;
-                Reveal(row);
+                Reveal(_page, key, row);
             }
             else if (tries > 1) RevealSoon(tries - 1);
             else _page.Reveal = null;
         }, DispatcherPriority.Background);
 
-    private static void Reveal(Border row)
+    private static void Reveal(SettingsSectionViewModel page, string key, Border row)
     {
         row.BringIntoView();
         // The row's own control: a switch, a slider, a list, its first button (or the theme chosen).
@@ -88,7 +81,13 @@ public partial class SettingsSectionView : UserControl
             .Where(c => c.Focusable && KeyboardNavigation.GetIsTabStop(c) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c is not TextBox)
             .ToList();
         var target = controls.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true) ?? controls.FirstOrDefault();
-        target?.Focus(NavigationMethod.Tab);
+        if (target is not null) target.Focus(NavigationMethod.Tab);
+        else
+        {
+            // Nothing in it can be changed just now (its switch waits on another): say so, and why.
+            var title = SettingsIndex.ByKey(key)?.Title ?? key;
+            page.Main.Announce(page.Settings.WhyUnavailable(key) is { } why ? $"{title}, unavailable. {why}" : $"{title}, unavailable just now.");
+        }
         row.Classes.Add("found");
         DispatcherTimer.RunOnce(() => row.Classes.Remove("found"), FoundFor);
     }
