@@ -442,6 +442,33 @@
   <Style Selector="Button.glass:disabled">
     <Setter Property="Opacity" Value="0.4" />
   </Style>
+  <!-- The picture viewer's strip of small pictures: faint, but the one shown is outlined in full. -->
+  <Style Selector="Button.thumb">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Opacity" Value="0.6" />
+  </Style>
+  <Style Selector="Button.thumb /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="Button.thumb:pointerover">
+    <Setter Property="Opacity" Value="0.85" />
+  </Style>
+  <Style Selector="Button.thumb:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="BorderBrush" Value="#66FFFFFF" />
+  </Style>
+  <Style Selector="Button.thumb:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14FFFFFF" />
+  </Style>
+  <Style Selector="Button.thumb.current">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.thumb.current /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="White" />
+  </Style>
   <Style Selector="Button.round">
     <Setter Property="CornerRadius" Value="999" />
     <Setter Property="Width" Value="36" />

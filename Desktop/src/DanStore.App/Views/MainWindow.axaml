@@ -283,14 +283,22 @@
     <!-- Screenshots -->
     <Panel x:Name="LightboxLayer" IsVisible="{Binding Lightbox, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#EB0B0C0F">
       <!-- The arrow keys, Home and End move between pictures (MainWindow.axaml.cs); Tab stays in the viewer. -->
-      <Grid DataContext="{Binding Lightbox}" RowDefinitions="56,*,56" x:DataType="vm:LightboxViewModel" KeyboardNavigation.TabNavigation="Cycle"
+      <Grid DataContext="{Binding Lightbox}" RowDefinitions="56,*,Auto" x:DataType="vm:LightboxViewModel" KeyboardNavigation.TabNavigation="Cycle"
             AutomationProperties.Name="Picture viewer">
-        <Button x:Name="LightboxClose" Classes="glass round" HorizontalAlignment="Right" Margin="0,0,20,0" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
-          <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
-        </Button>
+        <!-- The header: whose pictures on the left; where you are and Close on the right. -->
+        <Grid ColumnDefinitions="*,Auto" Margin="24,0,20,0">
+          <TextBlock x:Name="LightboxTitle" Text="{Binding AppName}" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" Margin="0,0,16,0" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+            <TextBlock Text="{Binding Position}" Foreground="#CCFFFFFF" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <Button x:Name="LightboxClose" Classes="glass round" VerticalAlignment="Center" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the picture viewer">
+              <PathIcon Data="{StaticResource Icon.Dismiss}" Width="14" Height="14" Foreground="White" />
+            </Button>
+          </StackPanel>
+        </Grid>
         <!-- The picture fits this area, whose size the viewer is told so it decodes just that (MainWindow.axaml.cs).
              The row's small copy shows stretched until the big one comes; a press on the empty space around it closes the viewer. -->
-        <Panel x:Name="LightboxArea" Grid.Row="1" Margin="80,0">
+        <Panel x:Name="LightboxArea" Grid.Row="1" Margin="80,0,80,12">
           <Image x:Name="LightboxPicture" Source="{Binding Shown}" Stretch="Uniform" AutomationProperties.Name="{Binding SpokenPosition}" />
           <ctl:ProgressRing x:Name="LightboxSpinner" Width="28" Height="28" IsIndeterminate="True" Opacity="0.75" IsVisible="{Binding ShowSpinner}"
                             HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Loading picture" />
@@ -309,7 +317,25 @@
         <Button x:Name="LightboxNext" Grid.Row="1" Classes="glass round" Width="44" Height="44" HorizontalAlignment="Right" Margin="20,0" Command="{Binding NextCommand}" IsEnabled="{Binding CanNext}" ToolTip.Tip="Next picture" AutomationProperties.Name="Next picture">
           <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="14" Height="14" Foreground="White" />
         </Button>
-        <TextBlock Grid.Row="2" Text="{Binding Position}" Foreground="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+        <!-- The strip of small pictures (the row's own copies): one Tab stop; the one shown is outlined. -->
+        <ScrollViewer x:Name="LightboxStrip" Grid.Row="2" IsVisible="{Binding HasStrip}" HorizontalAlignment="Center" Margin="20,0,20,14"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Thumbs}" KeyboardNavigation.TabNavigation="Once">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ViewerThumb">
+                <Button Classes="thumb" Classes.current="{Binding IsCurrent}" AutomationProperties.Name="{Binding Name}"
+                        Command="{Binding $parent[ItemsControl].((vm:LightboxViewModel)DataContext).ShowThumbCommand}" CommandParameter="{Binding}">
+                  <ctl:Picture Width="{Binding BoxWidth}" Height="56" DecodeWidth="{Binding DecodeWidth}" ListedWidth="{Binding ListedWidth}" Source="{Binding Url}" Stretch="UniformToFill" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </Grid>
     </Panel>
   </Panel>

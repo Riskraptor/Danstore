@@ -137,6 +137,20 @@ public partial class MainWindow : Window
         // So does "Try again" once the picture has come.
         if (e.PropertyName is nameof(LightboxViewModel.CanNext) or nameof(LightboxViewModel.CanPrevious) or nameof(LightboxViewModel.HasProblem))
             RunWhenLaidOut(KeepFocusInViewer);
+        if (e.PropertyName is nameof(LightboxViewModel.Index)) RunWhenLaidOut(FollowInStrip);
+    }
+
+    /// <summary>
+    /// The strip shows the current picture's thumbnail, scrolled to if need be; with the focus
+    /// in the strip (the arrow keys moved on from there), the focus follows it.
+    /// </summary>
+    private bool FollowInStrip()
+    {
+        var current = LightboxStrip.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext is ViewerThumb { IsCurrent: true });
+        if (current is null) return false;
+        current.BringIntoView();
+        if (FocusManager?.GetFocusedElement() is Visual focused && focused != current && LightboxStrip.IsVisualAncestorOf(focused)) current.Focus(NavigationMethod.Tab);
+        return true;
     }
 
     /// <summary>

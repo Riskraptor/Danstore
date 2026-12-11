@@ -14,6 +14,29 @@ namespace DanStore.App.ViewModels;
 public sealed record ViewerPicture(string Url, int Width = 0, int Height = 0, int RowWidth = 0);
 
 /// <summary>
+/// A small picture in the viewer's strip, 56 pixels high: the row's own copy where it has one
+/// (the same size, so it's already decoded), named "Show screenshot 3" for screen readers.
+/// </summary>
+public sealed partial class ViewerThumb(ViewerPicture picture, int number) : ObservableObject
+{
+    public const double Height = 56;
+
+    public string Url => picture.Url;
+    public int Number => number;
+    public string Name => $"Show screenshot {number}";
+
+    /// <summary>As wide as the picture's shape needs at 56 high; 16:9 when its size isn't known.</summary>
+    public double BoxWidth => picture.Width > 0 && picture.Height > 0 ? Math.Clamp(Height * picture.Width / picture.Height, 24, 140) : Math.Round(Height * 16 / 9);
+
+    public int DecodeWidth => picture.RowWidth > 0 ? picture.RowWidth : (int)Math.Ceiling(BoxWidth);
+    public int ListedWidth => picture.Width;
+
+    /// <summary>The one shown, outlined.</summary>
+    [ObservableProperty]
+    private bool _isCurrent;
+}
+
+/// <summary>
 /// The picture viewer: screenshots one at a time, large, over everything.
 /// <list type="bullet">
 /// <item>The row's small copy shows at once, stretched, and the big one replaces it when it
@@ -60,6 +83,7 @@ public sealed partial class LightboxViewModel : ObservableObject
         _pictures = [.. pictures];
         AppName = appName;
         _index = Math.Clamp(index, 0, Math.Max(0, _pictures.Count - 1));
+        Thumbs = MakeThumbs();
         _spinner = new DispatcherTimer { Interval = SpinnerDelay };
         _spinner.Tick += (_, _) =>
         {
@@ -84,6 +108,14 @@ public sealed partial class LightboxViewModel : ObservableObject
 
     public bool CanPrevious => Index > 0;
     public bool CanNext => Index < Count - 1;
+
+    /// <summary>The strip of small pictures along the bottom, when there's more than one.</summary>
+    public IReadOnlyList<ViewerThumb> Thumbs { get; private set; }
+
+    public bool HasStrip => Count > 1;
+
+    private List<ViewerThumb> MakeThumbs() =>
+        _pictures.Select((picture, i) => new ViewerThumb(picture, i + 1) { IsCurrent = i == Index }).ToList();
 
     /// <summary>What's shown: the big picture, or the row's small copy while the big one comes.</summary>
     [ObservableProperty]
@@ -126,7 +158,15 @@ public sealed partial class LightboxViewModel : ObservableObject
         _main.Announce(SpokenPosition);
     }
 
-    partial void OnIndexChanged(int value) => Load();
+    partial void OnIndexChanged(int value)
+    {
+        foreach (var thumb in Thumbs) thumb.IsCurrent = thumb.Number == value + 1;
+        Load();
+    }
+
+    /// <summary>A picture chosen in the strip.</summary>
+    [RelayCommand]
+    private void ShowThumb(ViewerThumb thumb) => MoveTo(thumb.Number - 1);
 
     partial void OnShownChanged(Bitmap? value) => Sweep();
 

@@ -543,4 +543,60 @@ public sealed class MediaPreviewTests
         Assert.Null(loader.TryGetCached(files[2], 100));
         Assert.NotNull(loader.TryGetCached(files[4], 100));
     }
+
+    // ── The viewer's header and strip of thumbnails ─────────────────────
+
+    private static Rect BoundsIn(Session s, Visual v) => new(v.TranslatePoint(default, s.Window)!.Value, v.Bounds.Size);
+
+    private static TextBlock ViewerText(Session s, string text) =>
+        Layer(s).GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == text);
+
+    private static List<Button> Thumbs(Session s) =>
+        Layer(s).GetVisualDescendants().OfType<Button>().Where(b => NameOf(b)?.StartsWith("Show screenshot ", StringComparison.Ordinal) == true).ToList();
+
+    [AvaloniaTheory]
+    [InlineData(ThemeChoice.Light, 1280)]
+    [InlineData(ThemeChoice.Dark, 1280)]
+    [InlineData(ThemeChoice.Light, 780)]
+    public async Task The_viewer_has_a_header_and_a_strip_of_thumbnails(ThemeChoice theme, double width)
+    {
+        using var s = Open(theme, width);
+        var listing = LocalListing(s, "9NTHUMBSTRIP1", (1920, 1080), (1080, 2340), (1920, 1080));
+        var (page, view) = await OpenPage(s, listing);
+        await Until(() => RowPictures(view).All(p => p.State == ImageState.Loaded));
+        ShotButtons(view)[1].Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        await Until(() => Thumbs(s).Count == 3 && Thumbs(s).All(t => t.Bounds.Width > 0));
+        var window = s.Window.Bounds;
+
+        // The header: whose pictures on the left; where you are and Close on the right.
+        var name = BoundsIn(s, ViewerText(s, "Contoso Paint"));
+        var position = BoundsIn(s, ViewerText(s, "2 / 3"));
+        var close = BoundsIn(s, s.Window.FindControl<Button>("LightboxClose")!);
+        Assert.True(name.Bottom <= 56 && position.Bottom <= 56 && close.Bottom <= 56, $"header: {name} {position} {close}");
+        Assert.True(name.X < window.Width / 2 && position.X > window.Width / 2 && close.X > position.X, $"header: {name} {position} {close}");
+        Assert.True(close.Right <= window.Width && name.Right <= position.X, $"header: {name} {position} {close} in {window.Width}");
+
+        // The strip at the bottom: one small picture each, named for a screen reader, the current one outlined.
+        var thumbs = Thumbs(s);
+        Assert.Equal(["Show screenshot 1", "Show screenshot 2", "Show screenshot 3"], thumbs.Select(NameOf));
+        foreach (var thumb in thumbs)
+        {
+            var box = BoundsIn(s, thumb);
+            Assert.True(box.Y > window.Height - 100 && box.Right <= window.Width, $"thumb at {box} in {window}");
+            Assert.InRange(thumb.GetVisualDescendants().OfType<Picture>().Single().Bounds.Height, 55.5, 56.5);
+        }
+        Assert.Equal([false, true, false], thumbs.Select(t => t.Classes.Contains("current")));
+        // They're the row's own pictures, already decoded: nothing new to fetch.
+        var rowImages = RowPictures(view).Select(p => p.GetVisualDescendants().OfType<Image>().Single().Source).ToList();
+        await Until(() => thumbs.All(t => t.GetVisualDescendants().OfType<Picture>().Single().State == ImageState.Loaded));
+        Assert.Equal(rowImages, thumbs.Select(t => t.GetVisualDescendants().OfType<Image>().Single().Source));
+
+        // Choosing one shows it, and the outline moves with it.
+        thumbs[2].Focus(NavigationMethod.Tab);
+        await Press(s, Key.Enter);
+        Assert.Equal(2, s.Vm.Lightbox!.Index);
+        Assert.Equal("3 / 3", s.Vm.Lightbox.Position);
+        Assert.Equal([false, false, true], Thumbs(s).Select(t => t.Classes.Contains("current")));
+    }
 }
