@@ -115,4 +115,33 @@ public sealed class MediaPreviewTests
         // Its tooltip: the title in full, then where it plays.
         Assert.Equal("Operation Infinite\nPlays in your browser", ToolTip.GetTip(trailers[1]));
     }
+
+    /// <summary>The Store's trailer "title" is often a description of the picture, much too long for a card.</summary>
+    internal const string LongTitle = "Tai chainsawing a locust with other gears in the background while the sun sets over a ruined city";
+
+    private static AppDetails WithTrailers(Session s, string id, params string[] titles) => LocalListing(s, id, (1920, 1080)) with
+    {
+        Trailers = titles.Select((t, i) => new Trailer(t, $"https://cdn.trailers.xboxservices.com/videos/{i}/manifest.mpd",
+            MakePng(s.Root, $"{id}-trailer{i}", 1920, 1080), 1920, 1080)).ToList(),
+    };
+
+    [AvaloniaFact]
+    public async Task A_long_trailer_title_shows_in_full_in_the_tooltip()
+    {
+        using var s = Open();
+        var (_, view) = await OpenPage(s, WithTrailers(s, "9NLONGTITLE1", LongTitle, "Launch trailer"));
+        var trailers = TrailerButtons(view);
+        Assert.Equal(2, trailers.Count);
+        string[] Texts(Button b) => b.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToArray();
+
+        // A long one: the card says which trailer it is, and the tooltip has it all.
+        Assert.Equal(["Trailer 1"], Texts(trailers[0]));
+        Assert.Equal($"{LongTitle}\nPlays in your browser", ToolTip.GetTip(trailers[0]));
+        // A screen reader still hears it all.
+        Assert.Equal($"Play the trailer \"{LongTitle}\" in your browser", NameOf(trailers[0]));
+
+        // A short one keeps its own title.
+        Assert.Equal(["Launch trailer"], Texts(trailers[1]));
+        Assert.Equal("Launch trailer\nPlays in your browser", ToolTip.GetTip(trailers[1]));
+    }
 }

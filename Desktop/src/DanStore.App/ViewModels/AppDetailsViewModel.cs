@@ -54,8 +54,17 @@ public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0,
 /// <param name="Number">Its place among the listing's trailers, from 1: the trailer page's number for it.</param>
 public sealed record TrailerItem(Trailer Trailer, double BoxWidth, string ProductId = "", int Number = 1)
 {
+    /// <summary>
+    /// Longer titles than this are usually a description of the picture
+    /// ("Tai chainsawing a locust with…"): the card says "Trailer 1" instead.
+    /// </summary>
+    public const int LongTitle = 60;
+
     public string ImageUrl => Trailer.ImageUrl;
     public string Title => Trailer.Title;
+
+    /// <summary>What the card says: its title, or "Trailer 2" when the title is too long to read there (the tooltip has it).</summary>
+    public string Label => Title.Length > LongTitle ? $"Trailer {Number}" : Title;
     public double ButtonWidth => BoxWidth + 2;
     public int DecodeWidth => (int)Math.Ceiling(BoxWidth);
     public string AccessibleName => $"Play the trailer \"{Title}\" in your browser";
