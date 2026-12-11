@@ -275,4 +275,85 @@ public sealed class MediaPreviewTests
         await Press(s, Key.Escape);
         Assert.Null(s.Vm.Lightbox);
     }
+
+    // ── Asking the Store's picture server ───────────────────────────────
+
+    /// <summary>
+    /// The Store's picture server, pretend: it makes any size up to about eight times the
+    /// picture's own width, and refuses more with a 400 (Gaming Services' 50x50 screenshot
+    /// is refused at w=500). Keeps every address asked for.
+    /// </summary>
+    internal sealed class PictureServer(byte[] picture, int width) : HttpMessageHandler
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Asked { get; } = new();
+
+        /// <summary>Refuses every resized request, whatever the size.</summary>
+        public bool RefuseResizing { get; set; }
+
+        /// <summary>Refuses everything (a picture taken down).</summary>
+        public bool RefuseAll { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            Asked.Enqueue(uri.ToString());
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var asked = int.TryParse(query["w"], out var w) ? w : 0;
+            var refused = RefuseAll || (asked > 0 && (RefuseResizing || asked > width * 8));
+            return Task.FromResult(refused
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent("Bad request") }
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(picture) });
+        }
+    }
+
+    private const string StoreImageUrl = "https://store-images.s-microsoft.com/image/apps.12345.test-screenshot.png";
+
+    private static (ImageLoader Loader, PictureServer Server) Loader(int width, int height, string? root = null)
+    {
+        root ??= BrowsingUiTests.TempRoot();
+        var server = new PictureServer(File.ReadAllBytes(MakePng(root, $"served-{width}x{height}", width, height)), width);
+        return (new ImageLoader(Path.Combine(root, "Images"), server) { Retries = [] }, server);
+    }
+
+    [AvaloniaFact]
+    public async Task Sized_never_asks_past_the_original_width()
+    {
+        // Wider than the picture is: the picture as it is, never enlarged by the server.
+        Assert.Equal(StoreImageUrl, ImageLoader.Sized(StoreImageUrl, 1400, listedWidth: 50));
+        Assert.Equal(StoreImageUrl, ImageLoader.Sized(StoreImageUrl, 1400, listedWidth: 698));
+        Assert.Equal(StoreImageUrl, ImageLoader.Sized(StoreImageUrl, 698, listedWidth: 698));
+        // Narrower: resized by the server, as before.
+        Assert.Equal(StoreImageUrl + "?w=390&mode=scale&q=90", ImageLoader.Sized(StoreImageUrl, 390, listedWidth: 698));
+        Assert.Equal(StoreImageUrl + "?w=390&mode=scale&q=90", ImageLoader.Sized(StoreImageUrl, 390));
+
+        // Gaming Services' 50x50 "screenshot", asked for at the viewer's 1400: one request, for the picture
+        // as it is, decoded no wider than it is.
+        var (loader, server) = Loader(50, 50);
+        var bitmap = await loader.LoadAsync(StoreImageUrl, 1400, listedWidth: 50);
+        Assert.NotNull(bitmap);
+        Assert.Equal([StoreImageUrl], server.Asked);
+        Assert.Equal(50, bitmap.PixelSize.Width);
+    }
+
+    [AvaloniaFact]
+    public async Task A_refused_size_falls_back_to_the_original()
+    {
+        var (loader, server) = Loader(50, 50);
+        server.RefuseResizing = true;
+
+        var bitmap = await loader.LoadAsync(StoreImageUrl, 1400);
+
+        Assert.NotNull(bitmap);
+        Assert.Equal([StoreImageUrl + "?w=1400&mode=scale&q=90", StoreImageUrl], server.Asked);
+
+        // Kept on disk under the size asked for: the next launch asks nothing.
+        var (again, _) = (new ImageLoader(Path.GetDirectoryName(loader.CacheFile(StoreImageUrl))!, server) { Retries = [] }, server);
+        Assert.NotNull(await again.LoadAsync(StoreImageUrl, 1400));
+        Assert.Equal(2, server.Asked.Count);
+
+        // A picture that's gone altogether is asked for twice at most, and stays gone.
+        server.RefuseAll = true;
+        Assert.Null(await loader.LoadAsync(StoreImageUrl.Replace("12345", "99999"), 400));
+        Assert.Equal(4, server.Asked.Count);
+    }
 }

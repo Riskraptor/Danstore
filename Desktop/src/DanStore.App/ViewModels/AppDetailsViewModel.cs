@@ -35,7 +35,8 @@ public sealed record SizeGroup() : InfoGroup("Size", []);
 public sealed record WarningsGroup(IReadOnlyList<WarningItem> Items) : InfoGroup("Warnings", []);
 
 /// <summary>A screenshot and the size of its box, known before the picture arrives.</summary>
-public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0, int Count = 0)
+/// <param name="ListedWidth">The picture's own size as the Store lists it (0 when it doesn't): never asked for bigger.</param>
+public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0, int Count = 0, int ListedWidth = 0, int ListedHeight = 0)
 {
     /// <summary>The card around the picture: its box plus the card's 1-pixel edge on each side.</summary>
     public double ButtonWidth => BoxWidth + 2;
@@ -62,6 +63,9 @@ public sealed record TrailerItem(Trailer Trailer, double BoxWidth, string Produc
 
     public string ImageUrl => Trailer.ImageUrl;
     public string Title => Trailer.Title;
+
+    /// <summary>The picture's own width as the Store lists it (0 when it doesn't): never asked for wider.</summary>
+    public int ListedWidth => Trailer.Width;
 
     /// <summary>What the card says: its title, or "Trailer 2" when the title is too long to read there (the tooltip has it).</summary>
     public string Label => Title.Length > LongTitle ? $"Trailer {Number}" : Title;
@@ -231,7 +235,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public IReadOnlyList<string> Screenshots => Details?.Screenshots ?? [];
 
     public IReadOnlyList<ScreenshotItem> ScreenshotItems => Details is not { } d ? []
-        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, d.ScreenshotImages.Count)).ToList()
+        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, d.ScreenshotImages.Count, i.Width, i.Height)).ToList()
         : d.Screenshots.Select((url, n) => new ScreenshotItem(url, ImageBox.WidthFor(0, 0, ScreenshotHeight), n + 1, d.Screenshots.Count)).ToList();
 
     /// <summary>Placeholders shaped like the page, until its details arrive.</summary>

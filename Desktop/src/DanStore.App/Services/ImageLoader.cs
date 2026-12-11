@@ -73,11 +73,18 @@ public sealed class ImageLoader
 
     public static int PixelWidth(int width, double scale) => Math.Clamp((int)Math.Ceiling(Math.Max(1, width) * scale), 16, 2400);
 
-    public Bitmap? TryGetCached(string source, int width)
+    /// <summary>
+    /// Real pixels for <paramref name="width"/> layout pixels, and never more than the picture
+    /// has (<paramref name="listedWidth"/>, the width the Store lists for it; 0 when unknown):
+    /// a picture shown bigger than it is gets enlarged on screen, not decoded bigger.
+    /// </summary>
+    public int PixelsFor(int width, int listedWidth) => listedWidth > 0 ? Math.Min(PixelWidth(width), Math.Max(listedWidth, 1)) : PixelWidth(width);
+
+    public Bitmap? TryGetCached(string source, int width, int listedWidth = 0)
     {
         lock (_lru)
         {
-            if (!_memory.TryGetValue(Key(source, PixelWidth(width)), out var node)) return null;
+            if (!_memory.TryGetValue(Key(source, PixelsFor(width, listedWidth)), out var node)) return null;
             _lru.Remove(node);
             _lru.AddFirst(node);
             return node.Value.Bitmap;
@@ -95,18 +102,19 @@ public sealed class ImageLoader
         _icons[IconKey(productId, PixelWidth(width))] = bitmap;
     }
 
-    public Task<Bitmap?> LoadAsync(string source, int width)
+    /// <param name="listedWidth">The picture's own width as the Store lists it (0 when unknown): it is never asked for, nor decoded, wider.</param>
+    public Task<Bitmap?> LoadAsync(string source, int width, int listedWidth = 0)
     {
-        var pixels = PixelWidth(width);
+        var pixels = PixelsFor(width, listedWidth);
         var key = Key(source, pixels);
         lock (_lru)
         {
             if (_memory.TryGetValue(key, out var node)) return Task.FromResult<Bitmap?>(node.Value.Bitmap);
         }
-        return _inFlight.GetOrAdd(key, _ => LoadCoreAsync(source, pixels, key));
+        return _inFlight.GetOrAdd(key, _ => LoadCoreAsync(source, pixels, listedWidth, key));
     }
 
-    private async Task<Bitmap?> LoadCoreAsync(string source, int pixels, string key)
+    private async Task<Bitmap?> LoadCoreAsync(string source, int pixels, int listedWidth, string key)
     {
         try
         {
@@ -114,7 +122,7 @@ public sealed class ImageLoader
             {
                 try
                 {
-                    return await LoadOnceAsync(source, pixels, key).ConfigureAwait(false);
+                    return await LoadOnceAsync(source, pixels, listedWidth, key).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (attempt < Retries.Count && WorthAnotherTry(ex))
                 {
@@ -154,17 +162,17 @@ public sealed class ImageLoader
     private static bool IsBriefTrouble(System.Net.HttpStatusCode status) =>
         status is System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests || (int)status >= 500;
 
-    private async Task<Bitmap?> LoadOnceAsync(string source, int pixels, string key)
+    private async Task<Bitmap?> LoadOnceAsync(string source, int pixels, int listedWidth, string key)
     {
         // On this PC already (kept from an earlier visit, or a local file): no
         // download, so no waiting for one of the eight places downloads take.
-        var bytes = await ReadSavedAsync(source, pixels).ConfigureAwait(false);
+        var bytes = await ReadSavedAsync(source, pixels, listedWidth).ConfigureAwait(false);
         if (bytes is null && IsWeb(source))
         {
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                bytes = await DownloadAsync(source, pixels).ConfigureAwait(false);
+                bytes = await DownloadAsync(source, pixels, listedWidth).ConfigureAwait(false);
             }
             finally
             {
@@ -172,11 +180,7 @@ public sealed class ImageLoader
             }
         }
         if (bytes is null) return null;
-        var bitmap = await Task.Run(() =>
-        {
-            using var stream = new MemoryStream(bytes);
-            return Bitmap.DecodeToWidth(stream, pixels, BitmapInterpolationMode.HighQuality);
-        }).ConfigureAwait(false);
+        var bitmap = await Task.Run(() => Decode(bytes, pixels)).ConfigureAwait(false);
         lock (_lru)
         {
             var node = _lru.AddFirst((key, bitmap));
@@ -191,17 +195,54 @@ public sealed class ImageLoader
         return bitmap;
     }
 
+    /// <summary>Decodes to <paramref name="pixels"/> wide, or the picture's own width if that's less: never enlarged in memory.</summary>
+    private static Bitmap Decode(byte[] bytes, int pixels)
+    {
+        if (OwnWidth(bytes) is > 0 and var own && own < pixels) pixels = own;
+        using var stream = new MemoryStream(bytes);
+        return Bitmap.DecodeToWidth(stream, pixels, BitmapInterpolationMode.HighQuality);
+    }
+
+    /// <summary>The width a PNG or JPEG says it has in its header; 0 for anything else.</summary>
+    internal static int OwnWidth(ReadOnlySpan<byte> bytes)
+    {
+        // PNG: the signature, then the IHDR chunk with the width first.
+        if (bytes.Length >= 24 && bytes[0] == 0x89 && bytes[1] == (byte)'P' && bytes[2] == (byte)'N' && bytes[3] == (byte)'G')
+            return System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes[16..]);
+        // JPEG: the segments, up to the frame header (SOF0 to SOF15, but not DHT, JPG or DAC).
+        if (bytes.Length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) return 0;
+        for (var i = 2; i + 9 < bytes.Length;)
+        {
+            if (bytes[i] != 0xFF) return 0;
+            var marker = bytes[i + 1];
+            if (marker == 0xFF)
+            {
+                i++;
+                continue;
+            }
+            if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
+                return System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes[(i + 7)..]);
+            if (marker is 0x01 or (>= 0xD0 and <= 0xD9))
+            {
+                i += 2;
+                continue;
+            }
+            i += 2 + System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes[(i + 2)..]);
+        }
+        return 0;
+    }
+
     private static bool IsWeb(string source) => source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The picture's bytes if they are on this PC: a local file, or kept on disk from an earlier download.</summary>
-    private async Task<byte[]?> ReadSavedAsync(string source, int pixels)
+    private async Task<byte[]?> ReadSavedAsync(string source, int pixels, int listedWidth)
     {
         if (!IsWeb(source))
         {
             var path = source.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ? new Uri(source).LocalPath : source;
             return File.Exists(path) ? await File.ReadAllBytesAsync(path).ConfigureAwait(false) : null;
         }
-        var file = CacheFile(Sized(source, pixels));
+        var file = CacheFile(Sized(source, pixels, listedWidth));
         if (!File.Exists(file)) return null;
         try
         {
@@ -213,16 +254,17 @@ public sealed class ImageLoader
         }
     }
 
-    private async Task<byte[]?> DownloadAsync(string source, int pixels)
+    private async Task<byte[]?> DownloadAsync(string source, int pixels, int listedWidth)
     {
         // Saved while this one waited for its place (the same picture at another size).
-        if (await ReadSavedAsync(source, pixels).ConfigureAwait(false) is { } saved) return saved;
-        var url = Sized(source, pixels);
+        if (await ReadSavedAsync(source, pixels, listedWidth).ConfigureAwait(false) is { } saved) return saved;
+        var url = Sized(source, pixels, listedWidth);
         var file = CacheFile(url);
-        using var response = await _http.GetAsync(url).ConfigureAwait(false);
-        if (IsBriefTrouble(response.StatusCode)) throw new HttpRequestException($"The picture server answered {(int)response.StatusCode}", null, response.StatusCode);
-        if (!response.IsSuccessStatusCode) return null;
-        var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        var bytes = await GetAsync(url).ConfigureAwait(false);
+        // The server wouldn't make that size (it refuses to enlarge a small picture much):
+        // the picture as it is, which the screen then scales.
+        if (bytes is null && url != source) bytes = await GetAsync(source).ConfigureAwait(false);
+        if (bytes is null) return null;
         try
         {
             var tmp = file + "." + Environment.CurrentManagedThreadId + ".tmp";
@@ -233,11 +275,27 @@ public sealed class ImageLoader
         return bytes;
     }
 
-    /// <summary>The Store's image server resizes on request: ask for the real pixels shown.</summary>
-    public static string Sized(string url, int pixels)
+    /// <summary>The bytes at <paramref name="url"/>; null when the server says it has none to give (a 4xx).</summary>
+    private async Task<byte[]?> GetAsync(string url)
+    {
+        using var response = await _http.GetAsync(url).ConfigureAwait(false);
+        if (IsBriefTrouble(response.StatusCode)) throw new HttpRequestException($"The picture server answered {(int)response.StatusCode}", null, response.StatusCode);
+        if (!response.IsSuccessStatusCode) return null;
+        return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The Store's image server resizes on request: ask for the real pixels shown. Never
+    /// wider than the picture itself (<paramref name="listedWidth"/>, when the listing gives
+    /// it): then the picture as it is. The server refuses to enlarge past about eight
+    /// times, and enlarging only makes the download bigger.
+    /// </summary>
+    public static string Sized(string url, int pixels, int listedWidth = 0)
     {
         if (!url.Contains("store-images.s-microsoft.com", StringComparison.OrdinalIgnoreCase) || url.Contains('?')) return url;
-        return $"{url}?w={Math.Clamp(pixels, 32, 2400)}&mode=scale&q=90";
+        var asked = Math.Clamp(pixels, 32, 2400);
+        if (listedWidth > 0 && asked >= listedWidth) return url;
+        return $"{url}?w={asked}&mode=scale&q=90";
     }
 
     /// <summary>Where the image at <paramref name="url"/> is kept on disk between launches.</summary>
@@ -297,6 +355,9 @@ public static class Img
     public static readonly AttachedProperty<string?> UrlProperty = AvaloniaProperty.RegisterAttached<Image, string?>("Url", typeof(Img));
     public static readonly AttachedProperty<int> DecodeWidthProperty = AvaloniaProperty.RegisterAttached<Image, int>("DecodeWidth", typeof(Img), 96);
 
+    /// <summary>The picture's own width as the Store lists it (0 when unknown): never asked for, nor decoded, wider.</summary>
+    public static readonly AttachedProperty<int> ListedWidthProperty = AvaloniaProperty.RegisterAttached<Image, int>("ListedWidth", typeof(Img));
+
     /// <summary>The product the image is the icon of: its icon, once seen, shows at once everywhere.</summary>
     public static readonly AttachedProperty<string?> IconOfProperty = AvaloniaProperty.RegisterAttached<Image, string?>("IconOf", typeof(Img));
 
@@ -313,6 +374,8 @@ public static class Img
     public static void SetUrl(Image image, string? value) => image.SetValue(UrlProperty, value);
     public static int GetDecodeWidth(Image image) => image.GetValue(DecodeWidthProperty);
     public static void SetDecodeWidth(Image image, int value) => image.SetValue(DecodeWidthProperty, value);
+    public static int GetListedWidth(Image image) => image.GetValue(ListedWidthProperty);
+    public static void SetListedWidth(Image image, int value) => image.SetValue(ListedWidthProperty, value);
     public static string? GetIconOf(Image image) => image.GetValue(IconOfProperty);
     public static void SetIconOf(Image image, string? value) => image.SetValue(IconOfProperty, value);
     public static ImageState GetState(Image image) => image.GetValue(StateProperty);
@@ -325,15 +388,16 @@ public static class Img
             return;
         }
         var width = GetDecodeWidth(image);
+        var listed = GetListedWidth(image);
         var loader = AppServices.Current.Images;
         var product = GetIconOf(image);
-        if ((loader.KnownIcon(product, width) ?? loader.TryGetCached(url, width)) is { } cached)
+        if ((loader.KnownIcon(product, width) ?? loader.TryGetCached(url, width, listed)) is { } cached)
         {
             Show(image, cached, ImageState.Loaded, fade: false);
             return;
         }
         Show(image, null, ImageState.Loading, fade: false);
-        var bitmap = await loader.LoadAsync(url, width);
+        var bitmap = await loader.LoadAsync(url, width, listed);
         if (GetUrl(image) != url) return;
         if (bitmap is not null) loader.RememberIcon(product, width, bitmap);
         Show(image, bitmap, bitmap is null ? ImageState.Failed : ImageState.Loaded, fade: bitmap is not null);

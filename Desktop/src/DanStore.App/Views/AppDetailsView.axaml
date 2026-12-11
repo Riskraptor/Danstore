@@ -351,7 +351,7 @@
                           Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).PlayTrailerCommand}" CommandParameter="{Binding}">
                     <Border CornerRadius="9" ClipToBounds="True">
                       <Panel>
-                        <ctl:Picture Source="{Binding ImageUrl}" DecodeWidth="{Binding DecodeWidth}" Stretch="UniformToFill" />
+                        <ctl:Picture DecodeWidth="{Binding DecodeWidth}" ListedWidth="{Binding ListedWidth}" Source="{Binding ImageUrl}" Stretch="UniformToFill" />
                         <Border VerticalAlignment="Bottom" Height="64">
                           <Border.Background>
                             <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -374,7 +374,7 @@
                   <Button Classes="card" Width="{Binding ButtonWidth}" Height="220" Padding="0" Margin="0,0,12,0" Cursor="Hand" AutomationProperties.Name="{Binding AccessibleName}"
                           Command="{Binding $parent[UserControl].((vm:AppDetailsViewModel)DataContext).ShowScreenshotCommand}" CommandParameter="{Binding Url}">
                     <Border CornerRadius="9" ClipToBounds="True">
-                      <ctl:Picture Source="{Binding Url}" DecodeWidth="{Binding DecodeWidth}" Stretch="Uniform" Height="218" />
+                      <ctl:Picture DecodeWidth="{Binding DecodeWidth}" ListedWidth="{Binding ListedWidth}" Source="{Binding Url}" Stretch="Uniform" Height="218" />
                     </Border>
                   </Button>
                 </DataTemplate>

@@ -15,6 +15,9 @@ public sealed class Picture : Panel
 {
     public static readonly StyledProperty<string?> SourceProperty = AvaloniaProperty.Register<Picture, string?>(nameof(Source));
     public static readonly StyledProperty<int> DecodeWidthProperty = AvaloniaProperty.Register<Picture, int>(nameof(DecodeWidth), 400);
+
+    /// <summary>The picture's own width as the Store lists it (0 when unknown): never asked for, nor decoded, wider.</summary>
+    public static readonly StyledProperty<int> ListedWidthProperty = AvaloniaProperty.Register<Picture, int>(nameof(ListedWidth));
     public static readonly StyledProperty<Stretch> StretchProperty = Image.StretchProperty.AddOwner<Picture>();
     public static readonly StyledProperty<CornerRadius> CornerRadiusProperty = Border.CornerRadiusProperty.AddOwner<Picture>();
 
@@ -49,6 +52,12 @@ public sealed class Picture : Panel
         set => SetValue(DecodeWidthProperty, value);
     }
 
+    public int ListedWidth
+    {
+        get => GetValue(ListedWidthProperty);
+        set => SetValue(ListedWidthProperty, value);
+    }
+
     public Stretch Stretch
     {
         get => GetValue(StretchProperty);
@@ -80,6 +89,7 @@ public sealed class Picture : Panel
     private void Load()
     {
         Img.SetDecodeWidth(_image, DecodeWidth);
+        Img.SetListedWidth(_image, ListedWidth);
         Img.SetUrl(_image, string.IsNullOrWhiteSpace(Source) ? null : Source);
     }
 }
