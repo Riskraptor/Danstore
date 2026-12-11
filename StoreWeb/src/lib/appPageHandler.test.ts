@@ -10,8 +10,8 @@ const TEMPLATE = `<!doctype html><html><head><title>DanStore</title>
 <script type="module" crossorigin src="/assets/index-abc.js"></script>
 </head><body><div id="root"></div></body></html>`;
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 const chart = (media: 'apps' | 'games', title: string, productId: string) => ({
   chart: 'top-free',
@@ -125,5 +125,34 @@ describe('the app page function', () => {
     expect(out.code).toBe(200);
     expect(out.body).toContain('A Racing Game');
     expect(out.body).not.toContain('Another Game');
+  });
+
+  it('keeps a whole page at the edge for hours', async () => {
+    backend({
+      query: async () => json({ found: true, productId: '9NBLGGH4R315', title: 'A Racing Game', productKind: 'Game', trailers: [] }),
+      'charts:games': async () => json(chart('games', 'Another Game', '9PNJXVCVWD4K')),
+    });
+    const { res, out } = fakeResponse();
+
+    await handler(request('9NBLGGH4R315'), res);
+
+    expect(out.code).toBe(200);
+    expect(out.headers['cache-control']).toBe('public, max-age=0, s-maxage=21600, stale-while-revalidate=86400');
+  });
+
+  it('keeps a page whose trailers weren’t in yet at the edge only briefly', async () => {
+    // The backend answered before the storefront did, and says not to keep that answer.
+    backend({
+      query: async () =>
+        json({ found: true, productId: '9NBLGGH4R315', title: 'A Racing Game', productKind: 'Game', trailers: [] }, 200, { 'cache-control': 'no-store' }),
+      'charts:games': async () => json(chart('games', 'Another Game', '9PNJXVCVWD4K')),
+    });
+    const { res, out } = fakeResponse();
+
+    await handler(request('9NBLGGH4R315'), res);
+
+    expect(out.code).toBe(200);
+    expect(out.body).toContain('A Racing Game');
+    expect(out.headers['cache-control']).toBe('public, max-age=0, s-maxage=10');
   });
 });

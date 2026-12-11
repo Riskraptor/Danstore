@@ -56,7 +56,7 @@ async function backendJson(pathAndQuery, req) {
   if (clientIp) headers['x-danstore-client-ip'] = clientIp;
   const response = await fetch(`${BACKEND_HOST}${pathAndQuery}`, { headers, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
   const body = await response.json().catch(() => null);
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 function send(res, status, html, cacheControl) {
@@ -92,6 +92,9 @@ export default async function handler(req, res) {
 
   let product;
   let popular = [];
+  // The backend says no-store when it answered before the app's trailers were in
+  // (or couldn't get them): that page is kept at the edge for seconds, not hours.
+  let whole = true;
   try {
     // Most pages are apps, so that chart is asked for alongside the app. Only
     // awaited on an app's page: a game's page lists games, as the page does,
@@ -104,6 +107,7 @@ export default async function handler(req, res) {
     }
     if (lookup.status !== 200 || !lookup.body?.found) throw new Error(`backend returned ${lookup.status}`);
     product = lookup.body;
+    whole = !/\bno-store\b/i.test(lookup.cacheControl);
     const related = relatedChart(product).media === 'games'
       ? await backendJson(`/api/charts?chart=top-free&media=games&size=24`, req).catch(() => null)
       : await appsChart;
@@ -119,5 +123,5 @@ export default async function handler(req, res) {
   const page = injectIntoTemplate(html, renderAppHead(product), renderAppBody(product, popular));
   // Each deployment has its own edge cache, so a new build never serves an
   // older build's asset names.
-  return send(res, 200, page, 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400');
+  return send(res, 200, page, whole ? 'public, max-age=0, s-maxage=21600, stale-while-revalidate=86400' : 'public, max-age=0, s-maxage=10');
 }

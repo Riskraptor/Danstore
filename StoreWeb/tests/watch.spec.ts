@@ -191,9 +191,66 @@ test.describe('The trailer page', () => {
     await stubTrailers(page);
     for (const n of ['3', '0', 'first']) {
       await page.goto(`/watch/9PP5G1F0C2B6/${n}`);
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('We couldn’t find this trailer.');
+      // Trailer 3 is looked for once more (about 3 s) before the page says it isn't there.
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('We couldn’t find this trailer.', { timeout: 10_000 });
       await expect(page.getByRole('link', { name: 'Back to Halo Infinite' })).toHaveAttribute('href', '/product/9PP5G1F0C2B6');
     }
+  });
+
+  /**
+   * Answers /api/query with each of `answers` in turn (the last one again after that); returns
+   * how many times it was asked. Also notes, in the page, whether "couldn’t find" ever showed.
+   */
+  const stubAnswersInTurn = async (page: Page, answers: object[]) => {
+    let asked = 0;
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.querySelector('h1')?.textContent?.includes('We couldn’t find this trailer.')) {
+          (window as unknown as { danstoreSaidMissing?: boolean }).danstoreSaidMissing = true;
+        }
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+    });
+    await page.route('**/api/**', (route) => {
+      if (new URL(route.request().url()).pathname !== '/api/query') {
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not stubbed"}' });
+      }
+      const answer = answers[Math.min(asked, answers.length - 1)];
+      asked += 1;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
+    });
+    return {
+      asked: () => asked,
+      saidMissing: () => page.evaluate(() => (window as unknown as { danstoreSaidMissing?: boolean }).danstoreSaidMissing ?? false),
+    };
+  };
+
+  test('a trailer not in the first answer is looked for once more, with no “couldn’t find” in between', async ({ page }) => {
+    // The backend answered before the Store's trailers were in; a moment later it has them.
+    const api = await stubAnswersInTurn(page, [{ ...halo, trailers: [] }, halo]);
+    const files = await stubTrailers(page);
+    await page.goto('/watch/9PP5G1F0C2B6/1');
+
+    // While it looks again, it still says it's loading.
+    await expect(page.getByRole('status')).toHaveText('Loading trailer');
+    await expect(page.locator('video')).toHaveAttribute('aria-label', 'Halo Infinite: Trailer 1 of 2', { timeout: 10_000 });
+    await expect(page.getByText('Trailer 1 of 2')).toBeVisible();
+    await expect.poll(() => files).toContain('e6307196-AVS.m3u8');
+    expect(api.asked()).toBe(2);
+    expect(await api.saidMissing()).toBe(false);
+  });
+
+  test('a trailer in neither answer gets the plain “couldn’t find”, after looking only once more', async ({ page }) => {
+    const api = await stubAnswersInTurn(page, [{ ...halo, trailers: [] }]);
+    await stubTrailers(page);
+    await page.goto('/watch/9PP5G1F0C2B6/1');
+
+    await expect(page.getByRole('status')).toHaveText('Loading trailer');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('We couldn’t find this trailer.', { timeout: 10_000 });
+    await expect(page.getByRole('link', { name: 'Back to Halo Infinite' })).toHaveAttribute('href', '/product/9PP5G1F0C2B6');
+    expect(api.asked()).toBe(2);
+    // And no more than that.
+    await page.waitForTimeout(3_500);
+    expect(api.asked()).toBe(2);
   });
 
   test('an app that isn’t on the Store links to the home page', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Expand, Loader2 } from 'lucide-react';
 import { SEO } from '@/components/SEO';
@@ -36,6 +36,13 @@ const homeLink = (
 );
 
 /**
+ * A trailer missing from the app's details is looked for once more after this
+ * long: the backend answers without trailers when the Store is slow to list
+ * them, and has them a few seconds later.
+ */
+const LOOK_AGAIN_MS = 3000;
+
+/**
  * DanStore's trailer page, /watch/{productId}/{n}: trailer n (from 1) of an
  * app, filling the window. The Windows app's trailer button opens this
  * address, numbering the trailers as the backend does. Kept out of search
@@ -48,6 +55,25 @@ const Watch = () => {
   const number = /^[1-9]\d{0,2}$/.test(n) ? Number(n) : 0;
   const { data, error, isPending, refetch } = useProductDetails(isProductId ? { id, type: 'ProductId', environment: 'Production' } : null);
   const stage = useRef<HTMLElement>(null);
+
+  // Trailer n isn't in the details: still loading, to the person, while it is looked for once more.
+  const thisTrailer = `${id}/${number}`;
+  const [lookedAgain, setLookedAgain] = useState<string | null>(null);
+  const missing = isProductId && number > 0 && !!data?.found && !(data.trailers ?? [])[number - 1];
+  const lookingAgain = missing && lookedAgain !== thisTrailer;
+  useEffect(() => {
+    if (!lookingAgain) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void refetch().finally(() => {
+        if (current) setLookedAgain(thisTrailer);
+      });
+    }, LOOK_AGAIN_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [lookingAgain, thisTrailer, refetch]);
 
   const notFound = <Message title="We couldn’t find this trailer.">{homeLink}</Message>;
   if (!isProductId) return notFound;
@@ -77,7 +103,7 @@ const Watch = () => {
     );
   }
 
-  if (isPending || !data) {
+  if (isPending || !data || lookingAgain) {
     return (
       <Frame>
         <SEO title="Trailer" noindex />
