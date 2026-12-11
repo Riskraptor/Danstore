@@ -38,8 +38,14 @@ Save. Render restarts the service.
 
 ## 4. Check it works
 
-Open `/api/feedback/status` on the site (or the API with the shared secret
-header). You should see:
+Ask the site the way the app does, from PowerShell (opening the address in a
+browser doesn't work: the site refuses direct visits to its API):
+
+```powershell
+curl.exe -A "DanStore/check" https://danstore.kavangi.co.ke/api/feedback/status
+```
+
+You should see:
 
 ```
 { "ready": true, "reason": "ok" }
