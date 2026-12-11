@@ -367,6 +367,20 @@ public sealed class FastDownloadTests : IDisposable
         public int Requests => _requests;
         public int Cancelled => Volatile.Read(ref _cancelled);
 
+        private int _open, _mostOpen;
+        /// <summary>The most answers being read at once (bodies handed out and not yet closed).</summary>
+        public int MostOpenAtOnce => Volatile.Read(ref _mostOpen);
+
+        private int Opened()
+        {
+            var open = Interlocked.Increment(ref _open);
+            for (var most = Volatile.Read(ref _mostOpen); open > most; most = Volatile.Read(ref _mostOpen))
+                if (Interlocked.CompareExchange(ref _mostOpen, open, most) == most) break;
+            return open;
+        }
+
+        private void Closed() => Interlocked.Decrement(ref _open);
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var n = Interlocked.Increment(ref _requests);
@@ -396,6 +410,7 @@ public sealed class FastDownloadTests : IDisposable
                     throw;
                 }
             }
+            Opened();
             var response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
             {
                 Content = new StreamContent(new ChunkStream(this, n, from, to)),
@@ -408,6 +423,13 @@ public sealed class FastDownloadTests : IDisposable
         private sealed class ChunkStream(ScriptedServer server, int n, long from, long to) : Stream
         {
             private long _sent;
+            private int _closed;
+
+            protected override void Dispose(bool disposing)
+            {
+                if (Interlocked.Exchange(ref _closed, 1) == 0) server.Closed();
+                base.Dispose(disposing);
+            }
 
             public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
             {
