@@ -1,5 +1,5 @@
 DanStore 1.2.0: a new app page, a way to tell us what's wrong, and smoother browsing.
-- App pages look like the Microsoft Store's, in each app's own colours, with related apps and more about the app.
+- App pages look like the Microsoft Store's, with the app's own artwork behind the top of the page, related apps and more about the app.
 - Report a problem with DanStore or with an app, or suggest an app or an idea, from inside DanStore. Reports written while you're offline are sent once you're back online.
 - Trailers play in full quality, on DanStore's trailer page in your browser.
 - A bigger, smoother picture viewer: the picture shows at once, small pictures along the bottom take you to any other, and it says plainly when a picture can't load or you're offline.
