@@ -1,10 +1,8 @@
-DanStore 1.1.0: faster, clearer, and keeps your apps up to date by itself.
-- Downloads start almost as soon as you click, and fetch only the parts of an app your PC needs, where Windows allows it.
-- Keeps your apps up to date even while DanStore is closed, and carries on by itself after a lost connection or a Wi-Fi sign-in page.
-- Progress you can read from the click to "Installed", on the taskbar too. When something goes wrong, it says what happened and what to do next, in plain words.
-- Visual Studio Code and other desktop apps install the way their makers intend: no surprise restarts and no needless administrator prompts.
-- App pages show trailers, ratings, reviews and whether the app runs on your PC. Browse by category, and the charts keep going as you scroll.
-- Search results show as tiles, with a switch to a list.
-- Opens Microsoft Store links, and only offers updates your PC can install.
-- Works from the tray with notifications, and can pause downloads on metered connections.
-- Works with screen readers, the keyboard, high contrast and your Windows accent colour.
+DanStore 1.2.0: a new app page, a way to tell us what's wrong, and smoother browsing.
+- App pages look like the Microsoft Store's, in each app's own colours, with related apps and more about the app.
+- Report a problem with DanStore or with an app, or suggest an app or an idea, from inside DanStore. Reports written while you're offline are sent once you're back online.
+- Trailers play in full quality, on DanStore's trailer page in your browser.
+- A bigger, smoother picture viewer: the picture shows at once, small pictures along the bottom take you to any other, and it says plainly when a picture can't load or you're offline.
+- Charts no longer show empty categories, and ask the Store again when it sends nothing back.
+- Smoother navigation: Back keeps your place, Forward works, and pages move the Windows 11 way.
+- Plainer words when something goes wrong, keyboard fixes in the picture viewer and the pictures row, and many smaller fixes.
