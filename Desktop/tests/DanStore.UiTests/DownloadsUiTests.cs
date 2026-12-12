@@ -44,10 +44,12 @@ public sealed class DownloadsUiTests
     private static async Task<(InstallJob Done, InstallJob B, InstallJob C, InstallJob D)> ThreeWaiting(Session s)
     {
         var installs = s.Services.Installs;
+        using var hold = HoldInstalls(s);
         var done = installs.Enqueue(LocalPackage(s, "First app"));
         await Until(() => done.State == JobState.Installing);
         var waiting = new[] { "Second app", "Third app", "Fourth app" }.Select(n => installs.Enqueue(LocalPackage(s, n))).ToList();
         foreach (var job in waiting) installs.Pause(job);
+        hold.Release();
         await Until(() => waiting.All(j => j.State == JobState.Paused) && done.IsCompleted);
         await Until(() => Order(s) == "Second app, Third app, Fourth app, First app");
         return (done, waiting[0], waiting[1], waiting[2]);
@@ -213,12 +215,14 @@ public sealed class DownloadsUiTests
     {
         using var s = Open();
         var installs = s.Services.Installs;
+        using var hold = HoldInstalls(s);
         var first = installs.Enqueue(LocalPackage(s, "First app"));
         await Until(() => first.State == JobState.Installing);
         var failing = installs.Enqueue(LocalPackage(s, "Sample app"));
         var cancelled = installs.Enqueue(LocalPackage(s, "Other app"));
         installs.Pause(failing);
         installs.Pause(cancelled);
+        hold.Release();
         // Nothing else finishes from here on, so only the test's own jobs change the page.
         await Until(() => failing.State == JobState.Paused && cancelled.State == JobState.Paused && first.IsCompleted);
 

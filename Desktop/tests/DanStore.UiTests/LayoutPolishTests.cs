@@ -565,8 +565,11 @@ public sealed partial class LayoutPolishTests
     public async Task Resume_shows_Play_and_trying_again_shows_the_circular_arrow_at_the_same_size_as_pause_and_cancel()
     {
         using var s = Open();
+        using var hold = HoldInstalls(s);
         s.Vm.Navigate(NavItem.Downloads);
         var installing = s.Services.Installs.Enqueue(LocalPackage(s, "First app"));
+        await Until(() => installing.State == JobState.Installing);
+        // Only now: two apps added together take the one install slot in either order.
         var waiting = s.Services.Installs.Enqueue(LocalPackage(s, "Second app"));
         await Until(() => installing.State == JobState.Installing && waiting.State == JobState.Queued);
         s.Services.Installs.Pause(waiting);

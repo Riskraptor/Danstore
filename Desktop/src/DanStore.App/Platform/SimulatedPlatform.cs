@@ -111,12 +111,16 @@ public sealed class SimulatedPlatform : IPlatform
         }
     }
 
+    /// <summary>When set, installing an app package stops halfway until this completes (to preview or test what shows meanwhile).</summary>
+    public TaskCompletionSource? PackageGate { get; set; }
+
     public async Task InstallPackageAsync(string packagePath, IReadOnlyList<string> dependencyPaths, PackageInstallOptions options, InstallProgress progress, CancellationToken ct)
     {
         for (var i = 1; i <= 20; i++)
         {
             await Task.Delay(90, ct);
             progress(i / 20.0);
+            if (i == 10 && PackageGate is { } gate) await gate.Task.WaitAsync(ct);
         }
         var name = Path.GetFileNameWithoutExtension(packagePath);
         if (DanStore.Core.Store.PackageNames.TryParseFullName(name, out var identity, out var version, out var arch, out var publisher))

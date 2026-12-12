@@ -94,6 +94,26 @@ public sealed class AccessibilityTests
         return new JobRequest { Title = name, Kind = JobKind.LocalPackage, LocalPath = path };
     }
 
+    /// <summary>
+    /// Holds app installs halfway until released (or disposed). A pretend
+    /// install takes under two seconds, so one slow frame on a busy test
+    /// machine can hide "Installing" from a test that waits to see it.
+    /// </summary>
+    internal static InstallHold HoldInstalls(AppServices services)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((SimulatedPlatform)services.Platform).PackageGate = gate;
+        return new InstallHold(gate);
+    }
+
+    internal static InstallHold HoldInstalls(Session s) => HoldInstalls(s.Services);
+
+    internal sealed class InstallHold(TaskCompletionSource gate) : IDisposable
+    {
+        public void Release() => gate.TrySetResult();
+        public void Dispose() => Release();
+    }
+
     [Fact]
     public void A_card_is_named_with_what_it_shows_and_keeps_up_with_its_state()
     {
@@ -151,6 +171,7 @@ public sealed class AccessibilityTests
     public async Task Progress_bars_count_to_100_and_say_their_progress_in_words()
     {
         using var s = Open();
+        using var hold = HoldInstalls(s);
         s.Vm.Navigate(NavItem.Downloads);
         var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
 
