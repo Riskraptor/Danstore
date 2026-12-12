@@ -292,12 +292,18 @@ public class PictureRetryTests
         var path = Path.Combine(folder, "logo.png");
         await File.WriteAllBytesAsync(path, Png);
 
+        IOException locked;
         using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            // The code this system gives a file another program holds: 0x80070020 on Windows.
+            locked = Assert.ThrowsAny<IOException>(() => File.ReadAllBytes(path));
             Assert.Null(await loader.LoadAsync(path, 32));
+        }
 
         // What kind of error and its code: enough to tell a locked file from a missing one.
         var line = Assert.Single(notes);
-        Assert.Equal("A picture from this PC didn't load: IOException (0x80070020)", line);
+        Assert.Equal($"A picture from this PC didn't load: IOException (0x{locked.HResult:X8})", line);
+        if (OperatingSystem.IsWindows()) Assert.Equal(unchecked((int)0x80070020), locked.HResult);
         Assert.DoesNotContain("Jane", line, StringComparison.Ordinal);
         Assert.DoesNotContain("logo", line, StringComparison.Ordinal);
     }
