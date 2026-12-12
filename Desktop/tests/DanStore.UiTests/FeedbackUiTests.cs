@@ -60,8 +60,15 @@ public sealed class FeedbackUiTests
     /// Sections that arrive late (an app's reviews and related apps) push what's
     /// under them down, on a slow machine after it was scrolled into view, so the
     /// press waits until the control is the thing under the pointer.
+    /// <para>
+    /// Avalonia's headless move, press and release each run the UI thread's waiting
+    /// work first, so a section can still land between the look and the press, or
+    /// between the press and the release, and the click meets nothing. When
+    /// <paramref name="worked"/> says what the click does, a click that missed is
+    /// tried again, as a person whose click did nothing would.
+    /// </para>
     /// </summary>
-    private static async Task Click(Session s, Control control)
+    private static async Task Click(Session s, Control control, Func<bool>? worked = null)
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (true)
@@ -69,20 +76,25 @@ public sealed class FeedbackUiTests
             await Settle(150);
             control.BringIntoView();
             s.Window.UpdateLayout();
-            // Measured and pressed with nothing run between, so nothing can move in between.
             if (control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), s.Window) is { } point
                 && s.Window.InputHitTest(point) is Visual hit && (hit == control || hit.GetVisualAncestors().Contains(control)))
             {
                 s.Window.MouseMove(point);
                 s.Window.MouseDown(point, MouseButton.Left);
                 s.Window.MouseUp(point, MouseButton.Left);
-                break;
+                if (worked is null) break;
+                var looked = DateTime.UtcNow.AddSeconds(2);
+                while (!worked() && DateTime.UtcNow < looked) await Settle(50);
+                if (worked()) break;
             }
             if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"After 30 s, {control.Name ?? control.GetType().Name} still isn't where it can be clicked");
+                throw new TimeoutException($"After 30 s, a click on {control.Name ?? control.GetType().Name} still hadn't landed");
         }
         await Settle(150);
     }
+
+    /// <summary>A click on something that opens the feedback form.</summary>
+    private static Task ClickToOpenForm(Session s, Control control) => Click(s, control, () => s.Vm.Feedback is not null);
 
     /// <summary>The form on screen, once it is laid out.</summary>
     private static async Task<FeedbackView> Form(Session s)
@@ -141,7 +153,7 @@ public sealed class FeedbackUiTests
         var page = await OpenPage(s, Details("9NBLGGH5R558", "Microsoft To Do", "Lists for every day."));
         var link = Named<Button>(page, "ReportLink");
 
-        await Click(s, link);
+        await ClickToOpenForm(s, link);
         await Until(() => s.Vm.Feedback is not null);
         var form = s.Vm.Feedback!;
         Assert.Equal(FeedbackKind.AppReport, form.Kind);
@@ -302,7 +314,7 @@ public sealed class FeedbackUiTests
         Button? report = null;
         await Until(() => (report = ViewOf(s).GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == gone && b.Name == "ReportProblem")) is { IsEffectivelyVisible: true });
         Assert.Equal("Report this problem with Gone", NameOf(report!));
-        await Click(s, report!);
+        await ClickToOpenForm(s, report!);
         await Until(() => s.Vm.Feedback is not null);
 
         // A Store app's: reported as that app, as it won't install.
@@ -384,7 +396,7 @@ public sealed class FeedbackUiTests
         await OpenDetails(s, gone);
         Button? report = null;
         await Until(() => (report = ViewOf(s).GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == gone && b.Name == "ReportProblem")) is { IsEffectivelyVisible: true });
-        await Click(s, report!);
+        await ClickToOpenForm(s, report!);
         await Until(() => s.Vm.Feedback is not null);
 
         var form = s.Vm.Feedback!;
@@ -489,7 +501,7 @@ public sealed class FeedbackUiTests
                  })
         {
             var button = view.GetVisualDescendants().OfType<Button>().Single(b => NameOf(b) == name);
-            await Click(s, button);
+            await ClickToOpenForm(s, button);
             await Until(() => s.Vm.Feedback is not null);
             Assert.Equal(kind, s.Vm.Feedback!.Kind);
             Assert.Equal(title, s.Vm.Feedback.Title);
@@ -502,7 +514,7 @@ public sealed class FeedbackUiTests
                 await Settle(200);
                 button.BringIntoView();
                 await Shot(s, "settings-send-feedback");
-                await Click(s, button);
+                await ClickToOpenForm(s, button);
                 await Until(() => s.Vm.Feedback is not null);
             }
             s.Vm.Feedback!.CancelCommand.Execute(null);
@@ -526,7 +538,7 @@ public sealed class FeedbackUiTests
         Button? suggest = null;
         await Until(() => (suggest = ViewOf(s).FindControl<Button>("SuggestApp")) is { IsEffectivelyVisible: true });
         Assert.Equal("Can't find it? Suggest this app", NameOf(suggest!));
-        await Click(s, suggest!);
+        await ClickToOpenForm(s, suggest!);
         await Until(() => s.Vm.Feedback is not null);
 
         var form = s.Vm.Feedback!;
