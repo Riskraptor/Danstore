@@ -82,7 +82,7 @@ public sealed class CliTests
     public void A_failure_in_a_console_says_all_of_it_without_a_button_it_doesnt_have()
     {
         var said = Cli.ForConsole(DanStore.Core.Downloads.LocalFileProblem.Unexpected);
-        Assert.Equal("Something went wrong. Try again. If it keeps happening, open DanStore and report it from Downloads.", said);
+        Assert.Equal("Something went wrong. Try again. If it keeps happening, open DanStore and use Report a problem in Settings.", said);
         Assert.DoesNotContain("select", said, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Details", said, StringComparison.Ordinal);
         Assert.Equal("The installer was cancelled.", Cli.ForConsole("The installer was cancelled."));

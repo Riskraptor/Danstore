@@ -248,6 +248,11 @@ public sealed class FailedLineTests
         s.Vm.Toast(ToastKind.Error, "Something went wrong", "DanStore kept running. If it keeps happening, report it from Settings.");
         Assert.Equal("DanStore kept running. If it keeps happening, report it from Settings.", s.Vm.Toasts.Last().Message);
 
+        // A note about an app keeps the app's name whole, though it has a dot in it.
+        const string river = "J. River Media Center";
+        s.Vm.Toast(ToastKind.Error, $"Couldn't install {river}", $"Windows couldn't install {river}. Restart your PC, then try again, and if it fails again, get it from the publisher.", "Details", () => { }, river);
+        Assert.Equal($"Windows couldn't install {river}.", s.Vm.Toasts.Last().Message);
+
         // A download that fails now: its note says the headline, as the line does.
         var missing = Path.Combine(s.Services.Paths.Root, "danstore-ui-missing-" + Guid.NewGuid().ToString("N")[..8] + ".msix");
         var gone = s.Services.Installs.Enqueue(new JobRequest { Title = "Gone", Kind = JobKind.LocalPackage, LocalPath = missing });
