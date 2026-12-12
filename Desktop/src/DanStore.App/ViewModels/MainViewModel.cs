@@ -36,6 +36,7 @@ public sealed partial class MainViewModel : ObservableObject
         Updates = new UpdatesViewModel(this);
         Downloads = new DownloadsViewModel(this);
         Settings = new SettingsViewModel(this);
+        SettingsSections = Enum.GetValues<SettingsSection>().Select(section => new SettingsSectionViewModel(this, Settings, section)).ToList();
 
         Suggestions = new SuggestionsViewModel(
             (text, ct) =>
@@ -87,6 +88,11 @@ public sealed partial class MainViewModel : ObservableObject
     public UpdatesViewModel Updates { get; }
     public DownloadsViewModel Downloads { get; }
     public SettingsViewModel Settings { get; }
+
+    /// <summary>Settings' pages after its home, in the order of their cards there.</summary>
+    public IReadOnlyList<SettingsSectionViewModel> SettingsSections { get; }
+
+    public SettingsSectionViewModel SettingsPage(SettingsSection section) => SettingsSections[(int)section];
 
     /// <summary>True away from Windows: everything is real except the final install step.</summary>
     public bool IsPreview => !Services.Platform.CanInstall;
@@ -279,6 +285,14 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public void OpenApp(string productId, AppCard? seed = null) => NavigateTo(new AppDetailsViewModel(this, productId, seed));
+
+    /// <summary>Opens one of Settings' pages; with <paramref name="reveal"/> (a row's key in SettingsIndex), shows that row on it.</summary>
+    public void OpenSettings(SettingsSection section, string? reveal = null)
+    {
+        var page = SettingsPage(section);
+        page.Reveal = reveal;
+        NavigateTo(page);
+    }
 
     /// <summary>The feedback form over the window: a report about an app or a problem, or a suggestion of an app or an idea.</summary>
     public void OpenFeedback(FeedbackKind kind, FeedbackPrefill prefill)
@@ -608,7 +622,7 @@ public sealed partial class MainViewModel : ObservableObject
         _windowAway = away;
         foreach (var toast in Toasts) toast.SetAway(away);
         // Back from Windows Settings, where the choice of app for Store links is made.
-        if (!away && ReferenceEquals(CurrentPage, Settings)) Settings.ReadStoreLinkChoice();
+        if (!away && CurrentPage is SettingsSectionViewModel { Section: SettingsSection.Appearance }) Settings.ReadStoreLinkChoice();
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, string primary, string? secondary = "Cancel", bool danger = false)

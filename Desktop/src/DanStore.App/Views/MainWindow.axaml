@@ -57,7 +57,7 @@
           </Border>
         </StackPanel>
 
-        <Panel Grid.Column="2" MaxWidth="600" Margin="24,0" VerticalAlignment="Center" AutomationProperties.LandmarkType="Search">
+        <Panel Grid.Column="2" MaxWidth="600" Margin="24,0" VerticalAlignment="Center" AutomationProperties.LandmarkType="Search" AutomationProperties.Name="Search the Store">
           <!-- Enter, the arrows and Escape are handled in MainWindow.axaml.cs, with the suggestions below. -->
           <!-- Room on the right for the Ctrl K hint, so a long hint never runs under it. -->
           <TextBox x:Name="SearchBox" Classes="search" Text="{Binding SearchText}" Padding="38,8,64,8"

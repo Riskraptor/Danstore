@@ -16,7 +16,7 @@ public static class FailureText
     public const string Unexpected = "Something unexpected went wrong. Try again in a moment.";
 
     /// <summary>Where the full error is, for a failure that may need looking into.</summary>
-    public const string SeeLog = "Details are in the log (Settings › This PC › Open log).";
+    public const string SeeLog = "Details are in the log (Settings › About › Open log).";
 
     /// <summary>The message of one of DanStore's own exceptions; <paramref name="otherwise"/> for any other.</summary>
     public static string For(Exception ex, string otherwise = Unexpected) => IsDanStores(ex) ? ex.Message : otherwise;

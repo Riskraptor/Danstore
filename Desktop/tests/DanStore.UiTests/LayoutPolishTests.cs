@@ -539,6 +539,14 @@ public sealed partial class LayoutPolishTests
             await Settle(200);
             Collect(ViewOf(s));
         }
+        // And every one of Settings' pages.
+        foreach (var section in Enum.GetValues<SettingsSection>())
+        {
+            s.Vm.OpenSettings(section);
+            await Until(() => s.Window.GetVisualDescendants().OfType<SettingsSectionView>().Any(v => ReferenceEquals(v.DataContext, s.Vm.CurrentPage) && v.SettingRows.Any()));
+            await Settle(100);
+            Collect(ViewOf(s));
+        }
         Collect(s.Window.FindControl<Border>("DropOverlay")!);
 
         Assert.Contains("Install from a file", said);
