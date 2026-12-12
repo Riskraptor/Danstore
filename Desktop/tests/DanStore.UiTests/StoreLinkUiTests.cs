@@ -64,6 +64,9 @@ public sealed class StoreLinkUiTests
     // What worked before still does: a bare product ID, or any text carrying one.
     [InlineData("9NKSQGP7F2NH", "9NKSQGP7F2NH")]
     [InlineData("\"https://example.com/share?app=9NKSQGP7F2NH\"", "9NKSQGP7F2NH")]
+    // Memberships such as Microsoft 365 Personal.
+    [InlineData("ms-windows-store://pdp/?productid=CFQ7TTC0K5BF", "CFQ7TTC0K5BF")]
+    [InlineData("https://apps.microsoft.com/detail/cfq7ttc0k5bf?hl=en-US&gl=KE", "CFQ7TTC0K5BF")]
     public void An_app_link_opens_that_apps_page(string link, string productId)
     {
         using var s = Open();
@@ -130,11 +133,27 @@ public sealed class StoreLinkUiTests
     [InlineData("danstore://app/9NKSQGP7F2NH/", "9NKSQGP7F2NH")]
     [InlineData("DANSTORE://APP/9nksqgp7f2nh", "9NKSQGP7F2NH")]
     [InlineData("danstore:app/9NKSQGP7F2NH", "9NKSQGP7F2NH")]
+    // "Open in DanStore" on the website's page for Microsoft 365 Personal.
+    [InlineData("danstore://app/CFQ7TTC0K5BF", "CFQ7TTC0K5BF")]
     public void App_links_open_the_app_with_any_slashes_or_case(string link, string productId)
     {
         using var s = Open();
         s.Vm.HandleActivation([link]);
         Assert.Equal(productId, AppShown(s));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("https://danstore.kavangi.co.ke/product/CFQ7TTC0K5BF", "CFQ7TTC0K5BF")]
+    [InlineData("https://apps.microsoft.com/detail/9nksqgp7f2nh", "9NKSQGP7F2NH")]
+    [InlineData("CFQ7TTC0KHS0", "CFQ7TTC0KHS0")]
+    public void A_link_pasted_into_Install_on_Downloads_opens_the_apps_page(string link, string productId)
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Downloads);
+        s.Vm.Downloads.LinkText = link;
+        s.Vm.Downloads.InstallFromLinkCommand.Execute(null);
+        Assert.Equal(productId, AppShown(s));
+        Assert.Empty(s.Vm.Toasts);
     }
 
     [AvaloniaFact]

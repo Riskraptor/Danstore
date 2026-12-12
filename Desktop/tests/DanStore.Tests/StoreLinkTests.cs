@@ -113,6 +113,40 @@ public class StoreLinkTests
     public void Store_web_pages_open_the_app_page(string link) =>
         Assert.Equal(App("9NKSQGP7F2NH"), StoreLinks.Parse(link));
 
+    // Memberships (Microsoft 365, Game Pass) have IDs of their own shape:
+    // CFQ7TTC0 and four more. The Store and its links use them like any app's.
+    [Theory]
+    [InlineData("CFQ7TTC0K5BF", "CFQ7TTC0K5BF")]
+    [InlineData(" cfq7ttc0k5bf ", "CFQ7TTC0K5BF")]
+    [InlineData("https://apps.microsoft.com/detail/cfq7ttc0k5bf?hl=en-US&gl=KE", "CFQ7TTC0K5BF")]
+    [InlineData("https://danstore.kavangi.co.ke/product/CFQ7TTC0K5BF", "CFQ7TTC0K5BF")]
+    [InlineData("danstore://app/CFQ7TTC0KHS0", "CFQ7TTC0KHS0")]
+    public void Membership_ids_are_product_ids(string text, string id) =>
+        Assert.Equal(id, StoreIds.FindProductId(text));
+
+    [Theory]
+    [InlineData("CFQ7TTC0K5BF")]
+    [InlineData("https://apps.microsoft.com/detail/cfq7ttc0k5bf?hl=en-US&gl=KE")]
+    [InlineData("https://danstore.kavangi.co.ke/product/CFQ7TTC0K5BF")]
+    public void A_membership_id_or_link_typed_into_search_opens_its_page(string text) =>
+        Assert.Equal("CFQ7TTC0K5BF", StoreIds.AsDirectProductId(text));
+
+    [Theory]
+    [InlineData("CFQ7TTC0K5B")]
+    [InlineData("CFQ7TTC0K5BFX")]
+    [InlineData("XCFQ7TTC0K5BF")]
+    [InlineData("CFQ7TTC1K5BF")]
+    [InlineData("CFQ7TTC0-K5B")]
+    public void Lookalikes_of_membership_ids_are_not_product_ids(string text) =>
+        Assert.Null(StoreIds.FindProductId(text));
+
+    [Theory]
+    [InlineData("ms-windows-store://pdp/?productid=CFQ7TTC0K5BF")]
+    [InlineData("https://apps.microsoft.com/detail/cfq7ttc0k5bf?hl=en-US&gl=US")]
+    [InlineData("https://www.microsoft.com/en-us/microsoft-365/p/microsoft-365-personal/cfq7ttc0k5bf")]
+    public void Membership_links_open_its_page(string link) =>
+        Assert.Equal(App("CFQ7TTC0K5BF"), StoreLinks.Parse(link));
+
     [Theory]
     [InlineData("https://apps.microsoft.com/home")]
     [InlineData("https://www.example.com/detail/9nksqgp7f2nh")]

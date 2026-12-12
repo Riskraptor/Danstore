@@ -18,6 +18,9 @@ public class StoreIdsTests
     // Win32 apps: the old pattern returned "9KHM4BK9FZ7Q" for this one.
     [InlineData("XP9KHM4BK9FZ7Q", "XP9KHM4BK9FZ7Q")]
     [InlineData("https://apps.microsoft.com/detail/xp9khm4bk9fz7q?hl=en-us", "XP9KHM4BK9FZ7Q")]
+    // Memberships (Microsoft 365, Game Pass): CFQ7TTC0 and four more.
+    [InlineData("CFQ7TTC0K5BF", "CFQ7TTC0K5BF")]
+    [InlineData("https://apps.microsoft.com/detail/cfq7ttc0k5bf?hl=en-US&gl=KE", "CFQ7TTC0K5BF")]
     public void Extracts_product_ids_from_ids_and_links(string input, string expected)
     {
         Assert.True(StoreIds.TryNormalize(input, IdentiferType.ProductID, out var clean));

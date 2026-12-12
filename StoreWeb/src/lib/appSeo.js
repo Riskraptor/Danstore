@@ -6,8 +6,8 @@
 
 export const SITE_URL = 'https://danstore.kavangi.co.ke';
 
-/** Microsoft Store product IDs: 9 + 11 characters (MSIX) or XP + 12 (Win32). */
-export const PRODUCT_ID_RE = /^(?:9[A-Z0-9]{11}|XP[A-Z0-9]{12})$/i;
+/** Microsoft Store product IDs: 9 + 11 characters (MSIX), XP + 12 (Win32) or CFQ7TTC0 + 4 (memberships such as Microsoft 365). */
+export const PRODUCT_ID_RE = /^(?:9[A-Z0-9]{11}|XP[A-Z0-9]{12}|CFQ7TTC0[A-Z0-9]{4})$/i;
 
 /** The canonical address of an app's page. */
 export const appPath = (productId) => `/product/${String(productId).toUpperCase()}`;

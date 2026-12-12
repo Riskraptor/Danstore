@@ -1,4 +1,5 @@
-DanStore 1.2.1: steadier downloads, short error messages and a new Settings.
+DanStore 1.2.2: Microsoft 365 and Game Pass links open in DanStore, plus 1.2.1's steadier downloads, short error messages and new Settings.
+- Links and IDs for memberships such as Microsoft 365 Personal and Game Pass open their page in DanStore, which says the Microsoft Store signs you up for them. Before, DanStore said "That isn't a Store link or Product ID".
 - A dropped connection no longer stops a download with "Something unexpected stopped this". DanStore asks for the missing part again and carries on.
 - Calmer on a shaky connection: fewer repeat requests after a hiccup, and the log says when a download was retried or paused, and why.
 - A failed download is one short line, as in the Microsoft Store. Details shows the rest, the error code and Report this problem.

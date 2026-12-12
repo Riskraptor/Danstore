@@ -1,13 +1,14 @@
 import type { IdType } from '@/services/api';
 
 /**
- * Store product IDs: 12 characters starting with 9 (MSIX/UWP apps) or 14
- * starting with XP (Win32 apps). Matched as a whole token so the other
+ * Store product IDs: 12 characters starting with 9 (MSIX/UWP apps), 14
+ * starting with XP (Win32 apps), or 12 starting with CFQ7TTC0 (memberships
+ * such as Microsoft 365 and Game Pass). Matched as a whole token so the other
  * segments of a Store link never match. Mirrors StoreIds.cs on the backend.
  * (Written without a lookbehind, which Safari only supports from 16.4: a
  * regex literal it can't parse would stop the whole bundle from loading.)
  */
-const PRODUCT_ID = /(?:^|[^A-Za-z0-9])(9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12})(?![A-Za-z0-9])/;
+const PRODUCT_ID = /(?:^|[^A-Za-z0-9])(9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12}|[Cc][Ff][Qq]7[Tt][Tt][Cc]0[A-Za-z0-9]{4})(?![A-Za-z0-9])/;
 // Name_PublisherId, where the publisher ID is 13 lower-case base32 characters.
 const PACKAGE_FAMILY_NAME = /^[A-Za-z0-9.-]{3,}_[a-z0-9]{13}$/;
 

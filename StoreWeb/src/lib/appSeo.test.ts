@@ -25,6 +25,9 @@ describe('app page metadata', () => {
   it('recognises both kinds of Store product ID', () => {
     expect(PRODUCT_ID_RE.test('9N0DX20HK701')).toBe(true);
     expect(PRODUCT_ID_RE.test('xp9khm4bk9fz7q')).toBe(true);
+    expect(PRODUCT_ID_RE.test('CFQ7TTC0K5BF')).toBe(true);
+    expect(PRODUCT_ID_RE.test('cfq7ttc0k5bf')).toBe(true);
+    expect(PRODUCT_ID_RE.test('CFQ7TTC0K5BFX')).toBe(false);
     expect(PRODUCT_ID_RE.test('9N0DX20HK70')).toBe(false);
     expect(PRODUCT_ID_RE.test('../etc/passwd')).toBe(false);
   });

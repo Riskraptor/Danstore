@@ -2,13 +2,11 @@
 // Serves HTML with OG meta tags for social media crawlers, then redirects
 // the user to the SPA.
 
+import { PRODUCT_ID_RE } from '../../src/lib/appSeo.js';
+
 const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || process.env.API_URL || 'https://danstore-218d.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || process.env.API_SECRET || '';
 const SITE_URL = 'https://danstore.kavangi.co.ke';
-
-// Microsoft Store product IDs: 12 characters starting with 9 (MSIX apps) or
-// 14 starting with XP (Win32 apps).
-const PRODUCT_ID_RE = /^(?:9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12})$/;
 
 // HTML attribute / text escape: covers the ASCII chars an attacker can use
 // to break out of attributes or open new tags. We treat all interpolated
