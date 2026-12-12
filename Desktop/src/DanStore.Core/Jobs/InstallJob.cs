@@ -65,6 +65,8 @@ public sealed partial class InstallJob : ObservableObject
     internal InstallSource? Source { get; set; }
     /// <summary>Paused because DanStore was closing, not by the user: it carries on at the next start.</summary>
     internal bool PausedByQuit { get; set; }
+    /// <summary>The user cancelled this attempt; it may still be stopping. Nothing pauses it then, so it can't come back.</summary>
+    internal bool CancelRequested { get; set; }
     /// <summary>The user chose to download this one even on a metered connection.</summary>
     public bool AllowMetered { get; internal set; }
     /// <summary>
@@ -101,6 +103,27 @@ public sealed partial class InstallJob : ObservableObject
     internal SavedPlan? SavedPlan { get; set; }
     /// <summary>When Install (or Resume) was clicked, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
     internal long StartedTimestamp { get; set; }
+    /// <summary>
+    /// When the user last clicked this job's own Update, Resume or Try again
+    /// button, where its Pause shows up next, as a <see cref="System.Diagnostics.Stopwatch"/>
+    /// timestamp; 0 for never. Update all, Resume all and a job carrying on
+    /// by itself click nothing there, and leave it be.
+    /// </summary>
+    internal long LastStartClick { get; set; }
+    /// <summary>Which button that was, for the log: "Update", "Resume" or "Try again".</summary>
+    internal string? LastStartButton { get; set; }
+
+    /// <summary>
+    /// The user clicked this job's own <paramref name="button"/> (Update, Resume
+    /// or Try again), in the spot where its Pause shows up next: a Pause there
+    /// just after is a second click on it (see <see cref="InstallManager.PauseUnlessDoubleClick"/>).
+    /// </summary>
+    public void NoteStartClick(string button)
+    {
+        LastStartClick = System.Diagnostics.Stopwatch.GetTimestamp();
+        LastStartButton = button;
+    }
+
     /// <summary>The parts of a bundle this attempt downloads instead of all of it; null for whole files.</summary>
     internal Packages.BundleSlice? Slice { get; set; }
     /// <summary>Downloading parts of the bundle failed once; this job downloads whole bundles from now on.</summary>
@@ -140,6 +163,8 @@ public sealed partial class InstallJob : ObservableObject
     {
         if (value == JobState.Failed && string.IsNullOrWhiteSpace(Error)) Error = DidNotFinish;
         if (value is JobState.Failed or JobState.Cancelled) StatusText = FinalStatusText(value, Kind, StatusText, Error);
+        // The next failure starts closed again, as a short line.
+        if (value != JobState.Failed) ShowErrorMore = false;
     }
 
     /// <summary>0..1 over the whole job.</summary>
@@ -151,9 +176,17 @@ public sealed partial class InstallJob : ObservableObject
     /// <summary>How long the download should still take, once that is known well enough to show.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpokenProgress))] private TimeSpan? _timeLeft;
     [ObservableProperty] private string? _version;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus))] private string? _error;
+    /// <summary>
+    /// What stopped it, in full: a headline sentence first ("Microsoft's servers are busy."),
+    /// then what to do. Saved whole; the line shows <see cref="ErrorHeadline"/> and keeps
+    /// the rest, <see cref="ErrorMore"/>, under Details.
+    /// </summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatus), nameof(ErrorHeadline), nameof(ErrorMore), nameof(HasErrorMore), nameof(ErrorSpoken))]
+    private string? _error;
     /// <summary>A failure's code, for whoever looks into it ("Exit code 1603"); never part of <see cref="Error"/>.</summary>
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrorDetails))] private string? _errorDetails;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrorDetails), nameof(ErrorSpoken))] private string? _errorDetails;
+    /// <summary>The failed line's Details are open: the rest of the message, the code and "Report this problem".</summary>
+    [ObservableProperty] private bool _showErrorMore;
     /// <summary>The publisher's website, offered when only the publisher can help with a failed desktop app.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanVisitWebsite))] private string? _website;
     /// <summary>
@@ -189,6 +222,13 @@ public sealed partial class InstallJob : ObservableObject
     public bool CanCancel => IsUnderway && StopHint is null;
     public bool HasStopHint => StopHint is not null;
     public bool HasErrorDetails => IsFailed && !string.IsNullOrWhiteSpace(ErrorDetails);
+    /// <summary>The first sentence of <see cref="Error"/>: all a failed line says until Details is opened.</summary>
+    public string ErrorHeadline => ErrorText.HeadlineOf(Error, Title);
+    /// <summary>What <see cref="Error"/> says after its headline; null when it's one sentence.</summary>
+    public string? ErrorMore => ErrorText.Split(Error, Title).Details;
+    public bool HasErrorMore => ErrorMore is not null;
+    /// <summary>All of the failure and its code, for screen readers: "Something went wrong. Try again. … Error code 0x80004005".</summary>
+    public string? ErrorSpoken => string.IsNullOrWhiteSpace(ErrorDetails) ? Error : $"{Error} {ErrorDetails}";
     public bool CanVisitWebsite => IsFailed && Website is not null;
     public bool IsIndeterminate => IsActive && !ProgressKnown;
     public bool IsCompleted => State == JobState.Completed;

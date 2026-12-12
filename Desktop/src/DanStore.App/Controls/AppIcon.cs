@@ -44,6 +44,7 @@ public sealed class AppIcon : Border
     private TextBlock? _letter;
     private Border? _glyphTile;
     private Border? _plate;
+    private Connectivity? _connectivity;
 
     /// <summary>Below this much cover, a picture lets what is behind it show through (a full or rounded square doesn't).</summary>
     private const double SolidCover = 0.9;
@@ -130,13 +131,29 @@ public sealed class AppIcon : Border
         base.OnAttachedToVisualTree(e);
         // Every property is set by now, so the image is fetched once at the right size.
         Load();
+        _connectivity = AppServices.CurrentOrNull?.Connectivity;
+        if (_connectivity is not null) _connectivity.Restored += OnNetworkRestored;
     }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_connectivity is not null) _connectivity.Restored -= OnNetworkRestored;
+        _connectivity = null;
+    }
+
+    /// <summary>Back online: a picture that didn't come is asked for again.</summary>
+    private void OnNetworkRestored() => Img.Reload(_image);
 
     private void Load()
     {
         Img.SetDecodeWidth(_image, DecodeWidth);
         Img.SetIconOf(_image, ProductId);
-        Img.SetUrl(_image, string.IsNullOrWhiteSpace(Source) ? null : Source);
+        var url = string.IsNullOrWhiteSpace(Source) ? null : Source;
+        // Shown again with the same picture: if it didn't come last time, it's asked for
+        // again (setting the same address does nothing by itself).
+        if (url is not null && url == Img.GetUrl(_image)) Img.Reload(_image);
+        else Img.SetUrl(_image, url);
         ShowState();
     }
 

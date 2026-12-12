@@ -137,6 +137,31 @@ public sealed record UnmetRequirement(UnmetKind Kind)
         _ => "something this PC doesn't have",
     };
 
+    /// <summary>"a newer AMD graphics driver": <see cref="Need"/> without the versions, for a headline.</summary>
+    public string ShortNeed => Kind switch
+    {
+        UnmetKind.Driver when Driver is { } d && Installed is { } have && (d.MinVersion is { } need && have.Version < need || d.MinDate is not null && have.Date is not null) =>
+            $"a newer {DriverNames.Describe(d.Name)}",
+        UnmetKind.Driver when Driver is { } d => $"the {DriverNames.Describe(d.Name)}",
+        UnmetKind.Windows when NeededWindows is { } need => $"Windows build {need.Build} or newer",
+        UnmetKind.DeviceFamily => "a different kind of device",
+        _ => "something this PC doesn't have",
+    };
+
+    /// <summary>"You have 32.2520, and it needs 32.2620.": the versions behind <see cref="ShortNeed"/>, or "".</summary>
+    public string Because => Kind switch
+    {
+        UnmetKind.Driver when Driver is { } d && Installed is { } have && d.MinVersion is { } need && have.Version < need =>
+            $"You have {DriverNames.Short(have.Version)}, and it needs {DriverNames.Short(need)}.",
+        UnmetKind.Driver when Driver is { MinDate: { } date } && Installed is { Date: { } haveDate } =>
+            $"Yours is from {DriverNames.Day(haveDate)}, and it needs one from {DriverNames.Day(date)} or later.",
+        UnmetKind.Driver when Driver is { } d =>
+            d.MinVersion is { } v ? $"Version {DriverNames.Short(v)} or newer isn't installed on this PC." : "It isn't installed on this PC.",
+        UnmetKind.Windows => $"This PC has build {HaveWindows?.Build.ToString(CultureInfo.InvariantCulture) ?? "?"}.",
+        UnmetKind.DeviceFamily => $"It's made for {string.Join(" or ", DeviceFamilies.Select(DriverNames.Family))}.",
+        _ => "",
+    };
+
     /// <summary>What to do about it, or "" when there's nothing to do.</summary>
     public string Advice => Kind switch
     {
@@ -146,8 +171,8 @@ public sealed record UnmetRequirement(UnmetKind Kind)
         _ => "",
     };
 
-    /// <summary>"{subject} needs {Need}. {Advice}"</summary>
-    public string Describe(string subject) => $"{subject} needs {Need}. {Advice}".TrimEnd();
+    /// <summary>"{subject} needs {ShortNeed}. {Because} {Advice}": the headline first, the versions after it.</summary>
+    public string Describe(string subject) => string.Join(" ", new[] { $"{subject} needs {ShortNeed}.", Because, Advice }.Where(s => s.Length > 0));
 }
 
 /// <summary>Decides whether a package's requirements are met on this PC.</summary>
@@ -234,9 +259,10 @@ public static class Applicability
     {
         if (blocked is null || why is null || (installed is not null && blocked <= installed)) return null;
         if (installed is not null && (best is null || installed >= best))
-            return why.Describe($"A newer version ({blocked})");
+            return why.Describe($"Version {blocked}");
         if (best is not null)
-            return $"The newest version ({blocked}) needs {why.Need}. DanStore {(installed is null ? "installs" : "updates to")} {best}, the newest this PC can run.";
+            return string.Join(" ", new[] { $"Version {blocked} needs {why.ShortNeed}.", why.Because,
+                $"DanStore {(installed is null ? "installs" : "updates to")} {best}, the newest this PC can run." }.Where(s => s.Length > 0));
         return why.Describe("This app");
     }
 
@@ -258,7 +284,7 @@ public static class Applicability
             var d = requirements.Drivers[0][0];
             var version = d.MinVersion is { } v ? $" {DriverNames.Short(v)} or newer" : "";
             return new InstallFailedException(
-                $"{subject} needs the {DriverNames.Describe(d.Name)}{version}, and Windows says this PC doesn't have it. Update your {DriverNames.Vendor(d.Name)} driver first.",
+                $"{subject} needs a driver this PC doesn't have. Windows says it needs the {DriverNames.Describe(d.Name)}{version}. Update your {DriverNames.Vendor(d.Name)} driver first.",
                 ex.Code, ex) { NotForThisPc = true };
         }
         return null;

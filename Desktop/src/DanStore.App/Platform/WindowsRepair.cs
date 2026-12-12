@@ -66,9 +66,9 @@ internal static partial class WindowsRepair
         var firewall = WindowsServices.Query("MpsSvc");
         const string title = "Windows Firewall service";
         if (!firewall.Exists || !bfe.Exists)
-            return new(title, CheckStatus.Problem, "Removed from this copy of Windows. Windows won't install Store apps without it, and DanStore can't bring it back.");
+            return new(title, CheckStatus.Problem, "Missing from this copy of Windows. Store apps can't install without it, and DanStore can't bring it back.");
         if (firewall.Start == WindowsServices.StartType.Disabled || bfe.Start == WindowsServices.StartType.Disabled)
-            return new(title, CheckStatus.Problem, "Turned off. Windows won't install Store apps while it's off (it doesn't have to block anything).", WindowsFix.Firewall);
+            return new(title, CheckStatus.Problem, "Turned off. Store apps can't install while it's off, though it doesn't have to block anything.", WindowsFix.Firewall);
         if (firewall.Known && !firewall.Running)
             return new(title, CheckStatus.Problem, "Not running. Windows won't install Store apps until it starts.", WindowsFix.Firewall);
         return new(title, CheckStatus.Ok, "Running");

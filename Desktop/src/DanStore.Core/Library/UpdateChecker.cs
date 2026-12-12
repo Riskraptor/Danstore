@@ -145,7 +145,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             if (blocked is not null && held.Reason is { } reason)
             {
                 blocked[product.ProductId] = new BlockedUpdate(product.ProductId, product.Title, app.Version, latestVersion.ToString(),
-                    $"The update to {latestVersion} didn't install: {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
+                    $"The update to {latestVersion} didn't install. {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
             }
             return null;
         }

@@ -27,6 +27,7 @@ public sealed class ImageLoader
     private readonly Dictionary<string, LinkedListNode<(string Key, Bitmap Bitmap)>> _memory = new();
     private readonly ConcurrentDictionary<string, Bitmap> _icons = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _gone = new();
+    private readonly ConcurrentDictionary<string, byte> _noted = new();
     private long _memoryBytes;
     private const int IconCapacity = 600;
     private double _scale = 1;
@@ -128,7 +129,12 @@ public sealed class ImageLoader
         {
             if (_memory.TryGetValue(key, out var node)) return Task.FromResult<Bitmap?>(node.Value.Bitmap);
         }
-        return _inFlight.GetOrAdd(key, _ => LoadCoreAsync(source, pixels, listedWidth, key));
+        var load = _inFlight.GetOrAdd(key, _ => LoadCoreAsync(source, pixels, listedWidth, key));
+        // One that was over at once (read from disk, or failed straight away) finished before
+        // it was added, so its own clean-up missed it: it mustn't stay "in flight", or the
+        // picture is never asked for again this run.
+        if (load.IsCompleted) _inFlight.TryRemove(new KeyValuePair<string, Task<Bitmap?>>(key, load));
+        return load;
     }
 
     private async Task<Bitmap?> LoadCoreAsync(string source, int pixels, int listedWidth, string key)
@@ -173,6 +179,38 @@ public sealed class ImageLoader
     /// </summary>
     public bool IsGone(string source) => _gone.ContainsKey(source);
 
+    /// <summary>
+    /// Where a picture that didn't load is said, once a run for each (<see cref="NoteFailure"/>):
+    /// the log. Tests listen here instead.
+    /// </summary>
+    internal Action<string> Note { get; set; } = Log.Info;
+
+    /// <summary>Where a picture that failed in a way nobody expected is said, once a run for each: the log, as a warning.</summary>
+    internal Action<string> Warn { get; set; } = Log.Warn;
+
+    /// <summary>
+    /// Says that a picture didn't load and why, with the server it came from: enough to tell a
+    /// blocked or failing picture server from a dropped connection. Once a run for each
+    /// picture, so an icon that scrolls past a hundred times is one line.
+    /// </summary>
+    private void NoteFailure(string source, string why)
+    {
+        if (_noted.TryAdd(source, 0)) Note($"A picture from {Origin(source)} didn't load: {why}");
+    }
+
+    /// <summary>The server a picture comes from ("store-images.s-microsoft.com"), or "this PC" for a file on it.</summary>
+    internal static string Origin(string source) =>
+        IsWeb(source) && Uri.TryCreate(source, UriKind.Absolute, out var uri) ? uri.Host : "this PC";
+
+    private static string Why(string source, Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: { } status } => $"the server answered {(int)status}",
+        TaskCanceledException => "no answer in time",
+        // A file's error names its path, which can name the person (C:\Users\…): its kind and code only.
+        _ when !IsWeb(source) => $"{ex.GetType().Name} (0x{ex.HResult:X8})",
+        _ => Log.Causes(ex),
+    };
+
     /// <summary>One try, and more after a dropped request or a busy server (<see cref="Retries"/>).</summary>
     private async Task<Bitmap?> WithRetriesAsync(string source, Func<Task<Bitmap?>> load)
     {
@@ -183,7 +221,11 @@ public sealed class ImageLoader
                 try
                 {
                     var bitmap = await load().ConfigureAwait(false);
-                    if (bitmap is null) _gone[source] = 0;
+                    if (bitmap is null)
+                    {
+                        _gone[source] = 0;
+                        NoteFailure(source, IsWeb(source) ? "the server has no such picture" : "the file isn't there");
+                    }
                     else _gone.TryRemove(source, out _);
                     return bitmap;
                 }
@@ -197,17 +239,19 @@ public sealed class ImageLoader
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
         {
             // No answer, or not just now: it may work later.
+            NoteFailure(source, Why(source, ex));
             return null;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
         {
             _gone[source] = 0;
+            NoteFailure(source, $"it isn't a picture DanStore can show ({ex.GetType().Name})");
             return null;
         }
         catch (Exception ex)
         {
             // A corrupt image must never take the app down.
-            Log.Warn($"Image {source} failed: {ex.Message}");
+            if (_noted.TryAdd(source, 0)) Warn($"A picture from {Origin(source)} didn't load: {Why(source, ex)}");
             _gone[source] = 0;
             return null;
         }
@@ -320,7 +364,7 @@ public sealed class ImageLoader
         return (0, 0);
     }
 
-    private static bool IsWeb(string source) => source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsWeb(string source) => source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The picture's bytes if they are on this PC: a local file, or kept on disk from an earlier download.</summary>
     private async Task<byte[]?> ReadSavedAsync(string source, int pixels, int listedWidth)
@@ -487,8 +531,21 @@ public static class Img
         Show(image, null, ImageState.Loading, fade: false);
         var bitmap = await loader.LoadAsync(url, width, listed);
         if (GetUrl(image) != url) return;
-        if (bitmap is not null) loader.RememberIcon(product, width, bitmap);
+        // The Store's picture is the product's icon everywhere; an installed app's own logo
+        // file, shown where there's one, stays where it was asked for.
+        if (bitmap is not null && ImageLoader.IsWeb(url)) loader.RememberIcon(product, width, bitmap);
         Show(image, bitmap, bitmap is null ? ImageState.Failed : ImageState.Loaded, fade: bitmap is not null);
+    }
+
+    /// <summary>
+    /// Asks again for a picture that didn't come (no connection just then): setting the same
+    /// address again does nothing by itself. Not for one the server said it doesn't have, nor
+    /// one that is loading or showing.
+    /// </summary>
+    public static void Reload(Image image)
+    {
+        if (GetState(image) != ImageState.Failed || GetUrl(image) is not { } url || AppServices.Current.Images.IsGone(url)) return;
+        _ = LoadAsync(image, url);
     }
 
     private static void Show(Image image, Bitmap? bitmap, ImageState state, bool fade)

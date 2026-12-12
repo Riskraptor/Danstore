@@ -121,6 +121,101 @@ public sealed class FastDownloadTests : IDisposable
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"took {watch.Elapsed}");
     }
 
+    /// <summary>
+    /// SocketsHttpHandler reports a read on a connection it has already torn
+    /// down (a timeout firing just as the bytes arrived) as an
+    /// ObjectDisposedException, not an IOException. That is a dropped
+    /// connection like any other: the range is asked for again.
+    /// </summary>
+    [Theory]
+    // Mid-range: a later read of the body (RunSegmentAsync's read loop), as in the log.
+    [InlineData(256 * 1024)]
+    // The very first read of the body (ConnectAsync, before the reply is handed over).
+    [InlineData(0)]
+    public async Task A_connection_torn_down_under_a_read_is_retried_like_a_dropped_one(int after)
+    {
+        var data = Payload(3 * MB);
+        var torn = 0;
+        var server = new ScriptedServer(data)
+        {
+            BeforeChunk = (n, _, sent, _) => n == 1 && sent >= after && Interlocked.Exchange(ref torn, 1) == 0
+                ? Task.FromException(new ObjectDisposedException("System.Net.Sockets.NetworkStream"))
+                : Task.CompletedTask,
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMinutes(5),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+        var request = Request(data, "torn.msix");
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None);
+
+        Assert.Equal(1, torn);
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        Assert.True(server.Requests >= 2, $"{server.Requests} requests");
+    }
+
+    [Theory]
+    // At a read of the body under way (RunSegmentAsync).
+    [InlineData(256 * 1024)]
+    // At the very first read (ConnectAsync).
+    [InlineData(0)]
+    public async Task A_pause_that_tears_the_connection_down_stops_as_a_pause_not_a_failure(int after)
+    {
+        var data = Payload(3 * MB);
+        using var pause = new CancellationTokenSource();
+        var server = new ScriptedServer(data)
+        {
+            // The pause lands, and its cancelling tears the connection down under the read.
+            BeforeChunk = (n, _, sent, _) =>
+            {
+                if (n != 1 || sent < after) return Task.CompletedTask;
+                pause.Cancel();
+                return Task.FromException(new ObjectDisposedException("System.Net.Sockets.NetworkStream"));
+            },
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMinutes(5),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+        var request = Request(data, "paused-torn.msix");
+
+        var stopped = await Record.ExceptionAsync(() => downloader.DownloadAsync(request, null, pause.Token));
+
+        // A cancellation, which the install manager turns into Paused; not a failure, not "unexpected".
+        Assert.IsAssignableFrom<OperationCanceledException>(stopped);
+        Assert.Equal(1, server.Requests);
+    }
+
+    [Fact]
+    public async Task A_reply_whose_header_timeout_fired_during_its_first_read_is_asked_for_again()
+    {
+        var data = Payload(1 * MB);
+        // The first reply's first bytes come just after its header timeout has fired (the read
+        // itself doesn't notice). SocketsHttpHandler has torn that connection down by then.
+        var server = new ScriptedServer(data)
+        {
+            BeforeChunk = (n, _, sent, _) => n == 1 && sent == 0 ? Task.Delay(TimeSpan.FromMilliseconds(900)) : Task.CompletedTask,
+        };
+        using var downloader = new Downloader(server)
+        {
+            Connections = 1,
+            HedgeDelay = TimeSpan.FromMinutes(5),
+            HeaderTimeout = TimeSpan.FromMilliseconds(300),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+        var request = Request(data, "late.msix");
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None);
+
+        Assert.Equal(data, await File.ReadAllBytesAsync(request.Path));
+        Assert.Equal(2, server.Requests);
+    }
+
     [Fact]
     public async Task The_size_check_with_no_answer_in_time_is_tried_again()
     {
@@ -298,6 +393,8 @@ public sealed class FastDownloadTests : IDisposable
         public Func<int, long, long, CancellationToken, Task>? BeforeChunk { get; init; }
         /// <summary>An error status to answer request n with instead of the file.</summary>
         public Func<int, HttpStatusCode?>? Status { get; init; }
+        /// <summary>How long request n waits before its <see cref="Status"/> answer (none: at once).</summary>
+        public Func<int, TimeSpan>? StatusDelay { get; init; }
         /// <summary>Connections drop after this many bytes (0: never).</summary>
         public int DropAfterBytes { get; set; }
         /// <summary>While true, every request gets a Wi-Fi sign-in page instead of the file.</summary>
@@ -305,6 +402,20 @@ public sealed class FastDownloadTests : IDisposable
         public ConcurrentQueue<(int N, long From, long To)> Log { get; } = new();
         public int Requests => _requests;
         public int Cancelled => Volatile.Read(ref _cancelled);
+
+        private int _open, _mostOpen;
+        /// <summary>The most answers being read at once (bodies handed out and not yet closed).</summary>
+        public int MostOpenAtOnce => Volatile.Read(ref _mostOpen);
+
+        private int Opened()
+        {
+            var open = Interlocked.Increment(ref _open);
+            for (var most = Volatile.Read(ref _mostOpen); open > most; most = Volatile.Read(ref _mostOpen))
+                if (Interlocked.CompareExchange(ref _mostOpen, open, most) == most) break;
+            return open;
+        }
+
+        private void Closed() => Interlocked.Decrement(ref _open);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -318,7 +429,11 @@ public sealed class FastDownloadTests : IDisposable
                 partial = SupportsRanges;
             }
             Log.Enqueue((n, from, to));
-            if (Status?.Invoke(n) is { } status) return new HttpResponseMessage(status);
+            if (Status?.Invoke(n) is { } status)
+            {
+                if (StatusDelay?.Invoke(n) is { } wait && wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+                return new HttpResponseMessage(status);
+            }
             if (SignInPage?.Invoke() == true)
             {
                 var page = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<!DOCTYPE html><html><body>Sign in to Wi-Fi</body></html>") };
@@ -335,6 +450,7 @@ public sealed class FastDownloadTests : IDisposable
                     throw;
                 }
             }
+            Opened();
             var response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
             {
                 Content = new StreamContent(new ChunkStream(this, n, from, to)),
@@ -347,6 +463,13 @@ public sealed class FastDownloadTests : IDisposable
         private sealed class ChunkStream(ScriptedServer server, int n, long from, long to) : Stream
         {
             private long _sent;
+            private int _closed;
+
+            protected override void Dispose(bool disposing)
+            {
+                if (Interlocked.Exchange(ref _closed, 1) == 0) server.Closed();
+                base.Dispose(disposing);
+            }
 
             public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
             {

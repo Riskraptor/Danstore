@@ -393,7 +393,7 @@ public sealed class FastInstallTests : IDisposable
         var job = await Finished(s.Manager, m => m.Enqueue(Install));
 
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal($"The download folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder in Settings.", job.Error);
+        Assert.Equal($"The download folder is missing. DanStore can't find {folder}. If it was on a drive that was removed, reconnect it or choose another folder in Settings.", job.Error);
         Assert.False(job.WaitingForInternet);
         Assert.Null(job.Fixes);
     }
@@ -407,7 +407,7 @@ public sealed class FastInstallTests : IDisposable
         var job = await Finished(s.Manager, m => m.Enqueue(Install));
 
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Matches(@"^There isn't enough free space on (drive [A-Z]:|the drive) for Contoso App\. Free up .+, then select Retry\.$", job.Error);
+        Assert.Matches(@"^There isn't enough free space on (drive [A-Z]:|the drive)\. Free up .+ for Contoso App, then try again\.$", job.Error);
     }
 
     [Fact]
@@ -459,7 +459,7 @@ public sealed class FastInstallTests : IDisposable
         var job = await Finished(s.Manager, m => m.Enqueue(Install));
 
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Another program is using the downloaded file, often antivirus checking it. Wait a moment, then select Retry.", job.Error);
+        Assert.Equal("Another program is using the downloaded file. It's often antivirus checking it. Wait a moment, then try again.", job.Error);
     }
 
     [Fact]
@@ -472,7 +472,7 @@ public sealed class FastInstallTests : IDisposable
         var job = await Finished(s.Manager, m => m.Enqueue(Install));
 
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("Something unexpected stopped this. Select Retry. If it happens again, select Open log in Settings and send the log to us from danstore.kavangi.co.ke/contact.", job.Error);
+        Assert.Equal("Something went wrong. Try again. If it keeps happening, select Report this problem.", job.Error);
         Assert.DoesNotContain("Collection", job.Error);
     }
 

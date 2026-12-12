@@ -59,7 +59,8 @@
           <DataTemplate x:DataType="vm:InstalledItemViewModel">
             <Border Classes="row">
               <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                <ctl:AppIcon Width="38" Height="38" CornerRadius="8" DecodeWidth="38" Source="{Binding IconSource}" Title="{Binding Name}" VerticalAlignment="Center" />
+                <ctl:AppIcon Width="38" Height="38" CornerRadius="8" DecodeWidth="{x:Static vm:SearchViewModel.TileIconWidth}" Source="{Binding IconSource}" ProductId="{Binding ProductId}"
+                             Title="{Binding Name}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center" Spacing="1">
                   <!-- A long name ends in "…" with the Update chip right after it, never under the size or the buttons. -->
                   <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">

@@ -451,7 +451,7 @@ public sealed class DownloadsQueueTests : IDisposable
 
         Assert.Equal(1, removed);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("The downloaded installer isn't there any more, often because antivirus removed it. Select Retry to download it again.", job.Error);
+        Assert.Equal("The downloaded installer is gone. Antivirus may have removed it. Try again to get a fresh copy.", job.Error);
         Assert.Empty(platform.Installers);
     }
 
@@ -482,7 +482,7 @@ public sealed class DownloadsQueueTests : IDisposable
         var job = await StartVsCode(manager, settings);
         await Until(() => job.IsFinished);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", job.Error);
+        Assert.Equal("The installer stopped without installing. If you closed its window, try again.", job.Error);
         Assert.Equal(job.Error, job.StatusText);
         Assert.False(job.ShowStatus);
         Assert.Equal("Exit code 2", job.ErrorDetails);
