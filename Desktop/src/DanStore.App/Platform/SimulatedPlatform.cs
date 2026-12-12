@@ -178,10 +178,10 @@ public sealed class SimulatedPlatform : IPlatform
             IReadOnlyList<SystemCheckItem> items =
             [
                 TurnedOff.Contains(WindowsFix.Firewall)
-                    ? new("Windows Firewall service", CheckStatus.Problem, "Turned off. Windows won't install Store apps while it's off (it doesn't have to block anything).", WindowsFix.Firewall)
+                    ? new("Windows Firewall service", CheckStatus.Problem, "Turned off. Store apps can't install while it's off, though it doesn't have to block anything.", WindowsFix.Firewall)
                     : new("Windows Firewall service", CheckStatus.Ok, "Running"),
                 TurnedOff.Contains(WindowsFix.AppServices)
-                    ? new("App install services", CheckStatus.Problem, "AppX Deployment Service is turned off, so Windows can't install, register or license Store apps while these are off.", WindowsFix.AppServices)
+                    ? new("App install services", CheckStatus.Problem, "AppX Deployment Service is turned off. Windows can't install, register or license Store apps while it's off.", WindowsFix.AppServices)
                     : new("App install services", CheckStatus.Ok, "On"),
                 TurnedOff.Contains(WindowsFix.AppInstallPolicy)
                     ? new("App install policy", CheckStatus.Problem, "Only administrators may install apps.", WindowsFix.AppInstallPolicy)

@@ -1,17 +1,42 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
+using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Store;
 
 namespace DanStore.App.ViewModels;
 
-public sealed record DetailRow(string Label, string Value);
+/// <summary>A line of the additional information: some text, or a link ("Privacy policy") when it has an address.</summary>
+public sealed record InfoRow(string Text, string? Url = null)
+{
+    public bool IsLink => Url is not null;
+    public bool IsText => Url is null;
+}
+
+/// <summary>An item of the additional information, as the Microsoft Store lists it: "Published by", "Spotify AB".</summary>
+public record InfoGroup(string Heading, IReadOnlyList<InfoRow> Rows);
+
+/// <summary>The age rating in full: who rated it, for what ages and why.</summary>
+public sealed record AgeRatingGroup(AgeRatingCard Card) : InfoGroup("Age rating", []);
+
+/// <summary>The languages, a few and then "and 12 more" until Show all (its text is the page's, so the toggle keeps the focus).</summary>
+public sealed record LanguagesGroup() : InfoGroup("Languages", []);
+
+/// <summary>The download size, which changes once DanStore has worked out the part this PC needs.</summary>
+public sealed record SizeGroup() : InfoGroup("Size", []);
+
+/// <summary>Warnings the Store shows with it, such as the photosensitive seizure warning.</summary>
+public sealed record WarningsGroup(IReadOnlyList<WarningItem> Items) : InfoGroup("Warnings", []);
 
 /// <summary>A screenshot and the size of its box, known before the picture arrives.</summary>
-public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0, int Count = 0)
+/// <param name="ListedWidth">The picture's own size as the Store lists it (0 when it doesn't): never asked for bigger.</param>
+public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0, int Count = 0, int ListedWidth = 0, int ListedHeight = 0)
 {
     /// <summary>The card around the picture: its box plus the card's 1-pixel edge on each side.</summary>
     public double ButtonWidth => BoxWidth + 2;
@@ -23,14 +48,36 @@ public sealed record ScreenshotItem(string Url, double BoxWidth, int Number = 0,
     public string AccessibleName => Count > 0 ? $"Screenshot {Number} of {Count}, show it bigger" : "Screenshot, show it bigger";
 }
 
-/// <summary>A trailer's picture, in a box sized before it arrives, with a play button that opens the video in the browser.</summary>
-public sealed record TrailerItem(Trailer Trailer, double BoxWidth)
+/// <summary>
+/// A trailer's picture, in a box sized before it arrives, with a play button
+/// that opens DanStore's trailer page in the browser.
+/// </summary>
+/// <param name="Number">Its place among the listing's trailers, from 1: the trailer page's number for it.</param>
+public sealed record TrailerItem(Trailer Trailer, double BoxWidth, string ProductId = "", int Number = 1)
 {
+    /// <summary>
+    /// Longer titles than this are usually a description of the picture
+    /// ("Tai chainsawing a locust with…"): the card says "Trailer 1" instead.
+    /// </summary>
+    public const int LongTitle = 60;
+
     public string ImageUrl => Trailer.ImageUrl;
     public string Title => Trailer.Title;
+
+    /// <summary>The picture's own width as the Store lists it (0 when it doesn't): never asked for wider.</summary>
+    public int ListedWidth => Trailer.Width;
+
+    /// <summary>What the card says: its title, or "Trailer 2" when the title is too long to read there (the tooltip has it).</summary>
+    public string Label => Title.Length > LongTitle ? $"Trailer {Number}" : Title;
     public double ButtonWidth => BoxWidth + 2;
     public int DecodeWidth => (int)Math.Ceiling(BoxWidth);
     public string AccessibleName => $"Play the trailer \"{Title}\" in your browser";
+
+    /// <summary>The title in full, then where it plays.</summary>
+    public string ToolTipText => $"{Title}\nPlays in your browser";
+
+    /// <summary>DanStore's page that plays it (see <see cref="Trailer.PageUrl"/>).</summary>
+    public string PageUrl => Trailer.PageUrl(ProductId, Number);
 }
 
 /// <summary>A line of the system requirements card: "Memory", "8 GB", and whether this PC has it.</summary>
@@ -97,8 +144,14 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     /// <summary>Screenshot boxes are this tall; their width follows each picture's shape.</summary>
     public const double ScreenshotHeight = 218;
 
-    /// <summary>Trailer pictures are this tall, smaller than screenshots so both rows fit on screen.</summary>
-    public const double TrailerHeight = 160;
+    /// <summary>Trailers share the screenshots' row, so their pictures are as tall.</summary>
+    public const double TrailerHeight = ScreenshotHeight;
+
+    /// <summary>How many apps "People also like" shows.</summary>
+    public const int RelatedCount = 12;
+
+    /// <summary>Licence terms given as text rather than a link are cut to about this many characters.</summary>
+    public const int LicenseTextLength = 400;
 
     /// <summary>Languages listed before "and 12 more".</summary>
     public const int LanguagesShown = 5;
@@ -135,8 +188,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDetails), nameof(Description), nameof(ShortDescription), nameof(HeroUrl), nameof(Screenshots), nameof(HasScreenshots),
         nameof(RatingText), nameof(RatingCountText), nameof(HasRating), nameof(Categories), nameof(Features), nameof(HasFeatures), nameof(Permissions), nameof(HasPermissions),
-        nameof(WhatsNew), nameof(HasWhatsNew), nameof(Rows), nameof(IsFree), nameof(PriceText), nameof(IsWin32), nameof(KindText), nameof(SizeText), nameof(PrimaryText),
-        nameof(IsPaidOnly), nameof(CanInstall), nameof(InfoLine), nameof(HasWebsite), nameof(HasSupport), nameof(HasPrivacy), nameof(AgeRating), nameof(HasAgeRating))]
+        nameof(WhatsNew), nameof(HasWhatsNew), nameof(IsFree), nameof(PriceText), nameof(IsWin32), nameof(KindText), nameof(SizeText), nameof(SizeInfo), nameof(PrimaryText),
+        nameof(IsPaidOnly), nameof(CanInstall), nameof(InfoLine), nameof(AgeRating), nameof(HasAgeRating), nameof(Lead), nameof(HasLead),
+        nameof(HasGallery), nameof(GalleryTitle))]
     private AppDetails? _details;
 
     [ObservableProperty]
@@ -180,9 +234,35 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string? HeroUrl => Details?.HeroUrl ?? (Details?.Screenshots.Count >= 2 ? Details.Screenshots[0] : null);
     public IReadOnlyList<string> Screenshots => Details?.Screenshots ?? [];
 
-    public IReadOnlyList<ScreenshotItem> ScreenshotItems => Details is not { } d ? []
-        : d.ScreenshotImages.Count > 0 ? d.ScreenshotImages.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, d.ScreenshotImages.Count)).ToList()
-        : d.Screenshots.Select((url, n) => new ScreenshotItem(url, ImageBox.WidthFor(0, 0, ScreenshotHeight), n + 1, d.Screenshots.Count)).ToList();
+    /// <summary>The screenshots in the row, numbered among themselves: one that's gone for good isn't there.</summary>
+    public IReadOnlyList<ScreenshotItem> ScreenshotItems
+    {
+        get
+        {
+            if (Details is not { } d) return [];
+            var images = (d.ScreenshotImages.Count > 0 ? d.ScreenshotImages : d.Screenshots.Select(url => new StoreImage("screenshot", url, 0, 0)))
+                .Where(i => !_goneShots.Contains(i.Url)).ToList();
+            return images.Select((i, n) => new ScreenshotItem(i.Url, i.WidthFor(ScreenshotHeight), n + 1, images.Count, i.Width, i.Height)).ToList();
+        }
+    }
+
+    private readonly HashSet<string> _goneShots = [];
+
+    /// <summary>
+    /// A screenshot gone for good (the server has no such picture, or it isn't one) leaves
+    /// the row and the viewer, as on the website, and the rest are renumbered.
+    /// </summary>
+    public void ScreenshotGone(string url)
+    {
+        if (!_goneShots.Add(url)) return;
+        Core.Log.Info($"A screenshot of {ProductId} can't be had, so it leaves the row.");
+        OnPropertyChanged(nameof(ScreenshotItems));
+        OnPropertyChanged(nameof(GalleryItems));
+        OnPropertyChanged(nameof(HasScreenshots));
+        OnPropertyChanged(nameof(HasGallery));
+        OnPropertyChanged(nameof(GalleryTitle));
+        Main.Lightbox?.Drop(url);
+    }
 
     /// <summary>Placeholders shaped like the page, until its details arrive.</summary>
     public bool ShowSkeleton => IsLoading && Details is null;
@@ -195,7 +275,19 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         OnPropertyChanged(nameof(ShowSkeleton));
         OnPropertyChanged(nameof(ShowHeaderSkeleton));
     }
-    public bool HasScreenshots => Screenshots.Count > 0;
+    public bool HasScreenshots => ScreenshotItems.Count > 0;
+
+    /// <summary>The listing's one-line summary, above the description, unless the description starts with it anyway.</summary>
+    public string? Lead => Details is { ShortDescription: { } lead } d && !string.IsNullOrWhiteSpace(lead)
+                           && d.Description?.TrimStart().StartsWith(lead.Trim(), StringComparison.Ordinal) != true
+        ? lead.Trim()
+        : null;
+    public bool HasLead => Lead is not null;
+
+    /// <summary>Trailers, then screenshots, in one row.</summary>
+    public bool HasGallery => HasTrailers || HasScreenshots;
+    public IReadOnlyList<object> GalleryItems => [.. TrailerItems, .. ScreenshotItems];
+    public string GalleryTitle => HasTrailers && HasScreenshots ? "Trailers and screenshots" : HasTrailers ? "Trailers" : "Screenshots";
     public bool HasRating => Details?.Rating is > 0;
     public string RatingText => Fmt.Rating(Details?.Rating);
     public string RatingCountText => Details?.RatingCount is > 0 ? $"{Fmt.Count(Details.RatingCount)} ratings" : "";
@@ -214,7 +306,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public string KindText => IsWin32 ? "Desktop app" : "Store app";
     /// <summary>What installing downloads on this PC, once worked out (see <see cref="MeasureSizeAsync"/>).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(InfoLine), nameof(Rows))]
+    [NotifyPropertyChangedFor(nameof(SizeText), nameof(SizeTip), nameof(SizeInfo), nameof(InfoLine))]
     private DownloadSizes? _sizes;
 
     public string SizeText => Sizes is { Smaller: true } s ? Fmt.Size(s.ThisPc)
@@ -222,6 +314,9 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     /// <summary>"27.9 MB for this PC (the whole app is 86.8 MB)" when only part of it is downloaded.</summary>
     public string? SizeTip => Sizes is { Smaller: true } s ? $"{Fmt.Size(s.ThisPc)} for this PC (the whole app is {Fmt.Size(s.Full)})" : null;
     public string InfoLine => string.Join(" · ", new[] { PriceText, KindText, SizeText }.Where(s => !string.IsNullOrEmpty(s)));
+
+    /// <summary>The size in the additional information: "27.9 MB for this PC (the whole app is 86.8 MB)", or the listing's.</summary>
+    public string SizeInfo => SizeTip ?? SizeText;
 
     public bool IsInstalled => Installed is not null;
     public bool HasUpdate => Update is not null;
@@ -326,48 +421,158 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             : null;
         AgeRatingCard = value?.AgeRatingDetails is { } rating ? new AgeRatingCard(rating) : null;
         Warnings = value?.Warnings.Select(w => new WarningItem(w.Header, w.Text, w.Url)).ToList() ?? [];
-        TrailerItems = value?.Trailers.Select(t => new TrailerItem(t, ImageBox.WidthFor(t.Width, t.Height, TrailerHeight))).ToList() ?? [];
+        TrailerItems = value?.Trailers.Select((t, i) => new TrailerItem(t, ImageBox.WidthFor(t.Width, t.Height, TrailerHeight), ProductId, i + 1)).ToList() ?? [];
+        // High contrast keeps the system's own colours everywhere.
+        var tint = Avalonia.Application.Current is { } app && SystemTheme.IsHighContrast(app) ? null : HeroBackdrop.Tint(value?.BackgroundColor);
+        HeroTint = tint is { } c ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(c) : null;
+        AdditionalInfo = value is null ? [] : BuildAdditionalInfo(value);
         foreach (var name in (string[])[nameof(Requirements), nameof(HasRequirements), nameof(AgeRatingCard), nameof(HasAgeRatingCard), nameof(Warnings), nameof(HasWarnings),
                      nameof(TrailerItems), nameof(HasTrailers), nameof(HasInAppPurchases), nameof(HasFreeTrial), nameof(HasOfferChips),
-                     nameof(Languages), nameof(HasLanguages), nameof(HasMoreLanguages), nameof(LanguagesText), nameof(LanguagesToggleName)])
+                     nameof(Languages), nameof(HasLanguages), nameof(HasMoreLanguages), nameof(LanguagesText), nameof(LanguagesToggleName),
+                     nameof(HeroTint), nameof(UsesTint), nameof(AdditionalInfo), nameof(GalleryItems)])
         {
             OnPropertyChanged(name);
         }
         StoreOnlyChanged();
     }
 
-    public IReadOnlyList<DetailRow> Rows
+    // ── The Microsoft Store's layout ────────────────────────────────────
+
+    /// <summary>
+    /// The app's own colour from its listing, behind its panel, or null for
+    /// the page's own look (nearly every app: the Store gives most plain white).
+    /// </summary>
+    public IBrush? HeroTint { get; private set; }
+    public bool UsesTint => HeroTint is not null;
+
+    /// <summary>The panel with the name and the button stays at the left while the page scrolls (set by the view: a wide enough window).</summary>
+    [ObservableProperty] private bool _isPanelPinned;
+
+    /// <summary>A narrow window scrolled past the header: a bar at the top keeps the name and the button in reach (set by the view).</summary>
+    [ObservableProperty] private bool _showCompactBar;
+
+    /// <summary>"People also like": the Store website's related apps, or the top free in the app's category.</summary>
+    public ObservableCollection<AppCardViewModel> Related { get; } = [];
+    public bool HasRelated => Related.Count > 0;
+
+    /// <summary>"People also like" for the website's related apps; "Popular in Music" when the category's chart stands in.</summary>
+    [ObservableProperty] private string _relatedTitle = "People also like";
+
+    /// <summary>What the Microsoft Store lists under "Additional information", in its order.</summary>
+    public IReadOnlyList<InfoGroup> AdditionalInfo { get; private set; } = [];
+
+    private IReadOnlyList<InfoGroup> BuildAdditionalInfo(AppDetails d)
     {
-        get
+        var groups = new List<InfoGroup>();
+        void Add(string heading, params InfoRow?[] rows)
         {
-            var d = Details;
-            if (d is null) return [];
-            var rows = new List<DetailRow>();
-            void Add(string label, string? value)
-            {
-                if (!string.IsNullOrWhiteSpace(value)) rows.Add(new DetailRow(label, value));
-            }
-            Add("Published by", d.Publisher);
-            if (d.Developer != d.Publisher) Add("Developed by", d.Developer);
-            Add("Version", d.Version);
-            Add("Last updated", d.LastUpdatedUtc is { } u ? Fmt.Date(u) : null);
-            Add("Release date", d.ReleasedUtc is { } r ? Fmt.Date(r) : null);
-            Add("Size", SizeTip ?? SizeText);
-            Add("Category", string.Join(", ", d.Categories));
-            // In full on its own card when the listing has the details.
-            if (d.AgeRatingDetails is null) Add("Age rating", d.AgeRating);
-            Add("Installs as", KindText);
-            Add("Works on", d.Architectures.Count == 0 ? null
-                : d.Architectures.Any(a => a.Equals("neutral", StringComparison.OrdinalIgnoreCase)) ? "Any PC"
-                : string.Join(", ", d.Architectures.Select(PackagePlanner.DescribeArchitecture).Distinct()));
-            Add("Product ID", d.ProductId);
-            return rows;
+            var shown = rows.OfType<InfoRow>().Where(r => !string.IsNullOrWhiteSpace(r.Text)).ToList();
+            if (shown.Count > 0) groups.Add(new InfoGroup(heading, shown));
         }
+        InfoRow? Text(string? text) => string.IsNullOrWhiteSpace(text) ? null : new InfoRow(text.Trim());
+        // A web address with spaces round it is still that address; one that is only spaces is none.
+        InfoRow? Link(string text, string? url) => string.IsNullOrWhiteSpace(url) ? null : new InfoRow(text, url.Trim());
+
+        Add("Published by", Text(d.Publisher));
+        if (d.Developer != d.Publisher) Add("Developed by", Text(d.Developer));
+        Add("Release date", Text(d.ReleasedUtc is { } r ? Fmt.Date(r) : null));
+        Add("Last updated", Text(d.LastUpdatedUtc is { } u ? Fmt.Date(u) : null));
+        Add("Version", Text(d.Version));
+        if (!string.IsNullOrEmpty(SizeInfo) || !IsWin32 && IsFree) groups.Add(new SizeGroup());
+        Add("Category", Text(string.Join(", ", d.Categories)));
+        if (AgeRatingCard is { } rating) groups.Add(new AgeRatingGroup(rating));
+        else Add("Age rating", Text(d.AgeRating));
+        if (Warnings.Count > 0) groups.Add(new WarningsGroup(Warnings));
+        Add("Type", Text(KindText));
+        Add("Works on", Text(d.Architectures.Count == 0 ? null
+            : d.Architectures.Any(a => a.Equals("neutral", StringComparison.OrdinalIgnoreCase)) ? "Any PC"
+            : string.Join(", ", d.Architectures.Select(PackagePlanner.DescribeArchitecture).Distinct())));
+        Add("This app can use", d.Permissions.Select(p => new InfoRow(p)).ToArray());
+        if (d.Languages.Count > 0) groups.Add(new LanguagesGroup());
+        Add("Publisher info", Link("Publisher website", d.Website), Link("Support", d.SupportUrl));
+        var license = string.IsNullOrWhiteSpace(d.LicenseTerms) ? null : d.LicenseTerms.Trim();
+        var licenseLink = IsWebAddress(license);
+        Add("Privacy and licence", Link("Privacy policy", d.PrivacyUrl), licenseLink ? Link("License terms", license) : null);
+        if (!licenseLink) Add("License terms", Text(Shorten(license, LicenseTextLength)));
+        Add("Copyright", Text(d.Copyright));
+        Add("Product ID", Text(d.ProductId));
+        return groups;
     }
 
-    public bool HasWebsite => Details?.Website is not null;
-    public bool HasSupport => Details?.SupportUrl is not null;
-    public bool HasPrivacy => Details?.PrivacyUrl is not null;
+    private static bool IsWebAddress(string? text) =>
+        Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    private static string? Shorten(string? text, int length)
+    {
+        var t = text?.Trim();
+        if (t is null || t.Length <= length) return t;
+        var cut = t.LastIndexOf(' ', length);
+        return t[..(cut > length / 2 ? cut : length)].TrimEnd(' ', ',', ';', '.') + "…";
+    }
+
+    [RelayCommand]
+    private void OpenLink(InfoRow? row)
+    {
+        if (row?.Url is { } url) Services.Platform.OpenUri(url);
+    }
+
+    private bool _relatedLoaded;
+
+    /// <summary>When the related apps last couldn't be had: asked again on a later visit, but not within <see cref="RelatedRetryAfter"/>.</summary>
+    private DateTimeOffset? _relatedFailedAt;
+
+    public static readonly TimeSpan RelatedRetryAfter = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The visit (its token) whose fetch of the related apps is under way. A
+    /// fetch called off by leaving can still be winding down when the page is
+    /// back: that one doesn't stop the new visit asking again.
+    /// </summary>
+    private CancellationToken? _relatedFor;
+
+    /// <summary>
+    /// Fills "People also like" once the page is showing; leaving the page calls it off until
+    /// it comes back. One that failed is asked for again when the page is back, at most once
+    /// every 30 seconds.
+    /// </summary>
+    private async Task LoadRelatedAsync()
+    {
+        if (_relatedLoaded || !_active || Details is not { } details) return;
+        if (_relatedFailedAt is { } failed && Services.Time.GetUtcNow() - failed < RelatedRetryAfter) return;
+        var ct = _cts.Token;
+        if (_relatedFor == ct) return;
+        _relatedFor = ct;
+        try
+        {
+            var related = await RelatedApps.GetAsync(Services.Store, details, RelatedCount, ct);
+            if (ct.IsCancellationRequested) return;
+            RelatedTitle = related.Category is { } category ? $"Popular in {category}" : "People also like";
+            Related.Clear();
+            foreach (var card in related.Apps)
+            {
+                var vm = new AppCardViewModel(card);
+                vm.Sync(Services);
+                Related.Add(vm);
+            }
+            // Done, even when there was genuinely nothing to show.
+            _relatedLoaded = true;
+            _relatedFailedAt = null;
+            OnPropertyChanged(nameof(HasRelated));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            // Nothing to show for now: the row stays hidden, and a later visit asks again.
+            _relatedFailedAt = Services.Time.GetUtcNow();
+            Core.Log.Warn($"{ProductId}: no related apps ({Core.Log.Causes(ex)})");
+        }
+        finally
+        {
+            if (_relatedFor == ct) _relatedFor = null;
+        }
+    }
 
     public override void OnActivated()
     {
@@ -387,6 +592,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         else if (Reviews.IsStarted)
         {
             Reviews.Start();
+            _ = LoadRelatedAsync();
         }
     }
 
@@ -451,6 +657,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         Update = Services.State.UpdateFor(ProductId);
         UpdateNote = Installed is null ? null : Services.State.NoteFor(ProductId);
         NotePlanOutcome();
+        foreach (var card in Related) card.Sync(Services);
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
@@ -485,8 +692,12 @@ public sealed partial class AppDetailsViewModel : PageViewModel
             }
             Apply(details ?? throw new Core.Store.StoreServiceException("This app isn't available in your region, or it was removed from the Store."));
         }
-        // The page is showing: now the reviews, which nothing above waits for.
-        if (_active) Reviews.Start();
+        // The page is showing: now the reviews and the related apps, which nothing above waits for.
+        if (_active)
+        {
+            Reviews.Start();
+            _ = LoadRelatedAsync();
+        }
         if (_installWhenLoaded)
         {
             _installWhenLoaded = false;
@@ -556,13 +767,14 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     [RelayCommand]
     private void Pause()
     {
-        if (Job is { } job) Services.Installs.Pause(job);
+        // Pause and Resume (or Try again) take each other's place: a Pause just after Resume is a double click.
+        if (Job is { } job) Services.Installs.PauseUnlessDoubleClick(job, "Pause on its app page");
     }
 
     [RelayCommand]
     private void Resume()
     {
-        if (Job is { } job) Services.Installs.Resume(job);
+        if (Job is { } job) Services.Installs.ResumeClicked(job);
     }
 
     [RelayCommand]
@@ -585,7 +797,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", ex.Message);
+            Core.Log.Error($"Uninstalling {app.Name} failed", ex);
+            Main.Toast(ToastKind.Error, $"Couldn't uninstall {app.Name}", Core.FailureText.For(ex, LibraryViewModel.UninstallFailed));
         }
         finally
         {
@@ -594,7 +807,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
     }
 
-    /// <summary>Saves the installer files to a folder instead of installing.</summary>
+    /// <summary>Saves the app's files (its installer or package) to a folder instead of installing.</summary>
     public void DownloadTo(string folder)
     {
         Services.Installs.Enqueue(new JobRequest
@@ -613,31 +826,21 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     private void OpenInMicrosoftStore() => Services.Platform.OpenUri(StoreIds.StoreAppUrl(ProductId));
 
     [RelayCommand]
-    private void OpenWebsite()
+    private void ShowScreenshot(string url)
     {
-        if (Details?.Website is { } url) Services.Platform.OpenUri(url);
+        var items = ScreenshotItems;
+        var pictures = items.Select(i => new ViewerPicture(i.Url, i.ListedWidth, i.ListedHeight, i.DecodeWidth)).ToList();
+        Main.ShowScreenshots(pictures, Math.Max(0, items.ToList().FindIndex(i => i.Url == url)), Title, ScreenshotGone);
     }
 
-    [RelayCommand]
-    private void OpenSupport()
-    {
-        if (Details?.SupportUrl is { } url) Services.Platform.OpenUri(url);
-    }
-
-    [RelayCommand]
-    private void OpenPrivacy()
-    {
-        if (Details?.PrivacyUrl is { } url) Services.Platform.OpenUri(url);
-    }
-
-    [RelayCommand]
-    private void ShowScreenshot(string url) => Main.ShowScreenshots(Screenshots, Screenshots.ToList().IndexOf(url));
-
-    /// <summary>Plays a trailer in the browser: DanStore has no video player of its own.</summary>
+    /// <summary>
+    /// Plays a trailer on DanStore's trailer page, in the browser: DanStore has no video
+    /// player of its own, and a browser plays the Store's stream on its own small and blurred.
+    /// </summary>
     [RelayCommand]
     private void PlayTrailer(TrailerItem? trailer)
     {
-        if (trailer is not null) Services.Platform.OpenUri(trailer.Trailer.BrowserUrl);
+        if (trailer is not null) Services.Platform.OpenUri(trailer.PageUrl);
     }
 
     [RelayCommand]
@@ -672,5 +875,36 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     protected override void ForgetFailure() => Services.Details.Forget(ProductId);
 
-    public string ShareLink => StoreIds.StoreWebUrl(ProductId);
+    /// <summary>DanStore's own page for the app, which opens it in DanStore or offers DanStore to people without it.</summary>
+    public string ShareLink => $"{AppInfo.Website}/product/{ProductId}";
+
+    [RelayCommand]
+    private Task Share() => CopyAsync(ShareLink, "Link copied", "Couldn't copy the link");
+
+    /// <summary>"Copy Product ID" in the "…" menu.</summary>
+    [RelayCommand]
+    private Task CopyProductId() => CopyAsync(ProductId, "Product ID copied", "Couldn't copy the Product ID");
+
+    /// <summary>
+    /// Puts <paramref name="text"/> on the clipboard and says so. Windows can
+    /// refuse (another app has the clipboard open): that is a note, not a crash.
+    /// </summary>
+    private async Task CopyAsync(string text, string copied, string failed)
+    {
+        try
+        {
+            await Main.CopyText(text);
+        }
+        catch (Exception ex)
+        {
+            Core.Log.Warn($"Copying to the clipboard: {ex.GetType().Name}: {ex.Message}");
+            Main.Toast(ToastKind.Error, failed, "Another app may be using the clipboard. Try again in a moment.");
+            return;
+        }
+        Main.Toast(ToastKind.Success, copied, text);
+    }
+
+    /// <summary>Report this app: the feedback form, already about this app.</summary>
+    [RelayCommand]
+    private void Report() => Main.OpenFeedback(FeedbackKind.AppReport, new FeedbackPrefill(ProductId, DisplayTitle));
 }

@@ -257,7 +257,14 @@ public sealed class AccessibilityTests
         var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
         await Check("Downloads", () => job.State == JobState.Installing);
         s.Vm.Navigate(NavItem.Settings);
-        await Check("Settings", () => s.Window.GetVisualDescendants().OfType<ToggleSwitch>().Any(t => t.IsEffectivelyVisible));
+        await Check("Settings", () => s.Window.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("category") && b.IsEffectivelyVisible) == 6);
+        // Each of Settings' pages, with its switches, sliders, lists and buttons.
+        foreach (var section in Enum.GetValues<SettingsSection>())
+        {
+            s.Vm.OpenSettings(section);
+            await Check($"Settings › {SettingsIndex.NameOf(section)}", () => s.Window.GetVisualDescendants().OfType<SettingsSectionView>()
+                .Any(v => ReferenceEquals(v.DataContext, s.Vm.CurrentPage) && v.SettingRows.Any(r => r.IsEffectivelyVisible)));
+        }
         s.Vm.ShowScreenshots(["https://example.invalid/1.png", "https://example.invalid/2.png", "https://example.invalid/3.png"], 1);
         await Check("Picture viewer", () => s.Vm.Lightbox is not null);
         s.Vm.Lightbox = null;
@@ -395,10 +402,17 @@ public sealed class AccessibilityTests
             await Until(() => Headings(ViewOf(s)).Any(h => h.Level == 1));
             Assert.Equal([(1, title)], Headings(ViewOf(s)).Where(h => h.Level == 1));
         }
+        // Settings' home: a card for each of its pages, one level down.
         var settings = Headings(ViewOf(s));
-        Assert.Contains((2, "Appearance"), settings);
+        Assert.Contains((2, "Appearance and region"), settings);
         Assert.Contains((2, "Updates and notifications"), settings);
         Assert.Contains((2, "About"), settings);
+        // One of those pages: its name is its heading, and its groups one level down.
+        s.Vm.OpenSettings(SettingsSection.Downloads);
+        await Until(() => ViewOf(s) is SettingsSectionView && Headings(ViewOf(s)).Any(h => h.Level == 1));
+        var downloads = Headings(ViewOf(s));
+        Assert.Equal([(1, "Downloads")], downloads.Where(h => h.Level == 1));
+        Assert.Contains((2, "Running in the background"), downloads);
     }
 
     [AvaloniaFact]
@@ -464,6 +478,53 @@ public sealed class AccessibilityTests
         Assert.NotEmpty(shellPeer.GetChildren());
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_suggestion_the_arrow_keys_are_on_stands_out_high_contrast_too(bool highContrast)
+    {
+        var store = BrowsingUiTests.ChartsStore();
+        store.Routes["/autosuggest?"] = _ => Task.FromResult(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sf-autosuggest.json")));
+        var root = BrowsingUiTests.TempRoot();
+        var services = BrowsingUiTests.Services(root, store);
+        services.Settings.Theme = ThemeChoice.Dark;
+        DanStore.App.App.ApplyTheme(ThemeChoice.Dark);
+        var vm = new MainViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 820 };
+        window.Show();
+        using var s = new Session(window, vm, services, root);
+        if (highContrast)
+            SystemTheme.Apply(Application.Current!, new Avalonia.Platform.PlatformColorValues { ContrastPreference = Avalonia.Platform.ColorContrastPreference.High }, HighContrastColors.NightSky);
+        try
+        {
+            // Once the window has put the focus on the first page's heading.
+            await Until(() => Focused(s) is TextBlock);
+            await Settle(200);
+            var box = window.FindControl<TextBox>("SearchBox")!;
+            box.Focus(Avalonia.Input.NavigationMethod.Tab);
+            vm.SearchText = "netflix";
+            vm.Suggestions.TextChanged("netflix");
+            await Until(() => vm.Suggestions.IsOpen && vm.Suggestions.Items.Count > 0);
+            await Settle(100);
+            await Press(s, Avalonia.Input.Key.Down);
+            var list = (Border)window.FindControl<Avalonia.Controls.Primitives.Popup>("SuggestionsPopup")!.Child!;
+            await Until(() => list.GetVisualDescendants().OfType<Button>().Any(b => b.Classes.Contains("highlighted")));
+            await Settle(100);
+
+            static Avalonia.Media.Color? ColorOf(Avalonia.Media.IBrush? brush) => (brush as Avalonia.Media.ISolidColorBrush)?.Color;
+            var on = list.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("highlighted"));
+            var fill = ColorOf(on.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(p => p.Name == "PART_ContentPresenter").Background);
+            // It stands out from the list, and its words show on it.
+            Assert.NotEqual(ColorOf(list.Background), fill);
+            Assert.All(on.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible), t => Assert.NotEqual(fill, ColorOf(t.Foreground)));
+            if (highContrast) Assert.Equal(HighContrastColors.NightSky.Highlight, fill);
+        }
+        finally
+        {
+            if (highContrast) SystemTheme.Apply(Application.Current!, new Avalonia.Platform.PlatformColorValues());
+        }
+    }
+
     [AvaloniaFact]
     public async Task The_picture_viewer_takes_the_arrow_keys_and_Escape_gives_the_focus_back()
     {
@@ -494,6 +555,18 @@ public sealed class AccessibilityTests
         await Press(s, Avalonia.Input.Key.Escape);
         Assert.Null(s.Vm.Lightbox);
         await Until(() => Focused(s) == refresh);
+        // With the keyboard's focus ring, as it had before, so it's plain where the focus is.
+        Assert.Contains(":focus-visible", refresh.Classes);
+
+        // Focused without the ring (a click), it comes back without one.
+        s.Window.FocusManager!.ClearFocus();
+        refresh.Focus(Avalonia.Input.NavigationMethod.Pointer);
+        Assert.DoesNotContain(":focus-visible", refresh.Classes);
+        s.Vm.ShowScreenshots(["https://example.invalid/1.png"], 0);
+        await Until(() => Focused(s) == close);
+        await Press(s, Avalonia.Input.Key.Escape);
+        await Until(() => Focused(s) == refresh);
+        Assert.DoesNotContain(":focus-visible", refresh.Classes);
     }
 
     private static Button TileOf(Control container) =>

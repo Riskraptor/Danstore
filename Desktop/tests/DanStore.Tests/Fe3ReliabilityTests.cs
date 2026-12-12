@@ -276,7 +276,7 @@ public sealed class Fe3ReliabilityTests : IDisposable
     {
         var server = new FakeFe3 { Cookie = (_, _, _) => throw new HttpRequestException("No such host is known.") };
         var ex = await Assert.ThrowsAsync<StoreServiceException>(() => Client(server).GetFilesAsync("cat", CancellationToken.None));
-        Assert.Equal("DanStore couldn't connect to Microsoft's update service. Check your internet connection, then try again.", ex.Message);
+        Assert.Equal("Couldn't connect to Microsoft's update service. Check your internet connection, then try again.", ex.Message);
         Assert.Null(ex.StatusCode);
         Assert.Equal(3, server.Count(Fe3Client.GetCookieCall));
         Assert.Equal(0, server.Count(Fe3Client.SyncUpdatesCall));

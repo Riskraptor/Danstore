@@ -62,7 +62,18 @@ export default defineConfig(({ mode }) => {
       srcDir: 'src',
       filename: 'sw.js',
       manifestFilename: 'manifest.webmanifest',
-      includeAssets: ['robots.txt', 'favicon.svg', 'favicon-32x32.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+      // Precached with the shell (below), with the manifest's own icons.
+      includeAssets: ['favicon.svg', 'favicon-32x32.png', 'apple-touch-icon.png'],
+      // The service worker precaches only the app shell: app-shell.html (its
+      // styles inlined by scripts/prerender.mjs) and the scripts every page
+      // starts with, plus the icons. Every other page, and the scripts loaded
+      // on demand, are cached the first time they're used (src/sw.js), so a
+      // first visit doesn't download the whole site in the background.
+      injectManifest: {
+        globPatterns: ['app-shell.html', 'assets/{main,react,vendor}-*.js'],
+        // The pages rendered to HTML are served fresh, never precached.
+        globIgnores: ['**/node_modules/**/*', '**/!(app-shell).html'],
+      },
       manifest: {
         name: 'DanStore',
         short_name: 'DanStore',
@@ -71,7 +82,7 @@ export default defineConfig(({ mode }) => {
         // The same colour as the page's own light theme-color (the header
         // over the page background), so an installed window's title bar
         // matches it.
-        theme_color: '#f3f5f9',
+        theme_color: '#f7f9fc',
         background_color: '#eef1f6',
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone'],
@@ -186,8 +197,9 @@ export default defineConfig(({ mode }) => {
           if (/[\\/]node_modules[\\/]@sentry(-internal)?[\\/]/.test(id)) return undefined;
           // Libraries only lazy chunks use go with those chunks, not into
           // vendor (which every page loads): the command palette (cmdk), the
-          // toaster (sonner) and the package results table (checkbox, switch).
-          if (/[\\/]node_modules[\\/](cmdk|sonner|@radix-ui[\\/]react-(checkbox|switch))[\\/]/.test(id)) return undefined;
+          // toaster (sonner), the package results table (checkbox, switch)
+          // and the trailer player (hls.js, loaded when a trailer plays).
+          if (/[\\/]node_modules[\\/](cmdk|sonner|hls\.js|@radix-ui[\\/]react-(checkbox|switch))[\\/]/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return 'react';
           return 'vendor';
         },

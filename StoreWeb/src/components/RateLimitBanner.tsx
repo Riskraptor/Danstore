@@ -64,7 +64,7 @@ export const RateLimitBanner = () => {
         </p>
         <Link
           to="/donate"
-          className="shrink-0 rounded text-[0.8125rem] font-medium text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="shrink-0 rounded text-[0.8125rem] font-medium text-primary-text hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Why?
         </Link>

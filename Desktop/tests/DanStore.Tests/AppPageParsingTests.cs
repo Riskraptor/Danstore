@@ -114,6 +114,38 @@ public class AppPageParsingTests
     }
 
     [Fact]
+    public void Parses_license_terms_and_copyright()
+    {
+        // For the page's Additional information: the publisher's licence (here a link) and copyright line.
+        var spotify = Page("sf-product-spotify.json");
+        Assert.Equal("https://www.spotify.com/legal/end-user-agreement/", spotify.LicenseTerms);
+        Assert.Equal("Spotify ®", spotify.Copyright);
+        Assert.Equal("Copyright (c) Microsoft Corporation", Page("sf-product.json").Copyright);
+        // An empty field is no licence at all, not an empty line.
+        Assert.Null(Page("sf-product-paintnet.json").LicenseTerms);
+    }
+
+    [Fact]
+    public void Related_apps_from_the_Store_website_leave_out_the_app_itself()
+    {
+        // The website's "Discover more" list for WhatsApp, which can name the app itself (it does for Halo Infinite).
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "web-related-whatsapp.json"));
+        var cards = RelatedApps.Parse(json, "9NKSQGP7F2NH");
+        Assert.Equal(["9NBDXK71NK08", "9NBLGGH5L9XT", "9WZDNCRFJ2WL", "9NZTWSQNTD0S", "9NH2GPH4JZS4"], cards.Select(c => c.ProductId));
+        var beta = cards[0];
+        Assert.Equal("WhatsApp Beta", beta.Title);
+        Assert.Equal("WhatsApp Inc.", beta.Publisher);
+        Assert.Equal(4.6, beta.Rating);
+        Assert.Equal("23K", beta.RatingCount);
+        Assert.Equal("Free", beta.DisplayPrice);
+        Assert.Equal("Social", beta.Category);
+        Assert.Equal(ProductKind.App, beta.Kind);
+        Assert.StartsWith("https://store-images.s-microsoft.com/", beta.IconUrl);
+        Assert.Empty(RelatedApps.Parse("""{"productsList":[]}""", "9NKSQGP7F2NH"));
+        Assert.Empty(RelatedApps.Parse(null, "9NKSQGP7F2NH"));
+    }
+
+    [Fact]
     public void A_paid_app_with_a_trial_says_so()
     {
         var paint = Page("sf-product-paintnet.json");
@@ -262,7 +294,7 @@ public class AppPageParsingTests
         var spotify = Page("sf-product-spotify.json");
         Assert.Equal("The publisher only lets the Microsoft Store install this app.",
             StoreOnly.Reason(spotify, new InstallBlockedException("x") { Because = BlockedBecause.PublisherOnly }));
-        Assert.Equal("This is a bundle or an add-on rather than an app of its own, so only the Microsoft Store can install it.",
+        Assert.Equal("Only the Microsoft Store can install this. It's a bundle or an add-on rather than an app of its own.",
             StoreOnly.Reason(spotify, new InstallBlockedException("x") { Because = BlockedBecause.NotSoldAlone }));
         Assert.Equal("This is a membership, so only the Microsoft Store can sign you up for it.",
             StoreOnly.Reason(spotify with { ProductType = "PASS" }));

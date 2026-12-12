@@ -73,6 +73,7 @@ export const sitemapEntries = (buildDate: string): SitemapEntry[] => {
     ...GUIDES.map((g): SitemapEntry => ({ path: `/guides/${g.slug}`, lastmod: g.updated, changefreq: 'monthly', priority: '0.7' })),
     { ...legal('/about', '0.5'), changefreq: 'monthly' },
     { ...legal('/contact', '0.5'), changefreq: 'monthly' },
+    { ...legal('/feedback', '0.4'), changefreq: 'monthly' },
     legal('/privacy'),
     legal('/terms'),
     legal('/disclaimer'),

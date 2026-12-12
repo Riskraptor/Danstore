@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
+using DanStore.App.Controls;
 using DanStore.App.ViewModels;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
@@ -17,6 +18,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // High contrast already on: marked now, not on Avalonia raising the theme's change (see OnPropertyChanged).
+        Classes.Set("contrast", IsContrast(ActualThemeVariant));
         TitleBar.PointerPressed += OnTitleBarPressed;
         AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
@@ -39,8 +42,17 @@ public partial class MainWindow : Window
         Opened += (_, _) => UseBackdropFallbackIfNeeded();
         // Tab starts in the page, not in the title bar.
         Opened += (_, _) => FocusPageSoon();
-        // In the picture viewer the arrow keys move between pictures.
-        LightboxLayer.AddHandler(KeyDownEvent, OnLightboxKeyDown);
+        // In the picture viewer the arrow keys move between pictures, wherever the focus is (or isn't).
+        AddHandler(KeyDownEvent, OnLightboxKeyDown, RoutingStrategies.Tunnel);
+        LightboxLayer.AddHandler(GotFocusEvent, (_, e) => _viewerFocusMethod = e.NavigationMethod);
+        LightboxLayer.PointerPressed += OnLightboxPressed;
+        // A small picture in the strip that's gone for good: it leaves the viewer, and its row.
+        LightboxStrip.AddHandler(Picture.GoneEvent, (_, e) =>
+        {
+            if (e.Source is Picture { DataContext: ViewerThumb thumb }) Vm?.Lightbox?.PictureGone(thumb.Url);
+        });
+        // The viewer decodes its picture to the size of the area it's shown in.
+        LightboxArea.SizeChanged += (_, e) => Vm?.Lightbox?.SetArea(e.NewSize);
         Activated += (_, _) => Vm?.SetWindowAway(false);
         Deactivated += (_, _) => Vm?.SetWindowAway(true);
         ToastList.ContainerPrepared += (_, e) => HoldWhileInUse(e.Container);
@@ -66,6 +78,21 @@ public partial class MainWindow : Window
         container.LostFocus += (_, _) => { focus = container.IsKeyboardFocusWithin; Update(); };
     }
 
+    /// <summary>
+    /// Whether <paramref name="theme"/> is one of Windows' high-contrast themes. The window
+    /// carries the "contrast" class then, for the looks styles give only those themes
+    /// (a soft fill is the page's own colour there, so a line under the pointer, or the
+    /// one the arrow keys are on, takes the theme's highlight colours instead).
+    /// </summary>
+    internal static bool IsContrast(Avalonia.Styling.ThemeVariant theme) =>
+        theme == Services.SystemTheme.HighContrastDark || theme == Services.SystemTheme.HighContrastLight;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", IsContrast(ActualThemeVariant));
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
@@ -77,13 +104,14 @@ public partial class MainWindow : Window
                 SearchBox.SelectAll();
             };
             vm.ActivateRequested += BringToFront;
+            vm.CopyText = text => Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
             vm.PropertyChanged += OnVmPropertyChanged;
         }
     }
 
     // ── Where the keyboard focus goes ──────────────────────────────────
 
-    /// <summary>What had the focus before a dialog or the picture viewer opened, to give it back after.</summary>
+    /// <summary>What had the focus before a dialog, the feedback form or the picture viewer opened, to give it back after.</summary>
     private IInputElement? _focusBeforeOverlay;
 
     private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -92,15 +120,78 @@ public partial class MainWindow : Window
         {
             case nameof(MainViewModel.CurrentPage):
                 // Typing a search goes to its results: the box keeps the focus.
-                if (!SearchBox.IsFocused) FocusPageSoon();
+                if (SearchBox.IsFocused) break;
+                // Back to a kept page: where the focus was on it. A new page (or one made again): its heading.
+                if (Vm is { LastDirection: ViewModels.NavigationDirection.Back, CurrentPage: var page } && PageHost.RememberedFocus(page) is { } focus)
+                    RunWhenLaidOut(() => FocusAgain(page, focus.Element, focus.Visible), orElse: FocusPage);
+                else FocusPageSoon();
                 break;
-            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Lightbox):
+            case nameof(MainViewModel.Lightbox):
+                if (_lightbox is not null) _lightbox.PropertyChanged -= OnLightboxChanged;
+                _lightbox = Vm?.Lightbox;
+                if (_lightbox is not null)
+                {
+                    _lightbox.PropertyChanged += OnLightboxChanged;
+                    // Its area once laid out (the same size as last time gives no SizeChanged).
+                    var viewer = _lightbox;
+                    RunWhenLaidOut(() =>
+                    {
+                        if (LightboxArea.Bounds is { Width: > 0, Height: > 0 } area) viewer.SetArea(area.Size);
+                        return LightboxArea.Bounds.Width > 0;
+                    });
+                }
+                OverlaysChanged();
+                break;
+            case nameof(MainViewModel.Dialog) or nameof(MainViewModel.Feedback):
                 OverlaysChanged();
                 break;
         }
     }
 
-    private bool OverlayOpen => Vm is { } vm && (vm.Dialog is not null || vm.Lightbox is not null);
+    /// <summary>The picture viewer whose changes are followed (see <see cref="OnLightboxChanged"/>).</summary>
+    private LightboxViewModel? _lightbox;
+
+    /// <summary>How the focus last came into the viewer: by the keyboard, it moves on with its ring showing.</summary>
+    private NavigationMethod _viewerFocusMethod;
+
+    private void OnLightboxChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // At the first or last picture its arrow turns off, and the focus with it: it goes to the other arrow.
+        // So does "Try again" once the picture has come.
+        if (e.PropertyName is nameof(LightboxViewModel.CanNext) or nameof(LightboxViewModel.CanPrevious) or nameof(LightboxViewModel.HasProblem))
+            RunWhenLaidOut(KeepFocusInViewer);
+        if (e.PropertyName is nameof(LightboxViewModel.Index)) RunWhenLaidOut(FollowInStrip);
+    }
+
+    /// <summary>
+    /// The strip shows the current picture's thumbnail, scrolled to if need be; with the focus
+    /// in the strip (the arrow keys moved on from there), the focus follows it.
+    /// </summary>
+    private bool FollowInStrip()
+    {
+        var current = LightboxStrip.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext is ViewerThumb { IsCurrent: true });
+        if (current is null) return false;
+        current.BringIntoView();
+        if (FocusManager?.GetFocusedElement() is Visual focused && focused != current && LightboxStrip.IsVisualAncestorOf(focused)) current.Focus(NavigationMethod.Tab);
+        return true;
+    }
+
+    /// <summary>
+    /// The focus is somewhere in the viewer that can take it; if not (its arrow turned off at an
+    /// end), it goes to the other arrow, else Close: never out of the viewer, nor nowhere.
+    /// </summary>
+    private bool KeepFocusInViewer()
+    {
+        if (Vm?.Lightbox is not { } lightbox || Vm.Dialog is not null || Vm.Feedback is not null) return true;
+        if (FocusManager?.GetFocusedElement() is Control { IsEffectivelyEnabled: true, IsEffectivelyVisible: true } focused && LightboxLayer.IsVisualAncestorOf(focused)) return true;
+        Button target = !lightbox.CanNext && lightbox.CanPrevious ? LightboxPrevious
+            : !lightbox.CanPrevious && lightbox.CanNext ? LightboxNext
+            : LightboxClose;
+        var method = _viewerFocusMethod is NavigationMethod.Tab or NavigationMethod.Directional ? NavigationMethod.Tab : NavigationMethod.Unspecified;
+        return target.Focus(method);
+    }
+
+    private bool OverlayOpen => Vm is { } vm && (vm.Dialog is not null || vm.Lightbox is not null || vm.Feedback is not null);
 
     /// <summary>
     /// A dialog or the picture viewer opened or closed. While one is open the
@@ -110,7 +201,11 @@ public partial class MainWindow : Window
     private void OverlaysChanged()
     {
         var open = OverlayOpen;
-        if (open && !Shell.IsInert) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
+        if (open && !Shell.IsInert)
+        {
+            _focusBeforeOverlay = FocusManager?.GetFocusedElement();
+            _ringBeforeOverlay = _focusBeforeOverlay is Control { Classes: var classes } && classes.Contains(":focus-visible");
+        }
         Shell.IsInert = open;
         if (open)
         {
@@ -118,25 +213,77 @@ public partial class MainWindow : Window
             return;
         }
         var back = _focusBeforeOverlay;
+        var ring = _ringBeforeOverlay;
         _focusBeforeOverlay = null;
         RunWhenLaidOut(() =>
         {
             if (OverlayOpen) return true;
-            if (back is Control c && c.IsAttachedToVisualTree() && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Focus()) return true;
+            // Already put somewhere on purpose (Ctrl+K closed the viewer for the search box): it stays there.
+            if (FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } now && Shell.IsVisualAncestorOf(now)) return true;
+            // With the keyboard's focus ring if it had it, so it's plain where the focus went.
+            if (back is Control c && c.IsAttachedToVisualTree() && c.IsEffectivelyVisible && c.IsEffectivelyEnabled
+                && c.Focus(ring ? NavigationMethod.Tab : NavigationMethod.Unspecified)) return true;
             return FocusPage();
         });
     }
 
-    /// <summary>The dialog's safe answer when it would delete something, otherwise its main one; the viewer's Close.</summary>
+    /// <summary>Whether <see cref="_focusBeforeOverlay"/> showed the keyboard's focus ring.</summary>
+    private bool _ringBeforeOverlay;
+
+    /// <summary>
+    /// The dialog's safe answer when it would delete something, otherwise its
+    /// main one; the viewer's Close; the feedback form's first box (a dialog
+    /// goes over the form, so it comes first).
+    /// </summary>
     private bool FocusOverlay()
     {
         if (Vm?.Lightbox is not null) return LightboxClose.Focus(NavigationMethod.Tab);
-        if (Vm?.Dialog is not { } dialog) return true;
-        Button target = dialog.IsDanger && dialog.HasSecondary ? DialogSecondary : dialog.IsDanger ? DialogDanger : DialogPrimary;
-        return target.Focus(NavigationMethod.Tab);
+        if (Vm?.Dialog is { } dialog)
+        {
+            Button target = dialog.IsDanger && dialog.HasSecondary ? DialogSecondary : dialog.IsDanger ? DialogDanger : DialogPrimary;
+            return target.Focus(NavigationMethod.Tab);
+        }
+        return Vm?.Feedback is null || FeedbackForm.FocusFirst();
     }
 
     internal void FocusPageSoon() => RunWhenLaidOut(FocusPage);
+
+    /// <summary>
+    /// Back on a kept page: the focus goes back to what had it there (with the
+    /// keyboard's focus ring if it showed), and as that doesn't say which page
+    /// this is, a screen reader is told. If that is gone (the page made its list
+    /// again as it came back), or can't take the focus, as for a new page.
+    /// </summary>
+    private bool FocusAgain(PageViewModel page, IInputElement element, bool visible)
+    {
+        if (OverlayOpen || !ReferenceEquals(Vm?.CurrentPage, page)) return true;
+        if (element is not Control control || !control.IsAttachedToVisualTree()) return FocusPage();
+        if (control.IsEffectivelyVisible && control.IsEffectivelyEnabled && FocusInPlace(control, visible ? NavigationMethod.Tab : NavigationMethod.Unspecified))
+        {
+            // The page's heading says it itself.
+            if (Avalonia.Automation.AutomationProperties.GetHeadingLevel(control) != 1) Vm?.Announce(page.Title);
+            return true;
+        }
+        return FocusPage();
+    }
+
+    /// <summary>
+    /// Focuses <paramref name="control"/> without scrolling to it, as focus
+    /// otherwise would: a page shown again stays where it was scrolled to.
+    /// </summary>
+    private static bool FocusInPlace(InputElement control, NavigationMethod method = NavigationMethod.Unspecified)
+    {
+        var scrollers = control.GetVisualAncestors().OfType<ScrollViewer>().ToList();
+        foreach (var scroller in scrollers) ScrollViewer.SetBringIntoViewOnFocusChange(scroller, false);
+        try
+        {
+            return control.Focus(method);
+        }
+        finally
+        {
+            foreach (var scroller in scrollers) scroller.ClearValue(ScrollViewer.BringIntoViewOnFocusChangeProperty);
+        }
+    }
 
     /// <summary>
     /// Puts the focus on the page's heading (or, while that's hidden, its first
@@ -145,22 +292,28 @@ public partial class MainWindow : Window
     internal bool FocusPage()
     {
         if (OverlayOpen || Vm?.CurrentPage is not { } page) return true;
-        // The old page can still be fading out: look in the new one.
+        // The page's own view, once it is on screen.
         var view = PageHost.GetVisualDescendants().OfType<UserControl>().FirstOrDefault(v => ReferenceEquals(v.DataContext, page));
         if (view is null) return false;
         var heading = view.GetVisualDescendants().OfType<TextBlock>()
             .FirstOrDefault(t => Avalonia.Automation.AutomationProperties.GetHeadingLevel(t) == 1 && t.Focusable && t.IsEffectivelyVisible);
-        if (heading is not null) return heading.Focus();
+        // In place: a page Back or Forward returns to stays scrolled where it was.
+        if (heading is not null) return FocusInPlace(heading);
         var first = view.GetVisualDescendants().OfType<InputElement>()
             .FirstOrDefault(c => c.Focusable && KeyboardNavigation.GetIsTabStop(c) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
-        return first?.Focus() ?? false;
+        return first is not null && FocusInPlace(first);
     }
 
-    /// <summary>Runs <paramref name="action"/> once the new content is laid out, trying again for a few frames until it says it's done.</summary>
-    private static void RunWhenLaidOut(Func<bool> action, int tries = 8) =>
+    /// <summary>
+    /// Runs <paramref name="action"/> once the new content is laid out, trying again for a few
+    /// frames until it says it's done; if it never does, <paramref name="orElse"/> has the last go.
+    /// </summary>
+    private static void RunWhenLaidOut(Func<bool> action, int tries = 8, Func<bool>? orElse = null) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (!action() && tries > 1) RunWhenLaidOut(action, tries - 1);
+            if (action()) return;
+            if (tries > 1) RunWhenLaidOut(action, tries - 1, orElse);
+            else orElse?.Invoke();
         }, Avalonia.Threading.DispatcherPriority.Loaded);
 
     /// <summary>Mica needs Windows 11; elsewhere paint the window's own background.</summary>
@@ -225,20 +378,53 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// While the picture viewer is open (and nothing over it), Left, Right, Home and End move
+    /// between its pictures wherever the focus is, even nowhere; Tab from outside it goes back in.
+    /// </summary>
     private void OnLightboxKeyDown(object? sender, KeyEventArgs e)
     {
-        if (Vm?.Lightbox is not { } lightbox || e.KeyModifiers != KeyModifiers.None) return;
+        if (Vm?.Lightbox is not { } lightbox || Vm.Dialog is not null || Vm.Feedback is not null) return;
+        if (e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            if (FocusManager?.GetFocusedElement() is Visual inside && LightboxLayer.IsVisualAncestorOf(inside)) return;
+            e.Handled = LightboxClose.Focus(NavigationMethod.Tab);
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
         switch (e.Key)
         {
             case Key.Left:
                 lightbox.Previous();
-                e.Handled = true;
                 break;
             case Key.Right:
                 lightbox.Next();
-                e.Handled = true;
                 break;
+            case Key.Home:
+                lightbox.First();
+                break;
+            case Key.End:
+                lightbox.Last();
+                break;
+            default:
+                return;
         }
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// A press on the dark backdrop, or the empty space around the picture, closes the viewer,
+    /// as on the website; one on the picture, a button or what's marked "keep-open" doesn't.
+    /// </summary>
+    private void OnLightboxPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Vm?.Lightbox is not { } lightbox || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        for (var v = e.Source as Visual; v is not null && v != LightboxLayer; v = v.GetVisualParent())
+        {
+            if (v is Button or Image || (v is StyledElement element && element.Classes.Contains("keep-open"))) return;
+        }
+        lightbox.Close();
+        e.Handled = true;
     }
 
     private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -246,10 +432,16 @@ public partial class MainWindow : Window
         // A click anywhere but the box closes its suggestions (clicks in the list don't come here).
         if (Vm?.Suggestions.IsOpen == true && e.Source is Visual clicked && !clicked.GetSelfAndVisualAncestors().Contains(SearchBox))
             Vm.Suggestions.Close();
+        // The mouse's side buttons: back and forward.
         var props = e.GetCurrentPoint(this).Properties;
         if (props.IsXButton1Pressed)
         {
             Vm?.GoBackCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (props.IsXButton2Pressed)
+        {
+            Vm?.GoForwardCommand.Execute(null);
             e.Handled = true;
         }
     }
@@ -287,7 +479,8 @@ public partial class MainWindow : Window
             }
             catch (IOException ex)
             {
-                vm.Toast(ToastKind.Error, "Couldn't read that file", ex.Message);
+                Core.Log.Warn($"Reading a dropped app list failed: {Core.Log.Causes(ex)}");
+                vm.Toast(ToastKind.Error, "Couldn't read that file", LibraryViewModel.ListUnreadable);
             }
         }
     }

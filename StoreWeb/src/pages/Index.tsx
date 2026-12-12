@@ -15,8 +15,7 @@ import { useSession } from '@/contexts/SessionContext';
 const TOOL_META: Record<string, { h1: string; intro: string; title: string; description: string; path: string }> = {
   search: {
     h1: 'Download Microsoft Store apps as package files',
-    intro:
-      'Search the Store or paste a Store link. DanStore lists every package Microsoft publishes for an app, picks the ones your PC needs, and links straight to Microsoft’s servers.',
+    intro: 'Search the Microsoft Store or paste a Store link, and get the files your PC needs straight from Microsoft’s servers.',
     title: 'Download Microsoft Store apps as package files | DanStore',
     description:
       'Search the Microsoft Store, look up any app’s IDs, and download the MSIX and APPX files Microsoft publishes for it, straight from Microsoft’s servers.',
@@ -45,29 +44,6 @@ const TOOL_META: Record<string, { h1: string; intro: string; title: string; desc
     path: '/convert',
   },
 };
-
-const STEPS = [
-  { title: 'Search or paste a link', text: 'Find any app in the Microsoft Store for your region, or paste its Store link.' },
-  { title: 'Get the files your PC needs', text: 'DanStore picks the app package and the dependencies for your processor.' },
-  { title: 'Download from Microsoft', text: 'Files come straight from Microsoft’s servers, with SHA-256 checksums to prove it.' },
-];
-
-/** How the site works, beside the home page's heading on wide screens. */
-const HowItWorks = () => (
-  <ol className="fluent-card hidden p-5 lg:block" aria-label="How DanStore works">
-    {STEPS.map((step, i) => (
-      <li key={step.title} className="flex gap-3 [&+li]:mt-4">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-medium text-primary">
-          {i + 1}
-        </span>
-        <span>
-          <span className="block text-sm font-medium text-foreground">{step.title}</span>
-          <span className="mt-0.5 block text-[0.8125rem] leading-relaxed text-muted-foreground">{step.text}</span>
-        </span>
-      </li>
-    ))}
-  </ol>
-);
 
 const Index = () => {
   const location = useLocation();
@@ -104,28 +80,16 @@ const Index = () => {
     <div className="flex min-h-screen flex-col bg-background">
       <Header />
 
-      <main className={`container flex-1 ${isHome ? 'pb-16 pt-10 sm:pt-16' : 'pb-16 pt-8 sm:pt-10'}`}>
+      <main className={`container flex-1 pb-16 pt-8 ${isHome ? 'sm:pt-12' : 'sm:pt-10'}`}>
         {appPageId ? (
           <SEO title={meta.title} description={meta.description} path={appPath(appPageId)} />
         ) : (
           <>
             <SEO title={meta.title} description={meta.description} path={meta.path} />
-            <div className={isHome ? 'mb-8 max-w-3xl lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,48rem)_minmax(0,1fr)] xl:gap-12' : 'mb-8 max-w-2xl'}>
-              <div>
-                <h1
-                  className={
-                    isHome
-                      ? 'text-[2rem] leading-[1.1] tracking-[-0.025em] text-foreground sm:text-[2.75rem]'
-                      : 'text-2xl tracking-[-0.02em] text-foreground sm:text-[1.75rem]'
-                  }
-                >
-                  {meta.h1}
-                </h1>
-                <p className={`mt-3 text-muted-foreground ${isHome ? 'text-base leading-relaxed sm:text-lg' : 'text-[0.9375rem] leading-relaxed'}`}>
-                  {meta.intro}
-                </p>
-              </div>
-              {isHome && <HowItWorks />}
+            {/* The home page is one column: the heading, one sentence, then the search box. */}
+            <div className={isHome ? 'mb-6 max-w-3xl' : 'mb-8 max-w-2xl'}>
+              <h1 className="text-title text-foreground">{meta.h1}</h1>
+              <p className="mt-2 text-body text-muted-foreground">{meta.intro}</p>
             </div>
           </>
         )}

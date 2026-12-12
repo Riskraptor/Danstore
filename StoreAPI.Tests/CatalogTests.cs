@@ -250,13 +250,15 @@ public class StorefrontParsingTests
         var product = StorefrontClient.ParseProduct(Parse("""
         {"Payload":{"ProductId":"XP9KHM4BK9FZ7Q","Title":"Visual Studio Code","PublisherName":"Microsoft Corporation",
           "AverageRating":3.9,"RatingCount":8849,"Platforms":["x64","ARM64"],"Categories":["Developer tools"],
-          "LastUpdateDateUtc":"2021-08-16T19:35:01Z",
+          "LastUpdateDateUtc":"2021-08-16T19:35:01Z","PdpBackgroundColor":"#25D366",
           "Images":[{"ImageType":"logo","Url":"https://img.test/logo"},{"ImageType":"screenshot","Url":"https://img.test/shot"}]}}
         """));
 
         Assert.NotNull(product);
         Assert.True(product!.IsWin32);
         Assert.Equal(8849, product.RatingCount);
+        // The app page's hero colour; the site decides whether it is worth showing.
+        Assert.Equal("#25D366", product.BackgroundColor);
         Assert.Equal(new[] { "Logo", "Screenshot" }, product.Images.Select(i => i.Purpose));
         Assert.Equal(new DateTime(2021, 8, 16, 19, 35, 1, DateTimeKind.Utc), product.LastUpdatedUtc);
         Assert.Null(StorefrontClient.ParseProduct(Parse("{\"Payload\":{}}")));

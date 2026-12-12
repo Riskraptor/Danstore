@@ -80,7 +80,7 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             Log.Warn($"Update check failed: {ex.Message}");
             UpdateError = ex is HttpRequestException or Core.Store.StoreServiceException
                 ? "Couldn't reach the Store. Check your internet connection."
-                : ex.Message;
+                : Core.FailureText.For(ex, "Couldn't finish checking for updates. Try again in a moment.");
         }
         finally
         {
@@ -95,7 +95,7 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
         if (held.Reason is { } reason)
         {
             blocked[update.ProductId] = new BlockedUpdate(update.ProductId, update.Title, update.InstalledVersion, update.NewVersion,
-                $"The update to {update.NewVersion} didn't install: {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
+                $"The update to {update.NewVersion} didn't install. {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
         }
         return true;
     }

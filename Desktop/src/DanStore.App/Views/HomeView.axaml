@@ -4,7 +4,7 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
-  <ScrollViewer>
+  <ScrollViewer x:Name="PageScroller">
     <StackPanel Margin="36,28,36,48" Spacing="34">
       <!-- Home has no title to see, but screen readers and the focus need one. -->
       <TextBlock Classes="title unseen" Text="Home" Margin="0,0,0,-34" />

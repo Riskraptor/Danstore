@@ -9,16 +9,16 @@ namespace DanStore.Core.Platform;
 public static class UninstallText
 {
     /// <summary>Where Windows itself removes programs.</summary>
-    public const string WindowsSettings = "Windows Settings, under Apps > Installed apps";
+    public const string WindowsSettings = "Windows Settings > Apps > Installed apps";
 
     public static string NoUninstaller(string app) =>
-        $"{app} didn't leave an uninstaller DanStore can run. You can remove it in {WindowsSettings}.";
+        $"{app} has no uninstaller DanStore can run. You can remove it in {WindowsSettings}.";
 
     /// <summary>Windows didn't start the app's uninstaller, by the error it gave.</summary>
     public static string WontStart(string app, int? error) => error switch
     {
         1223 => $"The administrator prompt was declined, so {app} wasn't uninstalled.",
-        225 => $"Windows Security blocked {app}'s uninstaller as unsafe, so DanStore didn't run it.",
+        225 => $"Windows Security blocked {app}'s uninstaller as unsafe. DanStore didn't run it.",
         2 or 3 => $"{app}'s uninstaller is missing. You can remove {app} in {WindowsSettings}.",
         _ => $"Windows wouldn't start {app}'s uninstaller. Try again, or remove {app} in {WindowsSettings}.",
     };

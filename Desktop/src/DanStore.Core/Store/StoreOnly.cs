@@ -45,5 +45,5 @@ public static class StoreOnly
     private static string NotSoldAlone(AppDetails? details) =>
         details?.IsSubscription == true ? "This is a membership, so only the Microsoft Store can sign you up for it."
         : details?.Kind == ProductKind.Game ? "This game comes as a bundle, so only the Microsoft Store can install it."
-        : "This is a bundle or an add-on rather than an app of its own, so only the Microsoft Store can install it.";
+        : "Only the Microsoft Store can install this. It's a bundle or an add-on rather than an app of its own.";
 }

@@ -7,17 +7,16 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
- * Copies text and toasts the outcome. Uses the async Clipboard API where it
- * exists (secure contexts) and falls back to execCommand elsewhere. Returns
- * whether the copy succeeded, so callers only show "copied" when it did.
+ * Copies text without saying anything: the async Clipboard API where it
+ * exists (secure contexts), execCommand elsewhere. Resolves to whether it
+ * worked; never throws, even when the browser refuses.
  */
-export async function copyToClipboard(text: string, successMessage = 'Copied to clipboard'): Promise<boolean> {
+export async function writeClipboard(text: string): Promise<boolean> {
   if (!text) return false;
 
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
-      notify.success(successMessage);
       return true;
     }
   } catch {
@@ -32,16 +31,27 @@ export async function copyToClipboard(text: string, successMessage = 'Copied to 
     textArea.style.left = '-9999px';
     textArea.style.top = '0';
     document.body.appendChild(textArea);
-    textArea.select();
-    const successful = document.execCommand('copy');
-    document.body.removeChild(textArea);
-    if (successful) {
-      notify.success(successMessage);
-      return true;
+    try {
+      textArea.select();
+      return document.execCommand('copy');
+    } finally {
+      textArea.remove();
     }
   } catch {
-    // Fall through to the error toast.
+    return false;
   }
-  notify.error('Could not copy. Select the text and copy it manually.');
+}
+
+/**
+ * Copies text and toasts the outcome. Returns whether the copy succeeded,
+ * so callers only show "copied" when it did.
+ */
+export async function copyToClipboard(text: string, successMessage = 'Copied to clipboard'): Promise<boolean> {
+  if (!text) return false;
+  if (await writeClipboard(text)) {
+    notify.success(successMessage);
+    return true;
+  }
+  notify.error('Couldn’t copy. Select the text and copy it yourself.');
   return false;
 }

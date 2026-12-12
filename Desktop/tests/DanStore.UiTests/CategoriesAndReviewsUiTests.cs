@@ -132,6 +132,83 @@ public sealed class CategoriesAndReviewsUiTests
     }
 
     [AvaloniaFact]
+    public async Task A_chart_the_Store_sends_nothing_for_says_so_with_Try_again_not_nothing_in_this_chart()
+    {
+        // Games > Best rated during a network drop: blank answers, never a page saying the chart is empty.
+        var failing = true;
+        var store = new BrowsingUiTests.FakeStore
+        {
+            Routes = { ["/recommendations/collections/"] = _ => Task.FromResult(failing ? "" : Page(1, 20, 20)) },
+        };
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => !games.IsLoading && games.Error is not null);
+
+        Assert.Equal("The Store didn't send this chart. Try again in a moment.", games.Error);
+        Assert.False(games.IsEmpty);
+        // Asked twice, a moment apart, before giving up.
+        Assert.Equal(2, store.Requests.Count(r => r.Contains("mediaType=Games", StringComparison.Ordinal) && r.Contains("pageSize=60&", StringComparison.Ordinal)));
+        await Settle(100);
+        var view = (BrowseView)ViewOf(s);
+        Assert.False(view.FindControl<EmptyState>("Empty")!.IsEffectivelyVisible, "\"Nothing in this chart\" for a chart that never came");
+
+        failing = false;
+        games.TryAgainCommand.Execute(null);
+        await Until(() => games.Items.Count == 20);
+        Assert.Null(games.Error);
+        Assert.False(games.IsEmpty);
+    }
+
+    [AvaloniaFact]
+    public async Task A_chart_the_Store_answers_with_an_error_says_so_in_plain_words()
+    {
+        var store = new BrowsingUiTests.FakeStore();
+        store.Answers["/recommendations/collections/"] = (System.Net.HttpStatusCode.ServiceUnavailable, "");
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => !games.IsLoading && games.Error is not null, 30);
+
+        // Not "storeedgefd.dsx.mp.microsoft.com answered HTTP 503."
+        Assert.Equal("The Store didn't answer. Try again in a moment.", games.Error);
+        await Settle(100);
+        var view = (BrowseView)ViewOf(s);
+        var shown = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+        Assert.Contains("The Store didn't answer. Try again in a moment.", shown);
+        Assert.DoesNotContain(shown, t => t?.Contains("HTTP") == true);
+    }
+
+    [Fact]
+    public void A_failure_DanStore_didnt_expect_is_said_in_plain_words_not_the_systems()
+    {
+        // DanStore's own words pass through; a system's message ("Sequence contains no elements") doesn't.
+        Assert.Equal("The Store didn't send the reviews. Try again in a moment.",
+            DanStore.App.ViewModels.PageViewModel.Describe(new DanStore.Core.Store.StoreServiceException("The Store didn't send the reviews. Try again in a moment.")));
+        var unexpected = DanStore.App.ViewModels.PageViewModel.Describe(new InvalidOperationException("Sequence contains no elements"));
+        Assert.Equal("Something unexpected went wrong. Try again in a moment.", unexpected);
+        Assert.Equal("Something unexpected went wrong. Try again in a moment.", DanStore.Core.FailureText.For(new UnauthorizedAccessException("Access to the path 'C:\\x' is denied.")));
+        Assert.Equal("Windows couldn't start the app.", DanStore.Core.FailureText.For(new DanStore.Core.Platform.InstallFailedException("Windows couldn't start the app.")));
+    }
+
+    [AvaloniaFact]
+    public async Task A_chart_that_is_really_empty_says_so_after_one_request()
+    {
+        var store = new BrowsingUiTests.FakeStore
+        {
+            Routes = { ["/recommendations/collections/"] = Answer("""{"Payload":{"Title":"Best rated","Cards":[],"TotalItems":0}}""") },
+        };
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => !games.IsLoading && games.IsEmpty);
+
+        Assert.Null(games.Error);
+        Assert.Equal("Nothing in this chart right now", games.EmptyTitle);
+        Assert.Equal(1, store.Requests.Count(r => r.Contains("mediaType=Games", StringComparison.Ordinal) && r.Contains("pageSize=60&", StringComparison.Ordinal)));
+    }
+
+    [AvaloniaFact]
     public async Task A_page_that_doesnt_come_says_so_with_Try_again_and_isnt_asked_for_again_on_its_own()
     {
         var failing = true;
@@ -178,6 +255,38 @@ public sealed class CategoriesAndReviewsUiTests
     }
 
     // ── Categories ──
+
+    [AvaloniaFact]
+    public async Task Genres_the_Store_lists_but_never_fills_are_not_shown()
+    {
+        // Seen on the live Store: Games lists Companion, Social and Video, and their charts are always empty.
+        const string empty = """{"Payload":{"Title":"Top free","Cards":[],"TotalItems":0}}""";
+        var store = new BrowsingUiTests.FakeStore
+        {
+            Routes =
+            {
+                ["/api/Reco/GetCollectionFiltersList?listName=TopFree&mediaType=Games"] = Answer(Fixture("web-categories-games.json")),
+                ["category=Companion"] = Answer(empty),
+                ["category=Social"] = Answer(empty),
+                ["category=Video"] = Answer(empty),
+                // A genre whose check came back blank stays.
+                ["category=Music"] = Answer(""),
+                ["category="] = Answer(Fixture("sf-chart-category.json")),
+                ["/recommendations/collections/"] = Answer(Fixture("sf-topfree.json")),
+            },
+        };
+        using var s = Open(store);
+        s.Vm.Navigate(NavItem.Games);
+        var games = s.Vm.Games;
+        await Until(() => games.HasCategories && games.Categories.Count == 20);
+
+        Assert.DoesNotContain(games.Categories, c => c.Id is "Companion" or "Social" or "Video");
+        Assert.Contains(games.Categories, c => c.Id == "Music");
+        Assert.True(Asked(store, "/collections/TopFree?", "mediaType=Games", "pageSize=1&", "&category=Companion"));
+        await Settle(300);
+        var row = ViewOf(s).FindControl<ItemsControl>("CategoryRow")!;
+        Assert.DoesNotContain(row.GetVisualDescendants().OfType<Button>(), b => NameOf(b) is "Companion" or "Social" or "Video");
+    }
 
     [AvaloniaFact]
     public async Task Apps_lists_the_categories_and_each_opens_its_top_free_top_paid_and_best_rated()

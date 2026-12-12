@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Console;
 using OpenTelemetry.Metrics;
@@ -15,11 +16,12 @@ using OpenTelemetry.Trace;
 using StoreAPI.Catalog;
 using StoreAPI.Hosting;
 using StoreAPI.Donations;
+using StoreAPI.Feedback;
 using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.6.0";
+const string ApiVersion = "2.7.0";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -203,6 +205,15 @@ builder.Services.AddMemoryCache(o => o.SizeLimit = cacheEntryLimit);
 builder.Services.AddSingleton(sp =>
     new DonationStore(donationDataDir, sp.GetRequiredService<ILogger<DonationStore>>()));
 
+// Reports and suggestions become issues in a private GitHub repository (see
+// Feedback/ and docs/feedback.md). Tests swap the tracker, the limiter and the
+// options through DI.
+builder.Services.AddSingleton(FeedbackOptions.FromEnvironment(Environment.GetEnvironmentVariable));
+builder.Services.AddSingleton(_ => new FeedbackLimiter(TimeProvider.System));
+builder.Services.AddSingleton<IIssueTracker>(sp =>
+    new GitHubIssueTracker(new HttpClient(), sp.GetRequiredService<FeedbackOptions>(), TimeProvider.System,
+        sp.GetRequiredService<ILogger<GitHubIssueTracker>>()));
+
 // PERF: Brotli + Gzip at the fastest level: JSON payloads compress 5-10x,
 // which matters a lot on Render's constrained egress.
 builder.Services.AddResponseCompression(o =>
@@ -226,6 +237,9 @@ builder.Services.AddSingleton<MSHttpClient>(sp =>
 });
 
 builder.Services.AddSingleton<StorefrontClient>();
+
+// The clock /api/query's wait for trailers runs on; tests bring their own.
+builder.Services.TryAddSingleton(TimeProvider.System);
 
 // Keeps the API warm on Render's free plan (see Hosting/KeepAliveService.cs).
 var keepAlive = KeepAliveOptions.FromEnvironment(Environment.GetEnvironmentVariable);
@@ -254,26 +268,8 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        // Partition by END USER, not by proxy egress IP. All browser traffic
-        // arrives via the Vercel proxy from a handful of egress IPs, so
-        // partitioning by RemoteIpAddress made every user share the same
-        // bucket: one busy user rate-limited everyone. The proxy attests
-        // the real client IP in X-DanStore-Client-Ip; trust it only when
-        // the request also carries the valid shared secret so direct
-        // callers can't spoof themselves fresh buckets.
-        string key;
-        if (!string.IsNullOrEmpty(apiSecret)
-            && context.Request.Headers.TryGetValue("X-DanStore-Client-Ip", out var attestedIp)
-            && attestedIp.Count > 0
-            && context.Request.Headers.TryGetValue("X-DanStore-Secret", out var providedSecret)
-            && CryptographicEquals(providedSecret.ToString(), apiSecret))
-        {
-            key = attestedIp.ToString();
-        }
-        else
-        {
-            key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
-        }
+        // Partition by END USER, not by proxy egress IP (see ClientKey).
+        var key = ClientKey(context);
 
         // Health check is unauthenticated AND unmetered.
         if (context.Request.Path.StartsWithSegments("/health"))
@@ -290,6 +286,21 @@ builder.Services.AddRateLimiter(options =>
             return RateLimitPartition.GetSlidingWindowLimiter("kofi-webhook:" + key, _ => new SlidingWindowRateLimiterOptions
             {
                 PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0,
+            });
+        }
+
+        // The feedback status check asks GitHub (at most every few minutes,
+        // see GitHubIssueTracker.CheckAsync); nobody needs it more than a
+        // few times a minute, so it has a small bucket of its own.
+        if (context.Request.Path.StartsWithSegments("/api/feedback/status"))
+        {
+            return RateLimitPartition.GetSlidingWindowLimiter("feedback-status:" + key, _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
                 SegmentsPerWindow = 6,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
@@ -338,6 +349,7 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 var cache = app.Services.GetRequiredService<IMemoryCache>();
+var time = app.Services.GetRequiredService<TimeProvider>();
 
 // ============================================
 // SECURITY HEADERS MIDDLEWARE
@@ -514,6 +526,25 @@ app.MapGet("/health", () => Results.Json(new
 // ============================================
 // HELPERS
 // ============================================
+// The real end user behind a request. All browser traffic arrives via the
+// Vercel proxy from a handful of egress IPs, so partitioning by
+// RemoteIpAddress made every user share the same bucket: one busy user
+// rate-limited everyone. The proxy attests the real client IP in
+// X-DanStore-Client-Ip; trust it only when the request also carries the
+// valid shared secret so direct callers can't spoof themselves fresh buckets.
+string ClientKey(HttpContext context)
+{
+    if (!string.IsNullOrEmpty(apiSecret)
+        && context.Request.Headers.TryGetValue("X-DanStore-Client-Ip", out var attestedIp)
+        && attestedIp.Count > 0
+        && context.Request.Headers.TryGetValue("X-DanStore-Secret", out var providedSecret)
+        && CryptographicEquals(providedSecret.ToString(), apiSecret))
+    {
+        return attestedIp.ToString();
+    }
+    return context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+}
+
 static bool CryptographicEquals(string a, string b)
 {
     if (a is null || b is null) return false;
@@ -639,7 +670,20 @@ static string SafeFileStem(string name)
     return cleaned.Length == 0 ? "installer" : cleaned.Length > 60 ? cleaned[..60] : cleaned;
 }
 
-static object ShapeCatalogProduct(DisplayCatalogModel listing)
+// Trailers as the app page and the watch page use them: hls is the link browsers play
+// (StorefrontTrailer.Hls). Always a list, empty when there are none.
+static List<object> ShapeTrailers(IReadOnlyList<StorefrontTrailer> trailers) => trailers
+    .Select(t => (object)new
+    {
+        title = t.Title,
+        image = t.ImageUrl,
+        width = t.Width > 0 ? t.Width : (int?)null,
+        height = t.Height > 0 ? t.Height : (int?)null,
+        hls = t.Hls,
+    })
+    .ToList();
+
+static object ShapeCatalogProduct(DisplayCatalogModel listing, IReadOnlyList<StorefrontTrailer> trailers)
 {
     var p = listing.Product;
     var l = p.LocalizedProperties?.FirstOrDefault();
@@ -718,6 +762,8 @@ static object ShapeCatalogProduct(DisplayCatalogModel listing)
         lastUpdated = skuProps?.LastUpdateDate,
         websiteUrl = l?.PublisherWebsiteUri,
         supportUrl = l?.SupportUri,
+        backgroundColor = p.Properties?.PdpBackgroundColor,
+        trailers = ShapeTrailers(trailers),
         isWin32 = false,
     };
 }
@@ -740,7 +786,7 @@ static object ShapeStorefrontProduct(StorefrontProduct sp)
         productKind = "Application",
         rating = sp.AverageRating,
         ratingCount = sp.RatingCount,
-        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url }).ToList(),
+        images = sp.Images.Select(i => new { purpose = i.Purpose, url = i.Url, width = i.Width, height = i.Height }).ToList(),
         heroImage = hero,
         logoImage = logo,
         posterImage = logo,
@@ -753,6 +799,8 @@ static object ShapeStorefrontProduct(StorefrontProduct sp)
         websiteUrl = sp.WebsiteUrl,
         privacyUrl = sp.PrivacyUrl,
         installerType = sp.InstallerType,
+        backgroundColor = sp.BackgroundColor,
+        trailers = ShapeTrailers(sp.Trailers),
         isWin32 = true,
     };
 }
@@ -1091,8 +1139,49 @@ app.MapGet("/api/sitemap/apps", async (StorefrontClient storefront) =>
     return Results.Json(response);
 });
 
+// An app's trailers, from the storefront answer the desktop app reads (never from DisplayCatalog),
+// so trailer n is the same video on the app page, on /watch/{id}/{n} and in the app. Null when the
+// storefront couldn't be asked, or when no longer wanted (`stop`): the answer then goes without them.
+async Task<IReadOnlyList<StorefrontTrailer>?> StorefrontTrailersAsync(StorefrontClient storefront, string productId, Locale locale, CancellationToken stop)
+{
+    try
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10), time);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop, limit.Token);
+        var sp = await storefront.GetProductAsync(productId, locale.MarketAsString, StorefrontLocale(locale), cts.Token);
+        return sp?.Trailers ?? [];
+    }
+    catch (OperationCanceledException) when (stop.IsCancellationRequested)
+    {
+        return null;
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Storefront trailer lookup failed for {Id}", productId);
+        return null;
+    }
+}
+
+// How much longer than DisplayCatalog an /api/query answer waits for its trailers. App pages are
+// rendered from this answer before anything is sent, so a slow storefront mustn't hold it up.
+static TimeSpan TrailerWait() => TimeSpan.FromSeconds(1.5);
+
+// An answer whose trailers aren't known (still being looked up, or the lookup failed) is kept only
+// this long, and never by caches in between: a look a little later can then find them.
+static TimeSpan WithoutTrailersTtl() => TimeSpan.FromMinutes(2);
+
+// True when `task` finishes within `wait`, on the app's clock.
+async Task<bool> FinishesWithin(Task task, TimeSpan wait)
+{
+    if (task.IsCompleted) return true;
+    using var stopWaiting = new CancellationTokenSource();
+    var first = await Task.WhenAny(task, Task.Delay(wait, time, stopWaiting.Token));
+    stopWaiting.Cancel();
+    return first == task;
+}
+
 // /api/query: product details by id/type.
-app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, string? id, string? type, string? environment, string? market, string? lang) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))
@@ -1104,7 +1193,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
     var cacheKey = $"query2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
-        return Results.Json(cachedResult);
+        return cachedResult is WithoutTrailers pending ? new NoStore(Results.Json(pending.Answer)) : Results.Json(cachedResult);
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
@@ -1130,13 +1219,21 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
             return Results.Json(win32);
         }
 
-        var handler = new DisplayCatalogHandler(endpoint, locale);
+        // Asked alongside the catalog. The storefront only has production listings. Stopped
+        // when the catalog has nothing to show them with; otherwise it runs to its end, even
+        // after the answer has gone without it (see below).
+        var stopTrailers = new CancellationTokenSource();
+        var trailersTask = idType == IdentiferType.ProductID && endpoint == DCatEndpoint.Production
+            ? StorefrontTrailersAsync(storefront, cleanId, locale, stopTrailers.Token)
+            : null;
+        var handler = new DisplayCatalogHandler(endpoint, locale, http);
         try
         {
             await handler.QueryDCATAsync(cleanId, idType);
         }
         catch (Exception ex)
         {
+            stopTrailers.Cancel();
             logger.LogWarning(ex, "Query failed for {Id} in {Env}", cleanId, envName);
             return Results.Json(new
             {
@@ -1149,6 +1246,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
 
         if (!handler.IsFound || handler.ProductListing?.Product is null)
         {
+            stopTrailers.Cancel();
             return Results.Json(new
             {
                 found = false,
@@ -1159,7 +1257,37 @@ app.MapGet("/api/query", async (StorefrontClient storefront, string? id, string?
             }, statusCode: StatusCodes.Status404NotFound);
         }
 
-        var response = ShapeCatalogProduct(handler.ProductListing);
+        var listing = handler.ProductListing;
+        // Looked up by another kind of ID (a package family name, say): the product ID is known now.
+        if (trailersTask is null && endpoint == DCatEndpoint.Production && listing.Product.ProductId is { Length: > 0 } productId)
+            trailersTask = StorefrontTrailersAsync(storefront, productId, locale, stopTrailers.Token);
+        if (trailersTask is null)
+        {
+            var noTrailers = ShapeCatalogProduct(listing, []);
+            cache.Set(cacheKey, noTrailers, CacheOptions(ProductDetailsTtl()));
+            return Results.Json(noTrailers);
+        }
+
+        if (!await FinishesWithin(trailersTask, TrailerWait()))
+        {
+            // Answered now without them; when they come, the whole answer takes this one's place.
+            var early = ShapeCatalogProduct(listing, []);
+            cache.Set(cacheKey, new WithoutTrailers(early), CacheOptions(WithoutTrailersTtl()));
+            _ = trailersTask.ContinueWith(done =>
+            {
+                if (done.IsCompletedSuccessfully && done.Result is { } late)
+                    cache.Set(cacheKey, ShapeCatalogProduct(listing, late), CacheOptions(ProductDetailsTtl()));
+            }, TaskScheduler.Default);
+            return new NoStore(Results.Json(early));
+        }
+
+        var trailers = await trailersTask;
+        var response = ShapeCatalogProduct(listing, trailers ?? []);
+        if (trailers is null)
+        {
+            cache.Set(cacheKey, new WithoutTrailers(response), CacheOptions(WithoutTrailersTtl()));
+            return new NoStore(Results.Json(response));
+        }
         cache.Set(cacheKey, response, CacheOptions(ProductDetailsTtl()));
         return Results.Json(response);
     });
@@ -1944,6 +2072,11 @@ app.MapGet("/sitemap.xml", () =>
 });
 
 // ============================================
+// FEEDBACK (reports and suggestions -> private GitHub issues)
+// ============================================
+app.MapFeedback(ClientKey);
+
+// ============================================
 // STARTUP
 // ============================================
 logger.LogInformation(
@@ -1957,9 +2090,29 @@ logger.LogInformation(
     string.IsNullOrEmpty(kofiVerificationToken) ? "not configured" : "configured",
     donations.IsPersistent ? donations.FilePath : "memory-only");
 
+// Said once, so a host without the settings is noticed. Names only, never values.
+if (!app.Services.GetRequiredService<FeedbackOptions>().IsConfigured)
+    logger.LogWarning("Reports are switched off: DANSTORE_FEEDBACK_REPO / DANSTORE_FEEDBACK_TOKEN not set");
+
 app.Run();
 
 record BatchRequest(string[] Ids, string? Environment, string? Market, string? Lang);
+
+/// <summary>An /api/query answer kept while its trailers aren't known: sent with <see cref="NoStore"/>.</summary>
+sealed record WithoutTrailers(object Answer);
+
+/// <summary>
+/// An answer no cache in between may keep (Vercel's edge, the browser, the app page's render),
+/// so a look a little later gets the fuller one.
+/// </summary>
+sealed class NoStore(IResult inner) : IResult
+{
+    public Task ExecuteAsync(HttpContext httpContext)
+    {
+        httpContext.Response.Headers.CacheControl = "no-store";
+        return inner.ExecuteAsync(httpContext);
+    }
+}
 
 // Lets the integration tests host the app in-process via WebApplicationFactory.
 public partial class Program { }

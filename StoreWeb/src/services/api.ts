@@ -206,6 +206,21 @@ export interface ProductImage {
   height?: number;
 }
 
+/**
+ * A trailer, numbered by its place in the list (from 1) as the Windows app
+ * numbers it: /watch/{productId}/{n} plays trailer n.
+ */
+export interface ProductTrailer {
+  /** The Store's title for it: often a long description of the picture. */
+  title: string;
+  /** Its picture. */
+  image: string;
+  width?: number | null;
+  height?: number | null;
+  /** The HLS playlist (.m3u8) browsers play. */
+  hls: string;
+}
+
 export interface Product {
   found: boolean;
   productId: string;
@@ -220,6 +235,8 @@ export interface Product {
   rating?: number;
   ratingCount?: number;
   images?: ProductImage[];
+  /** Always a list from the backend (empty when there are none); missing from older answers. */
+  trailers?: ProductTrailer[];
   heroImage?: string;
   logoImage?: string;
   posterImage?: string;
@@ -242,6 +259,8 @@ export interface Product {
   supportUrl?: string | null;
   privacyUrl?: string | null;
   isWin32?: boolean;
+  /** The colour the Store tints the app's page with: "#RRGGBB", nearly always "#FFFFFF" (none). */
+  backgroundColor?: string | null;
   // Extended Details
   lastModified?: string;
   productType?: string;

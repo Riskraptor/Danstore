@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace DanStore.App.Controls;
 
@@ -55,12 +56,29 @@ public sealed class ProgressRing : Panel
         if (change.Property == ValueProperty || change.Property == IsIndeterminateProperty || change.Property == ThicknessProperty) Update();
     }
 
+    // A ring on a page that is away (its view kept for Back) stays styled, and a
+    // styled spin would keep turning unseen: it only spins while on screen.
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Update();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Update();
+    }
+
+    /// <summary>Whether the arc is turning right now.</summary>
+    internal bool IsSpinning => _arc.Classes.Contains("spin");
+
     private void Update()
     {
         _track.StrokeThickness = Thickness;
         _arc.StrokeThickness = Thickness;
         _arc.SweepAngle = IsIndeterminate ? 100 : Math.Clamp(Value, 0, 1) * 360;
-        _arc.Classes.Set("spin", IsIndeterminate);
+        _arc.Classes.Set("spin", IsIndeterminate && this.IsAttachedToVisualTree());
         // A sliver of arc reads as "started" rather than "stuck at zero".
         if (!IsIndeterminate && _arc.SweepAngle < 6) _arc.SweepAngle = 6;
     }

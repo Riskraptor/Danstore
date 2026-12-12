@@ -14,6 +14,9 @@ env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
   SITE_URL: https://danstore.kavangi.co.ke
+  # The Render backend's public URL, as in deploy-backend-render.yml: used only
+  # to wait for its new version before the site goes live.
+  BACKEND_URL: https://danstore-218d.onrender.com
 
 jobs:
   verify:
@@ -150,6 +153,36 @@ jobs:
           base64 -d latest.json.sig > "$RUNNER_TEMP/latest.der"
           openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem" -signature "$RUNNER_TEMP/latest.der" latest.json
 
+      # The Vercel deploy publishes latest.json, so installed copies are offered
+      # the new app at once. Wait until the backend runs this commit's version
+      # (deploy-backend-render.yml runs alongside, in no set order), so the new
+      # app never meets the old backend.
+      - name: Wait for the backend's version
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          EXPECTED=$(grep -oP 'const string ApiVersion = "\K[^"]+' StoreAPI/Program.cs || true)
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Couldn't read ApiVersion from StoreAPI/Program.cs."
+            exit 1
+          fi
+          echo "Waiting for $BACKEND_URL to run version $EXPECTED."
+          DEADLINE=$((SECONDS + 900))   # 15 minutes: a Render build, deploy and cold start
+          LIVE=""
+          while :; do
+            # Render's free plan may be asleep: a try that times out just means "not yet".
+            LIVE=$(curl -sS -m 20 "$BACKEND_URL/health" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+            if [ "$LIVE" = "$EXPECTED" ]; then
+              echo "The backend runs $EXPECTED."
+              exit 0
+            fi
+            echo "Not yet: the backend says ${LIVE:-nothing}."
+            [ $SECONDS -lt $DEADLINE ] || break
+            sleep 20
+          done
+          echo "::error::After 15 minutes the backend at $BACKEND_URL still isn't on version $EXPECTED (it says ${LIVE:-nothing}), so the site wasn't deployed: it would offer the new app before its backend is live. Check the Render deploy, then re-run this job."
+          exit 1
+
       - name: Remove Git Metadata (Bypass Vercel Author Check)
         run: rm -rf .git
 
@@ -263,5 +296,28 @@ jobs:
             curl -sS -m 60 -i "https://danstore-218d.onrender.com/health" | head -30 || true
             echo "::error::/api/donate did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-218d.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
             exit 1
+          fi
+          # Addresses two segments under /api/ reach the proxy only through the
+          # rewrite in vercel.json (api/[...path].js catches one segment): Vercel's
+          # own 404 here means that rewrite is broken, whatever the backend says.
+          for ROUTE in /api/donate/supporters /api/feedback/status; do
+            ROUTE_HEADERS=$(curl -sS -m 60 -o /dev/null -D - -H "Referer: $SITE_URL/" -A "DanStore/smoke (Windows)" "$SITE_URL$ROUTE" || true)
+            if echo "$ROUTE_HEADERS" | grep -qiE '^x-vercel-error: *NOT_FOUND'; then
+              echo "::error::$SITE_URL$ROUTE never reached the proxy (Vercel answered NOT_FOUND): check the /api rewrite in vercel.json."
+              exit 1
+            fi
+            echo "$SITE_URL$ROUTE reaches the proxy."
+          done
+          # Can the app file reports yet? Called the way the app calls it (no
+          # browser headers, a DanStore/ user agent). Only a warning: reports
+          # are an extra, so this never fails the deploy.
+          REPORT_JSON=$(curl -sS -m 60 -A "DanStore/smoke (Windows)" "$SITE_URL/api/feedback/status" 2>/dev/null || true)
+          READY=$(echo "$REPORT_JSON" | jq -r '.ready // false' 2>/dev/null || true)
+          if [ "$READY" = "true" ]; then
+            echo "Reports can be filed."
+          else
+            REASON=$(echo "$REPORT_JSON" | jq -r '.reason // empty' 2>/dev/null || true)
+            [ -z "$REASON" ] && REASON="no answer from $SITE_URL/api/feedback/status"
+            echo "::warning::Reports can't be filed yet: $REASON"
           fi
           echo "Smoke test passed."

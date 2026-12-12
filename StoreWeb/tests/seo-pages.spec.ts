@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 // Smoke-tests the new static content routes render real, crawlable content.
 const pages: { path: string; h1: RegExp }[] = [

@@ -106,6 +106,37 @@ public sealed class StoreLinkUiTests
         Assert.Empty(s.Vm.Toasts);
     }
 
+    // The site's "Open in DanStore" and the update toast send these, with or without the
+    // trailing slash browsers like to add, in any case.
+    [AvaloniaTheory]
+    [InlineData("danstore://downloads/", NavItem.Downloads)]
+    [InlineData("danstore://downloads", NavItem.Downloads)]
+    [InlineData("DANSTORE://Downloads/", NavItem.Downloads)]
+    [InlineData("danstore://downloads//", NavItem.Downloads)]
+    [InlineData("danstore:downloads", NavItem.Downloads)]
+    [InlineData("danstore:/downloads/", NavItem.Downloads)]
+    [InlineData("danstore://updates/", NavItem.Updates)]
+    [InlineData("danstore://Library/", NavItem.Library)]
+    public void Downloads_link_with_trailing_slash_opens_downloads(string link, NavItem page)
+    {
+        using var s = Open();
+        s.Vm.Navigate(NavItem.Settings);
+        s.Vm.HandleActivation([link]);
+        Assert.Equal(page, s.Vm.CurrentPage.Nav);
+        Assert.Equal(1, s.Activations);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("danstore://app/9NKSQGP7F2NH/", "9NKSQGP7F2NH")]
+    [InlineData("DANSTORE://APP/9nksqgp7f2nh", "9NKSQGP7F2NH")]
+    [InlineData("danstore:app/9NKSQGP7F2NH", "9NKSQGP7F2NH")]
+    public void App_links_open_the_app_with_any_slashes_or_case(string link, string productId)
+    {
+        using var s = Open();
+        s.Vm.HandleActivation([link]);
+        Assert.Equal(productId, AppShown(s));
+    }
+
     [AvaloniaFact]
     public async Task A_package_family_link_opens_the_app_the_store_lists_for_it()
     {
@@ -157,6 +188,7 @@ public sealed class StoreLinkUiTests
         var window = new MainWindow { DataContext = s.Vm, Width = 1280, Height = 820 };
         window.Show();
         s.Vm.Navigate(NavItem.Settings);
+        s.Vm.OpenSettings(SettingsSection.Appearance);
         Dispatcher.UIThread.RunJobs();
         return (window, s);
     }
@@ -191,10 +223,11 @@ public sealed class StoreLinkUiTests
             Assert.Null(Visible<TextBlock>(window, t => t.Text == Offer));
             Assert.Null(Visible<Button>(window, b => b.Content as string == "Choose in Windows Settings"));
 
-            // Changed back to the Microsoft Store: Settings offers it again next time it opens.
+            // Changed back to the Microsoft Store: Settings offers it again next time its page opens.
             s.Desktop.OpensStoreLinks = false;
             s.Vm.Navigate(NavItem.Home);
             s.Vm.Navigate(NavItem.Settings);
+            s.Vm.OpenSettings(SettingsSection.Appearance);
             await Until(() => Visible<TextBlock>(window, t => t.Text == Offer) is not null);
             Assert.NotNull(Visible<Button>(window, b => b.Content as string == "Choose in Windows Settings"));
         }
@@ -211,6 +244,7 @@ public sealed class StoreLinkUiTests
         using var s = Open();
         s.Desktop.CanOpenSettings = false;
         s.Vm.Navigate(NavItem.Settings);
+        s.Vm.OpenSettings(SettingsSection.Appearance);
         s.Vm.Settings.ChooseStoreLinkAppCommand.Execute(null);
         var note = Assert.Single(s.Vm.Toasts);
         Assert.Equal(ToastKind.Error, note.Kind);

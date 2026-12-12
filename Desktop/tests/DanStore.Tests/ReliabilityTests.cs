@@ -395,8 +395,35 @@ public sealed class ReliabilityTests : IDisposable
         platform.InstallFailures.Enqueue(InstallFailedException.FromDeployment(unchecked((int)0x80073D0A), null));
         var job = await RunToEndAsync(Manager(platform).Manager, LocalPackage());
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Contains("Restart your PC, then select Retry", job.Error);
+        Assert.Contains("Restart your PC, then try again", job.Error);
         Assert.Equal(1, platform.Installs);
+    }
+
+    [Theory]
+    [InlineData(true, true, "Turned Windows Firewall, Base Filtering Engine back on. Restart your PC to finish.",
+        "Restart your PC, then try again.", "Turned Windows Firewall, Base Filtering Engine back on.")]
+    [InlineData(true, true, "Fixed. Restart your PC to finish.",
+        "Restart your PC, then try again.", "DanStore fixed what stopped the install, but Windows needs a restart first.")]
+    [InlineData(false, false, "Turned Windows Firewall back on. Windows Installer: Windows didn't allow the change.",
+        "Couldn't turn everything back on.", "Turned Windows Firewall back on. Windows Installer: Windows didn't allow the change.")]
+    [InlineData(false, false, "The administrator prompt was declined, so nothing was changed.",
+        "Couldn't turn everything back on.", "The administrator prompt was declined, so nothing was changed.")]
+    public async Task Fix_and_retry_that_doesnt_get_going_leads_with_what_to_do(bool ok, bool restart, string message, string headline, string rest)
+    {
+        var platform = new FakePlatform();
+        platform.InstallFailures.Enqueue(InstallFailedException.FromDeployment(unchecked((int)0x80073D0A), null));
+        var (manager, settings) = Manager(platform);
+        settings.RepairWindowsAutomatically = false;
+        var job = await RunToEndAsync(manager, LocalPackage());
+        platform.RepairOutcome = new RepairResult(ok, restart, message);
+
+        await manager.RepairAndRetryAsync(job);
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal(headline, job.ErrorHeadline);
+        Assert.Equal(rest, job.ErrorMore);
+        Assert.Equal(job.Error, job.StatusText);
+        Assert.True(job.CanFix);
     }
 
     [Fact]
@@ -511,7 +538,7 @@ public sealed class ReliabilityTests : IDisposable
 
         var job = Assert.Single(manager.Jobs);
         Assert.Equal(JobState.Failed, job.State);
-        Assert.Contains("select Retry", job.Error);
+        Assert.Contains("try again", job.Error);
         Assert.True(job.CanResume);
     }
 

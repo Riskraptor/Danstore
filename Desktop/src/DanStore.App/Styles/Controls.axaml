@@ -293,6 +293,28 @@
     <Setter Property="Opacity" Value="1" />
   </Style>
 
+  <!-- Keyboard focus on a radio or a checkbox: the system's ring round the circle or box and the
+       whole label, instead of over the label's last letter ("It won't install" showed as
+       "It won't instal"). A ring is cut to what can be seen of its control (its own box, inside
+       its parents' boxes), so it is drawn inside the control: the circle or box starts 4 px in,
+       and the label ends 6 px before the control does. Segments keep their own. -->
+  <Style Selector="RadioButton:not(.segment), CheckBox">
+    <Setter Property="Padding" Value="8,0,6,0" />
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border BorderThickness="2" CornerRadius="4" BorderBrush="{DynamicResource SystemControlFocusVisualPrimaryBrush}">
+          <Border BorderThickness="1" CornerRadius="2" BorderBrush="{DynamicResource SystemControlFocusVisualSecondaryBrush}" />
+        </Border>
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton:not(.segment) /template/ Border#RootBorder">
+    <Setter Property="Padding" Value="4,0,0,0" />
+  </Style>
+  <Style Selector="CheckBox /template/ Grid#RootGrid">
+    <Setter Property="Margin" Value="4,0,0,0" />
+  </Style>
+
   <!-- Tabs/segments -->
   <Style Selector="RadioButton.segment">
     <Setter Property="Template">
@@ -411,6 +433,44 @@
   <Style Selector="Button.glass:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#26FFFFFF" />
     <Setter Property="Foreground" Value="White" />
+  </Style>
+  <!-- Nothing that way (the viewer's arrows at the ends): still there, faint. -->
+  <Style Selector="Button.glass:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#14FFFFFF" />
+    <Setter Property="BorderBrush" Value="#1FFFFFFF" />
+  </Style>
+  <Style Selector="Button.glass:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <!-- The picture viewer's strip of small pictures: faint (on a solid dark ground, so the page
+       behind never shows through), but the one shown is outlined in full. -->
+  <Style Selector="Button.thumb">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="Button.thumb /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#FF1C1D21" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="Button.thumb ctl|Picture">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="Button.thumb:pointerover ctl|Picture">
+    <Setter Property="Opacity" Value="0.85" />
+  </Style>
+  <Style Selector="Button.thumb:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#FF1C1D21" />
+    <Setter Property="BorderBrush" Value="#66FFFFFF" />
+  </Style>
+  <Style Selector="Button.thumb:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#FF1C1D21" />
+  </Style>
+  <Style Selector="Button.thumb.current ctl|Picture">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.thumb.current /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="White" />
   </Style>
   <Style Selector="Button.round">
     <Setter Property="CornerRadius" Value="999" />
@@ -576,6 +636,36 @@
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="BoxShadow" Value="{DynamicResource FlyoutShadow}" />
   </Style>
+  <!-- An app's page in a narrow window: the bar that keeps the name and the button in reach
+       once the header has scrolled away. Slides down over 150 ms (AppDetailsView.axaml.cs). -->
+  <Style Selector="Border.compactbar">
+    <Setter Property="Background" Value="{DynamicResource FlyoutBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="BoxShadow" Value="{DynamicResource CardShadow}" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(-56px)" />
+  </Style>
+  <Style Selector="Border.compactbar.shown">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="none" />
+  </Style>
+  <Style Selector="Window:not(.reduce-motion) Border.compactbar">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- The softened artwork behind an app's page fades in once it is ready. -->
+  <Style Selector="Window:not(.reduce-motion) Image.backdrop">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.4" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
   <Style Selector="Window:not(.reduce-motion) Border.toast">
     <Style.Animations>
       <Animation Duration="0:0:0.22" Easing="CubicEaseOut" FillMode="Forward">
@@ -635,11 +725,19 @@
   <Style Selector="Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
   </Style>
-
-  <!-- Page and banner changes cross-fade -->
-  <Style Selector="TransitioningContentControl.page">
-    <Setter Property="PageTransition" Value="{StaticResource PageTransition}" />
+  <!-- In a high-contrast theme those fills are the page's colour, so they'd not show: the line
+       takes the theme's highlight colours, as Windows' own lists do ("contrast", MainWindow.axaml.cs). -->
+  <Style Selector=".contrast Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter, .contrast Button.suggestion.highlighted /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
   </Style>
+  <Style Selector=".contrast Button.suggestion:pointerover TextBlock, .contrast Button.suggestion.highlighted TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector=".contrast Button.suggestion:pointerover PathIcon, .contrast Button.suggestion.highlighted PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+
+  <!-- Banner changes cross-fade (pages come in through Controls/PageHost) -->
   <Style Selector="TransitioningContentControl.hero">
     <Setter Property="PageTransition">
       <CrossFade Duration="0:0:0.45" />

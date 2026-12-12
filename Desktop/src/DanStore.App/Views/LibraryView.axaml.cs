@@ -16,7 +16,7 @@ public partial class LibraryView : UserControl
         if (Vm is not { } vm) return;
         if (vm.ExportableCount == 0)
         {
-            vm.Main.Toast(ToastKind.Info, "Nothing to export yet", "Store apps appear here once DanStore has matched them to their listings — check for updates first.");
+            vm.Main.Toast(ToastKind.Info, "Nothing to export yet", "DanStore hasn't matched your apps to the Store yet. Check for updates first, then try again.");
             return;
         }
         var path = await Pickers.SaveFileAsync("Save your app list", $"{Environment.MachineName}-apps.danstore.json", "DanStore app list", "*.json");
@@ -28,7 +28,8 @@ public partial class LibraryView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            vm.Main.Toast(ToastKind.Error, "Couldn't save the list", ex.Message);
+            Core.Log.Warn($"Saving the app list failed: {Core.Log.Causes(ex)}");
+            vm.Main.Toast(ToastKind.Error, "Couldn't save the list", "DanStore couldn't save it there. Try another folder.");
         }
     }
 
@@ -43,7 +44,8 @@ public partial class LibraryView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            vm.Main.Toast(ToastKind.Error, "Couldn't read that file", ex.Message);
+            Core.Log.Warn($"Reading an app list failed: {Core.Log.Causes(ex)}");
+            vm.Main.Toast(ToastKind.Error, "Couldn't read that file", LibraryViewModel.ListUnreadable);
         }
     }
 }

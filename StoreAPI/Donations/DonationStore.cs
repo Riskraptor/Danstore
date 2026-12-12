@@ -51,8 +51,13 @@ public sealed class WebhookStatus
 /// writable, the store degrades to memory-only and says so in the status
 /// endpoint: the webhook keeps working, records just don't survive a
 /// restart.
+///
+/// The store holds the ledger open for writing while it lives, and lets go
+/// of it when disposed (the host disposes it at shutdown). Windows will not
+/// let anything else write to the file, or read it while sharing writes,
+/// until then.
 /// </summary>
-public sealed class DonationStore
+public sealed class DonationStore : IDisposable
 {
     public const string FileName = "donations.jsonl";
 
@@ -233,6 +238,16 @@ public sealed class DonationStore
         lock (_gate)
         {
             return _records.Count(r => !r.IsTest && r.ReceivedAtUtc > sinceUtc);
+        }
+    }
+
+    /// <summary>Closes the ledger. Later records stay in memory only. Safe to call more than once.</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            try { _writer?.Dispose(); } catch { /* best effort */ }
+            _writer = null;
         }
     }
 

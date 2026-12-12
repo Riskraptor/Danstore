@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Feedback;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
@@ -46,11 +47,51 @@ public sealed partial class SettingsViewModel : PageViewModel
         }.Select(m => new MarketChoice(m.Item1, m.Item2)));
         Markets = markets;
         _market = markets.FirstOrDefault(m => m.Code.Equals(s.Market ?? "", StringComparison.OrdinalIgnoreCase)) ?? markets[0];
+        Finder = new SettingsFinder(entry => Main.OpenSettings(entry.Section, entry.Key));
     }
 
     public override string Title => "Settings";
     public override NavItem Nav => NavItem.Settings;
     private AppSettings S => Services.Settings;
+
+    public override void OnDeactivated()
+    {
+        base.OnDeactivated();
+        // Off the home: "Find a setting"'s matches don't wait over the cards for the way back.
+        Finder.Rest();
+    }
+
+    /// <summary>
+    /// What "Find a setting" says as it opens the row <paramref name="key"/> (a key in SettingsIndex)
+    /// when nothing in it can be used just now. "Unavailable" only when the row waits on something,
+    /// with why; otherwise how things are: the row's status, else its <paramref name="caption"/>.
+    /// </summary>
+    public string NothingToChangeSays(string key, string? caption)
+    {
+        var title = SettingsIndex.ByKey(key)?.Title ?? key;
+        if (WhyUnavailable(key) is { } why) return $"{title}, unavailable. {why}";
+        var shows = (StatusOf(key) ?? caption)?.Trim();
+        return string.IsNullOrEmpty(shows) ? title
+            : shows.EndsWith('.') || shows.EndsWith('…') ? $"{title}. {shows}"
+            : $"{title}. {shows}.";
+    }
+
+    /// <summary>Why the row can't be changed just now, when it waits on another setting or a task.</summary>
+    private string? WhyUnavailable(string key) => key switch
+    {
+        "auto-update" when !CheckUpdatesAutomatically => "Turn on Check for app updates automatically first.",
+        "check-pc" when IsChecking => "Check this PC is already running.",
+        _ => null,
+    };
+
+    /// <summary>What the row shows in place of a control just now: there's nothing to do, nothing to wait for.</summary>
+    private string? StatusOf(string key) => key switch
+    {
+        "store-links" when OpensStoreLinks => StoreLinksText,
+        "about" when IsInstallingApp => "DanStore is updating.",
+        "about" when IsCheckingApp => "Checking for updates…",
+        _ => null,
+    };
 
     // Appearance
     public bool ThemeSystem { get => S.Theme == ThemeChoice.System; set { if (value) SetTheme(ThemeChoice.System); } }
@@ -65,6 +106,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         OnPropertyChanged(nameof(ThemeSystem));
         OnPropertyChanged(nameof(ThemeLight));
         OnPropertyChanged(nameof(ThemeDark));
+        SummariesChanged?.Invoke();
     }
 
     // Installing
@@ -81,7 +123,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRepair))] private bool _isChecking;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRepair))] private bool _isRepairing;
-    [ObservableProperty] private string _checkSummary = "Looks for anything that stops installs: Windows services and policies, blocked servers, the clock and free space";
+    [ObservableProperty] private string _checkSummary = "Looks for what stops installs: services, policies, blocked servers, the clock and free space";
 
     [RelayCommand]
     private async Task RunCheck()
@@ -104,7 +146,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Error("Check this PC failed", ex);
-            CheckSummary = $"Couldn't finish the check: {ex.Message}";
+            CheckSummary = $"Couldn't finish the check. {FailureText.For(ex)}";
         }
         finally
         {
@@ -130,7 +172,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Error("Repair failed", ex);
-            Main.Toast(ToastKind.Error, "Couldn't fix it", ex.Message);
+            Main.Toast(ToastKind.Error, "Couldn't fix it", FailureText.For(ex, $"Something unexpected stopped it. {FailureText.SeeLog}"));
         }
         finally
         {
@@ -244,6 +286,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         S.Market = string.IsNullOrEmpty(value.Code) ? null : value.Code;
         Services.SaveSettings();
+        SummariesChanged?.Invoke();
         Main.Toast(ToastKind.Info, "Region changed", "Prices and charts follow the new region from your next search.");
     }
 
@@ -254,12 +297,6 @@ public sealed partial class SettingsViewModel : PageViewModel
         ? "DanStore opens Microsoft Store links."
         : "Make links to the Microsoft Store open here. Choose DanStore for them once, in Windows Settings.";
 
-    public override void OnActivated()
-    {
-        base.OnActivated();
-        ReadStoreLinkChoice();
-    }
-
     /// <summary>Reads again whether the user chose DanStore for Store links (they choose in Windows Settings).</summary>
     public void ReadStoreLinkChoice() => OpensStoreLinks = Services.Desktop.OpensStoreLinks;
 
@@ -267,7 +304,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private void ChooseStoreLinkApp()
     {
         if (!Services.Desktop.ChooseStoreLinkApp())
-            Main.Toast(ToastKind.Error, "Couldn't open Windows Settings", "Open Settings, then Apps, then Default apps, and choose DanStore for Microsoft Store links.");
+            Main.Toast(ToastKind.Error, "Couldn't open Windows Settings", "Open Windows Settings > Apps > Default apps, and choose DanStore for Microsoft Store links.");
     }
 
     // About
@@ -275,17 +312,93 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string SystemText => Services.Platform.OsDescription;
     public string DataFolder => Services.Paths.Root;
 
-    [ObservableProperty] private string _appUpdateText = "";
-    [ObservableProperty] private bool _appUpdateAvailable;
-    [ObservableProperty] private bool _isCheckingApp;
+    /// <summary>"DanStore 1.2.0", on the home's DanStore card.</summary>
+    public string ProductText => $"DanStore {AppInfo.VersionText}";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private string _appUpdateText = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _appUpdateAvailable;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _isCheckingApp;
+
+    /// <summary>The last check for DanStore updates failed, the quiet one at startup too.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AppStatusText))] private bool _appCheckFailed;
     [ObservableProperty] private bool _isInstallingApp;
     [ObservableProperty] private double _appUpdateProgress;
+
+    private const string UpToDateText = "DanStore is up to date";
+
+    /// <summary>On the DanStore card and About's card when the last check failed.</summary>
+    public const string CheckFailedText = "Couldn't check for updates";
+
+    /// <summary>
+    /// The DanStore card's line under its version: what the last check for
+    /// DanStore updates found, or what's happening now. Never empty, so the card
+    /// keeps its height.
+    /// </summary>
+    public string AppStatusText =>
+        AppCheckFailed && !AppUpdateAvailable && !IsCheckingApp ? CheckFailedText
+        : AppUpdateText.Length > 0 ? AppUpdateText
+        : IsCheckingApp ? "Checking for updates…"
+        : "Not checked for updates yet";
+
+    partial void OnAppUpdateTextChanged(string value) => SummariesChanged?.Invoke();
+    partial void OnAppUpdateAvailableChanged(bool value) => SummariesChanged?.Invoke();
+    partial void OnAppCheckFailedChanged(bool value) => SummariesChanged?.Invoke();
 
     private void Save(Action change, params string[] also)
     {
         change();
         Services.SaveSettings();
         foreach (var name in also) OnPropertyChanged(name);
+        SummariesChanged?.Invoke();
+    }
+
+    // ── The home ────────────────────────────────────────────────────────
+
+    /// <summary>"Find a setting", on the home.</summary>
+    public SettingsFinder Finder { get; }
+
+    /// <summary>Something a page's card summarises changed (see <see cref="SummaryOf"/>).</summary>
+    public event Action? SummariesChanged;
+
+    /// <summary>What's set on <paramref name="section"/>'s page, for its card on the home: a few short phrases.</summary>
+    public IReadOnlyList<string> SummaryOf(SettingsSection section) => section switch
+    {
+        SettingsSection.Appearance => [S.Theme switch { ThemeChoice.Light => "Light theme", ThemeChoice.Dark => "Dark theme", _ => "System theme" }, RegionName],
+        // Two switches, each said for itself: desktop apps just for you or for every
+        // account, and Store apps for everyone on the PC too.
+        SettingsSection.Installing =>
+        [
+            PreferUserScope ? "Just for me" : "Desktop apps for all accounts",
+            .. InstallForAllUsers ? new[] { "Store apps for everyone" } : [],
+            .. LaunchAfterInstall ? new[] { "Opens apps after installing" } : [],
+            .. KeepInstallers ? new[] { "Keeps installer files" } : [],
+        ],
+        SettingsSection.Downloads => [ConnectionsText, $"{S.ParallelDownloads} at once", SpeedIndex == 0 ? "No speed limit" : $"{SpeedChoices[SpeedIndex]} limit"],
+        SettingsSection.Updates =>
+        [
+            !CheckUpdatesAutomatically ? "Checks when you ask" : InstallUpdatesAutomatically ? "Updates apps automatically" : "Checks automatically",
+            ShowNotifications ? "Notifications on" : "Notifications off",
+        ],
+        SettingsSection.Troubleshooting => ["Check this PC, clear pictures, send feedback"],
+        _ =>
+        [
+            $"Version {AppInfo.VersionText}",
+            .. AppUpdateAvailable ? new[] { "Update available" }
+                : AppCheckFailed ? [CheckFailedText]
+                : AppUpdateText == UpToDateText ? ["Up to date"]
+                : Array.Empty<string>(),
+        ],
+    };
+
+    /// <summary>The region's name: the one chosen, or Windows' own when it's automatic.</summary>
+    private string RegionName
+    {
+        get
+        {
+            if (Market.Code.Length > 0) return Market.Name;
+            var code = StoreMarket.FromSystem().Market;
+            return Markets.FirstOrDefault(m => m.Code.Equals(code, StringComparison.OrdinalIgnoreCase))?.Name ?? Market.Name;
+        }
     }
 
     public void SetDownloadFolder(string? folder)
@@ -301,6 +414,11 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand] private void OpenDataFolder() => OpenFolder(DataFolder);
     [RelayCommand] private void OpenLog() => Services.Platform.OpenUri(Services.Paths.LogFile);
     [RelayCommand] private void OpenWebsite() => Services.Platform.OpenUri(AppInfo.Website);
+
+    // Send feedback: the form over the window, about DanStore itself.
+    [RelayCommand] private void ReportProblem() => Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill());
+    [RelayCommand] private void SuggestApp() => Main.OpenFeedback(FeedbackKind.AppSuggestion, new FeedbackPrefill());
+    [RelayCommand] private void SuggestIdea() => Main.OpenFeedback(FeedbackKind.Idea, new FeedbackPrefill());
 
     private void OpenFolder(string path)
     {
@@ -334,8 +452,9 @@ public sealed partial class SettingsViewModel : PageViewModel
         try
         {
             _release = await _updater.CheckAsync(CancellationToken.None);
+            AppCheckFailed = false;
             AppUpdateAvailable = _release is not null;
-            AppUpdateText = _release is { } r ? $"DanStore {r.Version.ToString(3)} is available" : "DanStore is up to date";
+            AppUpdateText = _release is { } r ? $"DanStore {r.Version.ToString(3)} is available" : UpToDateText;
             if (_release is { } found && quiet)
             {
                 Main.Toast(ToastKind.Info, $"DanStore {found.Version.ToString(3)} is available", found.Notes, "Update", () => _ = InstallAppUpdate());
@@ -344,7 +463,10 @@ public sealed partial class SettingsViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Warn($"Self-update check: {ex.Message}");
+            AppCheckFailed = true;
+            // Under the version on About too, unless an update found before still stands.
             if (!quiet) AppUpdateText = "Couldn't check for updates right now";
+            else if (!AppUpdateAvailable) AppUpdateText = CheckFailedText;
         }
         finally
         {
@@ -421,17 +543,17 @@ public sealed partial class SettingsViewModel : PageViewModel
         Core.Downloads.LocalFileProblem.Describe(ex, AppUpdater.SetupFolder, Core.Downloads.FolderChoice.None)
         ?? (ex is AppUpdateException or Core.Downloads.DownloadFailedException or StoreServiceException
             ? ex.Message
-            : "Something unexpected stopped the update. Select Update now to try again. If it happens again, select Open log and send the log to us from danstore.kavangi.co.ke/contact.");
+            : "Select Update now to try again.");
 
     /// <summary>
     /// The note's "Update" after an update that didn't happen: looks for the
-    /// new version again and installs it, or opens Settings to say why not.
+    /// new version again and installs it, or opens Settings › About to say why not.
     /// </summary>
     public async Task UpdateAgainAsync()
     {
         await CheckAppUpdateAsync(quiet: false);
         if (_release is not null) await InstallAppUpdate();
-        else Main.Navigate(NavItem.Settings);
+        else Main.OpenSettings(SettingsSection.About);
     }
 
     public static ThemeVariant VariantFor(ThemeChoice theme) => theme switch

@@ -1,0 +1,110 @@
+{
+  "title": "Discover more",
+  "productsList": [
+    {
+      "productId": "9nbdxk71nk08",
+      "title": "WhatsApp Beta",
+      "description": "Get WhatsApp Beta and you’ll be one of the first to try updated features and share feedback about the new app. As always, your personal messages and calls continue to be protected with end-to-end encr",
+      "categories": [
+        "Social"
+      ],
+      "publisherName": "WhatsApp Inc.",
+      "averageRating": 4.6,
+      "price": 0,
+      "displayPrice": "Free",
+      "productFamilyName": "Apps",
+      "typeTag": "app",
+      "ratingCountFormatted": "23K",
+      "iconUrl": "https://store-images.s-microsoft.com/image/apps.8453.13518859748920827.4d7dd838-9f34-4ad2-9cd7-b861c6398fc1.11cbb3d4-ffd9-42c1-82bd-e3f305d562b1",
+      "isGame": false
+    },
+    {
+      "productId": "9nblggh5l9xt",
+      "title": "Instagram",
+      "description": "Bringing you closer to the people and things you love. – Instagram from Meta.\r",
+      "categories": [
+        "Social"
+      ],
+      "publisherName": "Instagram",
+      "averageRating": 4.3,
+      "price": 0,
+      "displayPrice": "Free",
+      "productFamilyName": "Apps",
+      "typeTag": "app",
+      "ratingCountFormatted": "18K",
+      "iconUrl": "https://store-images.s-microsoft.com/image/apps.43327.13510798887167234.cadff69d-8229-427b-a7da-21dbaf80bd81.79b8f512-1b22-45d6-9495-881485e3a87e",
+      "isGame": false
+    },
+    {
+      "productId": "9nksqgp7f2nh",
+      "title": "WhatsApp",
+      "description": "Message privately with friends and family.",
+      "categories": [
+        "Social"
+      ],
+      "publisherName": "WhatsApp Inc.",
+      "averageRating": 4.6,
+      "price": 0,
+      "displayPrice": "Free",
+      "productFamilyName": "Apps",
+      "typeTag": "app",
+      "ratingCountFormatted": "23K",
+      "iconUrl": "https://store-images.s-microsoft.com/image/apps.8453.13518859748920827.4d7dd838-9f34-4ad2-9cd7-b861c6398fc1.11cbb3d4-ffd9-42c1-82bd-e3f305d562b1",
+      "isGame": false
+    },
+    {
+      "productId": "9wzdncrfj2wl",
+      "title": "Facebook",
+      "description": "The Facebook app helps you connect with friends, family and communities of people who share your interests. Connecting with your friends and family, as well as discovering new ones, is easy with featu",
+      "categories": [
+        "Social"
+      ],
+      "publisherName": "Meta",
+      "averageRating": 4.1,
+      "price": 0,
+      "displayPrice": "Free",
+      "productFamilyName": "Apps",
+      "typeTag": "app",
+      "ratingCountFormatted": "148K",
+      "iconUrl": "https://store-images.s-microsoft.com/image/apps.37935.9007199266245907.b029bd80-381a-4869-854f-bac6f359c5c9.91f8693c-c75b-4050-a796-63e1314d18c9",
+      "isGame": false
+    },
+    {
+      "productId": "9nztwsqntd0s",
+      "title": "Telegram Desktop",
+      "description": "Pure instant messaging — simple, fast, secure, and synced across all your devices. One of the world's top 10 most downloaded apps with over 500 million active users.",
+      "categories": [
+        "Social"
+      ],
+      "publisherName": "Telegram Messenger LLP",
+      "averageRating": 4.5,
+      "price": 0,
+      "displayPrice": "Free",
+      "productFamilyName": "Apps",
+      "typeTag": "app",
+      "ratingCountFormatted": "14K",
+      "iconUrl": "https://store-images.s-microsoft.com/image/apps.28846.14473651905739879.7f43362d-1933-408d-9e83-d87d2265f4cf.a6be247d-0433-4b8a-ad2f-536e801f6b61",
+      "isGame": false
+    },
+    {
+      "productId": "9nh2gph4jzs4",
+      "title": "TikTok",
+      "description": "TikTok is THE destination for mobile videos. On TikTok, short-form videos are exciting, spontaneous, and genuine. Whether you’re a sports fanatic, a pet enthusiast, or just looking for a laugh, there’",
+      "categories": [
+        "Entertainment"
+      ],
+      "publisherName": "TikTok Pte. Ltd.",
+      "averageRating": 4.2,
+      "price": 0,
+      "displayPrice": "Free",
+      "productFamilyName": "Apps",
+      "typeTag": "app",
+      "ratingCountFormatted": "10K",
+      "iconUrl": "https://store-images.s-microsoft.com/image/apps.62263.13634052595610511.c45457c9-b4af-46b0-8e61-8d7c0aec3f56.4a508410-9e70-413b-b7eb-7d7c1ae3828f",
+      "isGame": false
+    }
+  ],
+  "totalCount": 50,
+  "nextPageNumber": 2,
+  "hasMorePages": true
+}

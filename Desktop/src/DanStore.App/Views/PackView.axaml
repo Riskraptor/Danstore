@@ -4,7 +4,7 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.PackView"
              x:DataType="vm:PackViewModel">
-  <ScrollViewer>
+  <ScrollViewer x:Name="PageScroller">
     <StackPanel Margin="36,28,36,48" Spacing="20" MaxWidth="1100">
       <Border Classes="card" Padding="28,24">
         <Grid ColumnDefinitions="*,Auto">

@@ -47,11 +47,17 @@ public sealed class StorefrontClient(StoreHttp http)
     {
         var url = CollectionUrl(collectionId, kind, market, pageSize, category, skip);
         var collection = ParseCollection(collectionId, await GetAsync(url, ct).ConfigureAwait(false));
-        // A later page with nothing at all in it is the service's "no content", not the chart's end: once more.
-        if (skip > 0 && collection.Total is null)
+        // A page with nothing at all in it (a blank answer, "no content", or a 404 while the
+        // network drops) is not the chart's end or an empty chart: a chart that is really empty
+        // says so, with a total of 0. Once more, then say the Store didn't send it.
+        if (collection.Total is null)
         {
             await Task.Delay(NoContentDelay, ct).ConfigureAwait(false);
             collection = ParseCollection(collectionId, await GetAsync(url, ct).ConfigureAwait(false));
+            if (collection.Total is null)
+                throw new StoreServiceException(skip > 0
+                    ? "The Store didn't send the next page. Try again in a moment."
+                    : "The Store didn't send this chart. Try again in a moment.");
         }
         return collection;
     }
@@ -346,6 +352,8 @@ public sealed class StorefrontClient(StoreHttp http)
             HasAddOns = p.Bool("HasAddOns"),
             IsWin32 = StoreIds.IsWin32ProductId(id),
             BackgroundColor = p.Str("PdpBackgroundColor"),
+            LicenseTerms = p.Str("AdditionalLicenseTerms"),
+            Copyright = p.Str("PublisherCopyrightInformation"),
             Requirements = ParseRequirements(p.Prop("SystemRequirements")),
             Trailers = ParseTrailers(p, title),
             HasFreeTrial = p.Bool("HasFreeTrial"),

@@ -10,10 +10,28 @@
  * folder, so a file that is missing, mis-sized or unlisted fails the tests.
  */
 
+import { WINDOWS_COMPARISON } from './windowsComparison';
+
 export const SCREENSHOT_DIR = '/screenshots/windows';
 
 export const SCREENSHOT_SLOTS = ['home-dark', 'home-light', 'app-page', 'downloads-progress', 'updates'] as const;
 export type ScreenshotSlot = (typeof SCREENSHOT_SLOTS)[number];
+
+/**
+ * The DanStore version the screenshots show: the site's one app version
+ * (windowsComparison.ts), never written down a second time. Raising that
+ * version means capturing these again from the new version.
+ */
+export const SCREENSHOT_VERSION = WINDOWS_COMPARISON.danStoreVersion;
+
+/** What each screenshot shows, in words, for its alt text. */
+export const SCREENSHOT_ALT: Record<ScreenshotSlot, string> = {
+  'home-dark': `The DanStore ${SCREENSHOT_VERSION} for Windows home page, with a featured app, starter packs and must-have free apps`,
+  'home-light': `The DanStore ${SCREENSHOT_VERSION} for Windows home page, with a featured app, starter packs and must-have free apps`,
+  'app-page': `Spotify’s page in DanStore ${SCREENSHOT_VERSION} for Windows, with a Get button, its rating, size, screenshots, description and details`,
+  'downloads-progress': `The Downloads page in DanStore ${SCREENSHOT_VERSION} for Windows, with a download in progress showing its size, speed and time left`,
+  updates: `The Updates page in DanStore ${SCREENSHOT_VERSION} for Windows saying every app on the PC is up to date`,
+};
 
 export interface ScreenshotFile {
   format: 'webp' | 'png';
@@ -25,8 +43,9 @@ export interface ScreenshotFile {
 }
 
 /**
- * The screenshots that exist today: DanStore 1.1.0 on Windows 11, captured
- * from the app's own window at 1280×820, with 640 px copies.
+ * The screenshots that exist today: DanStore (SCREENSHOT_VERSION) on
+ * Windows 11, captured from the app's own window at 1280×820, with 640 px
+ * copies.
  */
 export const SCREENSHOTS: Partial<Record<ScreenshotSlot, ScreenshotFile>> = {
   'home-dark': { format: 'webp', width: 1280, height: 820, small: true },

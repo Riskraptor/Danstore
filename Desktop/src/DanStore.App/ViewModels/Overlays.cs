@@ -7,7 +7,7 @@ namespace DanStore.App.ViewModels;
 public enum ToastKind { Info, Success, Error }
 
 /// <summary>A short message in the corner, optionally with one action.</summary>
-public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, string title, string? message, string? actionText, Action? action) : ObservableObject
+public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, string title, string? message, string? actionText, Action? action, string? appName = null) : ObservableObject
 {
     private DispatcherTimer? _timer;
     private bool _held;
@@ -52,7 +52,14 @@ public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, s
     /// <summary>A question asked only once: no countdown, and later notes don't push it out.</summary>
     public bool UntilAnswered { get; init; }
     public string Title { get; } = title;
-    public string? Message { get; } = message;
+    /// <summary>
+    /// What the note says under its title. An error with somewhere to go for the rest (its
+    /// action: "Details" opens Downloads) says its headline, and the details only when
+    /// they're short (<see cref="Core.ErrorText.Brief"/>). Screen readers hear all of it
+    /// (see <see cref="MainViewModel.Announce"/>). The app's name, when the note is about
+    /// one, keeps a name like "J. River Media Center" whole.
+    /// </summary>
+    public string? Message { get; } = kind == ToastKind.Error && actionText is not null ? Core.ErrorText.Brief(message, appName) : message;
     public string? ActionText { get; } = actionText;
     public bool HasAction => ActionText is not null;
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
@@ -91,34 +98,4 @@ public sealed partial class DialogViewModel(string title, string message, string
 
     [RelayCommand] private void Primary() => _result.TrySetResult(true);
     [RelayCommand] private void Secondary() => _result.TrySetResult(false);
-}
-
-/// <summary>Full-window screenshot viewer.</summary>
-public sealed partial class LightboxViewModel(MainViewModel main, IReadOnlyList<string> images, int index) : ObservableObject
-{
-    public IReadOnlyList<string> Images { get; } = images;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Current), nameof(Position), nameof(SpokenPosition), nameof(CanPrevious), nameof(CanNext))]
-    private int _index = Math.Clamp(index, 0, Math.Max(0, images.Count - 1));
-
-    public string? Current => Images.Count > 0 ? Images[Index] : null;
-    public string Position => $"{Index + 1} / {Images.Count}";
-
-    /// <summary>The picture for screen readers: "Screenshot 2 of 5".</summary>
-    public string SpokenPosition => $"Screenshot {Index + 1} of {Images.Count}";
-
-    public bool CanPrevious => Index > 0;
-    public bool CanNext => Index < Images.Count - 1;
-
-    [RelayCommand] public void Previous() { if (CanPrevious) Move(-1); }
-    [RelayCommand] public void Next() { if (CanNext) Move(1); }
-
-    private void Move(int by)
-    {
-        Index += by;
-        // The focus stays on the arrow button, so say which picture is showing now.
-        main.Announce(SpokenPosition);
-    }
-    [RelayCommand] public void Close() => main.Lightbox = null;
 }

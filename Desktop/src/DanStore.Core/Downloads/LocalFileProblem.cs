@@ -20,7 +20,7 @@ public enum FolderChoice
 {
     /// <summary>Settings' "Download folder".</summary>
     Settings,
-    /// <summary>"Download installer files…" on the app's page.</summary>
+    /// <summary>"Download the app's files…" on the app's page.</summary>
     AppPage,
     /// <summary>A folder of DanStore's own the user doesn't choose (where its own update goes).</summary>
     None,
@@ -46,16 +46,26 @@ public static class LocalFileProblem
     /// <summary>Elsewhere than Windows, a file another program has locked comes back as the error number EWOULDBLOCK.</summary>
     private static readonly int WouldBlock = OperatingSystem.IsMacOS() ? 35 : 11;
 
-    public const string Locked = "Another program is using the downloaded file, often antivirus checking it. Wait a moment, then select Retry.";
+    public const string Locked = "Another program is using the downloaded file. It's often antivirus checking it. Wait a moment, then try again.";
 
     /// <summary>Windows Security (SmartScreen or Defender) refused to start a downloaded installer: Windows error 225.</summary>
-    public const string InstallerBlocked = "Windows Security blocked this installer as unsafe, so DanStore didn't run it.";
+    public const string InstallerBlocked = "Windows Security blocked this installer as unsafe. DanStore didn't run it.";
 
     /// <summary>The installer was downloaded and checked, then disappeared before it ran.</summary>
-    public const string InstallerGone = "The downloaded installer isn't there any more, often because antivirus removed it. Select Retry to download it again.";
+    public const string InstallerGone = "The downloaded installer is gone. Antivirus may have removed it. Try again to get a fresh copy.";
 
-    /// <summary>For anything DanStore didn't expect: the full error goes to the log, and this to the user.</summary>
-    public const string Unexpected = "Something unexpected stopped this. Select Retry. If it happens again, select Open log in Settings and send the log to us from danstore.kavangi.co.ke/contact.";
+    /// <summary>
+    /// For anything DanStore didn't expect: the full error goes to the log, and this to the user.
+    /// Its line reads "Something went wrong. Try again."; the rest is under Details, next to
+    /// "Report this problem", which sends the log with the report.
+    /// </summary>
+    public const string Unexpected = "Something went wrong. Try again. " + KeepsHappening;
+
+    /// <summary>The end of <see cref="Unexpected"/>: it points at the button under the line's Details.</summary>
+    public const string KeepsHappening = "If it keeps happening, select Report this problem.";
+
+    /// <summary><see cref="KeepsHappening"/> in a console, which has no such button (and whose jobs have no Downloads line).</summary>
+    public const string KeepsHappeningInConsole = "If it keeps happening, open DanStore and use Report a problem in Settings.";
 
     /// <summary>
     /// Why Windows wouldn't start a program (an installer, an uninstaller),
@@ -68,7 +78,7 @@ public static class LocalFileProblem
     {
         225 => InstallerBlocked,
         2 or 3 => $"Windows couldn't find {NameOf(fileName)} to start it.",
-        _ => $"Windows wouldn't start {NameOf(fileName)} (error {error}). Select Retry.",
+        _ => $"Windows wouldn't start {NameOf(fileName)} (error {error}). Try again.",
     };
 
     /// <summary>The file's own name, whichever way its folders are written.</summary>
@@ -112,17 +122,17 @@ public static class LocalFileProblem
         LocalFileKind.Locked => Locked,
         LocalFileKind.AccessDenied => choice switch
         {
-            FolderChoice.Settings => $"DanStore can't save to {folder}. Choose another download folder in Settings, then select Retry.",
-            FolderChoice.AppPage => $"DanStore can't save to {folder}. Choose another folder with Download installer files on the app's page.",
-            _ => $"DanStore can't save to {folder}. Check that your account may save files there, then try again.",
+            FolderChoice.Settings => $"Can't save to the download folder. DanStore isn't allowed to save to {folder}. Choose another download folder in Settings, then try again.",
+            FolderChoice.AppPage => $"Can't save to that folder. DanStore isn't allowed to save to {folder}. Choose another folder with \"Download the app's files\" on the app's page.",
+            _ => $"Can't save to that folder. DanStore isn't allowed to save to {folder}. Check that your account may save files there, then try again.",
         },
         LocalFileKind.FolderMissing => choice switch
         {
-            FolderChoice.Settings => $"The download folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder in Settings.",
-            FolderChoice.AppPage => $"The folder {folder} isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder with Download installer files on the app's page.",
-            _ => $"The folder {folder} isn't there any more. Try again in a moment.",
+            FolderChoice.Settings => $"The download folder is missing. DanStore can't find {folder}. If it was on a drive that was removed, reconnect it or choose another folder in Settings.",
+            FolderChoice.AppPage => $"That folder is missing. DanStore can't find {folder}. If it was on a drive that was removed, reconnect it or choose another folder with \"Download the app's files\" on the app's page.",
+            _ => $"That folder is missing. DanStore can't find {folder}. Try again in a moment.",
         },
-        LocalFileKind.DiskFull => $"There isn't enough free space on {DriveOf(folder)}. Free up some space, then select Retry.",
+        LocalFileKind.DiskFull => $"There isn't enough free space on {DriveOf(folder)}. Free up some space, then try again.",
         _ => null,
     };
 

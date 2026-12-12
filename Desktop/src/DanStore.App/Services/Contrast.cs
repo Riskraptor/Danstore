@@ -56,14 +56,18 @@ public static class Contrast
     /// <summary>
     /// <paramref name="color"/> made darker (or lighter) in small steps until
     /// it reaches <paramref name="minimum"/> against every colour in
-    /// <paramref name="against"/>. Unchanged when it already does.
+    /// <paramref name="against"/>, going as far as black (or white) if it
+    /// must. Unchanged when it already does.
     /// </summary>
     public static Color AtLeast(Color color, double minimum, bool darken, params Color[] against)
     {
         var c = Opaque(color);
-        for (var step = 0; step < 100 && !against.All(b => Ratio(c, b) >= minimum); step++)
+        var end = darken ? Colors.Black : Colors.White;
+        for (var step = 0; step < 100 && c != end && !against.All(b => Ratio(c, b) >= minimum); step++)
         {
-            c = darken ? Mix(c, Colors.Black, 0.05) : Mix(c, Colors.White, 0.05);
+            var next = Mix(c, end, 0.05);
+            // Near the end a 5% step rounds to nothing (#0A0A0A stays #0A0A0A): finish the way.
+            c = next == c ? end : next;
         }
         return c;
     }

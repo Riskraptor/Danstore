@@ -34,19 +34,19 @@ public sealed record InstallerOutcome(InstallerEnding Ending, string? Message = 
 public static class OutcomeText
 {
     public static string Unexplained(string app) =>
-        $"{app}'s installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.";
+        $"{app}'s installer stopped without saying why. Try again, or get it from the publisher's website.";
 
     public static string InstallerCouldNotStart(string app) =>
-        $"{app}'s installer couldn't start. Select Retry, or get it from the publisher's website.";
+        $"{app}'s installer couldn't start. Try again, or get it from the publisher's website.";
 
     public static string StoppedByAnotherProgram(string app) =>
-        $"{app}'s installer was stopped by another program before it finished. Select Retry.";
+        $"Another program stopped {app}'s installer before it finished. Try again.";
 
     public static string CannotGoAhead(string app) =>
-        $"{app}'s installer found it couldn't go ahead, and stopped before installing. If {app} is open, close it, then select Retry.";
+        $"Close {app}, then try again. Its installer couldn't go ahead and stopped before installing anything.";
 
     public static string RestartFirst(string app) =>
-        $"{app} needs a restart before it can install. Restart your PC, then select Retry.";
+        $"{app} needs a restart before it can install. Restart your PC, then try again.";
 
     public static string RestartToFinish(string app) => $"Restart your PC to finish setting up {app}.";
 
@@ -57,24 +57,24 @@ public static class OutcomeText
     public const string StoppedWatching = "DanStore stopped watching the installer. It may still finish on its own.";
 
     public static string NotInInstalledApps(string app) =>
-        $"The installer closed, but {app} doesn't show up in Installed apps yet. If its setup window is still open, finish it there.";
+        $"The installer closed, but {app} isn't in Installed apps yet. If its setup window is still open, finish it there.";
 
     public static string NotEnoughSpace(string app) =>
-        $"There isn't enough free space on the system drive to install {app}. Free up some space, then select Retry.";
+        $"There isn't enough free space to install {app}. Free up some space on the system drive, then try again.";
 
-    public static string InUse(string app) => $"{app} is running. Close it, then select Retry.";
+    public static string InUse(string app) => $"{app} is running. Close it, then try again.";
 
-    public const string ServersBusy = "Microsoft's servers are busy. Select Retry in a few minutes.";
-    public const string PublisherServerBusy = "The publisher's download server is busy. Select Retry in a few minutes.";
+    public const string ServersBusy = "Microsoft's servers are busy. Try again in a few minutes.";
+    public const string PublisherServerBusy = "The publisher's download server is busy. Try again in a few minutes.";
 
     public static string InstallerMoved(string app) =>
-        $"The publisher has moved or removed this installer. You can get {app} from the publisher's website meanwhile.";
+        $"The publisher has moved or removed this installer. You can get {app} from their website for now.";
 
-    public const string LinkRefused = "The download link was refused. Select Retry to get a fresh one.";
-    public const string LinkGone = "The download link stopped working. Select Retry to get a fresh one.";
-    public const string DownloadRefused = "The download server refused the download. Select Retry.";
-    public static string StoreCannotFind(string app) => $"The Microsoft Store couldn't find {app} just now. Select Retry in a few minutes.";
-    public const string StoreRefused = "Microsoft's servers turned the request down. Select Retry in a few minutes.";
+    public const string LinkRefused = "The download link was refused. Try again to get a fresh one.";
+    public const string LinkGone = "The download link stopped working. Try again to get a fresh one.";
+    public const string DownloadRefused = "The download server refused the download. Try again.";
+    public static string StoreCannotFind(string app) => $"The Microsoft Store couldn't find {app} just now. Try again in a few minutes.";
+    public const string StoreRefused = "Microsoft's servers turned the request down. Try again in a few minutes.";
 
     /// <summary>"Install for everyone" with the administrator prompt declined: installed for this account only.</summary>
     public const string NotForOthersDeclined = "It wasn't added for other accounts because the administrator prompt was declined.";
@@ -148,7 +148,7 @@ public sealed partial class InstallManager
             _ => null,
         };
         if (status is not { } code)
-            return ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection, then select Retry." : ex.Message;
+            return ex is HttpRequestException ? "Couldn't reach Microsoft's servers. Check your internet connection, then try again." : ex.Message;
 
         // A desktop app's installer comes from its publisher's server, not Microsoft's.
         var publisher = ex is DownloadFailedException && job.Source is Win32Source;
@@ -178,7 +178,7 @@ public sealed partial class InstallManager
     // ---- An app's own installer ----
 
     /// <summary>An installer's "cancelled by the user" exit, said so it's true whether or not a window appeared.</summary>
-    public const string StoppedWithoutInstalling = "The installer stopped without installing. If you closed its window, select Retry to try again.";
+    public const string StoppedWithoutInstalling = "The installer stopped without installing. If you closed its window, try again.";
 
     /// <summary>How long an installer that exited has for its app to show up in Installed apps (some hand over to another process that finishes a little later).</summary>
     internal TimeSpan ProgramWait { get; set; } = TimeSpan.FromSeconds(20);
@@ -412,11 +412,11 @@ public sealed partial class InstallManager
                 // Code's 2; Signal's, WeChat's, TeamViewer's, CCleaner's and Grammarly's 1.
                 "cancelledByUser" => silent ? Unexplained(app) : Failed(StoppedWithoutInstalling),
                 "packageInUse" or "packageInUseByApplication" or "fileInUse" => Failed(OutcomeText.InUse(app)),
-                "installInProgress" => Failed("Another installation is in progress. Select Retry when it finishes."),
+                "installInProgress" => Failed("Another installation is in progress. Try again when it finishes."),
                 // Signal's 2 is called "diskFull" too.
                 "diskFull" => systemDriveFree?.Invoke() is < LowOnSpace ? Failed(OutcomeText.NotEnoughSpace(app)) : Unexplained(app),
-                "insufficientMemory" => Failed("There isn't enough memory to install. Close some apps, then select Retry."),
-                "noNetwork" => Failed("The installer needs an internet connection. Check your connection, then select Retry."),
+                "insufficientMemory" => Failed("There isn't enough memory to install. Close some apps, then try again."),
+                "noNetwork" => Failed("The installer needs an internet connection. Check your connection, then try again."),
                 "downgrade" => Failed("A newer version is already installed."),
                 "blockedByPolicy" => Failed("Your organisation's policy blocks this installer."),
                 "systemNotSupported" => Failed("This installer doesn't support this version of Windows."),
@@ -429,9 +429,9 @@ public sealed partial class InstallManager
         return code switch
         {
             1602 => silent ? Unexplained(app) : Failed(StoppedWithoutInstalling),
-            1618 => Failed("Another installation is in progress. Select Retry when it finishes."),
+            1618 => Failed("Another installation is in progress. Try again when it finishes."),
             1625 or 1643 => Failed("Your organisation's policy blocks this installer."),
-            1638 => Failed($"Another version of {app} is already installed. Uninstall it in Settings › Apps › Installed apps, then select Retry."),
+            1638 => Failed($"Another version of {app} is already installed. Uninstall it in Windows Settings > Apps > Installed apps, then try again."),
             _ => Unexplained(app),
         };
 

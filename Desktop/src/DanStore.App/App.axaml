@@ -18,6 +18,7 @@
     <DataTemplate DataType="vm:UpdatesViewModel"><v:UpdatesView /></DataTemplate>
     <DataTemplate DataType="vm:DownloadsViewModel"><v:DownloadsView /></DataTemplate>
     <DataTemplate DataType="vm:SettingsViewModel"><v:SettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:SettingsSectionViewModel"><v:SettingsSectionView /></DataTemplate>
   </Application.DataTemplates>
 
   <Application.Resources>
@@ -137,7 +138,6 @@
 
       <CornerRadius x:Key="CardRadius">10</CornerRadius>
       <CornerRadius x:Key="ControlRadius">6</CornerRadius>
-      <CrossFade x:Key="PageTransition" Duration="0:0:0.14" />
     </ResourceDictionary>
   </Application.Resources>
 
