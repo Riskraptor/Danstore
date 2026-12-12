@@ -8,8 +8,8 @@ updated itself. The checks ran between about 03:50 and 05:30 in the morning,
 Kenya time, while nobody was using the PC.
 
 DanStore 1.2.2, which fixes links to Microsoft 365 and Game Pass (below), is
-ready but not released: GitHub stopped starting this repository's checks and
-releases partway through (see "Still open").
+in master but not released: GitHub stopped starting this repository's checks
+and releases partway through (see "Still open").
 
 ## What chapter 4 set out to do
 
@@ -107,7 +107,7 @@ How to read this:
 | Icons that didn't load are tried again | #76 | done |
 | Settings like Windows 11: a home of cards, a page for each, Find a setting | #77 | done, and checked on this PC |
 | DanStore 1.2.1 | #77 | released 12 December 2026 at 01:35 UTC |
-| Links to Microsoft 365, Game Pass and other memberships (DanStore 1.2.2) | #78 | ready; waiting for GitHub (see "Still open") |
+| Links to Microsoft 365, Game Pass and other memberships (DanStore 1.2.2) | #78 | merged on 13 December 2026 without GitHub's checks; the release waits for GitHub (see "Still open") |
 | A test that failed on CI by chance | #78 | fixed |
 
 ### What happened to the owner's three downloads
@@ -228,20 +228,27 @@ straight to the row, highlighted for a moment.
   used up: GitHub's usage report puts December's Actions use at about $75 at
   list price, with $0 charged. Releases run on the same service, so 1.2.2
   can't be checked on CI or published until the limit is raised in GitHub's
-  Billing settings or the minutes reset. Pull request #78 holds it, with all
-  tests passing on this PC: 924 core and 378 interface tests, 28 backend ID
-  tests, and the website's lint, typecheck, 224 unit tests, build and
-  374 Playwright tests.
+  Billing settings or the minutes reset. On 13 December the owner chose to
+  merge #69, #78 and this audit without GitHub's checks. The tests passed on
+  this PC instead:
+  - for master with #69 and #78 together, 925 core and 382 interface tests;
+  - for #78, 28 backend ID tests;
+  - for the website, lint, typecheck, 224 unit tests, the build and 374
+    Playwright tests.
+
+  Neither the website nor 1.2.2 goes out until GitHub runs jobs again.
+  Then the last master run has to be started again, since a refused run
+  doesn't retry by itself.
 - **The release run's first-try failure.** 30 Linux interface tests timed
   out one after another, each waiting for a window to lay out, as if the
   shared test UI had stopped drawing. Tests that don't need drawing still
   passed. None of the earlier test logs kept on this PC shows anything like
-it, and the rerun passed. The cause
-  was not found. Avalonia's own code was read for a switch that could stop
+  it, and the rerun passed. The cause was not found. Avalonia's own code was read for a switch that could stop
   drawing for all windows, and none was found.
-- **PR #69** (1.1.1, a one-time offer to keep apps up to date) is still
-  open. Merging it as it is would lower the version, so it needs the owner's
-  decision.
+- **PR #69, the one-time offer to keep apps up to date** for people who
+  started on DanStore 1.0.0, was brought up to date with master. It now keeps
+  master's version instead of lowering it to 1.1.1. It was merged just before
+  #78, so it ships in 1.2.2, whose notes mention it.
 - **The website's pictures of the Windows app** still show 1.1.0. They need
   taking again from the current app; only then should the version the page
   names be raised.
