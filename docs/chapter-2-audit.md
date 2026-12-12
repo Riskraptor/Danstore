@@ -121,7 +121,7 @@ searches at once and real suggestions at the same 0.6 s.
 | Apps kept up to date while DanStore is closed; downloads wait out a lost connection | #65 | done |
 | Every failure said plainly: open apps aren't closed for an update, a needed restart is said, a running installer isn't "cancelled", a locked file isn't a network problem, a Wi-Fi sign-in page isn't a "damaged" download, space for every download, leftovers cleaned, uninstalls in their own words, a failed self-update says so | #66 | done |
 | Found while checking the release on this PC (below): a dropped request said "check your internet connection" while the PC was online, one lost request left a picture blank, Visual Studio Code's line showed the Store listing's version, a "Release date 30 Dec 9998", a test copy with its own data folder re-pointed the update task | the release pull request | done |
-| 9. Release 1.1.0 | this document, then the release pull request | in review |
+| 9. Release 1.1.0 | this document, then the release pull request (#67) | done: released on 2026-12-09 |
 
 ### Still behind the Microsoft Store
 

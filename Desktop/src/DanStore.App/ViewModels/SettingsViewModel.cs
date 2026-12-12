@@ -232,15 +232,21 @@ public sealed partial class SettingsViewModel : PageViewModel
         }, nameof(CheckUpdatesAutomatically));
     }
 
-    /// <summary>Also adds or removes the daily update check that runs while DanStore is closed.</summary>
+    /// <summary>
+    /// Also adds or removes the daily update check that runs while DanStore
+    /// is closed. A choice made here is an answer: the one-time question at
+    /// start-up isn't asked (see <see cref="MainViewModel.AskToKeepAppsUpToDate"/>).
+    /// </summary>
     public bool InstallUpdatesAutomatically
     {
         get => S.InstallUpdatesAutomatically;
+        // Also turned on from that question's note: the switch shows it.
         set => Save(() =>
         {
             S.InstallUpdatesAutomatically = value;
+            S.AskedToKeepAppsUpToDate = true;
             SyncUpdateSchedule();
-        });
+        }, nameof(InstallUpdatesAutomatically));
     }
 
     /// <summary>Task Scheduler takes a moment to answer: never on the UI thread.</summary>

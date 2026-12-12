@@ -161,6 +161,8 @@ public sealed partial class MainViewModel : ObservableObject
         var setupRunning = AppUpdater.SetupIsRunning();
         var updateFailed = !setupRunning && ExplainFailedUpdate();
         if (setupRunning) _ = ExplainFailedUpdateOnceSetupEndsAsync(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(15));
+        // One note about DanStore itself at a time: the question waits for the next start.
+        else if (!updateFailed) AskToKeepAppsUpToDate();
         await Services.State.RefreshAsync();
         _updateTimer.Start();
         await CheckUpdatesInBackgroundAsync();
@@ -194,6 +196,27 @@ public sealed partial class MainViewModel : ObservableObject
         for (var waited = TimeSpan.Zero; AppUpdater.SetupIsRunning() && waited < upTo; waited += every)
             await Task.Delay(every);
         return ExplainFailedUpdate();
+    }
+
+    /// <summary>
+    /// Updates are installed by hand, as DanStore 1.0.0 always saved it: asks
+    /// once whether to keep apps up to date by themselves, also while DanStore
+    /// is closed. Turn on does what the switch in Settings does (which adds
+    /// the update task). The note stays until it's answered or closed, and
+    /// it's never asked again, whatever the answer. True when it asked.
+    /// </summary>
+    public bool AskToKeepAppsUpToDate()
+    {
+        var settings = Services.Settings;
+        if (!settings.ShouldAskToKeepAppsUpToDate(Services.Paths.SideBySide)) return false;
+        settings.AskedToKeepAppsUpToDate = true;
+        Services.SaveSettings();
+        Toast(ToastKind.Info, "Keep your apps up to date by themselves?", "DanStore can install updates even while it's closed.", "Turn on", () =>
+        {
+            Settings.InstallUpdatesAutomatically = true;
+            Toast(ToastKind.Success, "Your apps will stay up to date", "You can change this in Settings.");
+        }, untilAnswered: true);
+        return true;
     }
 
     private async Task CheckUpdatesInBackgroundAsync()
@@ -565,25 +588,27 @@ public sealed partial class MainViewModel : ObservableObject
     // ── Messages ────────────────────────────────────────────────────────
 
     /// <param name="appName">The app the note is about, if any: keeps its name whole in a short error.</param>
-    public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null, string? appName = null)
+    /// <param name="untilAnswered">A question asked only once: it stays until its action is chosen or it's closed.</param>
+    public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null, string? appName = null, bool untilAnswered = false)
     {
         // Notifications off: only errors, and notes that offer something to do.
         if (!Services.Settings.ShowNotifications && kind != ToastKind.Error && actionText is null) return;
-        ShowToast(kind, title, message, actionText, action, appName);
+        ShowToast(kind, title, message, actionText, action, appName, untilAnswered);
     }
 
     /// <summary>
     /// A note that answers the person's own click, such as the thanks for a
     /// report: shown and said whatever the notifications setting, as an error is.
     /// </summary>
-    public void Acknowledge(ToastKind kind, string title, string? message = null) => ShowToast(kind, title, message, null, null, null);
+    public void Acknowledge(ToastKind kind, string title, string? message = null) => ShowToast(kind, title, message, null, null, null, untilAnswered: false);
 
-    private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action, string? appName)
+    private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action, string? appName, bool untilAnswered)
     {
-        var toast = new ToastViewModel(this, kind, title, message, actionText, action, appName);
+        var toast = new ToastViewModel(this, kind, title, message, actionText, action, appName) { UntilAnswered = untilAnswered };
         Toasts.Add(toast);
-        while (Toasts.Count > 3) Toasts.RemoveAt(0);
-        toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
+        // The oldest note makes room, but not a question that hasn't been answered.
+        while (Toasts.Count > 3) Toasts.Remove(Toasts.FirstOrDefault(t => !t.UntilAnswered) ?? Toasts[0]);
+        if (!untilAnswered) toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
         // Said as it appears; an error interrupts, anything else waits for a pause.
         var said = string.IsNullOrWhiteSpace(message) ? title : title.EndsWith('.') || title.EndsWith('?') ? $"{title} {message}" : $"{title}. {message}";
         Announce(said, urgent: kind == ToastKind.Error);
