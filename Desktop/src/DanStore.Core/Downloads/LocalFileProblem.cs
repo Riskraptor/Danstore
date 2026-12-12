@@ -64,8 +64,8 @@ public static class LocalFileProblem
     /// <summary>The end of <see cref="Unexpected"/>: it points at the button under the line's Details.</summary>
     public const string KeepsHappening = "If it keeps happening, select Report this problem.";
 
-    /// <summary><see cref="KeepsHappening"/> in a console, which has no such button.</summary>
-    public const string KeepsHappeningInConsole = "If it keeps happening, open DanStore and report it from Downloads.";
+    /// <summary><see cref="KeepsHappening"/> in a console, which has no such button (and whose jobs have no Downloads line).</summary>
+    public const string KeepsHappeningInConsole = "If it keeps happening, open DanStore and use Report a problem in Settings.";
 
     /// <summary>
     /// Why Windows wouldn't start a program (an installer, an uninstaller),
