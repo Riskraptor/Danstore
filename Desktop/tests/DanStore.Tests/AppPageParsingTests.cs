@@ -294,7 +294,7 @@ public class AppPageParsingTests
         var spotify = Page("sf-product-spotify.json");
         Assert.Equal("The publisher only lets the Microsoft Store install this app.",
             StoreOnly.Reason(spotify, new InstallBlockedException("x") { Because = BlockedBecause.PublisherOnly }));
-        Assert.Equal("This is a bundle or an add-on rather than an app of its own, so only the Microsoft Store can install it.",
+        Assert.Equal("Only the Microsoft Store can install this. It's a bundle or an add-on rather than an app of its own.",
             StoreOnly.Reason(spotify, new InstallBlockedException("x") { Because = BlockedBecause.NotSoldAlone }));
         Assert.Equal("This is a membership, so only the Microsoft Store can sign you up for it.",
             StoreOnly.Reason(spotify with { ProductType = "PASS" }));

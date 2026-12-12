@@ -152,7 +152,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     [RelayCommand]
     private void PauseAll()
     {
-        foreach (var job in UpdateJobs) Services.Installs.Pause(job);
+        foreach (var job in UpdateJobs) Services.Installs.Pause(job, "Pause all on the Updates page");
     }
 
     [RelayCommand]
@@ -170,13 +170,15 @@ public sealed partial class UpdatesViewModel : PageViewModel
     [RelayCommand]
     private void PauseOne(UpdateItemViewModel item)
     {
-        if (item.Job is { } job) Services.Installs.Pause(job);
+        // The row's Pause shows up where its Update (or Resume) button was: a Pause
+        // just after a click on that button is a second click on it, and is ignored.
+        if (item.Job is { } job) Services.Installs.PauseUnlessDoubleClick(job, "Pause on the Updates page");
     }
 
     [RelayCommand]
     private void ResumeOne(UpdateItemViewModel item)
     {
-        if (item.Job is { } job) Services.Installs.Resume(job);
+        if (item.Job is { } job) Services.Installs.ResumeClicked(job);
     }
 
     [RelayCommand]
@@ -230,6 +232,8 @@ public sealed partial class UpdatesViewModel : PageViewModel
     private void UpdateOne(UpdateItemViewModel item)
     {
         Start(item);
+        // The row's Pause shows up where this button was (not so for Update all).
+        item.Job?.NoteStartClick("Update");
         OnPropertyChanged(nameof(UpdateAllText));
         OnPropertyChanged(nameof(CanUpdateAll));
     }

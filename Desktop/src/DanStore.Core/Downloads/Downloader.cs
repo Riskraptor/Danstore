@@ -66,18 +66,18 @@ public sealed class NotEnoughSpaceException(string drive, long shortfall, bool o
     /// <summary>Other downloads on the same drive count in what's needed.</summary>
     public bool OtherDownloads { get; } = otherDownloads;
 
-    /// <summary>The message, naming the app: "There isn't enough free space on drive C: for Spotify and the other downloads. Free up 1.2 GB, then select Retry."</summary>
+    /// <summary>The message, naming the app: "There isn't enough free space on drive C:. Free up 1.2 GB for Spotify and the other downloads, then try again."</summary>
     public string For(string app) => Text(Drive, app, Shortfall, OtherDownloads);
 
     private static string Text(string drive, string what, long shortfall, bool others) =>
-        $"There isn't enough free space on {drive} for {what}{(others ? " and the other downloads" : "")}. Free up {Store.PackageNames.FormatSize(shortfall)}, then select Retry.";
+        $"There isn't enough free space on {drive}. Free up {Store.PackageNames.FormatSize(shortfall)} for {what}{(others ? " and the other downloads" : "")}, then try again.";
 }
 
 /// <summary>Another DanStore (the command line beside the window) is downloading the same file into the same folder.</summary>
 public sealed class AlreadyDownloadingException() : DownloadFailedException("This file is already downloading in another DanStore window.")
 {
     /// <summary>The message, naming the app.</summary>
-    public static string For(string app) => $"{app} is already downloading in another DanStore window. Select Retry once it has finished.";
+    public static string For(string app) => $"{app} is downloading in another DanStore window. Try again when it finishes.";
 }
 
 /// <summary>
@@ -149,7 +149,7 @@ public sealed class Downloader : IDisposable
     internal const int LockedFileAttempts = 5;
 
     /// <summary>What the line says when the network sends a sign-in page and the download has stopped waiting for the file.</summary>
-    public const string SignInPage = "Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser, sign in, then select Retry.";
+    public const string SignInPage = "This Wi-Fi wants you to sign in. It sent a sign-in page instead of the app. Open your browser, sign in, then try again.";
 
     /// <summary>A little room left on a drive so it isn't filled to the last byte.</summary>
     private const long Headroom = 64L * 1024 * 1024;
@@ -230,7 +230,7 @@ public sealed class Downloader : IDisposable
             if (attempt >= 2)
             {
                 throw new DownloadFailedException(outcome == Outcome.Damaged
-                    ? "The download was damaged on the way twice (its checksum doesn't match). Check your connection and try again."
+                    ? "The download came through damaged. Its checksum didn't match, twice. Check your connection, then try again."
                     : "The download server keeps sending a different file. Try again later.");
             }
             Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: {(outcome == Outcome.Damaged ? "checksum mismatch" : "server copy changed")}, downloading it again");
@@ -251,6 +251,7 @@ public sealed class Downloader : IDisposable
         var stateFile = request.Path + ".dstate";
         var url = request.Url;
         var started = Stopwatch.GetTimestamp();
+        var retries = new RetryNotes(name);
         var state = LoadState(stateFile, part, request);
         if (state is not null)
             Log.Info($"{name}: resuming at {state.Received:N0} of {state.Total:N0} bytes");
@@ -269,7 +270,15 @@ public sealed class Downloader : IDisposable
             }
             else
             {
-                (total, ranges, url) = await ProbeAsync(url, request, progress, ct).ConfigureAwait(false);
+                try
+                {
+                    (total, ranges, url) = await ProbeAsync(url, request, progress, retries, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Its retries are said before the download goes on, or stops.
+                    retries.Flush(now: true);
+                }
                 if (total <= 0 && request.ExpectedSize is > 0) total = request.ExpectedSize.Value;
             }
             state = new DownloadState
@@ -319,6 +328,7 @@ public sealed class Downloader : IDisposable
                     lastSave = watch.ElapsedMilliseconds;
                     SaveState(stateFile, state);
                 }
+                retries.Flush();
             }
         }, CancellationToken.None);
 
@@ -329,7 +339,7 @@ public sealed class Downloader : IDisposable
                 // Setting the size takes the space on the drive: from here on the free space counts this file.
                 if (state.Total > 0 && RandomAccess.GetLength(handle) != state.Total) RandomAccess.SetLength(handle, state.Total);
                 Allocated(claim);
-                var transfer = new Transfer(name, handle, new StrongBox<Uri>(url), new SemaphoreSlim(1, 1), request, waiting, signIn, state, started, sizeKnown);
+                var transfer = new Transfer(name, handle, new StrongBox<Uri>(url), new SemaphoreSlim(1, 1), request, waiting, signIn, state, started, sizeKnown, retries);
                 using var workers = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 await Task.WhenAll(Enumerable.Range(0, WorkerCount(state, onePiece)).Select(_ => WorkerAsync(transfer, workers))).ConfigureAwait(false);
                 if (state.Total <= 0) state.Total = state.Segments.Sum(s => s.Done);
@@ -360,6 +370,7 @@ public sealed class Downloader : IDisposable
             Release(claim);
             await reportCts.CancelAsync().ConfigureAwait(false);
             await reporter.ConfigureAwait(false);
+            retries.Flush(now: true);
         }
 
         progress?.Report(new DownloadProgress(state.Total, state.Total, speed.Sample(state.Total)));
@@ -514,11 +525,15 @@ public sealed class Downloader : IDisposable
 
     /// <summary>One download in progress: what every connection working on it shares.</summary>
     private sealed class Transfer(string name, SafeFileHandle handle, StrongBox<Uri> url, SemaphoreSlim urlLock, DownloadRequest request,
-        StrongBox<int> waiting, StrongBox<int> signIn, DownloadState state, long started, bool sizeKnown)
+        StrongBox<int> waiting, StrongBox<int> signIn, DownloadState state, long started, bool sizeKnown, RetryNotes retries)
     {
         private int _firstBytes;
         private int _toldSignIn;
         public string Name { get; } = name;
+        /// <summary>The second requests racing slow first ones; only a few at a time.</summary>
+        public HedgeBudget Hedges { get; } = new(MaxHedges);
+        /// <summary>Its retries, for the log.</summary>
+        public RetryNotes Retries { get; } = retries;
         public SafeFileHandle Handle { get; } = handle;
         public StrongBox<Uri> Url { get; } = url;
         public SemaphoreSlim UrlLock { get; } = urlLock;
@@ -544,18 +559,99 @@ public sealed class Downloader : IDisposable
     }
 
     /// <summary>
-    /// How many connections to open: one per range still to fetch, or more
-    /// when a few big ranges are left (after a resume), up to <see cref="Connections"/>.
-    /// The extra ones take over half of a big range straight away.
+    /// How many second requests one download may have racing at once. When
+    /// every part is waiting, the network or the server is slow, not one
+    /// connection: a second request per part only doubles the load at the worst
+    /// moment, and queues behind the first ones for the server's connections.
     /// </summary>
-    private int WorkerCount(DownloadState state, bool onePiece)
+    internal const int MaxHedges = 2;
+
+    /// <summary>Second requests in flight for one download, up to a limit.</summary>
+    private sealed class HedgeBudget(int limit)
+    {
+        private int _inFlight;
+
+        public bool TryTake()
+        {
+            for (var now = Volatile.Read(ref _inFlight); now < limit; now = Volatile.Read(ref _inFlight))
+            {
+                if (Interlocked.CompareExchange(ref _inFlight, now + 1, now) == now) return true;
+            }
+            return false;
+        }
+
+        public void Release() => Interlocked.Decrement(ref _inFlight);
+    }
+
+    /// <summary>
+    /// A download's retries in danstore.log, without flooding it. A retry after
+    /// a quiet spell is said straight away; the ones that follow within a
+    /// second (a network hiccup makes every part retry at once) are counted
+    /// and said together, at most about once a second, and at the end.
+    /// </summary>
+    private sealed class RetryNotes(string name)
+    {
+        private static readonly TimeSpan Spacing = TimeSpan.FromSeconds(1);
+        private readonly object _gate = new();
+        private long _lastLine;
+        private int _held;
+        private string? _latest;
+
+        /// <param name="what">What is tried again: "part 3", "the size check".</param>
+        public void Note(string what, Exception ex)
+        {
+            var why = Causes(ex);
+            lock (_gate)
+            {
+                _held++;
+                _latest = $"{what}, after {why}";
+                if (_lastLine != 0 && Stopwatch.GetElapsedTime(_lastLine) < Spacing) return;
+                if (_held == 1) Say($"trying {what} again after {why}");
+                else SayHeld();
+            }
+        }
+
+        /// <summary>Says the retries held back, once a second has passed since the last line, or straight away when <paramref name="now"/>.</summary>
+        public void Flush(bool now = false)
+        {
+            lock (_gate)
+            {
+                if (_held == 0 || !now && Stopwatch.GetElapsedTime(_lastLine) < Spacing) return;
+                SayHeld();
+            }
+        }
+
+        private void SayHeld() => Say($"tried again {_held} more {(_held == 1 ? "time" : "times")}; the latest, {_latest}");
+
+        private void Say(string what)
+        {
+            Log.Info($"{name}: {what}");
+            _held = 0;
+            _latest = null;
+            _lastLine = Stopwatch.GetTimestamp();
+        }
+
+        /// <summary>The error and what caused it, on one line (some messages have line breaks).</summary>
+        private static string Causes(Exception ex) => string.Join(' ', Log.Causes(ex).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
+    /// <summary>
+    /// How many connections to open: one per range still to fetch, or more
+    /// when a few big ranges are left (after a resume), never more than
+    /// <see cref="Connections"/>. The extra ones take over half of a big range
+    /// straight away; with more ranges left than connections (a resume after
+    /// steals), each connection takes the next range when it finishes one.
+    /// </summary>
+    internal int WorkerCount(DownloadState state, bool onePiece)
     {
         var pending = state.Segments.Where(s => !s.IsComplete).ToList();
         if (pending.Count == 0) return 0;
         if (onePiece || pending.Any(s => s.End < 0)) return 1;
         var left = pending.Sum(s => s.End - (s.Start + s.Done) + 1);
         var wanted = Math.Max(pending.Count, (int)Math.Min(int.MaxValue, left / MinSegment));
-        return Math.Clamp(wanted, 1, Math.Max(pending.Count, Math.Clamp(Connections, 1, 16)));
+        // The connection limit is shared with every other file and download on the same
+        // server: more requests than connections only queue, their timeouts running.
+        return Math.Clamp(wanted, 1, Math.Clamp(Connections, 1, 16));
     }
 
     /// <summary>One connection: fetches ranges until none is left, then takes over the back half of the biggest one still running.</summary>
@@ -597,7 +693,7 @@ public sealed class Downloader : IDisposable
                 // Positions in the remote file are shifted for a slice; the local file starts at 0.
                 // (A slice's size is known, so its segments always have an end.)
                 var shift = request.Offset ?? 0;
-                using var connection = await ConnectHedgedAsync(current, shift + from, end >= 0 ? shift + end : -1, request, ct).ConfigureAwait(false);
+                using var connection = await ConnectHedgedAsync(current, shift + from, end >= 0 ? shift + end : -1, request, ct, transfer.Hedges).ConfigureAwait(false);
                 var response = connection.Response;
 
                 if (IsExpiredLink(response.StatusCode) && request.RefreshUrl is not null && refreshes < MaxRefreshesInARow)
@@ -670,6 +766,15 @@ public sealed class Downloader : IDisposable
                     {
                         throw new IOException("The connection stalled.");
                     }
+                    catch (ObjectDisposedException ex)
+                    {
+                        // A timer fired just as the last read's bytes arrived, and SocketsHttpHandler
+                        // tore the connection down under the reply: a dropped connection, asked for again.
+                        // A pause or cancel that tore it down stays a pause or cancel.
+                        // (Only here, at the read: an ObjectDisposedException anywhere else is a real bug.)
+                        ct.ThrowIfCancellationRequested();
+                        throw new IOException("The connection was closed.", ex);
+                    }
                 }
                 if (!segment.IsComplete) throw new IOException("The connection closed early.");
             }
@@ -683,6 +788,7 @@ public sealed class Downloader : IDisposable
                     if (ex is OperationCanceledException) throw new IOException("The connection timed out.", ex);
                     throw;
                 }
+                transfer.Retries.Note($"part {transfer.State.NumberOf(segment)}", ex);
                 Interlocked.Increment(ref transfer.Waiting.Value);
                 try
                 {
@@ -726,10 +832,13 @@ public sealed class Downloader : IDisposable
     /// <summary>
     /// Asks for a range and waits for its first bytes. When they haven't come
     /// after <see cref="HedgeDelay"/> (a lost connection attempt, a slow
-    /// server), a second request races the first and whichever answers first
-    /// is kept; the other is called off.
+    /// server), a second request races the first, unless the download already
+    /// has <see cref="MaxHedges"/> racing; the first good answer is kept and
+    /// the other called off. An error answer doesn't win the race while the
+    /// other request is still on its way.
     /// </summary>
-    private async Task<Connection> ConnectHedgedAsync(Uri url, long from, long end, DownloadRequest request, CancellationToken ct)
+    /// <param name="hedges">The download's second requests in flight, to keep them few; null for no limit.</param>
+    private async Task<Connection> ConnectHedgedAsync(Uri url, long from, long end, DownloadRequest request, CancellationToken ct, HedgeBudget? hedges = null)
     {
         var name = System.IO.Path.GetFileName(request.Path);
         var firstCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -737,6 +846,7 @@ public sealed class Downloader : IDisposable
         Task<Connection>? second = null;
         CancellationTokenSource? secondCts = null;
         Task<Connection>? kept = null;
+        var hedged = false;
         try
         {
             using (var delay = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -749,27 +859,43 @@ public sealed class Downloader : IDisposable
                 }
             }
             ct.ThrowIfCancellationRequested();
+            if (hedges is not null && !hedges.TryTake())
+            {
+                // Enough second requests are racing already: everything is slow, not this
+                // connection. This one waits for its first request, which its header timeout bounds.
+                kept = first;
+                return await first.ConfigureAwait(false);
+            }
+            hedged = hedges is not null;
             Log.Info($"{name}: no answer after {HedgeDelay.TotalSeconds:0.#} s, racing a second request for the same bytes");
             secondCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             second = ConnectAsync(url, from, end, request, secondCts.Token);
 
             var winner = await Task.WhenAny(first, second).ConfigureAwait(false);
-            if (!winner.IsCompletedSuccessfully)
+            if (!Succeeded(winner))
             {
-                // The quicker one failed: the other may still come through.
-                winner = winner == first ? second : first;
+                // The quicker one failed, or answered with an error (a 403, a 503): the other
+                // may still come through, so it is waited for. When both fail, an error answer
+                // (a link to refresh, a busy server) says more than an exception.
+                var other = winner == first ? second : first;
+                await ((Task)other).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                ct.ThrowIfCancellationRequested();
+                if (Succeeded(other) || !winner.IsCompletedSuccessfully) winner = other;
             }
             kept = winner;
             var connection = await winner.ConfigureAwait(false);
-            if (winner == second) Log.Info($"{name}: the second request answered first");
+            if (winner == second && Succeeded(second)) Log.Info($"{name}: the second request answered first");
             return connection;
         }
         finally
         {
+            if (hedged) hedges!.Release();
             // Whichever lost is called off, and its answer, if one comes, thrown away.
             CallOff(first, firstCts, first == kept);
             if (second is not null) CallOff(second, secondCts!, second == kept);
         }
+
+        static bool Succeeded(Task<Connection> attempt) => attempt.IsCompletedSuccessfully && attempt.Result.Response.IsSuccessStatusCode;
 
         static void CallOff(Task<Connection> attempt, CancellationTokenSource cts, bool kept)
         {
@@ -843,6 +969,14 @@ public sealed class Downloader : IDisposable
             }
             // From here on, only the stall timeout applies.
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+            if (timeout.IsCancellationRequested)
+            {
+                // Cancelled during the last read, after its bytes came: the handler has torn this
+                // connection down, so it isn't handed on to be read from. A pause or cancel
+                // (the token this one is linked to) stays one; otherwise the header timeout fired.
+                ct.ThrowIfCancellationRequested();
+                throw new IOException("The download server stopped answering.");
+            }
             return new Connection(response, stream, buffer, read);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
@@ -850,6 +984,14 @@ public sealed class Downloader : IDisposable
             stream?.Dispose();
             response.Dispose();
             throw new IOException("The download server stopped answering.", ex);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            // As in the read loop: the connection was torn down under a read of the reply.
+            stream?.Dispose();
+            response.Dispose();
+            ct.ThrowIfCancellationRequested();
+            throw new IOException("The connection was closed.", ex);
         }
         catch
         {
@@ -859,7 +1001,7 @@ public sealed class Downloader : IDisposable
         }
     }
 
-    private async Task<(long Total, bool Ranges, Uri Url)> ProbeAsync(Uri url, DownloadRequest request, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    private async Task<(long Total, bool Ranges, Uri Url)> ProbeAsync(Uri url, DownloadRequest request, IProgress<DownloadProgress>? progress, RetryNotes retries, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
         var refreshes = 0;
@@ -884,6 +1026,7 @@ public sealed class Downloader : IDisposable
             }
             catch (Exception ex) when (IsRetryable(ex, ct) && (!Internet.IsOnline || Stopwatch.GetElapsedTime(started) < Patience))
             {
+                retries.Note("the size check", ex);
                 var offline = !Internet.IsOnline;
                 if (ex is SignInPageException && failures == 0)
                     Log.Warn($"{System.IO.Path.GetFileName(request.Path)}: the network answered with a web page instead of the file ({ex.Message}); a Wi-Fi sign-in page? Trying again.");
@@ -957,8 +1100,22 @@ public sealed class Downloader : IDisposable
         _ => false,
     };
 
-    private TimeSpan RetryDelay(int failures) =>
-        TimeSpan.FromMilliseconds(Math.Min(MaxRetryDelay.TotalMilliseconds, 500 * Math.Pow(2, Math.Min(failures, 16) - 1)));
+    /// <summary>A random number from 0 to 1, for spreading retries out. Replaceable (or seeded) for tests.</summary>
+    internal Func<double> NextRandom { get; set; } = Random.Shared.NextDouble;
+
+    /// <summary>
+    /// The pause before retry number <paramref name="failures"/>: half a
+    /// second, doubling each time, give or take a quarter at random, and never
+    /// more than <see cref="MaxRetryDelay"/>. The random part keeps the parts of
+    /// a download that failed together (a network hiccup) from retrying in step.
+    /// </summary>
+    internal TimeSpan RetryDelay(int failures)
+    {
+        var max = MaxRetryDelay.TotalMilliseconds;
+        var doubled = Math.Min(max, 500 * Math.Pow(2, Math.Min(failures, 16) - 1));
+        var spread = doubled * (0.75 + 0.5 * Math.Clamp(NextRandom(), 0, 1));
+        return TimeSpan.FromMilliseconds(Math.Min(max, spread));
+    }
 
     private static List<SegmentState> Split(long total, int connections)
     {
@@ -1083,10 +1240,10 @@ public sealed class Downloader : IDisposable
         SignInPageException => SignInPage,
         // The status stays on the exception inside, for the log and the Downloads list's own words.
         HttpRequestException { StatusCode: not null } => "The download server didn't send the file. Try again in a moment.",
-        HttpRequestException => "Couldn't reach the download server. Check your internet connection, then resume the download.",
-        IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Resume the download to carry on where it stopped.",
-        IOException => "The connection kept dropping. Resume the download to carry on where it stopped.",
-        OperationCanceledException => "The download server stopped answering. Resume the download to carry on where it stopped.",
+        HttpRequestException => "Couldn't reach the download server. Check your internet connection, then try again.",
+        IOException { InnerException: OperationCanceledException } => "The download server stopped answering. Try again to carry on where it stopped.",
+        IOException => "The connection kept dropping. Try again to carry on where it stopped.",
+        OperationCanceledException => "The download server stopped answering. Try again to carry on where it stopped.",
         _ => ex.Message,
     };
 
@@ -1130,6 +1287,12 @@ public sealed class DownloadState
         {
             lock (Gate) return Segments.Sum(s => Interlocked.Read(ref s.DoneField));
         }
+    }
+
+    /// <summary>A range's number, from 1, as the log calls it ("part 3").</summary>
+    internal int NumberOf(SegmentState segment)
+    {
+        lock (Gate) return Segments.IndexOf(segment) + 1;
     }
 
     /// <summary>A range nobody is fetching yet, now this caller's.</summary>

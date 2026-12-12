@@ -127,7 +127,7 @@ public class WebBootstrapperTests
 
         var ex = await Assert.ThrowsAsync<StoreServiceException>(() => Store(server).ResolveAsync(VsCode, preferUserScope: true, CancellationToken.None));
 
-        Assert.Equal("Couldn't reach Visual Studio Code's download server. Check your internet connection, then select Retry.", ex.Message);
+        Assert.Equal("Couldn't reach Visual Studio Code's download server. Check your internet connection, then try again.", ex.Message);
         // Asked again before giving up, as every Store call is.
         Assert.True(server.Count("update.code.visualstudio.com") > 1);
     }

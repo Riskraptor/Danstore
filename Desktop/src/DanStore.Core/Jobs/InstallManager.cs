@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using DanStore.Core.Downloads;
 using DanStore.Core.Library;
@@ -346,11 +347,76 @@ public sealed partial class InstallManager
         }
     }
 
-    public void Pause(InstallJob job)
+    /// <summary>The user pauses a job: it keeps what it downloaded and waits for Resume.</summary>
+    /// <param name="how">Which Pause, for the log: "Pause on the Downloads page".</param>
+    public void Pause(InstallJob job, string how = "Pause")
     {
-        if (!job.CanPause) return;
+        // A job the user cancelled, still stopping, stays cancelled (a Pause all can come just after).
+        if (!job.CanPause || job.CancelRequested) return;
+        // A second Pause while the job is still stopping from the first changes nothing, and says nothing.
+        if (!job.PauseRequested) Log.Info($"{job.Title}: paused by the user ({how}) {PausedWhile(job)}.");
         job.PauseRequested = true;
         job.Cancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// How soon after a click on a job's own Update, Resume or Try again
+    /// button a Pause in that same spot is taken for a second click on it.
+    /// </summary>
+    public static readonly TimeSpan SecondClickTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The user's Pause from a button that takes the place of the one that
+    /// started the job: an Updates row's Pause (where its Update and Resume
+    /// were), and the Pause on the Downloads page and on an app's page (where
+    /// Resume or Try again was). Within <see cref="SecondClickTime"/> of a
+    /// click on that button (<see cref="InstallJob.NoteStartClick"/>) it is
+    /// taken for a second click on it, and ignored; the log says so. Update
+    /// all, Resume all and a job carrying on by itself click no button there,
+    /// so a Pause just after them pauses. Returns whether it paused.
+    /// </summary>
+    public bool PauseUnlessDoubleClick(InstallJob job, string how)
+    {
+        if (!job.CanPause || job.CancelRequested) return false;
+        if (job.LastStartClick != 0 && Stopwatch.GetElapsedTime(job.LastStartClick) is var since && since < SecondClickTime)
+        {
+            Log.Info(string.Create(CultureInfo.InvariantCulture,
+                $"{job.Title}: ignored {how} {since.TotalMilliseconds:0} ms after {job.LastStartButton} was clicked in the same spot (a double click)."));
+            return false;
+        }
+        Pause(job, how);
+        return true;
+    }
+
+    /// <summary>
+    /// The user clicked a job's own Resume button (Try again, for one that
+    /// failed or was cancelled): resumes it, and notes the click, as its Pause
+    /// shows up in that spot next (see <see cref="PauseUnlessDoubleClick"/>).
+    /// </summary>
+    public void ResumeClicked(InstallJob job)
+    {
+        if (!job.CanResume) return;
+        job.NoteStartClick(job.State == JobState.Paused ? "Resume" : "Try again");
+        Resume(job);
+    }
+
+    /// <summary>For the log: what a job being paused was doing, for how long, and how much it had.</summary>
+    private static string PausedWhile(InstallJob job)
+    {
+        var doing = job.State switch
+        {
+            JobState.Queued when job.WaitingForUnmetered => "while waiting for a connection that isn't metered",
+            JobState.Queued when job.WaitingForInternet => "while waiting for the internet",
+            JobState.Queued => "while waiting its turn",
+            JobState.Preparing => "while getting ready",
+            JobState.Downloading => "while downloading",
+            JobState.Verifying => "while checking the download",
+            _ => $"while {job.State}",
+        };
+        // The log is read by us, the same way on every PC: "2.1 s", "1,234".
+        var since = job.StartedTimestamp == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $", {Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds:0.0} s after it started");
+        var bytes = job.Total > 0 ? string.Create(CultureInfo.InvariantCulture, $", with {job.Received:N0} of {job.Total:N0} bytes") : "";
+        return doing + since + bytes;
     }
 
     public void Resume(InstallJob job)
@@ -361,6 +427,7 @@ public sealed partial class InstallManager
 
     public void Cancel(InstallJob job)
     {
+        job.CancelRequested = true;
         job.PauseRequested = false;
         if (job.State == JobState.Paused)
         {
@@ -393,6 +460,7 @@ public sealed partial class InstallManager
         job.Cancellation = cts;
         job.PauseRequested = false;
         job.PausedByQuit = false;
+        job.CancelRequested = false;
         job.WaitingForUnmetered = false;
         job.WaitingForInternet = false;
         job.Error = null;
@@ -723,6 +791,9 @@ public sealed partial class InstallManager
             SaveQueue();
         };
         if (resume.Count > 0) Log.Info($"Resuming {resume.Count} job(s) from last time: {string.Join(", ", resume.Select(j => j.Title))}");
+        // Paused by the user last time (or before): they wait for Resume, and the log says so.
+        var keptPaused = ListOrder(Jobs).Where(j => j.State == JobState.Paused).ToList();
+        if (keptPaused.Count > 0) Log.Info($"Still paused from last time, until resumed: {string.Join(", ", keptPaused.Select(j => j.Title))}");
         foreach (var job in resume) Start(job);
         SaveQueue();
     }
@@ -741,7 +812,7 @@ public sealed partial class InstallManager
             OutputFolder = saved.OutputFolder,
             InstalledFamilyName = saved.InstalledFamilyName,
             FinishedAt = saved.FinishedAt,
-            Error = saved.Error,
+            Error = ErrorText.FromOlderVersion(saved.Error),
             ErrorDetails = saved.ErrorDetails,
             Website = saved.Website,
             SavedPlan = saved.Plan,
@@ -751,7 +822,7 @@ public sealed partial class InstallManager
         {
             case JobState.Completed or JobState.Failed or JobState.Cancelled:
                 job.State = saved.State;
-                job.StatusText = InstallJob.FinalStatusText(saved.State, request.Kind, saved.StatusText, saved.Error);
+                job.StatusText = InstallJob.FinalStatusText(saved.State, request.Kind, saved.StatusText, job.Error);
                 job.Progress = saved.State == JobState.Completed ? 1 : 0;
                 break;
             case JobState.Paused:
@@ -763,7 +834,7 @@ public sealed partial class InstallManager
             case JobState.Installing when saved.Win32:
                 // Its installer runs on its own and may have finished; running
                 // it again unasked could start a second copy.
-                job.Error = "DanStore closed while this app's installer was running. If the app isn't installed, select Retry.";
+                job.Error = "DanStore closed while the installer was running. If the app isn't installed, try again.";
                 job.State = JobState.Failed;
                 job.FinishedAt = DateTime.Now;
                 break;
@@ -858,12 +929,20 @@ public sealed partial class InstallManager
     }
 
     /// <summary>
-    /// How a job is written down. One paused (or being paused) because
+    /// How a job is written down, also while it is still stopping: DanStore
+    /// can close before the UI thread shows how it stopped. One the user
+    /// cancelled stays cancelled. One paused (or being paused) because
     /// DanStore was closing is saved as waiting, so it carries on by itself
-    /// next time; one the user paused stays paused.
+    /// next time; one the user paused (or is pausing) stays paused.
     /// </summary>
-    internal static JobState SavedState(InstallJob job) =>
-        job.PausedByQuit && !job.IsFinished && job.State != JobState.Installing ? JobState.Queued : job.State;
+    internal static JobState SavedState(InstallJob job)
+    {
+        if (job.IsFinished) return job.State;
+        if (job.CancelRequested) return JobState.Cancelled;
+        if (job.State == JobState.Installing) return job.State;
+        if (job.PausedByQuit) return JobState.Queued;
+        return job.PauseRequested ? JobState.Paused : job.State;
+    }
 
     /// <summary>
     /// DanStore is closing: stops what is downloading or waiting, keeping
@@ -876,11 +955,17 @@ public sealed partial class InstallManager
         var stopping = new List<Task>();
         foreach (var job in Jobs.Where(j => j.State is JobState.Queued or JobState.Preparing or JobState.Downloading or JobState.Verifying).ToList())
         {
+            if (job.RunTask is { } task) stopping.Add(task);
+            // Cancelled by the user and still stopping: it stays cancelled, not paused to come back.
+            if (job.CancelRequested) continue;
+            // Paused by the user and still stopping: it stays paused, not carried on at the next start.
+            if (job.PauseRequested && !job.PausedByQuit) continue;
+            // Once, though the tray's "Pause all and quit" and then the closing both come here.
+            if (!job.PausedByQuit) Log.Info($"{job.Title}: paused because DanStore is closing, {PausedWhile(job)}; it carries on at the next start.");
             job.PausedByQuit = true;
             job.PauseRequested = true;
             try { job.Cancellation?.Cancel(); }
             catch (ObjectDisposedException) { }
-            if (job.RunTask is { } task) stopping.Add(task);
         }
         SaveQueue();
         return stopping;
@@ -1061,7 +1146,7 @@ public sealed partial class InstallManager
         {
             // A time-out, not the user: keep what was downloaded so Retry carries on from there.
             Log.Warn($"{job.Title}: timed out ({ex.Message})");
-            Fail(job, "Microsoft's servers took too long to answer. Check your internet connection, then select Retry to carry on where it stopped.");
+            Fail(job, "Microsoft's servers took too long to answer. Check your internet connection, then try again. It carries on where it stopped.");
         }
         catch (InstallFailedException ex)
         {
@@ -1167,7 +1252,7 @@ public sealed partial class InstallManager
                 if (!result.Succeeded)
                     throw new InstallFailedException($"{ex.Message} DanStore tried to fix this but couldn't: {result.Message}", ex.Code) { Remedy = ex.Remedy, Fix = ex.Fix };
                 if (result.NeedsRestart)
-                    throw new InstallFailedException($"{ex.Message} DanStore fixed it, but Windows needs a restart before it takes effect. Restart your PC, then select Retry.", ex.Code);
+                    throw new InstallFailedException("Restart your PC, then try again. DanStore fixed what stopped the install, but Windows needs a restart first.", ex.Code);
                 Set(job, j => j.StatusText = job.Kind == JobKind.Update ? "Updating…" : "Installing…");
             }
         }
@@ -1215,7 +1300,7 @@ public sealed partial class InstallManager
         {
             Set(job, j =>
             {
-                j.Error = result.NeedsRestart ? $"{result.Message} Then select Retry." : result.Message;
+                j.Error = AfterRepair(result);
                 j.StatusText = j.Error;
             });
             return result;
@@ -1226,6 +1311,21 @@ public sealed partial class InstallManager
             Resume(job);
         });
         return result;
+    }
+
+    /// <summary>
+    /// What a fix that didn't get the job going again says: what to do first (the
+    /// headline), then what the fix did. "Restart your PC to finish." becomes the
+    /// headline rather than being said twice.
+    /// </summary>
+    internal static string AfterRepair(RepairResult result)
+    {
+        var did = result.Message.Replace("Restart your PC to finish.", "", StringComparison.Ordinal).Trim();
+        if (!result.Succeeded)
+            return $"Couldn't turn everything back on. {did}{(result.NeedsRestart ? " Restart your PC, then try again." : "")}".TrimEnd();
+        return did.Length == 0 || did == "Fixed."
+            ? "Restart your PC, then try again. DanStore fixed what stopped the install, but Windows needs a restart first."
+            : $"Restart your PC, then try again. {did}";
     }
 
     internal async Task<List<string>> DownloadAsync(InstallJob job, InstallSource source, string folder, CancellationToken ct)
@@ -1577,6 +1677,14 @@ public sealed partial class InstallManager
             Plans.Invalidate(PlanKey(id, _settings()));
         _post(() =>
         {
+            // Cancel selected while "Paused" was still on its way here: the later
+            // choice wins, as it does for a job already shown paused.
+            if (state == JobState.Paused && job.CancelRequested)
+            {
+                DiscardFiles(job);
+                state = JobState.Cancelled;
+                text = "Cancelled";
+            }
             // The text and time first: the queue is saved (and the Downloads
             // page sorted) when the state changes, and must have the final word.
             job.StatusText = text;

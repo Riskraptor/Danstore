@@ -43,13 +43,13 @@ public sealed class LocalFailureTests : IDisposable
     {
         var ex = new DownloadFailedException("wrapped", Win32Error(hresult));
         Assert.Equal(LocalFileKind.Locked, LocalFileProblem.Classify(ex));
-        Assert.Equal("Another program is using the downloaded file, often antivirus checking it. Wait a moment, then select Retry.", LocalFileProblem.Describe(ex, @"D:\Apps"));
+        Assert.Equal("Another program is using the downloaded file. It's often antivirus checking it. Wait a moment, then try again.", LocalFileProblem.Describe(ex, @"D:\Apps"));
     }
 
     [Fact]
     public void A_folder_danstore_may_not_write_to_names_the_folder_and_the_setting()
     {
-        const string expected = @"DanStore can't save to D:\Apps. Choose another download folder in Settings, then select Retry.";
+        const string expected = @"Can't save to the download folder. DanStore isn't allowed to save to D:\Apps. Choose another download folder in Settings, then try again.";
         Assert.Equal(expected, LocalFileProblem.Describe(new UnauthorizedAccessException("Access to the path is denied."), @"D:\Apps"));
         Assert.Equal(expected, LocalFileProblem.Describe(Win32Error(0x80070005), @"D:\Apps"));
         Assert.Contains("\"Download the app's files\" on the app's page", LocalFileProblem.Describe(new UnauthorizedAccessException(), @"D:\Apps", FolderChoice.AppPage));
@@ -58,7 +58,7 @@ public sealed class LocalFailureTests : IDisposable
     [Fact]
     public void A_folder_or_drive_that_is_gone_says_to_reconnect_it_or_choose_another()
     {
-        const string expected = @"The download folder E:\DanStore isn't there any more. If it was on a drive that was removed, reconnect it or choose another folder in Settings.";
+        const string expected = @"The download folder is missing. DanStore can't find E:\DanStore. If it was on a drive that was removed, reconnect it or choose another folder in Settings.";
         Exception[] gone =
         [
             new DirectoryNotFoundException("Could not find a part of the path."),
@@ -88,9 +88,9 @@ public sealed class LocalFailureTests : IDisposable
     [Fact]
     public void An_installer_windows_wont_start_is_said_without_windows_words()
     {
-        Assert.Equal("Windows Security blocked this installer as unsafe, so DanStore didn't run it.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 225));
+        Assert.Equal("Windows Security blocked this installer as unsafe. DanStore didn't run it.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 225));
         Assert.Equal("Windows couldn't find setup.exe to start it.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 2));
-        Assert.Equal("Windows wouldn't start setup.exe (error 193). Select Retry.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 193));
+        Assert.Equal("Windows wouldn't start setup.exe (error 193). Try again.", LocalFileProblem.InstallerWontStart(@"C:\x\setup.exe", 193));
         Assert.Equal("Windows couldn't find setup.exe to start it.", LocalFileProblem.InstallerWontStart("/x/setup.exe", 2));
         Assert.Equal("Windows couldn't find setup.exe to start it.", LocalFileProblem.InstallerWontStart("setup.exe", 2));
     }
@@ -152,7 +152,7 @@ public sealed class LocalFailureTests : IDisposable
         var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
             downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/f"), path) { Sha256 = Sha256(data), ExpectedSize = data.Length }, null, CancellationToken.None));
 
-        Assert.Equal($"DanStore can't save to {_dir}. Choose another download folder in Settings, then select Retry.", ex.Message);
+        Assert.Equal($"Can't save to the download folder. DanStore isn't allowed to save to {_dir}. Choose another download folder in Settings, then try again.", ex.Message);
         Assert.DoesNotContain("connection", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -171,7 +171,7 @@ public sealed class LocalFailureTests : IDisposable
             Assert.Equal(0, server.Requests);
             Assert.False(File.Exists(path + ".part"));
         }
-        Assert.Equal("Contoso App is already downloading in another DanStore window. Select Retry once it has finished.", AlreadyDownloadingException.For("Contoso App"));
+        Assert.Equal("Contoso App is downloading in another DanStore window. Try again when it finishes.", AlreadyDownloadingException.For("Contoso App"));
 
         // Once it's done, this one goes ahead, and nothing is left beside the file.
         await downloader.DownloadAsync(new DownloadRequest(new Uri("https://cdn.test/f"), path) { Sha256 = Sha256(data) }, null, CancellationToken.None);
@@ -209,7 +209,7 @@ public sealed class LocalFailureTests : IDisposable
         var ex = await Assert.ThrowsAsync<DownloadFailedException>(() =>
             downloader.DownloadAsync(new DownloadRequest(new Uri("http://cdn.test/f"), path) { Sha256 = Sha256(data), ExpectedSize = data.Length }, null, CancellationToken.None));
 
-        Assert.Equal("Your network sent a sign-in page instead of the app. If this Wi-Fi needs you to sign in, open your browser, sign in, then select Retry.", ex.Message);
+        Assert.Equal("This Wi-Fi wants you to sign in. It sent a sign-in page instead of the app. Open your browser, sign in, then try again.", ex.Message);
         Assert.DoesNotContain("damaged", ex.Message);
         Assert.True(server.Requests > 1, "it kept trying while it waited");
         Assert.False(File.Exists(path));
@@ -291,7 +291,7 @@ public sealed class LocalFailureTests : IDisposable
         Assert.Equal(1024, ex.Shortfall);
         var drive = LocalFileProblem.DriveOf(_dir);
         if (OperatingSystem.IsWindows()) Assert.Matches("^drive [A-Z]:$", drive);
-        Assert.Equal($"There isn't enough free space on {drive} for VLC and the other downloads. Free up {DanStore.Core.Store.PackageNames.FormatSize(1024)}, then select Retry.", ex.For("VLC"));
+        Assert.Equal($"There isn't enough free space on {drive}. Free up {DanStore.Core.Store.PackageNames.FormatSize(1024)} for VLC and the other downloads, then try again.", ex.For("VLC"));
 
         hold.SetResult();
         await running.WaitAsync(TimeSpan.FromSeconds(30));
@@ -308,7 +308,8 @@ public sealed class LocalFailureTests : IDisposable
                 Sha256 = Sha256(data), ExpectedSize = data.Length, Group = "vlc",
             }, null, CancellationToken.None));
         Assert.False(ex.OtherDownloads);
-        Assert.StartsWith($"There isn't enough free space on {LocalFileProblem.DriveOf(_dir)} for VLC. Free up ", ex.For("VLC"));
+        Assert.StartsWith($"There isn't enough free space on {LocalFileProblem.DriveOf(_dir)}. Free up ", ex.For("VLC"));
+        Assert.EndsWith(" for VLC, then try again.", ex.For("VLC"));
     }
 
     // ---- What's left behind ----

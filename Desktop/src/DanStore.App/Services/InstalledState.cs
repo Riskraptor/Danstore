@@ -95,7 +95,7 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
         if (held.Reason is { } reason)
         {
             blocked[update.ProductId] = new BlockedUpdate(update.ProductId, update.Title, update.InstalledVersion, update.NewVersion,
-                $"The update to {update.NewVersion} didn't install: {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
+                $"The update to {update.NewVersion} didn't install. {reason} DanStore offers it again when your drivers or Windows change, or a newer version comes out.");
         }
         return true;
     }

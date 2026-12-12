@@ -75,8 +75,8 @@ public class CoreLogicTests
         Assert.Equal(InstallerEnding.Installed, Exit(42, installer).Ending);
         Assert.Equal(InstallerEnding.Installed, Exit(9, installer).Ending);
         // With a window: some installers say "cancelled" when anything goes wrong, so it's said both ways.
-        Assert.Equal("The installer stopped without installing. If you closed its window, select Retry to try again.", Exit(2, installer).Message);
-        Assert.Equal("Sample is running. Close it, then select Retry.", Exit(7, installer).Message);
+        Assert.Equal("The installer stopped without installing. If you closed its window, try again.", Exit(2, installer).Message);
+        Assert.Equal("Sample is running. Close it, then try again.", Exit(7, installer).Message);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class CoreLogicTests
         // "The installer stopped: contactSupport (code 1)." used to reach the screen, then "(error code 3)".
         var installer = Installer(codes: new() { [1] = "contactSupport", [3] = "someNewReason" });
         Assert.Equal("The installer stopped and asks you to contact the app's maker for help.", Exit(1, installer).Message);
-        Assert.Equal("Sample's installer stopped with a problem it didn't explain. Select Retry, or get it from the publisher's website.", Exit(3, installer).Message);
+        Assert.Equal("Sample's installer stopped without saying why. Try again, or get it from the publisher's website.", Exit(3, installer).Message);
         Assert.True(Exit(3, installer).OffersWebsite);
         Assert.DoesNotContain("3", Exit(3, installer).Message!);
     }

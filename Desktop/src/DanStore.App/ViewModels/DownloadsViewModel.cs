@@ -85,8 +85,9 @@ public sealed partial class DownloadsViewModel : PageViewModel
     }
 
     [RelayCommand] private void DownloadAnyway(InstallJob job) => Services.Installs.DownloadAnyway(job);
-    [RelayCommand] private void Pause(InstallJob job) => Services.Installs.Pause(job);
-    [RelayCommand] private void Resume(InstallJob job) => Services.Installs.Resume(job);
+    // Pause and Resume (or Try again) take each other's place on a line: a Pause just after Resume is a double click.
+    [RelayCommand] private void Pause(InstallJob job) => Services.Installs.PauseUnlessDoubleClick(job, "Pause on the Downloads page");
+    [RelayCommand] private void Resume(InstallJob job) => Services.Installs.ResumeClicked(job);
     [RelayCommand] private void Cancel(InstallJob job) => Services.Installs.Cancel(job);
     [RelayCommand] private void Remove(InstallJob job) => Services.Installs.Remove(job);
     [RelayCommand] private void ClearFinished() => Services.Installs.ClearFinished();
@@ -106,7 +107,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         catch (Exception ex)
         {
             Core.Log.Error($"Fix and retry for {job.Title} failed", ex);
-            Main.Toast(ToastKind.Error, "Couldn't fix it", Core.FailureText.For(ex, $"Something unexpected stopped it. {Core.FailureText.SeeLog}"));
+            Main.Toast(ToastKind.Error, "Couldn't fix it", Core.FailureText.For(ex, "Something went wrong. Try again."));
         }
     }
 

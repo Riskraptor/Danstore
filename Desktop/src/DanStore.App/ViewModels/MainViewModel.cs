@@ -503,9 +503,9 @@ public sealed partial class MainViewModel : ObservableObject
         else if (job.State == JobState.Failed)
         {
             if (job.CanFix)
-                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job));
+                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job), job.Title);
             else
-                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads));
+                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads), job.Title);
         }
     }
 
@@ -534,34 +534,39 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>
     /// A job's icon can be a logo file inside the app's old version folder,
     /// gone once the app updates: use the logo of the version installed now.
+    /// The installed app's own logo also stands in for the Store's picture,
+    /// which needs the internet and may not have come.
     /// </summary>
     private void RefreshJobIcons()
     {
         foreach (var job in Services.Installs.Jobs)
         {
-            if (job.ProductId is not { } id || (job.IconUrl is not null && !InstallManager.IsMissingFile(job.IconUrl))) continue;
+            if (job.ProductId is not { } id) continue;
+            var web = job.IconUrl?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true;
+            if (job.IconUrl is not null && !web && !InstallManager.IsMissingFile(job.IconUrl)) continue;
             if (Services.State.FindProduct(id)?.LogoPath is { } logo && logo != job.IconUrl && File.Exists(logo)) job.IconUrl = logo;
         }
     }
 
     // ── Messages ────────────────────────────────────────────────────────
 
-    public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null)
+    /// <param name="appName">The app the note is about, if any: keeps its name whole in a short error.</param>
+    public void Toast(ToastKind kind, string title, string? message = null, string? actionText = null, Action? action = null, string? appName = null)
     {
         // Notifications off: only errors, and notes that offer something to do.
         if (!Services.Settings.ShowNotifications && kind != ToastKind.Error && actionText is null) return;
-        ShowToast(kind, title, message, actionText, action);
+        ShowToast(kind, title, message, actionText, action, appName);
     }
 
     /// <summary>
     /// A note that answers the person's own click, such as the thanks for a
     /// report: shown and said whatever the notifications setting, as an error is.
     /// </summary>
-    public void Acknowledge(ToastKind kind, string title, string? message = null) => ShowToast(kind, title, message, null, null);
+    public void Acknowledge(ToastKind kind, string title, string? message = null) => ShowToast(kind, title, message, null, null, null);
 
-    private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action)
+    private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action, string? appName)
     {
-        var toast = new ToastViewModel(this, kind, title, message, actionText, action);
+        var toast = new ToastViewModel(this, kind, title, message, actionText, action, appName);
         Toasts.Add(toast);
         while (Toasts.Count > 3) Toasts.RemoveAt(0);
         toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);

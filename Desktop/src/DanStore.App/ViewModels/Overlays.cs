@@ -7,7 +7,7 @@ namespace DanStore.App.ViewModels;
 public enum ToastKind { Info, Success, Error }
 
 /// <summary>A short message in the corner, optionally with one action.</summary>
-public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, string title, string? message, string? actionText, Action? action) : ObservableObject
+public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, string title, string? message, string? actionText, Action? action, string? appName = null) : ObservableObject
 {
     private DispatcherTimer? _timer;
     private bool _held;
@@ -49,7 +49,14 @@ public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, s
 
     public ToastKind Kind { get; } = kind;
     public string Title { get; } = title;
-    public string? Message { get; } = message;
+    /// <summary>
+    /// What the note says under its title. An error with somewhere to go for the rest (its
+    /// action: "Details" opens Downloads) says its headline, and the details only when
+    /// they're short (<see cref="Core.ErrorText.Brief"/>). Screen readers hear all of it
+    /// (see <see cref="MainViewModel.Announce"/>). The app's name, when the note is about
+    /// one, keeps a name like "J. River Media Center" whole.
+    /// </summary>
+    public string? Message { get; } = kind == ToastKind.Error && actionText is not null ? Core.ErrorText.Brief(message, appName) : message;
     public string? ActionText { get; } = actionText;
     public bool HasAction => ActionText is not null;
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);

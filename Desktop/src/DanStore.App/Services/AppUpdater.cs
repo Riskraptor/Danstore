@@ -69,7 +69,7 @@ public sealed class AppUpdater(AppServices services)
         if (!SelfUpdate.AcceptsPublisher(publisher, Platform.Authenticode.SignerOf(path)))
         {
             File.Delete(path);
-            throw new DanStore.Core.Store.StoreServiceException($"The new version isn't signed by {publisher}, who signed this copy of DanStore, so DanStore won't install it.");
+            throw new DanStore.Core.Store.StoreServiceException($"DanStore didn't install the new version. It isn't signed by {publisher}, who signed this copy of DanStore.");
         }
 #endif
         return path;

@@ -36,7 +36,7 @@ public static class SelfUpdate
         // website, its hosting or the network can't hand out a fake update.
         var signature = await http.GetStringAsync(AppInfo.UpdateManifestUrl + ".sig" + stamp, ct, "text/plain").ConfigureAwait(false);
         if (!IsSigned(manifest, signature, AppInfo.ReleaseKeys))
-            throw new StoreServiceException("The update on the website isn't signed with DanStore's release key, so DanStore won't install it.");
+            throw new StoreServiceException("DanStore didn't install this update. It isn't signed with DanStore's release key.");
         return Evaluate(Encoding.UTF8.GetString(manifest), AppInfo.Version, architecture);
     }
 

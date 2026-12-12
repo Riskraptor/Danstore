@@ -90,7 +90,7 @@ public static class PackagePlanner
         if (supported.Count == 0)
         {
             var needed = compatible.Min(f => f.MinWindowsVersion)!;
-            throw new InstallBlockedException($"This app needs Windows build {needed.Build} or newer; this PC has {osVersion.Build}. DanStore didn't download anything.")
+            throw new InstallBlockedException($"This app needs Windows build {needed.Build} or newer. This PC has build {osVersion.Build}, so DanStore didn't download anything.")
             {
                 Unmet = new UnmetRequirement(UnmetKind.Windows) { NeededWindows = needed, HaveWindows = osVersion },
             };

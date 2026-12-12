@@ -210,6 +210,10 @@ internal static partial class Cli
         }
     }
 
+    /// <summary>A failure's words for a console: all of them, minus the button only DanStore's window has.</summary>
+    internal static string? ForConsole(string? error) =>
+        error?.Replace(LocalFileProblem.KeepsHappening, LocalFileProblem.KeepsHappeningInConsole, StringComparison.Ordinal);
+
     /// <summary>Prints each job's progress as it changes and returns 0 only if all of them succeeded.</summary>
     private static async Task<int> WaitAsync(List<InstallJob> jobs)
     {
@@ -222,7 +226,7 @@ internal static partial class Cli
                     ? job.IsCompleted
                         ? job.WasUpToDate ? $"{job.Title}: already up to date ({job.Version} is the newest for this PC)"
                             : $"{job.Title}: installed {job.Version}".TrimEnd() + (job.FollowUp is { } next ? $". {next}" : "")
-                        : $"{job.Title}: {job.Error ?? job.StatusText}{(job.ErrorDetails is { } details ? $" ({details})" : "")}"
+                        : $"{job.Title}: {ForConsole(job.Error) ?? job.StatusText}{(job.ErrorDetails is { } details ? $" ({details})" : "")}"
                     : $"{job.Title}: {job.StatusText}";
                 if (!last.TryGetValue(job, out var previous) || previous != line)
                 {

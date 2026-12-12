@@ -441,10 +441,19 @@ public sealed class BundleSlicer : IDisposable
             if (range?.From != offset || range.To != offset + count - 1 || range.Length is { } total && total != length)
                 throw new PackageVerificationException("The download server sent another part of the file than asked, or another file.");
             var data = new byte[count];
-            await using (var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            try
             {
+                await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 await stream.ReadExactlyAsync(data, ct).ConfigureAwait(false);
                 if (stream.ReadByte() >= 0) throw new PackageVerificationException("The download server sent more than asked.");
+            }
+            catch (ObjectDisposedException ex)
+            {
+                // SocketsHttpHandler tore the connection down under the read (a timeout firing
+                // just as the bytes came): a dropped connection, which FetchAsync asks for again.
+                // Torn down because the caller gave up, it stays a cancellation.
+                ct.ThrowIfCancellationRequested();
+                throw new IOException("The connection was closed.", ex);
             }
             return data;
         }

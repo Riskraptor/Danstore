@@ -16,7 +16,7 @@ public partial class LibraryView : UserControl
         if (Vm is not { } vm) return;
         if (vm.ExportableCount == 0)
         {
-            vm.Main.Toast(ToastKind.Info, "Nothing to export yet", "Store apps appear here once DanStore has matched them to their listings — check for updates first.");
+            vm.Main.Toast(ToastKind.Info, "Nothing to export yet", "DanStore hasn't matched your apps to the Store yet. Check for updates first, then try again.");
             return;
         }
         var path = await Pickers.SaveFileAsync("Save your app list", $"{Environment.MachineName}-apps.danstore.json", "DanStore app list", "*.json");
