@@ -10,11 +10,14 @@ describe('findProductId', () => {
     ['ms-windows-store://pdp/?productid=9NBLGGH4NNS1', '9NBLGGH4NNS1'],
     ['XP9KHM4BK9FZ7Q', 'XP9KHM4BK9FZ7Q'],
     ['https://apps.microsoft.com/detail/xp9khm4bk9fz7q?hl=en-us', 'XP9KHM4BK9FZ7Q'],
+    // Memberships (Microsoft 365, Game Pass): CFQ7TTC0 and four more.
+    ['CFQ7TTC0K5BF', 'CFQ7TTC0K5BF'],
+    ['https://apps.microsoft.com/detail/cfq7ttc0k5bf?hl=en-US&gl=KE', 'CFQ7TTC0K5BF'],
   ])('finds the ID in %s', (input, expected) => {
     expect(findProductId(input)).toBe(expected);
   });
 
-  it.each(['', 'netflix', '9WZDNCRFJ3T', 'id9WZDNCRFJ3TJ', '9WZDNCRFJ3TJX'])('finds nothing in %j', (input) => {
+  it.each(['', 'netflix', '9WZDNCRFJ3T', 'id9WZDNCRFJ3TJ', '9WZDNCRFJ3TJX', 'CFQ7TTC0K5B', 'CFQ7TTC0K5BFX', 'CFQ7TTC1K5BF'])('finds nothing in %j', (input) => {
     expect(findProductId(input)).toBeNull();
   });
 });
@@ -23,6 +26,7 @@ describe('detectIdType', () => {
   it('recognises product IDs and Store links', () => {
     expect(detectIdType('9N0DX20HK701')).toBe('ProductId');
     expect(detectIdType('https://apps.microsoft.com/detail/9N0DX20HK701')).toBe('ProductId');
+    expect(detectIdType('cfq7ttc0k5bf')).toBe('ProductId');
   });
 
   it('recognises package family names', () => {

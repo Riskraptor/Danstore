@@ -23,6 +23,7 @@ public sealed class SelfUpdateUiTests
     {
         using var s = Open();
         var settings = s.Vm.Settings;
+        using var hold = HoldInstalls(s);
         var job = s.Services.Installs.Enqueue(LocalPackage(s, "Sample app"));
         await Until(() => job.State == JobState.Installing);
         settings.DownloadSetup = (_, _) => Task.FromResult<string?>(Path.Combine(s.Root, "DanStore-setup.exe"));
@@ -36,6 +37,7 @@ public sealed class SelfUpdateUiTests
 
         Assert.Equal("DanStore will update after Sample app finishes installing.", settings.AppUpdateText);
         Assert.Null(installedFirst);
+        hold.Release();
         await Until(() => update.IsCompleted);
         Assert.True(installedFirst, "the setup started only once the app was installed");
         Assert.Equal(JobState.Completed, job.State);

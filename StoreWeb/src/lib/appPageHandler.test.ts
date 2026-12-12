@@ -127,6 +127,20 @@ describe('the app page function', () => {
     expect(out.body).not.toContain('Another Game');
   });
 
+  it('serves a membership such as Microsoft 365 Personal, not "App not found"', async () => {
+    backend({
+      query: async () => json({ found: true, productId: 'CFQ7TTC0K5BF', title: 'Microsoft 365 Personal', productKind: 'Pass' }),
+      'charts:apps': async () => json(chart('apps', 'Another App', '9WZDNCRFJ3TJ')),
+    });
+    const { res, out } = fakeResponse();
+
+    await handler(request('CFQ7TTC0K5BF'), res);
+
+    expect(out.code).toBe(200);
+    expect(out.body).toContain('Microsoft 365 Personal');
+    expect(out.body).not.toContain('App not found');
+  });
+
   it('keeps a whole page at the edge for hours', async () => {
     backend({
       query: async () => json({ found: true, productId: '9NBLGGH4R315', title: 'A Racing Game', productKind: 'Game', trailers: [] }),

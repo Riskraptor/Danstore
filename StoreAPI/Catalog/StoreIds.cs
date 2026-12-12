@@ -11,11 +11,12 @@ public static partial class StoreIds
     /// <summary>Longest identifier accepted (package family names are the longest real ones).</summary>
     public const int MaxLength = 100;
 
-    // Store product IDs: 12 characters starting with 9 (MSIX/UWP apps), or
-    // 14 starting with XP (Win32 apps). Matched as a whole token so a URL's
+    // Store product IDs: 12 characters starting with 9 (MSIX/UWP apps), 14
+    // starting with XP (Win32 apps), or 12 starting with CFQ7TTC0 (memberships
+    // such as Microsoft 365 and Game Pass). Matched as a whole token so a URL's
     // other segments, or the middle of a longer ID, never match: the old
     // pattern turned "XP9KHM4BK9FZ7Q" into the unrelated "9KHM4BK9FZ7Q".
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12})(?![A-Za-z0-9])")]
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12}|(?i:CFQ7TTC0)[A-Za-z0-9]{4})(?![A-Za-z0-9])")]
     private static partial Regex ProductIdPattern();
 
     // Everything a real identifier can contain: letters, digits and the

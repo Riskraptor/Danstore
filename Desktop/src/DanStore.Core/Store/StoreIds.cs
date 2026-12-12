@@ -5,10 +5,11 @@ namespace DanStore.Core.Store;
 /// <summary>Store product IDs and the links that carry them.</summary>
 public static partial class StoreIds
 {
-    // 12 characters starting with 9 (MSIX/UWP apps), or 14 starting with XP
-    // (Win32 apps), matched as a whole token so a longer ID never yields a
-    // shorter one from its middle.
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12})(?![A-Za-z0-9])")]
+    // 12 characters starting with 9 (MSIX/UWP apps), 14 starting with XP
+    // (Win32 apps), or 12 starting with CFQ7TTC0 (memberships such as
+    // Microsoft 365 and Game Pass), matched as a whole token so a longer ID
+    // never yields a shorter one from its middle.
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:9[A-Za-z0-9]{11}|[Xx][Pp][A-Za-z0-9]{12}|(?i:CFQ7TTC0)[A-Za-z0-9]{4})(?![A-Za-z0-9])")]
     private static partial Regex ProductIdPattern();
 
     // Package family names: Name_PublisherId (13 lower-case base32 characters).

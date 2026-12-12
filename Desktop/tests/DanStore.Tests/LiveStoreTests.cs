@@ -31,6 +31,18 @@ public class LiveStoreTests
     }
 
     [Fact]
+    public async Task Microsoft_365_personal_is_a_membership_only_the_store_can_sign_you_up_for()
+    {
+        if (!Enabled) return;
+        using var http = new StoreHttp();
+        var details = await new StorefrontClient(http).GetProductAsync("CFQ7TTC0K5BF", Market, CancellationToken.None);
+        Assert.NotNull(details);
+        Assert.Contains("Microsoft 365", details.Title);
+        Assert.True(details.IsSubscription);
+        Assert.Equal("This is a membership, so only the Microsoft Store can sign you up for it.", StoreOnly.Reason(details));
+    }
+
+    [Fact]
     public async Task Win32_manifest_loads_for_vscode()
     {
         if (!Enabled) return;

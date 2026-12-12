@@ -96,6 +96,7 @@ public sealed class BackgroundUiTests
         var s = Open();
         try
         {
+            using var hold = AccessibilityTests.HoldInstalls(s.Services);
             var first = s.Services.Installs.Enqueue(LocalPackage(s, "First app"));
             var second = s.Services.Installs.Enqueue(LocalPackage(s, "Second app"));
             await Until(() => first.State == JobState.Installing || second.State == JobState.Installing);
@@ -114,6 +115,7 @@ public sealed class BackgroundUiTests
             Assert.True(s.Services.Settings.ShownTrayNote);
             Assert.Equal(0, s.Quits);
 
+            hold.Release();
             await Until(() => first.IsFinished && second.IsFinished);
             await Until(() => s.Quits > 0, 10);
             Assert.True(first.IsCompleted && second.IsCompleted);
@@ -136,9 +138,10 @@ public sealed class BackgroundUiTests
         try
         {
             s.Services.Settings.ShownTrayNote = true;
+            using var hold = AccessibilityTests.HoldInstalls(s.Services);
             var job = s.Services.Installs.Enqueue(LocalPackage(s, "App"));
-            s.Services.Installs.Enqueue(LocalPackage(s, "Another"));
             await Until(() => job.State == JobState.Installing);
+            s.Services.Installs.Enqueue(LocalPackage(s, "Another"));
 
             s.Window.Close();
             Dispatcher.UIThread.RunJobs();
@@ -159,6 +162,7 @@ public sealed class BackgroundUiTests
             Assert.True(waitingNote.IsCountingDown);
 
             // Back in the window, the work finishing doesn't close DanStore.
+            hold.Release();
             await Until(() => s.Services.Installs.Jobs.All(j => j.IsFinished));
             await Settle(400);
             Assert.Equal(0, s.Quits);
@@ -176,9 +180,10 @@ public sealed class BackgroundUiTests
         try
         {
             s.Vm.Settings.KeepRunningInTray = false;
+            using var hold = AccessibilityTests.HoldInstalls(s.Services);
             var job = s.Services.Installs.Enqueue(LocalPackage(s, "App"));
-            s.Services.Installs.Enqueue(LocalPackage(s, "Another"));
             await Until(() => job.State == JobState.Installing);
+            s.Services.Installs.Enqueue(LocalPackage(s, "Another"));
 
             s.Window.Close();
             Dispatcher.UIThread.RunJobs();
@@ -191,6 +196,7 @@ public sealed class BackgroundUiTests
             s.Vm.Dialog.SecondaryCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
             Assert.True(s.Window.IsVisible);
+            hold.Release();
             await Until(() => s.Services.Installs.Jobs.All(j => j.IsFinished));
         }
         finally
@@ -205,7 +211,10 @@ public sealed class BackgroundUiTests
         var s = Open();
         try
         {
+            using var hold = AccessibilityTests.HoldInstalls(s.Services);
             var installing = s.Services.Installs.Enqueue(LocalPackage(s, "App"));
+            await Until(() => installing.State == JobState.Installing);
+            // Only now: two apps added together take the one install slot in either order.
             var waiting = s.Services.Installs.Enqueue(LocalPackage(s, "Another"));
             await Until(() => installing.State == JobState.Installing && waiting.State == JobState.Queued);
             s.Window.Close();
@@ -216,6 +225,7 @@ public sealed class BackgroundUiTests
             // The install under way finishes first, then DanStore closes.
             Assert.Equal(0, s.Quits);
             Assert.Equal("DanStore — finishing an install, then closing", s.Background.TrayText);
+            hold.Release();
             await Until(() => installing.IsFinished);
             await Until(() => s.Quits > 0, 10);
             // Paused by quitting, not by the user: it carries on next start.
