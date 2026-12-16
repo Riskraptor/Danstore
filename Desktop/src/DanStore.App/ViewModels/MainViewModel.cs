@@ -76,6 +76,14 @@ public sealed partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(UpdatesNavName));
         };
         services.State.Changed += RefreshJobIcons;
+        if (services.Sources is { } sources)
+        {
+            sources.Changed += () =>
+            {
+                OnPropertyChanged(nameof(UpdateCount));
+                OnPropertyChanged(nameof(UpdatesNavName));
+            };
+        }
 
         _currentPage = Home;
         _updateTimer = new DispatcherTimer(TimeSpan.FromHours(6), DispatcherPriority.Background, async (_, _) => await CheckUpdatesInBackgroundAsync());
@@ -120,7 +128,19 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DownloadsNavName))]
     private int _activeDownloads;
 
-    public int UpdateCount => Services.State.UpdateCount;
+    /// <summary>The badge: the Store's updates and the other sources' (skipped ones aside).</summary>
+    public int UpdateCount => Services.State.UpdateCount + (Services.Sources?.Updates.Count(u => !IsSkipped(u)) ?? 0);
+
+    /// <summary>The badge and the rail's name, after skipping or bringing back an update.</summary>
+    public void RefreshUpdateCount()
+    {
+        OnPropertyChanged(nameof(UpdateCount));
+        OnPropertyChanged(nameof(UpdatesNavName));
+    }
+
+    /// <summary>A source update the person chose to skip ("Skip this version").</summary>
+    public bool IsSkipped(Core.Sources.PackageUpdate update) =>
+        Services.Settings.IgnoredUpdates.Contains($"{update.Package.Ref}@{update.NewVersion}", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The rail's Updates button for screen readers, with what its badge shows: "Updates, 3 available".</summary>
     public string UpdatesNavName => UpdateCount > 0 ? $"Updates, {UpdateCount} available" : "Updates";
@@ -228,7 +248,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (count == 0) return;
         if (Services.Settings.InstallUpdatesAutomatically)
         {
-            Updates.UpdateAll();
+            Updates.UpdateAll(includeOtherSources: Services.Settings.UpdateOtherSourcesAutomatically);
             Toast(ToastKind.Info, $"Updating {Fmt.Plural(count, "app")}", "You can keep using your PC.", "View", () => Navigate(NavItem.Downloads));
         }
         else

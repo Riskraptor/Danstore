@@ -61,6 +61,13 @@ public sealed class AppSettings
     /// (DefaultSources.IsOnByDefault): app sources on, developer tools off.
     /// </summary>
     public Dictionary<string, bool> Sources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether "install updates automatically" also takes apps from other
+    /// sources (winget, Scoop…). Off unless the person turns it on: those
+    /// updates can be big and some need administrator permission.
+    /// </summary>
+    public bool UpdateOtherSourcesAutomatically { get; set; }
     public List<string> RecentSearches { get; set; } = [];
     /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
     public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;

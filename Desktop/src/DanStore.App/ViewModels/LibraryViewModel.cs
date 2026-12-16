@@ -8,7 +8,7 @@ using DanStore.Core.Platform;
 
 namespace DanStore.App.ViewModels;
 
-public enum LibraryFilter { All, StoreApps, Programs }
+public enum LibraryFilter { All, StoreApps, Programs, OtherSources }
 
 public enum LibrarySort { Name, Recent, Size, Publisher }
 
@@ -77,8 +77,14 @@ public sealed partial class LibraryViewModel : PageViewModel
     public ObservableCollection<InstalledItemViewModel> Items { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsAll), nameof(IsStoreApps), nameof(IsPrograms))]
+    [NotifyPropertyChangedFor(nameof(IsAll), nameof(IsStoreApps), nameof(IsPrograms), nameof(IsOtherSources), nameof(ShowPackages))]
     private LibraryFilter _filter;
+
+    /// <summary>Apps installed by winget, Scoop, Homebrew, the maker's catalogue…: the "From other sources" tab.</summary>
+    public ObservableCollection<PackageCardViewModel> Packages { get; } = [];
+    public bool HasSources => Services.Sources is not null;
+    public bool ShowPackages => Filter == LibraryFilter.OtherSources;
+    public bool IsOtherSources { get => Filter == LibraryFilter.OtherSources; set { if (value) Filter = LibraryFilter.OtherSources; } }
 
     [ObservableProperty] private LibrarySort _sort;
     [ObservableProperty] private string _query = "";
@@ -98,9 +104,17 @@ public sealed partial class LibraryViewModel : PageViewModel
         set => Sort = (LibrarySort)value;
     }
 
-    partial void OnFilterChanged(LibraryFilter value) => Apply();
+    partial void OnFilterChanged(LibraryFilter value)
+    {
+        Apply();
+        RebuildPackages();
+    }
     partial void OnSortChanged(LibrarySort value) => Apply();
-    partial void OnQueryChanged(string value) => Apply();
+    partial void OnQueryChanged(string value)
+    {
+        Apply();
+        RebuildPackages();
+    }
 
     partial void OnShowFrameworksChanged(bool value)
     {
@@ -114,9 +128,35 @@ public sealed partial class LibraryViewModel : PageViewModel
         base.OnActivated();
         Rebuild();
         Services.State.Changed += Rebuild;
+        if (Services.Sources is { } sources)
+        {
+            sources.Changed += RebuildPackages;
+            if (sources.CheckedAt is null && !sources.IsChecking) _ = sources.RefreshAsync();
+        }
+        RebuildPackages();
     }
 
-    public override void OnDeactivated() => Services.State.Changed -= Rebuild;
+    public override void OnDeactivated()
+    {
+        Services.State.Changed -= Rebuild;
+        if (Services.Sources is { } sources) sources.Changed -= RebuildPackages;
+    }
+
+    /// <summary>The other sources' installed apps, filtered by the same box as the rest.</summary>
+    private void RebuildPackages()
+    {
+        if (Services.Sources is not { } sources) return;
+        var words = Query.Trim();
+        var cards = sources.Installed
+            .Where(p => words.Length == 0 || p.Name.Contains(words, StringComparison.CurrentCultureIgnoreCase) || p.Id.Contains(words, StringComparison.OrdinalIgnoreCase))
+            .Select(p => Main.PackageCard(p))
+            .ToList();
+        Packages.Clear();
+        foreach (var card in cards) Packages.Add(card);
+        if (!ShowPackages) return;
+        Summary = sources.IsChecking && cards.Count == 0 ? "Asking the other sources what's installed…" : Fmt.Plural(cards.Count, "app") + " from other sources";
+        IsEmpty = !sources.IsChecking && cards.Count == 0;
+    }
 
     protected override async Task LoadAsync()
     {
@@ -162,6 +202,7 @@ public sealed partial class LibraryViewModel : PageViewModel
         {
             LibraryFilter.StoreApps => items.Where(i => i.App.Kind == InstalledKind.Package),
             LibraryFilter.Programs => items.Where(i => i.App.Kind == InstalledKind.Program),
+            LibraryFilter.OtherSources => [],
             _ => items,
         };
         var q = Query.Trim();
@@ -181,6 +222,8 @@ public sealed partial class LibraryViewModel : PageViewModel
         Items.Clear();
         foreach (var item in list) Items.Add(item);
 
+        // The other sources' tab says its own count (RebuildPackages).
+        if (ShowPackages) return;
         var visible = _all.Where(i => ShowFrameworks || (!i.App.IsFramework && !i.App.IsSystem)).ToList();
         var packages = visible.Count(i => i.App.Kind == InstalledKind.Package);
         var programs = visible.Count - packages;

@@ -92,6 +92,26 @@
   <Style Selector="Button.chip:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
   </Style>
+  <!-- Where an app comes from ("From winget"): the accent's soft colour, so it reads as a label, not a button. -->
+  <Style Selector="Border.sourcechip">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="10,3" />
+  </Style>
+  <Style Selector="Border.sourcechip TextBlock">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+  <Style Selector="Border.sourcechip.small">
+    <Setter Property="Padding" Value="7,1" />
+  </Style>
+  <Style Selector="Border.sourcechip.small TextBlock">
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+  <Style Selector="Border.sourcechip PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
   <Style Selector="Border.badge">
     <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     <Setter Property="CornerRadius" Value="999" />

@@ -222,13 +222,20 @@ public sealed partial class UpdatesViewModel : PageViewModel
     }
 
     [RelayCommand]
-    public void UpdateAll()
+    public void UpdateAll() => UpdateAll(includeOtherSources: true);
+
+    /// <param name="includeOtherSources">
+    /// The button takes everything. The automatic run takes the Store's apps,
+    /// and other sources' only when the person turned that on: an update to
+    /// Visual Studio or Docker shouldn't start unasked.
+    /// </param>
+    public void UpdateAll(bool includeOtherSources)
     {
         if (Items.Count == 0) Rebuild();
         // Frameworks first, then the smallest: most apps are done soonest. Each starts downloading as soon as its files are known.
         foreach (var item in UpdateOrder.Order(Items.Where(i => !i.IsBusy), i => i.Update)) Start(item);
         // Then everything the other sources have: one queue, one install at a time.
-        UpdateAllFromSources();
+        if (includeOtherSources) UpdateAllFromSources();
         OnPropertyChanged(nameof(UpdateAllText));
         OnPropertyChanged(nameof(CanUpdateAll));
     }

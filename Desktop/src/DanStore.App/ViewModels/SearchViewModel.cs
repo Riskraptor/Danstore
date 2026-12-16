@@ -56,12 +56,22 @@ public sealed partial class SearchViewModel : PageViewModel
     /// <summary>The same words searched in every other source, one row per app with every source that has it.</summary>
     public ObservableCollection<PackageCardViewModel> SourceResults { get; } = [];
 
+    /// <summary>"All", then each source that found something, with its count: pick one to see only its apps.</summary>
+    public ObservableCollection<SourceFilterChip> SourceFilters { get; } = [];
+
+    private List<PackageCardViewModel> _sourceAll = [];
+    private string? _sourceFilter;
+    private bool _showAllSources;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSources))] private bool _isSearchingSources;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSources))] private string? _sourcesNote;
+    [ObservableProperty] private bool _canShowMoreSources;
 
-    public bool ShowSources => Services.Sources is not null && (IsSearchingSources || SourceResults.Count > 0 || SourcesNote is not null);
+    public bool ShowSources => Services.Sources is not null && (IsSearchingSources || _sourceAll.Count > 0 || SourcesNote is not null);
+    public bool HasSourceFilters => SourceFilters.Count > 2;
+    public string SourcesCountText => _sourceAll.Count == 0 ? "" : Fmt.Plural(_sourceAll.Count, "app");
 
-    /// <summary>How many rows from other sources a search shows.</summary>
+    /// <summary>How many rows from other sources show before "Show more".</summary>
     public const int SourceResultsShown = 30;
 
     private async Task SearchSourcesAsync(CancellationToken ct)
@@ -71,10 +81,11 @@ public sealed partial class SearchViewModel : PageViewModel
         try
         {
             var found = await sources.Hub.SearchAsync(Query, ct);
-            SourceResults.Clear();
-            foreach (var hit in found.Hits.Take(SourceResultsShown)) SourceResults.Add(Main.PackageCard(hit.Best, hit.Offers));
+            _sourceAll = found.Hits.Select(h => Main.PackageCard(h.Best, h.Offers)).ToList();
+            BuildSourceFilters();
+            ApplySourceFilter();
             SourcesNote = found.Unanswered.Count == 0 ? null
-                : $"{string.Join(", ", found.Unanswered)} didn't answer in time, so {(found.Unanswered.Count == 1 ? "its" : "their")} apps aren't here.";
+                : $"{string.Join(", ", found.Unanswered)} didn't answer in time, so {(found.Unanswered.Count == 1 ? "its" : "their")} apps aren't here. Search again in a moment.";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -82,20 +93,52 @@ public sealed partial class SearchViewModel : PageViewModel
         catch (Exception ex)
         {
             Log.Warn($"Searching other sources for \"{Query}\": {ex.Message}");
-            SourcesNote = "The other sources couldn't be searched just now.";
+            SourcesNote = "The other sources couldn't be searched just now. Try again in a moment.";
         }
         finally
         {
             IsSearchingSources = false;
             OnPropertyChanged(nameof(ShowSources));
+            OnPropertyChanged(nameof(SourcesCountText));
             Apply();
         }
     }
 
-    /// <summary>
-    /// Tiles, like the Apps page and the Microsoft Store's search, or a list.
-    /// A setting, so the next search and the next start keep the choice.
-    /// </summary>
+    private void BuildSourceFilters()
+    {
+        SourceFilters.Clear();
+        SourceFilters.Add(new SourceFilterChip(null, $"All {_sourceAll.Count}", ChooseSourceFilter) { IsChosen = true });
+        var counts = _sourceAll.SelectMany(c => c.Offers.Select(o => o.Source)).GroupBy(s => s, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count());
+        foreach (var group in counts) SourceFilters.Add(new SourceFilterChip(group.Key, $"{Main.SourceName(group.Key)} {group.Count()}", ChooseSourceFilter));
+        _sourceFilter = null;
+        OnPropertyChanged(nameof(HasSourceFilters));
+    }
+
+    private void ChooseSourceFilter(SourceFilterChip chip)
+    {
+        foreach (var other in SourceFilters.Where(f => f != chip)) other.IsChosen = false;
+        _sourceFilter = chip.Source;
+        _showAllSources = false;
+        ApplySourceFilter();
+    }
+
+    private void ApplySourceFilter()
+    {
+        var matching = _sourceAll.Where(c => _sourceFilter is null || c.Offers.Any(o => string.Equals(o.Source, _sourceFilter, StringComparison.OrdinalIgnoreCase))).ToList();
+        var shown = _showAllSources ? matching : matching.Take(SourceResultsShown).ToList();
+        SourceResults.Clear();
+        foreach (var card in shown) SourceResults.Add(card);
+        CanShowMoreSources = shown.Count < matching.Count;
+    }
+
+    [RelayCommand]
+    private void ShowMoreSources()
+    {
+        _showAllSources = true;
+        ApplySourceFilter();
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowTiles), nameof(ShowList), nameof(TileResults), nameof(ListResults))]
     private ResultsLayout _layout;
@@ -201,7 +244,7 @@ public sealed partial class SearchViewModel : PageViewModel
     private void Sync()
     {
         foreach (var r in _all) r.Sync(Services);
-        foreach (var r in SourceResults) r.Sync(Services);
+        foreach (var r in _sourceAll) r.Sync(Services);
     }
 
     protected override async Task LoadAsync()
@@ -285,4 +328,18 @@ public sealed partial class SearchViewModel : PageViewModel
     private bool OfKind(AppCardViewModel r) =>
         (Filter != SearchFilter.Apps || r.Card.Kind == ProductKind.App) &&
         (Filter != SearchFilter.Games || r.Card.Kind == ProductKind.Game);
+}
+
+/// <summary>A source to narrow the other sources' results to ("winget 12"), or all of them.</summary>
+public sealed partial class SourceFilterChip(string? source, string label, Action<SourceFilterChip> chosen) : ObservableObject
+{
+    public string? Source { get; } = source;
+    public string Label { get; } = label;
+
+    [ObservableProperty] private bool _isChosen;
+
+    partial void OnIsChosenChanged(bool value)
+    {
+        if (value) chosen(this);
+    }
 }

@@ -23,7 +23,10 @@ public sealed partial class MainViewModel
     public PackageCardViewModel PackageCard(PackageInfo package, IReadOnlyList<PackageInfo>? offers = null)
     {
         offers ??= [package];
-        var card = new PackageCardViewModel(package, offers, SourcesText(offers));
+        var card = new PackageCardViewModel(package, offers, SourcesText(offers))
+        {
+            SourceChips = offers.Select(o => SourceName(o.Source)).Distinct().ToList(),
+        };
         card.Sync(Services);
         return card;
     }

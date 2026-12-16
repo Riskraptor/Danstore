@@ -16,6 +16,7 @@
     <DataTemplate DataType="vm:AppDetailsViewModel"><v:AppDetailsView /></DataTemplate>
     <DataTemplate DataType="vm:PackageDetailsViewModel"><v:PackageDetailsView /></DataTemplate>
     <DataTemplate DataType="vm:SourcesViewModel"><v:SourcesView /></DataTemplate>
+    <DataTemplate DataType="vm:PickRowViewModel"><v:PickRowView /></DataTemplate>
     <DataTemplate DataType="vm:LibraryViewModel"><v:LibraryView /></DataTemplate>
     <DataTemplate DataType="vm:UpdatesViewModel"><v:UpdatesView /></DataTemplate>
     <DataTemplate DataType="vm:DownloadsViewModel"><v:DownloadsView /></DataTemplate>

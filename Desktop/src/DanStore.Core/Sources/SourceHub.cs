@@ -38,6 +38,10 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         return PickedApps.ForThisComputer(catalogue.Picks, registry.Os, ready);
     }
 
+    /// <summary>The hand-picked app this package is, if it's one (its note, homepage and icon).</summary>
+    public async Task<CatalogPick?> PickForAsync(PackageRef package, CancellationToken ct) =>
+        (await PickIndexAsync(ct).ConfigureAwait(false)).GetValueOrDefault(package);
+
     /// <summary>Every pick's packages (for any OS), to recognise them in search results.</summary>
     private async Task<IReadOnlyDictionary<PackageRef, CatalogPick>> PickIndexAsync(CancellationToken ct)
     {

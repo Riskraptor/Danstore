@@ -44,7 +44,20 @@ public sealed class SourcesUiTests
         public override Task<IReadOnlyList<PackageInfo>> ListInstalledAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PackageInfo>>(Installed.ToList());
         public override Task<IReadOnlyList<PackageUpdate>> ListUpdatesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PackageUpdate>>(Updates.ToList());
         public override Task<PackageDetails?> GetDetailsAsync(string packageId, CancellationToken ct) =>
-            Task.FromResult<PackageDetails?>(Catalogue.FirstOrDefault(p => p.Id == packageId) is { } p ? new PackageDetails { Package = p, Description = $"All about {p.Name}.", License = "MIT" } : null);
+            Task.FromResult<PackageDetails?>(Catalogue.FirstOrDefault(p => p.Id == packageId) is { } p ? new PackageDetails
+            {
+                Package = p with { Homepage = "https://www.videolan.org/vlc/" },
+                Description = packageId == "VideoLAN.VLC"
+                    ? "VLC is a free and open source cross-platform multimedia player and framework that plays most multimedia files, and various streaming protocols.\nIt plays almost anything: files, discs, webcams, devices and streams, with no codec packs needed.\nIt runs on all platforms, has no spyware, no ads and no user tracking.\nIt can convert media, record streams and play 360° video.\nSubtitles, audio filters and a full equalizer are built in.\nHardware decoding keeps it light on battery.\nIt is made by volunteers of the VideoLAN project.\nIt is free and always will be."
+                    : $"All about {p.Name}.",
+                License = "MIT",
+                LicenseUrl = "https://opensource.org/licenses/MIT",
+                ReleaseNotes = packageId == "VideoLAN.VLC" ? "Fixes playback of some HEVC files.\nBetter subtitle rendering.\nSecurity fixes." : null,
+                ReleaseNotesUrl = "https://www.videolan.org/vlc/releases/3.0.21.html",
+                Tags = ["media", "player", "video", "audio"],
+                Size = 41_000_000,
+                DownloadsFrom = "get.videolan.org",
+            } : null);
 
         public override Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct)
         {
@@ -260,7 +273,8 @@ public sealed class SourcesUiTests
         await Until(() => search.SourceResults.Count > 0 && !search.IsSearchingSources);
         await Shot(window, "2-search");
 
-        var page = new PackageDetailsViewModel(vm, source.Catalogue[0]);
+        var vlc = source.Catalogue[0];
+        var page = new PackageDetailsViewModel(vm, vlc, [vlc, vlc with { Ref = new("chocolatey", "vlc"), Version = "3.0.20" }]);
         vm.NavigateTo(page);
         await Until(() => page.Details is not null);
         await Shot(window, "3-package-page");

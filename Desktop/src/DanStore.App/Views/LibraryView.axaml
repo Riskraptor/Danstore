@@ -35,6 +35,7 @@
         <RadioButton Classes="segment" GroupName="libfilter" Content="All" IsChecked="{Binding IsAll}" />
         <RadioButton Classes="segment" GroupName="libfilter" Content="Store apps" IsChecked="{Binding IsStoreApps}" />
         <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop apps" IsChecked="{Binding IsPrograms}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="From other sources" IsChecked="{Binding IsOtherSources}" IsVisible="{Binding HasSources}" />
       </StackPanel>
       <Panel Width="280" VerticalAlignment="Center">
         <TextBox Classes="search" Text="{Binding Query}" Watermark="Filter by name or publisher" MinHeight="32" AutomationProperties.Name="Filter by name or publisher" />
@@ -48,7 +49,12 @@
     </WrapPanel>
 
     <Panel Grid.Row="2">
-      <ListBox Classes="plain" ItemsSource="{Binding Items}" Padding="0,0,14,24" AutomationProperties.Name="Installed apps">
+      <!-- From other sources: winget, Scoop, the maker's apps… with Open, Update and their page. -->
+      <ScrollViewer IsVisible="{Binding ShowPackages}">
+        <ItemsControl ItemsSource="{Binding Packages}" ItemTemplate="{StaticResource PackageListItem}" Margin="0,0,14,24"
+                      ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Apps from other sources" />
+      </ScrollViewer>
+      <ListBox Classes="plain" ItemsSource="{Binding Items}" Padding="0,0,14,24" AutomationProperties.Name="Installed apps" IsVisible="{Binding !ShowPackages}">
         <ListBox.Styles>
           <!-- Each row is read by what it shows, not by its class name. -->
           <Style Selector="ListBoxItem" x:DataType="vm:InstalledItemViewModel">
