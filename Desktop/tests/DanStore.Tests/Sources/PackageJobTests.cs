@@ -114,14 +114,18 @@ public sealed class PackageJobTests : IDisposable
     {
         var manager = Manager();
         var gate = new TaskCompletionSource<OperationResult>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken given = default;
         manager.RunPackage = (_, _, ct) =>
         {
             given = ct;
+            started.TrySetResult();
             return gate.Task;
         };
         var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Docker.DockerDesktop"), "Docker Desktop", JobKind.Update));
-        await Until(() => job.State == JobState.Installing);
+        // Once the installer has started (not as soon as State says Installing:
+        // this thread can read the job while the change to Installing is half made).
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.False(job.CanCancel);
         Assert.False(job.CanPause);
@@ -194,12 +198,19 @@ public sealed class PackageJobTests : IDisposable
         gate.SetResult(OperationResult.Done("Docker Desktop was updated."));
     }
 
-    /// <summary>Whether the saved queue says this yet (it may be mid-write: then not yet).</summary>
+    /// <summary>
+    /// Whether the saved queue says this yet (it may be mid-write: then not yet).
+    /// Read the way DanStore's own readers would be, letting the writer swap the
+    /// file in meanwhile: a plain read makes that swap fail on Windows.
+    /// </summary>
     private static bool SavedAs(string file, string text)
     {
         try
         {
-            return File.Exists(file) && File.ReadAllText(file).Contains(text);
+            if (!File.Exists(file)) return false;
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Contains(text);
         }
         catch (IOException)
         {
