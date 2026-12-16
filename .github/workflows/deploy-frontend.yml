@@ -199,15 +199,16 @@ jobs:
           PEM="$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem"
           FILES=()
           for dir in unix/*/; do
-            # Only files a signed latest.json vouches for go up.
+            # Only files a signed latest.json vouches for go up. Each system's
+            # manifest has only its own kinds: "values" skips the others.
             base64 -d "$dir/latest.json.sig" > "$RUNNER_TEMP/latest.der"
             openssl dgst -sha256 -verify "$PEM" -signature "$RUNNER_TEMP/latest.der" "$dir/latest.json"
-            (cd "$dir" && jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | "\(.sha256)  \(.url | split("/") | last)"' latest.json | sha256sum -c -)
-            if jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | .url' "$dir/latest.json" \
+            (cd "$dir" && jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(values | to_entries[].value) | .[] | "\(.sha256)  \(.url | split("/") | last)"' latest.json | sha256sum -c -)
+            if jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(values | to_entries[].value) | .[] | .url' "$dir/latest.json" \
               | grep -qv "^https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"; then
               echo "::error::$dir/latest.json points somewhere other than the $TAG release"; exit 1
             fi
-            while read -r NAME; do FILES+=("$dir$NAME"); done < <(jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | .url | split("/") | last' "$dir/latest.json")
+            while read -r NAME; do FILES+=("$dir$NAME"); done < <(jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(values | to_entries[].value) | .[] | .url | split("/") | last' "$dir/latest.json")
           done
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --title "DanStore $VERSION for Linux and macOS" \
@@ -219,7 +220,7 @@ jobs:
         run: |
           set -euo pipefail
           for manifest in unix/*/latest.json; do
-            jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | "\(.url) \(.sha256) \(.size)"' "$manifest" | while read -r URL SHA SIZE; do
+            jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(values | to_entries[].value) | .[] | "\(.url) \(.sha256) \(.size)"' "$manifest" | while read -r URL SHA SIZE; do
               for i in 1 2 3 4 5; do
                 curl -fsSL -m 600 "$URL" -o "$RUNNER_TEMP/check" && break
                 echo "Attempt $i: $URL didn't download yet"; sleep 10
