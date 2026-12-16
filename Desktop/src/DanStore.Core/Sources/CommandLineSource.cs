@@ -1,0 +1,105 @@
+using DanStore.Core.Sources.Process;
+
+namespace DanStore.Core.Sources;
+
+/// <summary>
+/// A source that works by running a package manager's own command-line tool
+/// (winget, scoop, brew, npm…). Subclasses say which tool, which arguments
+/// for each job, and how to read what it prints; this class finds the tool,
+/// runs it safely and turns the outcome into plain words.
+/// </summary>
+public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder finder) : PackageSource
+{
+    private SourceStatus? _status;
+    private string? _tool;
+
+    /// <summary>The tool's names, most likely first ("winget"; "pip3", "pip").</summary>
+    protected abstract IReadOnlyList<string> ToolNames { get; }
+    /// <summary>Folders the tool installs itself to, which PATH may miss until the next sign-in.</summary>
+    protected virtual IReadOnlyList<string> ExtraFolders => [];
+    /// <summary>The arguments that print the tool's version.</summary>
+    protected virtual IReadOnlyList<string> VersionArguments => ["--version"];
+    /// <summary>Where people learn how to install the tool.</summary>
+    protected abstract string GetItUrl { get; }
+
+    /// <summary>The arguments for an install, update or uninstall.</summary>
+    protected abstract IReadOnlyList<string> OperationArguments(PackageOperation operation);
+    /// <summary>How long an install may take before it's stopped.</summary>
+    protected virtual TimeSpan OperationTimeout => TimeSpan.FromMinutes(30);
+    /// <summary>Exit codes that mean it worked even though they aren't 0 (an "already installed").</summary>
+    protected virtual bool IsSuccess(int exitCode, string output) => exitCode == 0;
+
+    public override async Task<SourceStatus> DetectAsync(CancellationToken ct)
+    {
+        if (_status is { } known) return known;
+        var tool = finder.Find(ToolNames, ExtraFolders);
+        if (tool is null) return _status = SourceStatus.Missing($"{Name} isn't installed on this computer.", GetItUrl);
+        var result = await runner.RunAsync(new CommandSpec(tool, VersionArguments) { Timeout = TimeSpan.FromSeconds(20) }, null, ct).ConfigureAwait(false);
+        if (result.NotStarted || result.TimedOut) return _status = SourceStatus.Missing($"{Name} is installed but didn't answer.", GetItUrl);
+        _tool = tool;
+        return _status = new SourceStatus { Found = true, Path = tool, Version = ReadVersion(result.Output + result.Error) };
+    }
+
+    /// <summary>Forgets what DetectAsync found, after the person installs or removes the tool.</summary>
+    public void Recheck() => (_status, _tool) = (null, null);
+
+    /// <summary>The version number in the tool's --version output.</summary>
+    protected virtual string? ReadVersion(string output)
+    {
+        foreach (var word in output.Split([' ', '\n', '\r', '\t', ','], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = word.TrimStart('v', 'V');
+            if (candidate.Length > 0 && char.IsDigit(candidate[0]) && candidate.Contains('.')) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>Runs the tool (after finding it), or returns null when it isn't here.</summary>
+    protected async Task<ProcessResult?> RunToolAsync(IReadOnlyList<string> arguments, CancellationToken ct, TimeSpan? timeout = null, Action<string>? onLine = null)
+    {
+        if (_tool is null && !(await DetectAsync(ct).ConfigureAwait(false)).Found) return null;
+        var spec = new CommandSpec(_tool!, arguments) { Timeout = timeout ?? TimeSpan.FromSeconds(60), Environment = ToolEnvironment };
+        var result = await runner.RunAsync(spec, onLine, ct).ConfigureAwait(false);
+        if (!result.Succeeded) Log.Info($"{Name}: \"{spec}\" ended with {result.ExitCode}{(result.TimedOut ? " (timed out)" : "")}");
+        return result;
+    }
+
+    /// <summary>Environment variables the tool needs to behave (no prompts, no colours).</summary>
+    protected virtual IReadOnlyDictionary<string, string>? ToolEnvironment => null;
+
+    public override async Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var verb = Verb(operation.Kind);
+        if (!SafeText.IsPackageId(operation.Package.Id) || (operation.Version is { } v && !SafeText.IsVersion(v)))
+        {
+            return OperationResult.Failed($"DanStore won't {verb} \"{operation.Package.Id}\": the name has characters a package can't have.");
+        }
+        progress?.Report(new OperationProgress($"{Capitalised(verb)}ing with {Name}…"));
+        var result = await RunToolAsync(OperationArguments(operation), ct, OperationTimeout, line => Progress(line, progress)).ConfigureAwait(false);
+        if (result is null) return OperationResult.Failed($"{Name} isn't installed on this computer, so DanStore can't {verb} {operation.DisplayName} with it.");
+        var log = (result.Output + result.Error).Trim();
+        if (result.TimedOut) return OperationResult.Failed($"{Name} took too long to {verb} {operation.DisplayName}, so DanStore stopped it.", null, log);
+        if (IsSuccess(result.ExitCode, result.Output)) return OperationResult.Done(Finished(operation), log);
+        return OperationResult.Failed(FailureMessage(operation, result), result.ExitCode, log);
+    }
+
+    /// <summary>A line of the tool's output as progress (a percentage when it prints one).</summary>
+    protected virtual void Progress(string line, IProgress<OperationProgress>? progress)
+    {
+        if (progress is null || string.IsNullOrWhiteSpace(line)) return;
+        progress.Report(new OperationProgress(line.Trim(), ProgressParsing.Percent(line)));
+    }
+
+    protected virtual string Finished(PackageOperation operation) => operation.Kind switch
+    {
+        OperationKind.Uninstall => $"{operation.DisplayName} was uninstalled.",
+        OperationKind.Update => $"{operation.DisplayName} was updated.",
+        _ => $"{operation.DisplayName} was installed.",
+    };
+
+    /// <summary>Plain words for a failed run; subclasses know their tool's exit codes.</summary>
+    protected virtual string FailureMessage(PackageOperation operation, ProcessResult result) =>
+        $"{Name} couldn't {Verb(operation.Kind)} {operation.DisplayName} (it stopped with code {result.ExitCode}). Details has what it said.";
+
+    private static string Capitalised(string verb) => char.ToUpperInvariant(verb[0]) + verb[1..];
+}
