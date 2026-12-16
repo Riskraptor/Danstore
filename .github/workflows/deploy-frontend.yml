@@ -51,70 +51,108 @@ jobs:
         working-directory: StoreWeb
         run: npm run build
 
-  # DanStore for Windows ships from the site itself (/downloads/windows/).
-  # A release is cut by raising <Version> in Desktop/Directory.Build.props:
-  # while the live site already serves that version, its exact files are
-  # carried over (so checksums people have seen stay valid); otherwise the
-  # Windows workflow builds, tests and packages the new one.
+  # DanStore ships from the site itself: /downloads/windows/ holds the Windows
+  # files; /downloads/linux/ and /downloads/macos/ hold the signed latest.json
+  # for Linux and macOS, whose files are on this repo's GitHub release for the
+  # version (desktop-v<version>), since together they're far over the size one
+  # site deploy may upload. A release is cut by raising <Version> in
+  # Desktop/Directory.Build.props: while the live site already serves that
+  # version for a system, its exact files are carried over (so checksums people
+  # have seen stay valid); otherwise the desktop workflow builds, tests and
+  # packages the new one.
   desktop-plan:
     runs-on: ubuntu-latest
     outputs:
-      reuse: ${{ steps.plan.outputs.reuse }}
+      reuse-windows: ${{ steps.plan.outputs.windows }}
+      reuse-linux: ${{ steps.plan.outputs.linux }}
+      reuse-macos: ${{ steps.plan.outputs.macos }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Reuse the live release when the version hasn't changed
+      - name: Reuse each live release whose version hasn't changed
         id: plan
         run: |
           set -euo pipefail
           VERSION=$(grep -oP '(?<=<Version>)[^<]+' Desktop/Directory.Build.props | head -1)
           echo "Desktop version: $VERSION"
-          mkdir -p release
-          if ! curl -fsS -m 30 "$SITE_URL/downloads/windows/latest.json" -o release/latest.json; then
-            echo "No live release yet: building $VERSION."
-            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          LIVE=$(jq -r '.version' release/latest.json)
-          if [ "$LIVE" != "$VERSION" ]; then
-            echo "Live release is $LIVE: building $VERSION."
-            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Signed with the release key (installed copies refuse it otherwise)...
-          if ! curl -fsS -m 30 "$SITE_URL/downloads/windows/latest.json.sig" -o release/latest.json.sig \
-            || ! base64 -d release/latest.json.sig > latest.der \
-            || ! openssl dgst -sha256 -verify Desktop/installer/danstore-release-public.pem -signature latest.der release/latest.json; then
-            echo "The live release isn't signed with the release key: building $VERSION."
-            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # ...and every file the manifest lists must come back intact, or rebuild.
-          if ! jq -r '[.setup, .portable] | map(to_entries[]?.value) | .[] | "\(.url) \(.sha256) \(.size)"' release/latest.json | while read -r URL SHA SIZE; do
-            FILE="release/$(basename "$URL")"
-            curl -fsS -m 600 "$URL" -o "$FILE" || exit 1
-            [ "$(stat -c %s "$FILE")" = "$SIZE" ] || { echo "$FILE: size differs"; exit 1; }
-            echo "$SHA  $FILE" | sha256sum -c - || exit 1
-          done; then
-            echo "The live files didn't verify: building $VERSION."
-            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          echo "Carrying over the live $VERSION release."
-          ls -la release
-          echo "reuse=true" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Keep the live release
-        if: steps.plan.outputs.reuse == 'true'
+          # $1 the system, $2 the manifest's file lists, $3 "keep" to keep the
+          # files (Windows: served from the site) or "check" to only check them.
+          live() {
+            local os=$1 lists=$2 keep=$3 dir="release-$1"
+            mkdir -p "$dir"
+            if ! curl -fsS -m 30 "$SITE_URL/downloads/$os/latest.json" -o "$dir/latest.json"; then
+              echo "$os: no live release yet: building $VERSION."; return 1
+            fi
+            local live_version
+            live_version=$(jq -r '.version' "$dir/latest.json")
+            if [ "$live_version" != "$VERSION" ]; then
+              echo "$os: the live release is $live_version: building $VERSION."; return 1
+            fi
+            # Signed with the release key (installed copies refuse it otherwise)...
+            if ! curl -fsS -m 30 "$SITE_URL/downloads/$os/latest.json.sig" -o "$dir/latest.json.sig" \
+              || ! base64 -d "$dir/latest.json.sig" > "$RUNNER_TEMP/latest-$os.der" \
+              || ! openssl dgst -sha256 -verify Desktop/installer/danstore-release-public.pem -signature "$RUNNER_TEMP/latest-$os.der" "$dir/latest.json"; then
+              echo "$os: the live release isn't signed with the release key: building $VERSION."; return 1
+            fi
+            # ...and every file it lists must come back intact, or rebuild.
+            if ! jq -r "[$lists] | map(to_entries[]?.value) | .[] | \"\(.url) \(.sha256) \(.size)\"" "$dir/latest.json" | while read -r URL SHA SIZE; do
+              FILE="$dir/$(basename "$URL")"
+              curl -fsSL -m 600 "$URL" -o "$FILE" || exit 1
+              [ "$(stat -c %s "$FILE")" = "$SIZE" ] || { echo "$FILE: size differs"; exit 1; }
+              echo "$SHA  $FILE" | sha256sum -c - || exit 1
+              if [ "$keep" != keep ]; then rm -f "$FILE"; fi
+            done; then
+              echo "$os: the live files didn't verify: building $VERSION."; return 1
+            fi
+            echo "$os: carrying over the live $VERSION release."
+            ls -la "$dir"
+          }
+          if live windows '.setup, .portable' keep; then echo "windows=true" >> "$GITHUB_OUTPUT"; else echo "windows=false" >> "$GITHUB_OUTPUT"; fi
+          if live linux '.appimage, .deb, .tarball' check; then echo "linux=true" >> "$GITHUB_OUTPUT"; else echo "linux=false" >> "$GITHUB_OUTPUT"; fi
+          if live macos '.dmg, .zip' check; then echo "macos=true" >> "$GITHUB_OUTPUT"; else echo "macos=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Keep the live Windows release
+        if: steps.plan.outputs.windows == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: release/*
+          path: release-windows/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep the live Linux release
+        if: steps.plan.outputs.linux == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: release-linux/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep the live macOS release
+        if: steps.plan.outputs.macos == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: release-macos/*
           if-no-files-found: error
           retention-days: 30
 
   desktop-build:
     needs: desktop-plan
-    if: needs.desktop-plan.outputs.reuse != 'true'
+    if: >-
+      needs.desktop-plan.outputs.reuse-windows != 'true' ||
+      needs.desktop-plan.outputs.reuse-linux != 'true' ||
+      needs.desktop-plan.outputs.reuse-macos != 'true'
     uses: ./.github/workflows/desktop.yml
     with:
       sign-code: true
+      skip-windows: ${{ needs.desktop-plan.outputs.reuse-windows == 'true' }}
+      skip-linux: ${{ needs.desktop-plan.outputs.reuse-linux == 'true' }}
+      skip-macos: ${{ needs.desktop-plan.outputs.reuse-macos == 'true' }}
     secrets:
       DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
       # The code-signing certificate on SSL.com eSigner (docs/code-signing.md).
@@ -123,14 +161,85 @@ jobs:
       ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
       ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
 
+  # New Linux and macOS files go on the version's GitHub release before the
+  # site serves the latest.json that points at them; each is then fetched back
+  # from its link and checked, so no installed copy is offered a broken file.
+  desktop-unix-files:
+    needs: [desktop-plan, desktop-build]
+    if: >-
+      always() && needs.desktop-build.result == 'success' &&
+      (needs.desktop-plan.outputs.reuse-linux != 'true' || needs.desktop-plan.outputs.reuse-macos != 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.desktop-plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the Linux files
+        if: needs.desktop-plan.outputs.reuse-linux != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: unix/linux
+
+      - name: Get the macOS files
+        if: needs.desktop-plan.outputs.reuse-macos != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: unix/macos
+
+      - name: Put them on the desktop-v${{ needs.desktop-plan.outputs.version }} release
+        run: |
+          set -euo pipefail
+          TAG="desktop-v$VERSION"
+          PEM="$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem"
+          FILES=()
+          for dir in unix/*/; do
+            # Only files a signed latest.json vouches for go up.
+            base64 -d "$dir/latest.json.sig" > "$RUNNER_TEMP/latest.der"
+            openssl dgst -sha256 -verify "$PEM" -signature "$RUNNER_TEMP/latest.der" "$dir/latest.json"
+            (cd "$dir" && jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | "\(.sha256)  \(.url | split("/") | last)"' latest.json | sha256sum -c -)
+            if jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | .url' "$dir/latest.json" \
+              | grep -qv "^https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"; then
+              echo "::error::$dir/latest.json points somewhere other than the $TAG release"; exit 1
+            fi
+            while read -r NAME; do FILES+=("$dir$NAME"); done < <(jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | .url | split("/") | last' "$dir/latest.json")
+          done
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "DanStore $VERSION for Linux and macOS" \
+              --notes-file Desktop/installer/release-notes-unix.txt --latest=false
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --clobber
+
+      - name: Every file comes back intact from its link
+        run: |
+          set -euo pipefail
+          for manifest in unix/*/latest.json; do
+            jq -r '[.appimage, .deb, .tarball, .dmg, .zip] | map(to_entries[]?.value) | .[] | "\(.url) \(.sha256) \(.size)"' "$manifest" | while read -r URL SHA SIZE; do
+              for i in 1 2 3 4 5; do
+                curl -fsSL -m 600 "$URL" -o "$RUNNER_TEMP/check" && break
+                echo "Attempt $i: $URL didn't download yet"; sleep 10
+              done
+              [ "$(stat -c %s "$RUNNER_TEMP/check")" = "$SIZE" ] || { echo "::error::$URL: size differs"; exit 1; }
+              echo "$SHA  $RUNNER_TEMP/check" | sha256sum -c - > /dev/null || { echo "::error::$URL: SHA-256 differs"; exit 1; }
+              echo "$URL: intact"
+            done
+          done
+
   deploy:
-    needs: [verify, desktop-plan, desktop-build]
-    # desktop-build is skipped when the live release is carried over.
+    needs: [verify, desktop-plan, desktop-build, desktop-unix-files]
+    # desktop-build is skipped when every live release is carried over, and
+    # desktop-unix-files when Linux's and macOS's are.
     if: >-
       always() &&
       needs.verify.result == 'success' &&
       needs.desktop-plan.result == 'success' &&
-      (needs.desktop-build.result == 'success' || needs.desktop-build.result == 'skipped')
+      (needs.desktop-build.result == 'success' || needs.desktop-build.result == 'skipped') &&
+      (needs.desktop-unix-files.result == 'success' || needs.desktop-unix-files.result == 'skipped')
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -142,16 +251,42 @@ jobs:
           name: windows-release
           path: StoreWeb/public/downloads/windows
 
+      - name: Get DanStore for Linux's latest.json
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: ${{ runner.temp }}/linux
+
+      - name: Get DanStore for macOS's latest.json
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: ${{ runner.temp }}/macos
+
       - name: Check the downloads
         run: |
           set -euo pipefail
+          PEM="$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem"
           cd StoreWeb/public/downloads/windows
           ls -la
           jq -e '.version and .setup.x64.url' latest.json > /dev/null
           jq -r '[.setup, .portable] | map(to_entries[]?.value) | .[] | "\(.sha256)  \(.url | split("/") | last)"' latest.json | sha256sum -c -
           # DanStore only updates itself to a latest.json signed with its release key.
           base64 -d latest.json.sig > "$RUNNER_TEMP/latest.der"
-          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem" -signature "$RUNNER_TEMP/latest.der" latest.json
+          openssl dgst -sha256 -verify "$PEM" -signature "$RUNNER_TEMP/latest.der" latest.json
+          # Linux and macOS: only latest.json and its signature are served from
+          # the site (desktop-unix-files checked the files at their links).
+          for os in linux macos; do
+            src="$RUNNER_TEMP/$os"
+            dest="$GITHUB_WORKSPACE/StoreWeb/public/downloads/$os"
+            jq -e --arg v "$(jq -r .version latest.json)" '.version == $v' "$src/latest.json" > /dev/null \
+              || { echo "::error::$os latest.json isn't the same version as Windows'"; exit 1; }
+            base64 -d "$src/latest.json.sig" > "$RUNNER_TEMP/latest-$os.der"
+            openssl dgst -sha256 -verify "$PEM" -signature "$RUNNER_TEMP/latest-$os.der" "$src/latest.json"
+            mkdir -p "$dest"
+            cp "$src/latest.json" "$src/latest.json.sig" "$dest/"
+            ls -la "$dest"
+          done
 
       # DanStore's catalogue of its maker's apps: each app's newest version and,
       # for every OS and processor, the file's link, size and SHA-256 (from its
@@ -263,7 +398,7 @@ jobs:
           # This is the regression guard for the "Vercel 404 on refresh"
           # bug: a broken rewrite pattern silently 404s all deep links.
           FAILED_ROUTES=""
-          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /downloads/windows/latest.json.sig /catalog/apps.json /catalog/apps.json.sig /product/9WZDNCRFJ3TJ; do
+          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /downloads/windows/latest.json.sig /downloads/linux/latest.json /downloads/linux/latest.json.sig /downloads/macos/latest.json /downloads/macos/latest.json.sig /catalog/apps.json /catalog/apps.json.sig /product/9WZDNCRFJ3TJ; do
             # -L: an old address that redirects on purpose (/donation -> /donate
             # in vercel.json) passes when the page it lands on loads.
             ROUTE_STATUS=$(curl -sSL -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")

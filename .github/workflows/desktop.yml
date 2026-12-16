@@ -1,4 +1,4 @@
-name: DanStore for Windows
+name: DanStore for Windows, Linux and macOS
 
 on:
   pull_request:
@@ -17,6 +17,19 @@ on:
       # Sign the programs with the real code-signing certificate (eSigner).
       # Only releases do: every signature counts against the eSigner plan.
       sign-code:
+        type: boolean
+        required: false
+        default: false
+      # The deploy skips a system whose live release it carries over as it is.
+      skip-windows:
+        type: boolean
+        required: false
+        default: false
+      skip-linux:
+        type: boolean
+        required: false
+        default: false
+      skip-macos:
         type: boolean
         required: false
         default: false
@@ -40,6 +53,10 @@ env:
   DOTNET_NOLOGO: '1'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+  # Linux and macOS files are served from this repo's GitHub release for the
+  # version (desktop-v<version>): together they are far over the size the site's
+  # host takes in one deploy. latest.json and its signature are on the site.
+  UNIX_DOWNLOADS: https://github.com/${{ github.repository }}/releases/download
 
 jobs:
   # Everything that runs anywhere: the Store client, install engine and the
@@ -80,6 +97,8 @@ jobs:
   # The real thing on Windows: the native build, its setup program, and real
   # installs through the shipped executable.
   windows:
+    # Not set (a push, a pull request) reads as false: everything builds.
+    if: ${{ !inputs.skip-windows }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -428,5 +447,285 @@ jobs:
         with:
           name: windows-release
           path: Desktop/artifacts/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # The real thing on Linux, on each processor: the native build, its
+  # AppImage, .deb and .tar.gz, and the app working from the command line.
+  linux:
+    if: ${{ !inputs.skip-linux }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Tools for the native build and the packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang zlib1g-dev desktop-file-utils file
+
+      - name: Build the app, AppImage, .deb and .tar.gz
+        working-directory: Desktop
+        run: bash scripts/package-linux.sh --arch ${{ matrix.arch }}
+
+      - name: The native app starts and works from the command line
+        working-directory: Desktop
+        run: |
+          set -euo pipefail
+          app=artifacts/linux-${{ matrix.arch }}/app/DanStore
+          file "$app"
+          "$app" --version | tee "$RUNNER_TEMP/version.txt"
+          grep -Eq '^DanStore [0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/version.txt"
+          # The maker's signed catalogue, fetched and checked like on Windows.
+          "$app" search dannex | tee "$RUNNER_TEMP/search.txt"
+          grep -q 'kavangi:dannex' "$RUNNER_TEMP/search.txt" || { echo "::error::No Dannex in the search"; exit 1; }
+          "$app" check
+          # Store apps are Windows-only, and the app says so plainly.
+          set +e
+          "$app" install 9NKSQGP7F2NH > "$RUNNER_TEMP/store.txt" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/store.txt"
+          [ "$code" = 2 ] && grep -q 'install only on Windows' "$RUNNER_TEMP/store.txt" \
+            || { echo "::error::A Store app wasn't refused plainly ($code)"; exit 1; }
+          "$app" update
+          log=~/.local/share/DanStore/danstore.log
+          [ -f "$log" ] || { echo "::error::No log in ~/.local/share/DanStore"; exit 1; }
+
+      - name: The AppImage runs, and its menu entry is valid
+        working-directory: Desktop/artifacts
+        run: |
+          set -euo pipefail
+          image=$(ls release-linux/DanStore-*-linux-${{ matrix.arch }}.AppImage)
+          file "$image"
+          # The runner has no FUSE to mount it, so the runtime unpacks it instead.
+          APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version
+          desktop-file-validate linux-${{ matrix.arch }}/DanStore.AppDir/danstore.desktop
+
+      - name: The .deb installs, runs and uninstalls
+        working-directory: Desktop/artifacts/release-linux
+        run: |
+          set -euo pipefail
+          deb=$(ls DanStore-*-linux-${{ matrix.arch }}.deb)
+          dpkg-deb --info "$deb"
+          sudo apt-get install -y -q "./$deb"
+          danstore --version
+          desktop-file-validate /usr/share/applications/danstore.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/danstore.png
+          sudo apt-get remove -y -q danstore
+          if [ -e /opt/danstore/DanStore ] || command -v danstore; then echo "::error::DanStore is still installed"; exit 1; fi
+
+      - name: The .tar.gz unpacks and runs
+        working-directory: Desktop/artifacts/release-linux
+        run: |
+          set -euo pipefail
+          tarball=$(ls DanStore-*-linux-${{ matrix.arch }}.tar.gz)
+          mkdir -p "$RUNNER_TEMP/tarball"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/tarball"
+          "$RUNNER_TEMP"/tarball/DanStore-*/DanStore --version
+
+      # The x64 runner comes with Homebrew (not on PATH; DanStore looks in its folder).
+      - name: Search and install from Homebrew through the native app
+        if: matrix.arch == 'x64'
+        timeout-minutes: 10
+        working-directory: Desktop
+        run: |
+          set -euo pipefail
+          brew=/home/linuxbrew/.linuxbrew/bin/brew
+          if [ ! -x "$brew" ]; then echo "::notice::This runner has no Homebrew, so installing from it isn't tried here."; exit 0; fi
+          app=artifacts/linux-x64/app/DanStore
+          "$app" search hello | tee "$RUNNER_TEMP/brew-search.txt"
+          grep -q 'homebrew:hello' "$RUNNER_TEMP/brew-search.txt" || { echo "::error::Homebrew had no hello in the search"; tail -40 ~/.local/share/DanStore/danstore.log; exit 1; }
+          "$app" install homebrew:hello || { tail -60 ~/.local/share/DanStore/danstore.log; exit 1; }
+          "$brew" list --versions hello
+
+      - name: Log
+        if: always()
+        run: if [ -f ~/.local/share/DanStore/danstore.log ]; then tail -80 ~/.local/share/DanStore/danstore.log; fi
+
+      - name: Upload this processor's files
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}-build
+          path: Desktop/artifacts/release-linux/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Both processors' files and the signed latest.json installed copies update from.
+  linux-release:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*-build
+          merge-multiple: true
+          path: Desktop/artifacts/release-linux
+
+      - name: latest.json, signed with the release key
+        working-directory: Desktop
+        env:
+          DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
+          # Pull requests from forks get no secrets; everything else must be signed.
+          REQUIRE_SIGNATURE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+          args=(--os linux --dir artifacts/release-linux --base-url "$UNIX_DOWNLOADS/desktop-v$version")
+          if [ "$REQUIRE_SIGNATURE" = true ]; then args+=(--require-signature); fi
+          bash scripts/release-manifest.sh "${args[@]}"
+          cat artifacts/release-linux/latest.json
+          jq -e '[.appimage.x64, .appimage.arm64, .deb.x64, .deb.arm64, .tarball.x64, .tarball.arm64] | all' artifacts/release-linux/latest.json > /dev/null \
+            || { echo "::error::latest.json is missing a file"; exit 1; }
+          ls -la artifacts/release-linux
+
+      - name: Upload the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: Desktop/artifacts/release-linux/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # The real thing on macOS: DanStore.app for Apple silicon and Intel (built
+  # on Apple silicon), its .dmg and .zip, and the app from the command line.
+  macos:
+    if: ${{ !inputs.skip-macos }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build DanStore.app, the .dmg and the .zip
+        working-directory: Desktop
+        run: bash scripts/package-macos.sh --arch ${{ matrix.arch }}
+
+      - name: The app is sealed, and both downloads hold it intact
+        working-directory: Desktop/artifacts/release-macos
+        run: |
+          set -euo pipefail
+          zip=$(ls DanStore-*-macos-${{ matrix.arch }}.zip)
+          dmg=$(ls DanStore-*-macos-${{ matrix.arch }}.dmg)
+          out="$RUNNER_TEMP/check"
+          rm -rf "$out"; mkdir -p "$out/zip" "$out/dmg"
+          # The way installed copies unpack an update.
+          ditto -x -k "$zip" "$out/zip"
+          codesign --verify --deep --strict --verbose=2 "$out/zip/DanStore.app"
+          plutil -p "$out/zip/DanStore.app/Contents/Info.plist"
+          lipo -archs "$out/zip/DanStore.app/Contents/MacOS/DanStore"
+          hdiutil attach -nobrowse -readonly -mountpoint "$out/dmg" "$dmg"
+          codesign --verify --deep --strict "$out/dmg/DanStore.app"
+          test -L "$out/dmg/Applications"
+          hdiutil detach "$out/dmg"
+          echo "DANSTORE=$out/zip/DanStore.app/Contents/MacOS/DanStore" >> "$GITHUB_ENV"
+
+      - name: The native app starts and works from the command line
+        run: |
+          set -euo pipefail
+          run=("$DANSTORE")
+          if [ "${{ matrix.arch }}" = x64 ] && [ "$(uname -m)" = arm64 ]; then
+            if ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+              echo "::notice::This runner can't run Intel programs (no Rosetta), so the Intel build is only checked for its signature."
+              exit 0
+            fi
+            run=(arch -x86_64 "$DANSTORE")
+          fi
+          "${run[@]}" --version | tee "$RUNNER_TEMP/version.txt"
+          grep -Eq '^DanStore [0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/version.txt"
+          "${run[@]}" search dannex | tee "$RUNNER_TEMP/search.txt"
+          grep -q 'kavangi:dannex' "$RUNNER_TEMP/search.txt" || { echo "::error::No Dannex in the search"; exit 1; }
+          "${run[@]}" check
+          set +e
+          "${run[@]}" install 9NKSQGP7F2NH > "$RUNNER_TEMP/store.txt" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/store.txt"
+          [ "$code" = 2 ] && grep -q 'install only on Windows' "$RUNNER_TEMP/store.txt" \
+            || { echo "::error::A Store app wasn't refused plainly ($code)"; exit 1; }
+          "${run[@]}" update
+          log="$HOME/Library/Application Support/DanStore/danstore.log"
+          [ -f "$log" ] || { echo "::error::No log in ~/Library/Application Support/DanStore"; exit 1; }
+
+      - name: Search and install from Homebrew through the native app
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          "$DANSTORE" search hello | tee "$RUNNER_TEMP/brew-search.txt"
+          grep -q 'homebrew:hello' "$RUNNER_TEMP/brew-search.txt" || { echo "::error::Homebrew had no hello in the search"; tail -40 "$HOME/Library/Application Support/DanStore/danstore.log"; exit 1; }
+          "$DANSTORE" install homebrew:hello || { tail -60 "$HOME/Library/Application Support/DanStore/danstore.log"; exit 1; }
+          brew list --versions hello
+
+      - name: Log
+        if: always()
+        run: |
+          log="$HOME/Library/Application Support/DanStore/danstore.log"
+          if [ -f "$log" ]; then tail -80 "$log"; fi
+
+      - name: Upload this processor's files
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}-build
+          path: Desktop/artifacts/release-macos/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-release:
+    needs: macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*-build
+          merge-multiple: true
+          path: Desktop/artifacts/release-macos
+
+      - name: latest.json, signed with the release key
+        working-directory: Desktop
+        env:
+          DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
+          REQUIRE_SIGNATURE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+          args=(--os macos --dir artifacts/release-macos --base-url "$UNIX_DOWNLOADS/desktop-v$version")
+          if [ "$REQUIRE_SIGNATURE" = true ]; then args+=(--require-signature); fi
+          bash scripts/release-manifest.sh "${args[@]}"
+          cat artifacts/release-macos/latest.json
+          jq -e '[.dmg.arm64, .dmg.x64, .zip.arm64, .zip.x64] | all' artifacts/release-macos/latest.json > /dev/null \
+            || { echo "::error::latest.json is missing a file"; exit 1; }
+          ls -la artifacts/release-macos
+
+      - name: Upload the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: Desktop/artifacts/release-macos/*
           if-no-files-found: error
           retention-days: 30
