@@ -1,0 +1,5 @@
+Package Id         Version      Commands
+-----------------------------------------
+dotnet-ef          10.0.1       dotnet-ef
+dotnetsay          2.1.7        dotnetsay
+example.tool-demo  1.4.0-beta   demo;demo-admin
