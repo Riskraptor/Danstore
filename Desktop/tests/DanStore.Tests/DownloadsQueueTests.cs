@@ -56,6 +56,12 @@ public sealed class DownloadsQueueTests : IDisposable
         public string? InstallsProgram { get; set; } = "Visual Studio Code";
         private readonly List<InstalledApp> _programs = [];
 
+        /// <summary>A program that was in Installed apps before anything ran.</summary>
+        public void AlreadyInstalled(InstalledApp program)
+        {
+            lock (_programs) _programs.Add(program);
+        }
+
         public string SystemArchitecture => "x64";
         public Version OsVersion { get; } = new(10, 0, 22631, 0);
         public string OsDescription => "Test";

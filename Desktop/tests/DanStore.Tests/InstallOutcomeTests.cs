@@ -265,6 +265,51 @@ public sealed class InstallOutcomeTests : IDisposable
         Assert.Equal("Installed", job.StatusText);
     }
 
+    private const string AcrobatReader = "XPDP273C0XHQH2";
+
+    /// <summary>The Store's Adobe Acrobat Reader DC: its listing names no program to look for.</summary>
+    private static Win32Source AdobeReader()
+    {
+        var installer = Installer(silent: "/sAll /msi EULA_ACCEPT=YES");
+        var manifest = new Win32Manifest(AcrobatReader, "Adobe Acrobat Reader DC", "ADOBE INC.", "26.003.22075", [installer], 0, null);
+        return new Win32Source(AcrobatReader, "Adobe Acrobat Reader DC", manifest, new Win32InstallChoice(installer, "AcroRdrDCx642600322075_MUI.exe", installer.SilentSwitch, false, false));
+    }
+
+    [Fact]
+    public async Task An_installer_that_finds_its_app_already_there_under_another_name_counts_as_installed()
+    {
+        // Reported from a real PC: Adobe's newer Acrobat (64-bit), which is also the
+        // Reader, was installed, so the Reader's installer did nothing and said done.
+        var s = Create();
+        s.Platform.InstallsProgram = null;
+        s.Platform.AlreadyInstalled(new InstalledApp
+        {
+            Id = "{AC76BA86-1033-FFFF-7760-BC15014EA700}", Name = "Adobe Acrobat (64-bit)", Publisher = "Adobe", Version = "26.003.22210", Kind = InstalledKind.Program,
+        });
+        var job = await Run(s, AdobeReader());
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Equal("26.003.22210", job.Version);
+        Assert.Equal("Windows lists it as Adobe Acrobat (64-bit).", job.FollowUp);
+        // Remembered, so its page, Library and update checks find it from now on.
+        Assert.Contains("Adobe Acrobat (64-bit)", s.Library.Find(AcrobatReader)!.DisplayNames);
+        Assert.Contains("is already installed as \"Adobe Acrobat (64-bit)\"", ReadLog(s.Log));
+    }
+
+    [Theory]
+    [InlineData("Visual Studio Community 2022", "Microsoft Corporation")]
+    [InlineData("Visual Studio Code Insiders", "Microsoft Corporation")]
+    [InlineData("Visual", "Microsoft Corporation")]
+    [InlineData("Visual Studio", "Someone Else")]
+    public async Task A_program_with_only_a_similar_name_or_another_publisher_doesnt_count(string name, string publisher)
+    {
+        var s = Create();
+        s.Platform.InstallsProgram = null;
+        s.Platform.AlreadyInstalled(new InstalledApp { Id = name, Name = name, Publisher = publisher, Version = "1.0", Kind = InstalledKind.Program });
+        var job = await Run(s, DesktopApp());
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.StartsWith("The installer closed, but Visual Studio Code isn't in Installed apps yet.", job.Error);
+    }
+
     // ── 5. Codes stay out of the message ───────────────────────────────
 
     [Fact]

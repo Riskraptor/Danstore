@@ -47,12 +47,15 @@ public static partial class AppNames
     /// package to its shortcut or program: lower case, letters and digits
     /// only, without versions or "(64-bit)", "(x64)" notes.
     /// </summary>
-    public static string Key(string name)
-    {
-        var words = CleanTitle(name, null).Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => !IsArchitectureNote(w) && !VersionToken().IsMatch(w));
-        return new string(string.Concat(words).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-    }
+    public static string Key(string name) => string.Concat(Words(name));
+
+    /// <summary>The words of <see cref="Key"/>, one by one ("Adobe Acrobat (64-bit)" → adobe, acrobat).</summary>
+    public static IReadOnlyList<string> Words(string name) =>
+        CleanTitle(name, null).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !IsArchitectureNote(w) && !VersionToken().IsMatch(w))
+            .Select(w => new string(w.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray()))
+            .Where(w => w.Length > 0)
+            .ToList();
 
     private static bool IsArchitectureNote(string word) =>
         word.Trim('(', ')', '[', ']').ToLowerInvariant() is "x64" or "x86" or "arm64" or "64-bit" or "32-bit" or "64bit" or "32bit" or "amd64";
