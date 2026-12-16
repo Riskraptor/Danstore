@@ -1,0 +1,17 @@
+Chocolatey v2.2.2
+git 2.45.2 [Approved]
+ Title: Git (Install) | Published: 6/14/2024
+ Package approved as a trusted package on 14 Jun 2024.
+ Package testing status: Passing on 14 Jun 2024.
+ Number of Downloads: 120000000 | Downloads for this version: 500000
+ Package url
+ Chocolatey Package Source: https://github.com/chocolatey-community/chocolatey-packages
+ Package Checksum: 'abc' (SHA512)
+ Tags: git scm vcs
+ Software Site: https://git-scm.com/
+ Software License: https://www.gnu.org/licenses/gpl-2.0.html
+ Summary: Git (for Windows)
+ Description: Git is a free and open source distributed version control system.
+  It is designed to handle everything from small to very large projects.
+ Release Notes: https://github.com/git-for-windows/git/releases/tag/v2.45.2.windows.1
+1 packages found.

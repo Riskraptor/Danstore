@@ -1,0 +1,6 @@
+Chocolatey detected you are using a deprecated option. Please use the new one.
+7zip|24.7.0
+chocolatey|2.2.2
+git|2.45.1
+nodejs|22.3.0
+vlc|3.0.20
