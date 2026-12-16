@@ -452,6 +452,10 @@ jobs:
 
   # The real thing on Linux, on each processor: the native build, its
   # AppImage, .deb and .tar.gz, and the app working from the command line.
+  # Built on Ubuntu 22.04: the native program needs the C library (glibc) of
+  # the system it was linked on or newer, and 22.04's (2.35) runs on Ubuntu
+  # 22.04 and later, Debian 12, Linux Mint 21 and Fedora 36 and later. Built on
+  # 24.04 it would need glibc 2.38 and refuse to start on all of those.
   linux:
     if: ${{ !inputs.skip-linux }}
     strategy:
@@ -459,9 +463,9 @@ jobs:
       matrix:
         include:
           - arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -488,9 +492,13 @@ jobs:
           file "$app"
           "$app" --version | tee "$RUNNER_TEMP/version.txt"
           grep -Eq '^DanStore [0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/version.txt"
-          # The maker's signed catalogue, fetched and checked like on Windows.
+          # The maker's signed catalogue, fetched and checked like on Windows
+          # (Dannex has a Linux build for x64 only, so ARM64 finds nothing).
           "$app" search dannex | tee "$RUNNER_TEMP/search.txt"
-          grep -q 'kavangi:dannex' "$RUNNER_TEMP/search.txt" || { echo "::error::No Dannex in the search"; exit 1; }
+          [ -s ~/.local/share/DanStore/Cache/Catalog/apps.json.sig ] || { echo "::error::The signed catalogue wasn't fetched"; exit 1; }
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            grep -q 'kavangi:dannex' "$RUNNER_TEMP/search.txt" || { echo "::error::No Dannex in the search"; exit 1; }
+          fi
           "$app" check
           # Store apps are Windows-only, and the app says so plainly.
           set +e
@@ -525,7 +533,7 @@ jobs:
           desktop-file-validate /usr/share/applications/danstore.desktop
           test -f /usr/share/icons/hicolor/256x256/apps/danstore.png
           sudo apt-get remove -y -q danstore
-          if [ -e /opt/danstore/DanStore ] || command -v danstore; then echo "::error::DanStore is still installed"; exit 1; fi
+          if [ -e /opt/danstore/DanStore ] || [ -L /usr/bin/danstore ] || dpkg -s danstore > /dev/null 2>&1; then echo "::error::DanStore is still installed"; exit 1; fi
 
       - name: The .tar.gz unpacks and runs
         working-directory: Desktop/artifacts/release-linux
