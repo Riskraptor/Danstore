@@ -382,14 +382,32 @@ jobs:
         timeout-minutes: 20
         run: |
           $log = "$env:LOCALAPPDATA\DanStore\danstore.log"
-          & $env:DANSTORE update --all | Out-Host
+          # The Store's apps only: the runner's own Chocolatey and winget packages are
+          # many and big, and other sources are tried in the next step.
+          & $env:DANSTORE update --all --store-only | Out-Host
           if ($LASTEXITCODE -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "update --all failed ($LASTEXITCODE)" }
           # Nothing is offered again: not an app that was open (its new version
           # takes over when it closes), nor a version Windows Update says isn't
           # for this PC.
-          $out = & $env:DANSTORE update | Out-String
+          $out = & $env:DANSTORE update --store-only | Out-String
           Write-Host $out
           if ($LASTEXITCODE -ne 0 -or $out -notmatch 'Everything is up to date') { throw 'Updates were offered again right after update --all' }
+
+      # Other sources through the shipped executable: the runner has Chocolatey
+      # (and runs as administrator), so search it and install a small tool with it.
+      - name: Search and install from another source through the shipped executable
+        timeout-minutes: 10
+        run: |
+          $log = "$env:LOCALAPPDATA\DanStore\danstore.log"
+          $found = & $env:DANSTORE search jq | Out-String
+          Write-Host $found
+          if ($LASTEXITCODE -ne 0) { throw "search failed ($LASTEXITCODE)" }
+          if ($found -notmatch 'chocolatey:jq') { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw 'Chocolatey had no jq in the search' }
+          & $env:DANSTORE install chocolatey:jq | Out-Host
+          if ($LASTEXITCODE -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 60 }; throw "install chocolatey:jq failed ($LASTEXITCODE)" }
+          $listed = choco list jq --exact --limit-output | Out-String
+          if ($listed -notmatch '^jq\|') { throw "Chocolatey doesn't list jq after DanStore installed it: $listed" }
+          Write-Host "jq installed through DanStore: $($listed.Trim())"
 
       - name: Uninstall DanStore cleanly
         run: |

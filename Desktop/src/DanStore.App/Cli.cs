@@ -108,7 +108,8 @@ internal static partial class Cli
             "search" => await SearchAsync(values, store, hub).ConfigureAwait(false),
             "install" => await InstallAsync(values, store, installs, hub).ConfigureAwait(false),
             "update" when values.Count > 0 => await UpdateOnlyAsync(values, installs, hub).ConfigureAwait(false),
-            "update" => await UpdateAsync(options.Contains("--all"), store, platform, library, installs, hub).ConfigureAwait(false),
+            // --store-only: the Microsoft Store's apps alone, as before 1.3.0 (scripts, and CI's install test).
+            "update" => await UpdateAsync(options.Contains("--all"), store, platform, library, installs, options.Contains("--store-only") ? null : hub).ConfigureAwait(false),
             _ => Usage(),
         };
     }
@@ -130,7 +131,11 @@ internal static partial class Cli
         }
         var found = await others.ConfigureAwait(false);
         foreach (var hit in found.Hits.Take(25))
-            Console.WriteLine($"  {hit.Best.Name,-44} {hit.Best.Ref,-24} {hit.Best.Version}");
+        {
+            // The same app from other sources: every id installs it.
+            var also = hit.Offers.Skip(1).Select(o => o.Ref.ToString()).ToList();
+            Console.WriteLine($"  {hit.Best.Name,-44} {hit.Best.Ref,-24} {hit.Best.Version}{(also.Count > 0 ? $"  (also {string.Join(", ", also)})" : "")}");
+        }
         foreach (var source in found.Unanswered) Console.Error.WriteLine($"{source} didn't answer in time.");
         Console.WriteLine("Install one with \"DanStore install <id>\", for example \"DanStore install winget:Git.Git\".");
         return 0;
@@ -189,10 +194,11 @@ internal static partial class Cli
         return await WaitAsync(jobs).ConfigureAwait(false);
     }
 
-    private static async Task<int> UpdateAsync(bool all, StoreService store, IPlatform platform, LibraryStore library, InstallManager installs, Core.Sources.SourceHub hub)
+    private static async Task<int> UpdateAsync(bool all, StoreService store, IPlatform platform, LibraryStore library, InstallManager installs, Core.Sources.SourceHub? hub)
     {
         Console.WriteLine("Checking for updates…");
-        var fromSources = hub.UpdatesAsync(CancellationToken.None);
+        var fromSources = hub?.UpdatesAsync(CancellationToken.None)
+            ?? Task.FromResult<(IReadOnlyList<Core.Sources.PackageUpdate>, IReadOnlyList<string>)>(([], []));
         var installed = await platform.GetInstalledAppsAsync(CancellationToken.None).ConfigureAwait(false);
         var checker = new UpdateChecker(store, platform, library);
         var updates = await checker.CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
@@ -336,6 +342,8 @@ internal static partial class Cli
                   Lists updates for everything installed, from every source.
               DanStore update --all
                   Installs all of them.
+              DanStore update [--all] --store-only
+                  Only the Microsoft Store's apps, not other sources.
               DanStore update <id> [<id> …]
                   Updates just these, from other sources: winget:Git.Git…
               DanStore check
