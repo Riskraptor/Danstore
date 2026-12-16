@@ -116,6 +116,40 @@
         </Grid>
       </Border>
 
+      <!-- The maker's own apps: Dannex Download Manager, Dannify… from the signed catalogue. -->
+      <StackPanel x:Name="MakerApps" Spacing="14" IsVisible="{Binding HasMakerApps}">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="section" Text="From the maker of DanStore" />
+          <TextBlock Classes="caption" Text="Free apps by the same developer, checked before they install." />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding MakerApps}" ItemTemplate="{StaticResource PackageTile}" ctl:ArrowKeys.Mode="Grid"
+                      AutomationProperties.Name="From the maker of DanStore">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </StackPanel>
+
+      <!-- Hand-picked, well-known apps from winget, Homebrew or Flathub, a row per kind. -->
+      <ItemsControl x:Name="PickRows" ItemsSource="{Binding PickRows}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="28" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PickRow">
+            <StackPanel Spacing="14">
+              <TextBlock Classes="section" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
+              <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource PackageTile}" ctl:ArrowKeys.Mode="Grid"
+                            AutomationProperties.Name="{Binding Title}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
       <!-- Starter packs -->
       <StackPanel Spacing="14">
         <StackPanel Spacing="2">

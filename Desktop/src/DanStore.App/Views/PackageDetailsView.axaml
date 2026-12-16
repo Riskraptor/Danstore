@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.PackageDetailsView"
+             x:DataType="vm:PackageDetailsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="20" MaxWidth="1000" HorizontalAlignment="Stretch">
+
+      <!-- Who it is, where it comes from, and what to do. -->
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <ctl:AppIcon Width="96" Height="96" CornerRadius="18" DecodeWidth="96" VerticalAlignment="Top"
+                     Source="{Binding Card.IconUrl}" ProductId="{Binding Card.Key}" Title="{Binding Title}" />
+        <StackPanel Grid.Column="1" Margin="22,4,22,0" Spacing="4">
+          <TextBlock Text="{Binding Title}" Classes="title" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Publisher}" Classes="secondary"
+                     IsVisible="{Binding Publisher, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding SourcesText}" Classes="caption" />
+          <Button Classes="link" Padding="0" Margin="0,6,0,0" Content="Website" Command="{Binding OpenHomepageCommand}"
+                  IsVisible="{Binding HasHomepage}" AutomationProperties.Name="Open the website" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Spacing="10" HorizontalAlignment="Right">
+          <ContentControl Content="{Binding Card}" ContentTemplate="{StaticResource PackageAction}" HorizontalAlignment="Right" />
+          <Button Content="Uninstall" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}" HorizontalAlignment="Right" />
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsUninstalling}">
+            <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" />
+            <TextBlock Text="Uninstalling…" Classes="caption" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+
+      <!-- What the install is doing right now. -->
+      <TextBlock Text="{Binding Card.Job.StatusText, FallbackValue={x:Null}}" Classes="caption" IsVisible="{Binding Card.IsBusy}"
+                 TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+
+      <ItemsControl ItemsSource="{Binding Screenshots}" IsVisible="{Binding HasScreenshots}" AutomationProperties.Name="Screenshots">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Border CornerRadius="10" ClipToBounds="True" Height="220">
+              <ctl:Picture Source="{Binding}" Stretch="Uniform" DecodeWidth="700" />
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="card" Padding="20" IsVisible="{Binding HasDescription}">
+        <StackPanel Spacing="8">
+          <TextBlock Text="About" Classes="subtitle" />
+          <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" Padding="20" IsVisible="{Binding HasReleaseNotes}">
+        <StackPanel Spacing="8">
+          <TextBlock Text="What's new" Classes="subtitle" />
+          <SelectableTextBlock Text="{Binding ReleaseNotes}" TextWrapping="Wrap" MaxLines="18" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" Padding="20">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Details" Classes="subtitle" />
+          <ItemsControl ItemsSource="{Binding Facts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PackageFact">
+                <Grid ColumnDefinitions="160,*" Margin="0,3">
+                  <TextBlock Text="{Binding Label}" Classes="secondary" />
+                  <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

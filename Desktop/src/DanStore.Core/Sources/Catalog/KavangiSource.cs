@@ -17,6 +17,9 @@ public sealed class KavangiSource(CatalogFeed feed, IFileFetcher fetcher, IInsta
         SourceCapabilities.Search | SourceCapabilities.ListInstalled | SourceCapabilities.ListUpdates | SourceCapabilities.Details |
         SourceCapabilities.Install | SourceCapabilities.Update | SourceCapabilities.Uninstall;
 
+    /// <summary>The signed catalogue this source reads (it also holds the hand-picked apps).</summary>
+    public CatalogFeed Feed => feed;
+
     public override bool RunsOn(OsKind kind) => true;
 
     public override Task<SourceStatus> DetectAsync(CancellationToken ct) => Task.FromResult(new SourceStatus { Found = true });

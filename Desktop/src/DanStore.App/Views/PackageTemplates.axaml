@@ -1,0 +1,55 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="using:DanStore.App.ViewModels"
+                    xmlns:ctl="using:DanStore.App.Controls">
+
+  <!-- Get / Update / Installed on a package from another source, or a ring while it installs. -->
+  <DataTemplate x:Key="PackageAction" x:DataType="vm:PackageCardViewModel">
+    <Panel>
+      <Button Classes="pill" Classes.accent="{Binding IsActionAccent}" IsEnabled="{Binding CanAct}"
+              Content="{Binding ActionText}" Command="{Binding ActCommand}"
+              IsVisible="{Binding ShowAction}" AutomationProperties.Name="{Binding ActionName}" />
+      <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding IsBusy}"
+              Command="{Binding CancelCommand}" ToolTip.Tip="{Binding CancelName}"
+              AutomationProperties.Name="{Binding CancelName}">
+        <Panel>
+          <ctl:ProgressRing Width="24" Height="24" Value="{Binding Job.Progress, FallbackValue=0}"
+                            IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+          <PathIcon Data="{StaticResource Icon.Stop}" Width="8" Height="8" Foreground="{DynamicResource AccentBrush}" />
+        </Panel>
+      </Button>
+    </Panel>
+  </DataTemplate>
+
+  <!-- A package as a wide row: search results from other sources, updates. -->
+  <DataTemplate x:Key="PackageListItem" x:DataType="vm:PackageCardViewModel">
+    <Button Classes="card" Margin="0,0,0,8" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}"
+            AutomationProperties.Name="{Binding AccessibleName}">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,12">
+        <ctl:AppIcon Width="44" Height="44" CornerRadius="10" DecodeWidth="44" VerticalAlignment="Center"
+                     Source="{Binding IconUrl}" ProductId="{Binding Key}" Title="{Binding Title}" />
+        <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="{Binding Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding SourcesText}" Classes="caption" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Summary}" Classes="tertiary" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1"
+                     IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+        <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource PackageAction}" MinWidth="72"
+                        HorizontalContentAlignment="Right" VerticalAlignment="Center" />
+      </Grid>
+    </Button>
+  </DataTemplate>
+
+  <!-- A package as a tile: the maker's apps on Home. -->
+  <DataTemplate x:Key="PackageTile" x:DataType="vm:PackageCardViewModel">
+    <Button Classes="card tile" Height="226" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding AccessibleName}">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,16,14,14">
+        <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="60" HorizontalAlignment="Left"
+                     Source="{Binding IconUrl}" ProductId="{Binding Key}" Title="{Binding Title}" />
+        <TextBlock Grid.Row="1" Text="{Binding Title}" Classes="strong" Margin="0,14,0,0" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Row="2" Text="{Binding Summary}" Classes="caption" Margin="0,4,0,0" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+        <ContentControl Grid.Row="4" Content="{Binding}" ContentTemplate="{StaticResource PackageAction}" HorizontalAlignment="Right" />
+      </Grid>
+    </Button>
+  </DataTemplate>
+</ResourceDictionary>

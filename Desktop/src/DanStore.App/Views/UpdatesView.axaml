@@ -119,6 +119,20 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
+      <!-- Updates from the other sources: winget, Scoop, Homebrew, the maker's apps… -->
+      <StackPanel x:Name="SourceUpdates" Spacing="10" Margin="0,8,0,0" IsVisible="{Binding ShowSourceUpdates}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="From other sources" Classes="subtitle" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCheckingSources}">
+            <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" />
+            <TextBlock Text="Checking other sources…" Classes="caption" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{Binding SourcesNote}" Classes="caption" TextWrapping="Wrap"
+                   IsVisible="{Binding SourcesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ItemsControl ItemsSource="{Binding SourceUpdates}" ItemTemplate="{StaticResource PackageListItem}" AutomationProperties.Name="Updates from other sources" />
+      </StackPanel>
+
       <!-- Skipped versions -->
       <StackPanel Spacing="10" IsVisible="{Binding HasIgnored}">
         <ToggleButton x:Name="SkippedToggle" Classes="subtle expander" IsChecked="{Binding ShowIgnored}" Padding="6,4" AutomationProperties.Name="{Binding IgnoredText}">

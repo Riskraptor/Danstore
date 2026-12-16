@@ -156,6 +156,8 @@ public sealed partial class HomeViewModel : PageViewModel
         base.OnActivated();
         Sync();
         Services.State.Changed += Sync;
+        if (Services.Sources is { } sources) sources.Changed += SyncSourceRows;
+        SyncSourceRows();
         _active = true;
         UpdateRotation();
     }
@@ -163,6 +165,7 @@ public sealed partial class HomeViewModel : PageViewModel
     public override void OnDeactivated()
     {
         Services.State.Changed -= Sync;
+        if (Services.Sources is { } sources) sources.Changed -= SyncSourceRows;
         _active = false;
         UpdateRotation();
     }
@@ -185,6 +188,8 @@ public sealed partial class HomeViewModel : PageViewModel
     {
         var feed = Interlocked.Exchange(ref _feed, null) ?? new HomeFeed(Services.Store, CancellationToken.None);
         StaleNote = null;
+        // Beside the Store's rows: the maker's apps and the hand-picked ones (HomeViewModel.Sources.cs).
+        _ = LoadSourceRowsAsync();
 
         // What DanStore saw last time, at once (nothing is replaced that is already showing).
         try

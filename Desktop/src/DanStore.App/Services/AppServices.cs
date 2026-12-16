@@ -10,6 +10,9 @@ using DanStore.Core.Packages;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
+using DanStore.Core.Sources;
+using DanStore.Core.Sources.Catalog;
+using DanStore.Core.Sources.Process;
 
 namespace DanStore.App.Services;
 
@@ -26,7 +29,7 @@ public sealed class AppServices : IDisposable
     /// <param name="desktop">The desktop integration; a given (test) platform gets the simulated one, so tests never touch the real system.</param>
     /// <param name="http">The Store connection; tests pass one with a fake server behind it.</param>
     /// <param name="time">The clock for waits counted in hours and days (saved reports); tests pass one they move.</param>
-    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null, TimeProvider? time = null)
+    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null, TimeProvider? time = null, SourceHub? sources = null)
     {
         Paths = paths;
         Time = time ?? TimeProvider.System;
@@ -59,6 +62,15 @@ public sealed class AppServices : IDisposable
         FeedbackClient = new FeedbackClient(Http.UntimedClient);
         FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), FeedbackClient, Time);
         State = new InstalledState(this);
+        // The other sources (winget, Scoop, Homebrew, the maker's apps…): built
+        // for the real app; previews and tests that inject a platform pass their own, or none.
+        var hub = sources ?? (platform is null ? CreateSources(paths) : null);
+        if (hub is not null)
+        {
+            Sources = new SourceState(hub, Post);
+            Installs.RunPackage = hub.RunAsync;
+            Installs.PackageFinished += (_, _) => _ = Sources.RefreshAsync();
+        }
         _current = this;
         _ = Task.Run(Images.Trim);
         Log.Info($"DanStore {AppInfo.VersionText} on {Platform.OsDescription}");
@@ -83,6 +95,9 @@ public sealed class AppServices : IDisposable
     /// <summary>Pictures: icons, screenshots, banners (tests put one with a pretend picture server here).</summary>
     public ImageLoader Images { get; internal set; }
     public InstalledState State { get; }
+
+    /// <summary>The other sources and what they say is installed; null where they aren't used (most previews and tests).</summary>
+    public SourceState? Sources { get; }
 
     /// <summary>Sends reports and suggestions, and keeps the ones that can't go yet (see MainViewModel.OpenFeedback).</summary>
     public FeedbackOutbox FeedbackOutbox { get; }
@@ -116,6 +131,26 @@ public sealed class AppServices : IDisposable
     {
         Downloader.Connections = Math.Clamp(Settings.ConnectionsPerDownload, 1, 16);
         Downloader.SpeedLimit = Math.Max(0, Settings.SpeedLimitKBps) * 1024L;
+    }
+
+    /// <summary>Every source for this OS, with the maker's catalogue checked against the release key.</summary>
+    private SourceHub CreateSources(AppPaths paths)
+    {
+        var http = new HttpClient(StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(60) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.VersionText}");
+        var runner = new ProcessRunner();
+        var finder = ExecutableFinder.ForThisComputer;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        IInstallerRunner installer = HostOs.Current switch
+        {
+            OsKind.Windows => new WindowsInstallerRunner(Platform, Time),
+            OsKind.MacOS => new MacInstallerRunner(runner),
+            _ => new LinuxInstallerRunner(runner, finder, home),
+        };
+        var feed = new CatalogFeed(http, Path.Combine(paths.Root, "Cache", "Catalog"), AppInfo.ReleaseKeys);
+        var kavangi = new KavangiSource(feed, new DownloaderFetcher(Downloader), installer, HostOs.Current, HostOs.Architecture, paths.DownloadsFor(Settings));
+        var registry = new SourceRegistry(DefaultSources.Create(kavangi, runner, finder, http), HostOs.Current, id => DefaultSources.IsOn(id, Settings.Sources));
+        return new SourceHub(registry, kavangi);
     }
 
     private static IPlatform CreatePlatform(AppPaths paths)

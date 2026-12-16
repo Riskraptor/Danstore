@@ -16,7 +16,53 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
     /// <summary>How long one source gets for a list of installed packages or updates (winget can take a minute).</summary>
     public TimeSpan ListTimeout { get; init; } = TimeSpan.FromSeconds(120);
 
-    public Task<UnifiedResults> SearchAsync(string query, CancellationToken ct) => Search.SearchAsync(query, ct);
+    public async Task<UnifiedResults> SearchAsync(string query, CancellationToken ct)
+    {
+        var results = await Search.SearchAsync(query, ct).ConfigureAwait(false);
+        var picks = await PickIndexAsync(ct).ConfigureAwait(false);
+        if (picks.Count == 0) return results;
+        // A result that is one of the hand-picked apps gets its proper name, icon and line about it.
+        var hits = results.Hits.Select(h => h with { Offers = h.Offers.Select(o => picks.TryGetValue(o.Ref, out var pick) ? Dressed(o, pick) : o).ToList() }).ToList();
+        return results with { Hits = hits };
+    }
+
+    /// <summary>The maker's own apps that have a file for this computer.</summary>
+    public Task<IReadOnlyList<PackageInfo>> MakerAppsAsync(CancellationToken ct) => kavangi.AllAsync(ct);
+
+    /// <summary>The hand-picked apps this computer can install now, each with the package of a ready source.</summary>
+    public async Task<IReadOnlyList<PickedApp>> PicksAsync(CancellationToken ct)
+    {
+        var catalogue = await kavangi.Feed.GetAsync(ct).ConfigureAwait(false);
+        if (catalogue.Picks.Count == 0) return [];
+        var ready = (await registry.ReadyAsync(SourceCapabilities.Install, ct).ConfigureAwait(false)).Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return PickedApps.ForThisComputer(catalogue.Picks, registry.Os, ready);
+    }
+
+    /// <summary>Every pick's packages (for any OS), to recognise them in search results.</summary>
+    private async Task<IReadOnlyDictionary<PackageRef, CatalogPick>> PickIndexAsync(CancellationToken ct)
+    {
+        var index = new Dictionary<PackageRef, CatalogPick>();
+        try
+        {
+            foreach (var pick in (await kavangi.Feed.GetAsync(ct).ConfigureAwait(false)).Picks)
+                foreach (var package in pick.Packages)
+                    if (PackageRef.TryParse(package.Ref, out var reference)) index.TryAdd(reference, pick);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warn($"Couldn't read the picks: {ex.Message}");
+        }
+        return index;
+    }
+
+    private static PackageInfo Dressed(PackageInfo package, CatalogPick pick) => package with
+    {
+        Name = pick.Name,
+        Publisher = package.Publisher ?? pick.Publisher,
+        Summary = pick.Summary ?? package.Summary,
+        IconUrl = package.IconUrl ?? pick.Icon,
+        Homepage = package.Homepage ?? pick.Homepage,
+    };
 
     /// <summary>Updates from every ready source, with the names of those that couldn't say.</summary>
     public Task<(IReadOnlyList<PackageUpdate> Items, IReadOnlyList<string> Unanswered)> UpdatesAsync(CancellationToken ct) =>

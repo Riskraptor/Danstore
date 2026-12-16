@@ -21,6 +21,8 @@ public sealed class SourceRegistry
         if (duplicate is not null) throw new ArgumentException($"Two sources are called {duplicate.Key}.", nameof(sources));
     }
 
+    public OsKind Os => _os;
+
     /// <summary>The sources that can work on this operating system, on or off.</summary>
     public IReadOnlyList<IPackageSource> ForThisOs => _all.Where(s => s.RunsOn(_os)).ToList();
 

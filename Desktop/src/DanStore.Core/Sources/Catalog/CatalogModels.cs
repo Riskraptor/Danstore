@@ -13,6 +13,8 @@ public sealed record CatalogDocument
     public int Version { get; init; }
     public DateTimeOffset? Generated { get; init; }
     public IReadOnlyList<CatalogApp> Apps { get; init; } = [];
+    /// <summary>Well-known, reliable apps picked by hand (Android Studio, VS Code, Microsoft 365…), each pointing at its official package per OS.</summary>
+    public IReadOnlyList<CatalogPick> Picks { get; init; } = [];
 
     public const string ExpectedKind = "danstore-catalog";
 
@@ -39,7 +41,43 @@ public sealed record CatalogDocument
                 SilentArgs = i.SilentArgs ?? [],
             }).ToList(),
         }).ToList(),
+        Picks = (Picks ?? []).Where(p => p is not null && !string.IsNullOrWhiteSpace(p.Id) && !string.IsNullOrWhiteSpace(p.Name)).Select(p => p with
+        {
+            Category = p.Category ?? "",
+            Packages = (p.Packages ?? []).Where(x => x is not null && x.Os is not null && x.Ref is not null).ToList(),
+        }).ToList(),
     };
+}
+
+/// <summary>
+/// A well-known app picked by hand, and the official package that installs
+/// it on each OS ("winget:Google.AndroidStudio", "homebrew:cask/android-studio",
+/// "flatpak:com.google.AndroidStudio"). The release job checks every package
+/// still exists before the catalogue is signed.
+/// </summary>
+public sealed record CatalogPick
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string? Publisher { get; init; }
+    public string? Summary { get; init; }
+    /// <summary>The row it shows in on Home ("Developer tools").</summary>
+    public string Category { get; init; } = "";
+    public string? Icon { get; init; }
+    public string? Homepage { get; init; }
+    /// <summary>A note shown on its page ("Sign in with your Microsoft 365 subscription to use them").</summary>
+    public string? Note { get; init; }
+    /// <summary>In order of preference: the first one whose source is ready on this computer is used.</summary>
+    public IReadOnlyList<CatalogPickPackage> Packages { get; init; } = [];
+}
+
+/// <summary>One OS's package for a pick.</summary>
+public sealed record CatalogPickPackage
+{
+    /// <summary>"windows", "linux" or "macos".</summary>
+    public string Os { get; init; } = "";
+    /// <summary>"source:id", as PackageRef writes it.</summary>
+    public string Ref { get; init; } = "";
 }
 
 /// <summary>One app in the catalogue.</summary>
