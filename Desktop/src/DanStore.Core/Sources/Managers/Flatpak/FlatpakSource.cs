@@ -101,6 +101,10 @@ public sealed class FlatpakSource(IProcessRunner runner, ExecutableFinder finder
         return await base.RunAsync(operation, progress, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Installing an app that is already there is done, though flatpak exits 1 and says so on its error stream.</summary>
+    protected override bool IsSuccess(ProcessResult result) =>
+        result.ExitCode == 0 || (result.Output + result.Error).Contains("already installed", StringComparison.OrdinalIgnoreCase);
+
     protected override string FailureMessage(PackageOperation operation, ProcessResult result) =>
         FlatpakMessages.Describe(result.Error + result.Output, operation.DisplayName) ?? base.FailureMessage(operation, result);
 }

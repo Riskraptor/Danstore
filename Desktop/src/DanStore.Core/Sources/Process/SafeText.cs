@@ -21,12 +21,13 @@ public static partial class SafeText
 
     public static bool IsVersion(string? version) => version is not null && VersionPattern().IsMatch(version);
 
-    /// <summary>Search words with anything but letters, digits, spaces and . _ - + taken out.</summary>
+    /// <summary>Search words with anything but letters, digits, spaces and . _ - + taken out, and no word starting with a dash.</summary>
     public static string Query(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
         var kept = new string(text.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or '_' or '-' or '+').ToArray());
-        var squeezed = string.Join(' ', kept.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        // A word starting with "-" would be read as an option ("-rf", "--force"), so dashes lead nothing.
+        var squeezed = string.Join(' ', kept.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.TrimStart('-')).Where(w => w.Length > 0));
         return squeezed.Length > 80 ? squeezed[..80] : squeezed;
     }
 

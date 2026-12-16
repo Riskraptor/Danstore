@@ -78,6 +78,9 @@ public sealed class SourceBasicsTests
     [InlineData("vlc & calc", "vlc calc")]
     [InlineData("\"quoted\" | more", "quoted more")]
     [InlineData("C++", "C++")]
+    [InlineData("-rf --force vlc", "rf force vlc")]
+    [InlineData("--", "")]
+    [InlineData("vs-code", "vs-code")]
     public void Search_words_keep_only_letters_digits_and_a_few_marks(string typed, string sent) => Assert.Equal(sent, SafeText.Query(typed));
 
     [Fact]

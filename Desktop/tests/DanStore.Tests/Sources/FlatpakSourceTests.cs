@@ -131,6 +131,17 @@ public sealed class FlatpakSourceTests
     }
 
     [Fact]
+    public async Task Installing_an_app_that_is_already_there_is_done()
+    {
+        var (flatpak, _) = Flatpak(r => r
+            .On("remote-add", "")
+            .On("install", "", exitCode: 1, error: "error: org.videolan.VLC/x86_64/stable already installed"));
+        var result = await flatpak.RunAsync(Op(OperationKind.Install), null, default);
+        Assert.True(result.Succeeded);
+        Assert.Equal("VLC was installed.", result.Message);
+    }
+
+    [Fact]
     public async Task Installing_for_everyone_uses_the_system_installation()
     {
         var (flatpak, runner) = Flatpak(r => r.On("remote-add", "").On("install", ""));
