@@ -70,7 +70,7 @@ public sealed class WingetSource(IProcessRunner runner, ExecutableFinder finder)
         return arguments;
     }
 
-    protected override bool IsSuccess(int exitCode, string output) => exitCode == 0 || WingetCodes.MeansDone(exitCode);
+    protected override bool IsSuccess(ProcessResult result) => result.ExitCode == 0 || WingetCodes.MeansDone(result.ExitCode);
     protected override bool NeedsRestart(int exitCode) => WingetCodes.NeedsRestart(exitCode);
 
     protected override string FailureMessage(PackageOperation operation, ProcessResult result) =>

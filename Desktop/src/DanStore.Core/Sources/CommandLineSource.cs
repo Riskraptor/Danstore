@@ -24,10 +24,12 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
 
     /// <summary>The arguments for an install, update or uninstall.</summary>
     protected abstract IReadOnlyList<string> OperationArguments(PackageOperation operation);
+    /// <summary>Plain words for why this operation can't run now (it needs administrator rights, say), checked before anything runs; null when it can.</summary>
+    protected virtual string? CannotRunReason(PackageOperation operation) => null;
     /// <summary>How long an install may take before it's stopped.</summary>
     protected virtual TimeSpan OperationTimeout => TimeSpan.FromMinutes(30);
-    /// <summary>Exit codes that mean it worked even though they aren't 0 (an "already installed").</summary>
-    protected virtual bool IsSuccess(int exitCode, string output) => exitCode == 0;
+    /// <summary>Whether the run worked: exit code 0 by default; some tools also succeed with "already installed" codes, or fail while exiting 0.</summary>
+    protected virtual bool IsSuccess(ProcessResult result) => result.ExitCode == 0;
     /// <summary>Exit codes that mean it worked but takes effect after a restart.</summary>
     protected virtual bool NeedsRestart(int exitCode) => false;
 
@@ -91,12 +93,13 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
         {
             return OperationResult.Failed($"DanStore won't {verb} \"{operation.Package.Id}\": the name has characters a package can't have.");
         }
+        if (CannotRunReason(operation) is { } reason) return OperationResult.Failed(reason);
         progress?.Report(new OperationProgress($"{Capitalised(verb)}ing with {Name}…"));
         var result = await RunToolAsync(OperationArguments(operation), ct, OperationTimeout, line => Progress(line, progress)).ConfigureAwait(false);
         if (result is null) return OperationResult.Failed($"{Name} isn't installed on this computer, so DanStore can't {verb} {operation.DisplayName} with it.");
         var log = (result.Output + result.Error).Trim();
         if (result.TimedOut) return OperationResult.Failed($"{Name} took too long to {verb} {operation.DisplayName}, so DanStore stopped it.", null, log);
-        if (IsSuccess(result.ExitCode, result.Output))
+        if (IsSuccess(result))
         {
             var restart = NeedsRestart(result.ExitCode);
             var message = restart ? $"{Finished(operation)} Restart your computer to finish." : Finished(operation);

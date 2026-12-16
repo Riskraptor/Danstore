@@ -8,8 +8,11 @@ namespace DanStore.Core.Sources;
 ///   PowerToys   Microsoft.Pow… 0.102.0
 ///
 /// Columns are found from where each header word starts, so the reading
-/// doesn't depend on the header's language. Anything before the header
-/// (progress spinners) and after the table (a count line) is left out.
+/// doesn't depend on the header's language. A two-word header over short
+/// values ("Installed Version" above "1.2") can look like two columns, so
+/// tools with such headers (scoop status) are read word by word instead.
+/// Anything before the header (progress spinners) and after the table (a
+/// count line) is left out.
 /// </summary>
 public static class TextTable
 {

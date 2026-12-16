@@ -70,7 +70,7 @@ public sealed class ScoopSource(IProcessRunner runner, ExecutableFinder finder) 
     }
 
     /// <summary>Scoop often exits 0 after an error, so what it printed counts too.</summary>
-    protected override bool IsSuccess(int exitCode, string output) => exitCode == 0 && !ScoopFailures.PrintedError(output);
+    protected override bool IsSuccess(ProcessResult result) => result.ExitCode == 0 && !ScoopFailures.PrintedError(result.Output + result.Error);
 
     protected override string FailureMessage(PackageOperation operation, ProcessResult result) =>
         ScoopFailures.Describe(result.Output + result.Error, operation.DisplayName, Verb(operation.Kind)) ?? base.FailureMessage(operation, result);

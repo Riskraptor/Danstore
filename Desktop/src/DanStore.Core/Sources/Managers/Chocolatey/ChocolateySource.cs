@@ -57,8 +57,7 @@ public sealed class ChocolateySource(IProcessRunner runner, ExecutableFinder fin
         return result is { Succeeded: true } ? ChocolateyOutput.Details(result.Output, id, Ref) : null;
     }
 
-    public override Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        _isElevated() ? base.RunAsync(operation, progress, ct) : Task.FromResult(OperationResult.Failed(ChocolateyCodes.NeedsAdministrator));
+    protected override string? CannotRunReason(PackageOperation operation) => _isElevated() ? null : ChocolateyCodes.NeedsAdministrator;
 
     protected override IReadOnlyList<string> OperationArguments(PackageOperation operation)
     {
@@ -73,7 +72,7 @@ public sealed class ChocolateySource(IProcessRunner runner, ExecutableFinder fin
         return arguments;
     }
 
-    protected override bool IsSuccess(int exitCode, string output) => ChocolateyCodes.MeansDone(exitCode);
+    protected override bool IsSuccess(ProcessResult result) => ChocolateyCodes.MeansDone(result.ExitCode);
     protected override bool NeedsRestart(int exitCode) => ChocolateyCodes.NeedsRestart(exitCode);
 
     protected override string FailureMessage(PackageOperation operation, ProcessResult result) =>
