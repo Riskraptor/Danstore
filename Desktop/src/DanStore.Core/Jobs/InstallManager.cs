@@ -1004,6 +1004,12 @@ public sealed partial class InstallManager
                 await InstallLocalAsync(job, settings, ct).ConfigureAwait(false);
                 return;
             }
+            // A package from another source: its source installs it (InstallManager.Sources.cs).
+            if (Sources.PackageRef.TryParse(job.Request.Package, out var package))
+            {
+                await RunPackageJobAsync(job, package, settings, ct).ConfigureAwait(false);
+                return;
+            }
 
             // Windows can ask for more than the plan had (a framework the
             // catalog didn't list) or reject a file; each gets one more round.

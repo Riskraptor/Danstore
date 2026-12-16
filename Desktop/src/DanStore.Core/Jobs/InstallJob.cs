@@ -28,6 +28,23 @@ public sealed record JobRequest
     /// for its update. Windows switches to the new version when it closes.
     /// </summary>
     public bool KeepAppsOpen { get; init; }
+    /// <summary>
+    /// A package from another source, "source:id" ("winget:Git.Git",
+    /// "kavangi:dannify"): its source installs it. Null for Store apps and
+    /// package files. ProductId then holds the same text, so the queue keeps one line per package.
+    /// </summary>
+    public string? Package { get; init; }
+
+    /// <summary>A job for a package from another source.</summary>
+    public static JobRequest ForPackage(Sources.PackageRef package, string title, JobKind kind = JobKind.Install, string? publisher = null, string? iconUrl = null) => new()
+    {
+        ProductId = package.ToString(),
+        Package = package.ToString(),
+        Title = title,
+        Kind = kind,
+        Publisher = publisher,
+        IconUrl = iconUrl,
+    };
 }
 
 /// <summary>
