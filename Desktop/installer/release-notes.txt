@@ -1,5 +1,6 @@
 DanStore 1.4.0: new pages for every app, and apps you install from other sources now open, update and finish properly.
 - Open works for apps from winget, Scoop and the other sources: after an update, Open starts the app from its Start menu shortcut, its desktop shortcut or the program Windows lists. Command-line tools say they have no window to open.
+- DanStore now runs on Linux and macOS too, with apps from Flathub and Homebrew. Get it from the DanStore website.
 - Every app's page is new: a large header with its picture, where it comes from, a choice of source when several have it, screenshots, About and What's new that open out, its details, and the command that installs it from a terminal.
 - Home shows the maker's apps as large cards with a picture, and rows of hand-picked apps you can scroll, with See all.
 - Updates from other sources show the version you have and the new one, and Skip this version. Skipped updates stay out of the count until you bring them back.
