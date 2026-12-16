@@ -1,0 +1,27 @@
+{
+  "formulae": [
+    {
+      "name": "wget",
+      "full_name": "wget",
+      "tap": "homebrew/core",
+      "oldnames": [],
+      "aliases": [],
+      "desc": "Internet file retriever",
+      "license": "GPL-3.0-or-later",
+      "homepage": "https://www.gnu.org/software/wget/",
+      "versions": { "stable": "1.25.0", "head": "HEAD", "bottle": true },
+      "urls": { "stable": { "url": "https://ftp.gnu.org/gnu/wget/wget-1.25.0.tar.gz", "tag": null, "revision": null } },
+      "revision": 1,
+      "version_scheme": 0,
+      "keg_only": false,
+      "dependencies": ["libidn2", "openssl@3"],
+      "build_dependencies": ["pkgconf"],
+      "installed": [],
+      "linked_keg": null,
+      "pinned": false,
+      "outdated": false,
+      "deprecated": false
+    }
+  ],
+  "casks": []
+}

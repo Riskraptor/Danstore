@@ -1,0 +1,4 @@
+==> Formulae
+git                        git-absorb                 git-lfs
+==> Casks
+git-credential-manager     gitkraken
