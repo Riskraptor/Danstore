@@ -160,7 +160,7 @@ public sealed class PipSourceTests
     [InlineData("WARNING: Retrying (Retry(total=4)) after connection broken by 'NewConnectionError'\nMax retries exceeded with url", "pip couldn't reach the internet to get Requests. Check your connection and try again.")]
     [InlineData("OSError: [Errno 28] No space left on device", "There isn't enough free space for Requests. Free some space and try again.")]
     [InlineData("error: subprocess-exited-with-error\n× Building wheel for x failed", "pip couldn't build Requests on this computer. It may need developer tools that aren't installed. Details has what pip said.")]
-    [InlineData("something unexpected", "pip couldn't install Requests (it stopped with code 1). Details has what it said.")]
+    [InlineData("something unexpected", "pip couldn't install Requests. Details has what it said.")]
     public async Task A_failure_says_what_went_wrong_in_plain_words(string said, string message)
     {
         var (pip, _, _) = Pip(answers: r => r.On("-m pip install", "", exitCode: 1, error: said));

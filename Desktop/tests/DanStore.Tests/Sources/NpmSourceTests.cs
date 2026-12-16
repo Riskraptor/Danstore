@@ -147,7 +147,7 @@ public sealed class NpmSourceTests
     [InlineData("npm error code ETARGET\nnpm error notarget No matching version found for typescript@99.0.0.", "npm doesn't have that version of TypeScript. Pick another version and try again.")]
     [InlineData("npm error code ENOTFOUND\nnpm error network request failed", "npm couldn't reach the internet to get TypeScript. Check your connection and try again.")]
     [InlineData("npm ERR! code ENOSPC", "There isn't enough free space for TypeScript. Free some space and try again.")]
-    [InlineData("something unexpected", "npm couldn't install TypeScript (it stopped with code 1). Details has what it said.")]
+    [InlineData("something unexpected", "npm couldn't install TypeScript. Details has what it said.")]
     public async Task A_failure_says_what_went_wrong_in_plain_words(string said, string message)
     {
         var (npm, _) = Npm(answers: r => r.On("install", "", exitCode: 1, error: said));

@@ -121,16 +121,72 @@
 
       <!-- Updates from the other sources: winget, Scoop, Homebrew, the maker's apps… -->
       <StackPanel x:Name="SourceUpdates" Spacing="10" Margin="0,8,0,0" IsVisible="{Binding ShowSourceUpdates}">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="From other sources" Classes="subtitle" VerticalAlignment="Center" />
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCheckingSources}">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="From other sources" Classes="subtitle" />
+            <TextBlock Text="Installed by winget, Scoop and the others: each updates with its own tool, one at a time." Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCheckingSources}" VerticalAlignment="Center" Margin="12,0">
             <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" />
             <TextBlock Text="Checking other sources…" Classes="caption" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
           </StackPanel>
+          <Button Grid.Column="2" Classes="subtle" Command="{Binding CheckSourcesCommand}" IsVisible="{Binding !IsCheckingSources}" VerticalAlignment="Center"
+                  AutomationProperties.Name="Check other sources again">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource Icon.ArrowSync}" Width="13" Height="13" />
+              <TextBlock Text="Check again" />
+            </StackPanel>
+          </Button>
         </Grid>
         <TextBlock Text="{Binding SourcesNote}" Classes="caption" TextWrapping="Wrap"
                    IsVisible="{Binding SourcesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <ItemsControl ItemsSource="{Binding SourceUpdates}" ItemTemplate="{StaticResource PackageListItem}" AutomationProperties.Name="Updates from other sources" />
+        <ItemsControl ItemsSource="{Binding SourceUpdates}" AutomationProperties.Name="Updates from other sources">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SourceUpdateItem">
+              <Button Classes="card" Margin="0,0,0,8" HorizontalAlignment="Stretch" Command="{Binding Card.OpenCommand}"
+                      AutomationProperties.Name="{Binding Card.AccessibleName}">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="16,12">
+                  <ctl:AppIcon Width="44" Height="44" CornerRadius="10" DecodeWidth="44" VerticalAlignment="Center"
+                               Source="{Binding Card.IconUrl}" ProductId="{Binding Card.Key}" Title="{Binding Card.Title}" />
+                  <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Spacing="4">
+                    <TextBlock Text="{Binding Card.Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ContentControl Content="{Binding Card}" ContentTemplate="{StaticResource SourceChips}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding FromVersion}" Classes="caption tertiary" VerticalAlignment="Center" />
+                      <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="8" Height="8" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding ToVersion}" Classes="caption" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Card.Job.StatusText, FallbackValue=''}" Classes="caption" TextTrimming="CharacterEllipsis"
+                               IsVisible="{Binding Card.IsBusy}" />
+                    <TextBlock Text="{Binding Blocked}" Classes="caption" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                               IsVisible="{Binding IsBlocked}" />
+                  </StackPanel>
+                  <Button Grid.Column="2" Classes="subtle" Content="Skip this version" Margin="0,0,8,0" VerticalAlignment="Center"
+                          IsVisible="{Binding !Card.IsBusy}" AutomationProperties.Name="{Binding SkipName}"
+                          Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).SkipSourceUpdateCommand}" CommandParameter="{Binding}" />
+                  <ContentControl Grid.Column="4" Content="{Binding Card}" ContentTemplate="{StaticResource PackageAction}" MinWidth="72"
+                                  HorizontalContentAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Expander Header="{Binding SkippedSourcesText}" IsVisible="{Binding HasSkippedSourceUpdates}" HorizontalAlignment="Stretch">
+          <ItemsControl ItemsSource="{Binding SkippedSourceUpdates}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SourceUpdateItem">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                  <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding Card.Title}" FontWeight="SemiBold" />
+                    <Run Text="{Binding ToVersion, StringFormat=' {0}'}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </TextBlock>
+                  <Button Grid.Column="1" Content="Don't skip" Command="{Binding $parent[UserControl].((vm:UpdatesViewModel)DataContext).UnskipSourceUpdateCommand}"
+                          CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Expander>
       </StackPanel>
 
       <!-- Skipped versions -->

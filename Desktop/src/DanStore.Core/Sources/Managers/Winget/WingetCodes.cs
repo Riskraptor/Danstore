@@ -38,8 +38,12 @@ public static class WingetCodes
 
     public static bool MeansNothingFound(int code) => code == NoApplicationsFound;
 
-    public static string? Describe(int code, string app) => code switch
+    /// <summary>An update winget offered but had nothing to install for this PC (another installer type, scope or processor).</summary>
+    public static bool MeansNoUpdateHere(int code) => code is UpdateNotApplicable or UpgradeVersionNotNewer;
+
+    public static string? Describe(int code, string app, OperationKind kind = OperationKind.Install) => code switch
     {
+        NoApplicationsFound when kind != OperationKind.Install => $"{app} isn't installed any more, so there's nothing to {(kind == OperationKind.Update ? "update" : "uninstall")}.",
         NoApplicationsFound => $"winget doesn't have {app} any more.",
         NoApplicableInstaller => $"winget has no installer of {app} for this PC (its processor, Windows version or language).",
         HashMismatch => $"The {app} installer winget downloaded isn't the one its publisher listed, so it wasn't run. Try again later.",

@@ -44,7 +44,20 @@ public sealed class SourcesUiTests
         public override Task<IReadOnlyList<PackageInfo>> ListInstalledAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PackageInfo>>(Installed.ToList());
         public override Task<IReadOnlyList<PackageUpdate>> ListUpdatesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PackageUpdate>>(Updates.ToList());
         public override Task<PackageDetails?> GetDetailsAsync(string packageId, CancellationToken ct) =>
-            Task.FromResult<PackageDetails?>(Catalogue.FirstOrDefault(p => p.Id == packageId) is { } p ? new PackageDetails { Package = p, Description = $"All about {p.Name}.", License = "MIT" } : null);
+            Task.FromResult<PackageDetails?>(Catalogue.FirstOrDefault(p => p.Id == packageId) is { } p ? new PackageDetails
+            {
+                Package = p with { Homepage = "https://www.videolan.org/vlc/" },
+                Description = packageId == "VideoLAN.VLC"
+                    ? "VLC is a free and open source cross-platform multimedia player and framework that plays most multimedia files, and various streaming protocols.\nIt plays almost anything: files, discs, webcams, devices and streams, with no codec packs needed.\nIt runs on all platforms, has no spyware, no ads and no user tracking.\nIt can convert media, record streams and play 360° video.\nSubtitles, audio filters and a full equalizer are built in.\nHardware decoding keeps it light on battery.\nIt is made by volunteers of the VideoLAN project.\nIt is free and always will be."
+                    : $"All about {p.Name}.",
+                License = "MIT",
+                LicenseUrl = "https://opensource.org/licenses/MIT",
+                ReleaseNotes = packageId == "VideoLAN.VLC" ? "Fixes playback of some HEVC files.\nBetter subtitle rendering.\nSecurity fixes." : null,
+                ReleaseNotesUrl = "https://www.videolan.org/vlc/releases/3.0.21.html",
+                Tags = ["media", "player", "video", "audio"],
+                Size = 41_000_000,
+                DownloadsFrom = "get.videolan.org",
+            } : null);
 
         public override Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct)
         {
@@ -98,7 +111,7 @@ public sealed class SourcesUiTests
         public Task FetchAsync(Uri url, string path, string sha256, long size, IProgress<double>? progress, CancellationToken ct) => Task.CompletedTask;
     }
 
-    private static (MainWindow Window, MainViewModel Vm, ListSource Source, AppServices Services) Open(Action<ListSource>? setUp = null)
+    private static (MainWindow Window, MainViewModel Vm, ListSource Source, AppServices Services) Open(Action<ListSource>? setUp = null, bool store = true)
     {
         var root = BrowsingUiTests.TempRoot();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -110,7 +123,7 @@ public sealed class SourcesUiTests
         setUp?.Invoke(source);
         var settings = new AppSettings();
         var hub = new SourceHub(new SourceRegistry([kavangi, source], HostOs.Current), kavangi);
-        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), http: new StoreHttp(new BrowsingUiTests.FakeStore()), sources: hub);
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform { SupportsStoreApps = store }, http: new StoreHttp(new BrowsingUiTests.FakeStore()), sources: hub);
         services.Settings.Theme = ThemeChoice.Light;
         DanStore.App.App.ApplyTheme(ThemeChoice.Light);
         var vm = new MainViewModel(services);
@@ -161,7 +174,7 @@ public sealed class SourcesUiTests
             throw new TimeoutException($"{ex.Message} — maker apps {home.MakerApps.Count}, pick rows {home.PickRows.Count}, loading {home.IsLoading}, error {home.Error}", ex);
         }
 
-        Assert.Equal(["Dannify"], home.MakerApps.Select(a => a.Title));
+        Assert.Equal(["Dannify"], home.MakerApps.Select(a => a.Card.Title));
         Assert.Equal("Developer tools", home.PickRows[0].Title);
         var pick = Assert.Single(home.PickRows[0].Apps);
         Assert.Equal(("Android Studio", "pm:Google.AndroidStudio"), (pick.Title, pick.Key));
@@ -182,13 +195,63 @@ public sealed class SourcesUiTests
         var updates = Assert.IsType<UpdatesViewModel>(vm.CurrentPage);
         await Until(() => updates.SourceUpdates.Count == 1);
 
-        Assert.Equal("2.55 → 2.56", updates.SourceUpdates[0].Summary);
-        Assert.Equal("Update", updates.SourceUpdates[0].ActionText);
+        Assert.Equal(("2.55", "2.56"), (updates.SourceUpdates[0].FromVersion, updates.SourceUpdates[0].ToVersion));
+        Assert.Equal("Update", updates.SourceUpdates[0].Card.ActionText);
         Assert.False(updates.IsUpToDate);
         updates.UpdateAll();
         await Until(() => source.Ran.Count == 1);
         Assert.Equal((OperationKind.Update, "Git.Git"), (source.Ran[0].Kind, source.Ran[0].Package.Id));
         await Until(() => updates.SourceUpdates.Count == 0);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Skip_this_version_moves_an_update_aside_and_the_badge_stops_counting_it()
+    {
+        var (window, vm, _, services) = Open(s =>
+        {
+            var docker = s.Package("Docker.DockerDesktop", "Docker Desktop", "4.103.0");
+            s.Installed.Add(docker with { Version = "4.102.0" });
+            s.Updates.Add(new PackageUpdate(docker, "4.102.0", "4.103.0"));
+        });
+        await services.Sources!.RefreshAsync();
+        vm.Navigate(NavItem.Updates);
+        var updates = Assert.IsType<UpdatesViewModel>(vm.CurrentPage);
+        await Until(() => updates.SourceUpdates.Count == 1);
+        Assert.Equal(1, vm.UpdateCount);
+
+        updates.SkipSourceUpdateCommand.Execute(updates.SourceUpdates[0]);
+        Assert.Empty(updates.SourceUpdates);
+        Assert.Single(updates.SkippedSourceUpdates);
+        Assert.Equal(0, vm.UpdateCount);
+        Assert.Contains("pm:Docker.DockerDesktop@4.103.0", services.Settings.IgnoredUpdates);
+
+        updates.UnskipSourceUpdateCommand.Execute(updates.SkippedSourceUpdates[0]);
+        Assert.Single(updates.SourceUpdates);
+        Assert.Equal(1, vm.UpdateCount);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Automatic_updates_leave_other_sources_alone_unless_asked()
+    {
+        var (window, vm, source, services) = Open(s =>
+        {
+            var git = s.Package("Git.Git", "Git", "2.56");
+            s.Updates.Add(new PackageUpdate(git, "2.55", "2.56"));
+        });
+        await services.Sources!.RefreshAsync();
+        vm.Navigate(NavItem.Updates);
+        var updates = Assert.IsType<UpdatesViewModel>(vm.CurrentPage);
+        await Until(() => updates.SourceUpdates.Count == 1);
+
+        updates.UpdateAll(includeOtherSources: services.Settings.UpdateOtherSourcesAutomatically);
+        await Task.Delay(200);
+        Assert.Empty(source.Ran);
+
+        services.Settings.UpdateOtherSourcesAutomatically = true;
+        updates.UpdateAll(includeOtherSources: services.Settings.UpdateOtherSourcesAutomatically);
+        await Until(() => source.Ran.Count == 1);
         window.Close();
     }
 
@@ -260,7 +323,8 @@ public sealed class SourcesUiTests
         await Until(() => search.SourceResults.Count > 0 && !search.IsSearchingSources);
         await Shot(window, "2-search");
 
-        var page = new PackageDetailsViewModel(vm, source.Catalogue[0]);
+        var vlc = source.Catalogue[0];
+        var page = new PackageDetailsViewModel(vm, vlc, [vlc, vlc with { Ref = new("chocolatey", "vlc"), Version = "3.0.20" }]);
         vm.NavigateTo(page);
         await Until(() => page.Details is not null);
         await Shot(window, "3-package-page");
@@ -274,6 +338,46 @@ public sealed class SourcesUiTests
         vm.NavigateTo(sources);
         await Until(() => sources.Rows.Count == 2);
         await Shot(window, "5-sources");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Without_the_Microsoft_Store_every_page_shows_the_other_sources()
+    {
+        // As on Linux and macOS.
+        var (window, vm, _, services) = Open(s =>
+        {
+            s.Catalogue.Add(s.Package("org.videolan.VLC", "VLC media player", "3.0.21") with { Summary = "Plays almost any video or music file." });
+            s.Installed.Add(s.Package("org.gimp.GIMP", "GIMP", "3.0.4"));
+        }, store: false);
+        window.Width = 1280;
+        window.Height = 900;
+        await services.Sources!.RefreshAsync();
+        Assert.False(vm.StoreAvailable);
+        Assert.Equal("Search apps", vm.SearchHint);
+
+        // Apps and Games are the Store's: Ctrl+2 lands on Home.
+        vm.Navigate(NavItem.Apps);
+        Assert.Same(vm.Home, vm.CurrentPage);
+
+        vm.Home.OnActivated();
+        await Until(() => vm.Home.HasMakerApps && vm.Home.PickRows.Count == 1);
+        Assert.Empty(vm.Home.Rows);
+        Assert.Null(vm.Home.Error);
+        await Shot(window, "6-home-without-store");
+
+        var search = new SearchViewModel(vm, "VLC");
+        vm.NavigateTo(search);
+        await Until(() => !search.IsLoading && !search.IsSearchingSources);
+        Assert.Equal(["VLC media player"], search.SourceResults.Select(r => r.Title));
+        Assert.False(search.IsEmpty);
+        Assert.Equal("Apps", search.SourcesHeading);
+        await Shot(window, "7-search-without-store");
+
+        vm.Navigate(NavItem.Library);
+        Assert.True(vm.Library.IsOtherSources);
+        await Until(() => vm.Library.Packages.Count == 1);
+        await Shot(window, "8-library-without-store");
         window.Close();
     }
 }

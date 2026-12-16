@@ -4,81 +4,227 @@
              xmlns:ctl="using:DanStore.App.Controls"
              x:Class="DanStore.App.Views.PackageDetailsView"
              x:DataType="vm:PackageDetailsViewModel">
-  <ScrollViewer>
-    <StackPanel Margin="36,28,36,48" Spacing="20" MaxWidth="1000" HorizontalAlignment="Stretch">
+  <Grid ClipToBounds="True">
+    <!-- The app's own artwork, blurred, behind the top of the page (PackageDetailsView.axaml.cs). -->
+    <Panel Height="420" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
+      <Image x:Name="BackdropImage" Stretch="UniformToFill" Opacity="0" Classes="backdrop">
+        <Image.OpacityMask>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#FF000000" Offset="0" />
+            <GradientStop Color="#00000000" Offset="1" />
+          </LinearGradientBrush>
+        </Image.OpacityMask>
+      </Image>
+      <Border Background="{DynamicResource HeaderVeilBrush}" />
+      <Border Background="{DynamicResource HeaderFadeBrush}" />
+    </Panel>
 
-      <!-- Who it is, where it comes from, and what to do. -->
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <ctl:AppIcon Width="96" Height="96" CornerRadius="18" DecodeWidth="96" VerticalAlignment="Top"
-                     Source="{Binding Card.IconUrl}" ProductId="{Binding Card.Key}" Title="{Binding Title}" />
-        <StackPanel Grid.Column="1" Margin="22,4,22,0" Spacing="4">
-          <TextBlock Text="{Binding Title}" Classes="title" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding Publisher}" Classes="secondary"
-                     IsVisible="{Binding Publisher, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <TextBlock Text="{Binding SourcesText}" Classes="caption" />
-          <Button Classes="link" Padding="0" Margin="0,6,0,0" Content="Website" Command="{Binding OpenHomepageCommand}"
-                  IsVisible="{Binding HasHomepage}" AutomationProperties.Name="Open the website" />
-        </StackPanel>
-        <StackPanel Grid.Column="2" Spacing="10" HorizontalAlignment="Right">
-          <ContentControl Content="{Binding Card}" ContentTemplate="{StaticResource PackageAction}" HorizontalAlignment="Right" />
-          <Button Content="Uninstall" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}" HorizontalAlignment="Right" />
-          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsUninstalling}">
-            <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" />
-            <TextBlock Text="Uninstalling…" Classes="caption" VerticalAlignment="Center" />
-          </StackPanel>
-        </StackPanel>
-      </Grid>
+    <ScrollViewer>
+      <StackPanel Margin="40,32,40,48" Spacing="22" MaxWidth="1120">
 
-      <!-- What the install is doing right now. -->
-      <TextBlock Text="{Binding Card.Job.StatusText, FallbackValue={x:Null}}" Classes="caption" IsVisible="{Binding Card.IsBusy}"
-                 TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-
-      <ItemsControl ItemsSource="{Binding Screenshots}" IsVisible="{Binding HasScreenshots}" AutomationProperties.Name="Screenshots">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="x:String">
-            <Border CornerRadius="10" ClipToBounds="True" Height="220">
-              <ctl:Picture Source="{Binding}" Stretch="Uniform" DecodeWidth="700" />
+        <!-- Who it is, where it comes from, and the one thing to do. -->
+        <Border x:Name="Header" Classes="card" Padding="26">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Border Width="120" Height="120" CornerRadius="24" Padding="10" VerticalAlignment="Top"
+                    Background="{DynamicResource FlyoutBrush}" BoxShadow="{DynamicResource CardHoverShadow}">
+              <ctl:AppIcon Source="{Binding IconUrl}" ProductId="{Binding Card.Key}" Title="{Binding Title}" DecodeWidth="100" CornerRadius="16" />
             </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
 
-      <Border Classes="card" Padding="20" IsVisible="{Binding HasDescription}">
-        <StackPanel Spacing="8">
-          <TextBlock Text="About" Classes="subtitle" />
-          <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
+            <StackPanel Grid.Column="1" Margin="24,2,24,0" Spacing="6">
+              <TextBlock Text="{Binding Title}" Classes="title" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+              <Button Classes="link" HorizontalAlignment="Left" Command="{Binding SearchPublisherCommand}"
+                      IsVisible="{Binding Publisher, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                      ToolTip.Tip="More from this publisher" AutomationProperties.Name="{Binding Publisher, StringFormat='More from {0}'}">
+                <TextBlock Text="{Binding Publisher}" TextTrimming="CharacterEllipsis" />
+              </Button>
+              <TextBlock Text="{Binding VersionLine}" Classes="caption" IsVisible="{Binding VersionLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <!-- Where it comes from, as a chip per source, and a few of its tags. -->
+              <WrapPanel Margin="0,6,0,0" ItemSpacing="6" LineSpacing="6">
+                <Border Classes="sourcechip">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="11" Height="11" />
+                    <TextBlock Text="{Binding SourceName, StringFormat='From {0}'}" />
+                  </StackPanel>
+                </Border>
+                <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Border Classes="chip"><TextBlock Text="{Binding}" /></Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </WrapPanel>
+            </StackPanel>
 
-      <Border Classes="card" Padding="20" IsVisible="{Binding HasReleaseNotes}">
-        <StackPanel Spacing="8">
-          <TextBlock Text="What's new" Classes="subtitle" />
-          <SelectableTextBlock Text="{Binding ReleaseNotes}" TextWrapping="Wrap" MaxLines="18" />
-        </StackPanel>
-      </Border>
+            <!-- Get / Update / Open, its progress while it runs, and the rest. -->
+            <StackPanel Grid.Column="2" Width="230" Spacing="10" VerticalAlignment="Top">
+              <Button x:Name="Primary" Classes="accent" Classes.accent="{Binding Card.IsActionAccent}" Height="40" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Content="{Binding Card.ActionText}" Command="{Binding Card.ActCommand}" IsEnabled="{Binding Card.CanAct}"
+                      IsVisible="{Binding Card.ShowAction}" AutomationProperties.Name="{Binding Card.ActionName}" />
+              <StackPanel Spacing="6" IsVisible="{Binding Card.IsBusy}">
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Card.Job.Progress, FallbackValue=0}"
+                             IsIndeterminate="{Binding Card.Job.IsIndeterminate, FallbackValue=True}"
+                             AutomationProperties.Name="{Binding Title, StringFormat='{}{0} progress'}" />
+                <TextBlock Text="{Binding Card.Job.StatusText, FallbackValue=''}" Classes="caption" TextWrapping="Wrap" MaxLines="3"
+                           TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding Card.Job.StopHint, FallbackValue=''}" Classes="caption tertiary" TextWrapping="Wrap" FontSize="11"
+                           IsVisible="{Binding Card.Job.HasStopHint, FallbackValue=False}" />
+                <Button Content="Cancel" HorizontalAlignment="Left" Command="{Binding Card.CancelCommand}" IsVisible="{Binding Card.Job.CanCancel, FallbackValue=False}" />
+              </StackPanel>
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
+                <Button Content="Uninstall" Command="{Binding UninstallCommand}" IsVisible="{Binding CanUninstall}" />
+                <Button Command="{Binding OpenHomepageCommand}" IsVisible="{Binding HasHomepage}" ToolTip.Tip="Open the app's website"
+                        AutomationProperties.Name="Open the website">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{StaticResource Icon.Globe}" Width="13" Height="13" />
+                    <TextBlock Text="Website" />
+                  </StackPanel>
+                </Button>
+              </WrapPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsUninstalling}">
+                <ctl:ProgressRing Width="16" Height="16" IsIndeterminate="True" />
+                <TextBlock Text="Uninstalling…" Classes="caption" VerticalAlignment="Center" />
+              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*" Margin="0,2,0,0">
+                <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="12" Height="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
+                <TextBlock Grid.Column="1" Classes="caption tertiary" FontSize="11" TextWrapping="Wrap"
+                           Text="{Binding SourceName, StringFormat='Installed by {0} itself, from the app’s official package'}" />
+              </Grid>
+            </StackPanel>
+          </Grid>
+        </Border>
 
-      <Border Classes="card" Padding="20">
-        <StackPanel Spacing="10">
-          <TextBlock Text="Details" Classes="subtitle" />
-          <ItemsControl ItemsSource="{Binding Facts}">
+        <!-- A note that comes with a hand-picked app, like a subscription it needs. -->
+        <Border Classes="card" Padding="18,14" IsVisible="{Binding HasNote}">
+          <Grid ColumnDefinitions="Auto,*">
+            <PathIcon Data="{StaticResource Icon.Info}" Width="18" Height="18" Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Top" />
+            <TextBlock Grid.Column="1" Margin="12,0,0,0" Text="{Binding Note}" TextWrapping="Wrap" />
+          </Grid>
+        </Border>
+
+        <!-- More than one source has it: choose which installs it. -->
+        <StackPanel x:Name="OfferChoices" Spacing="10" IsVisible="{Binding HasChoice}">
+          <TextBlock Text="Get it from" Classes="section" />
+          <ItemsControl ItemsSource="{Binding Offers}" AutomationProperties.Name="Get it from">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:PackageFact">
-                <Grid ColumnDefinitions="160,*" Margin="0,3">
-                  <TextBlock Text="{Binding Label}" Classes="secondary" />
-                  <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
-                </Grid>
+              <DataTemplate x:DataType="vm:OfferChoice">
+                <RadioButton Classes="segment" GroupName="offers" Content="{Binding Label}" IsChecked="{Binding IsChosen}"
+                             AutomationProperties.Name="{Binding AccessibleName}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
-      </Border>
 
-      <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <TextBlock Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" />
-      </Border>
-    </StackPanel>
-  </ScrollViewer>
+        <!-- Screenshots: click one to see it full size. -->
+        <StackPanel Spacing="12" IsVisible="{Binding HasScreenshots}">
+          <TextBlock Text="Screenshots" Classes="section" />
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Screenshots}" ctl:ArrowKeys.Mode="Row" AutomationProperties.Name="Screenshots">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,10" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Button Classes="card" Height="230" Padding="0" Cursor="Hand" AutomationProperties.Name="Show this screenshot full size"
+                          Command="{Binding $parent[UserControl].((vm:PackageDetailsViewModel)DataContext).ShowScreenshotCommand}" CommandParameter="{Binding}">
+                    <Border CornerRadius="9" ClipToBounds="True">
+                      <ctl:Picture Source="{Binding}" DecodeWidth="720" Stretch="Uniform" Height="228" />
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+
+        <!-- Loading: shaped like what's coming. -->
+        <Border Classes="card" Padding="24" IsVisible="{Binding IsLoadingDetails}">
+          <StackPanel Spacing="10">
+            <ctl:Skeleton Width="120" Height="16" HorizontalAlignment="Left" />
+            <ctl:Skeleton Height="12" />
+            <ctl:Skeleton Height="12" Margin="0,0,80,0" />
+            <ctl:Skeleton Height="12" Margin="0,0,200,0" />
+          </StackPanel>
+        </Border>
+
+        <!-- About: folded to a few lines until "Show more". -->
+        <Border Classes="card" Padding="24,20" IsVisible="{Binding HasDescription}">
+          <StackPanel Spacing="10">
+            <TextBlock Text="About" Classes="section" />
+            <SelectableTextBlock x:Name="DescriptionText" Text="{Binding Description}" TextWrapping="Wrap" LineHeight="21" TextTrimming="CharacterEllipsis"
+                                 MaxLines="{Binding DescriptionExpanded, Converter={x:Static vm:PackageText.FoldLines}}" />
+            <Button Classes="link" HorizontalAlignment="Left" Command="{Binding ToggleDescriptionCommand}" x:Name="DescriptionToggle" IsVisible="{Binding HasLongDescription}">
+              <TextBlock FontWeight="SemiBold" Text="{Binding DescriptionExpanded, Converter={x:Static vm:PackageText.MoreOrLess}}" />
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <!-- What's new in the version it installs. -->
+        <Border Classes="card" Padding="24,20" IsVisible="{Binding HasReleaseNotes}">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="What's new" Classes="section" />
+              <Button Grid.Column="1" Classes="link" Content="All release notes" Command="{Binding OpenReleaseNotesCommand}" IsVisible="{Binding HasReleaseNotesLink}" />
+            </Grid>
+            <SelectableTextBlock x:Name="ReleaseNotesText" Text="{Binding ReleaseNotes}" TextWrapping="Wrap" LineHeight="21" TextTrimming="CharacterEllipsis"
+                                 MaxLines="{Binding ReleaseNotesExpanded, Converter={x:Static vm:PackageText.FoldLines}}" />
+            <Button Classes="link" HorizontalAlignment="Left" Command="{Binding ToggleReleaseNotesCommand}" x:Name="ReleaseNotesToggle" IsVisible="{Binding HasLongReleaseNotes}">
+              <TextBlock FontWeight="SemiBold" Text="{Binding ReleaseNotesExpanded, Converter={x:Static vm:PackageText.MoreOrLess}}" />
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <!-- The details, in columns, and the same install from a terminal. -->
+        <Border Classes="card" Padding="24,20">
+          <StackPanel Spacing="18">
+            <TextBlock Text="Details" Classes="section" />
+            <ItemsControl ItemsSource="{Binding Facts}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><ctl:InfoColumns /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PackageFact">
+                  <StackPanel Spacing="2" Margin="0,0,0,4">
+                    <TextBlock Text="{Binding Label}" Classes="label" />
+                    <SelectableTextBlock Text="{Binding Value}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" IsVisible="{Binding !IsLink}" />
+                    <Button Classes="link" HorizontalAlignment="Left" Content="{Binding Value}" IsVisible="{Binding IsLink}"
+                            Command="{Binding $parent[UserControl].((vm:PackageDetailsViewModel)DataContext).OpenLinkCommand}" CommandParameter="{Binding Url}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Background="{DynamicResource SubtleBrush}" CornerRadius="8" Padding="14,10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="From a terminal" Classes="label" />
+                  <SelectableTextBlock Text="{Binding CommandLine}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="13" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="subtle" VerticalAlignment="Center" Command="{Binding CopyCommandLineCommand}"
+                        ToolTip.Tip="Copy" AutomationProperties.Name="Copy the command">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{StaticResource Icon.Copy}" Width="13" Height="13" />
+                    <TextBlock Text="Copy" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" Padding="20" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <PathIcon Data="{StaticResource Icon.Warning}" Width="20" Height="20" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Margin="14,0" Text="{Binding Error}" Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="accent" Content="Try again" Command="{Binding TryAgainCommand}" VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

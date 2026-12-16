@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absolute, buildCatalog, buildPicks, checkUrl, flathubIcon, sha256Of, versionOf, wingetManifestPath, type Release } from '../../scripts/catalog-lib.mjs';
+import { absolute, buildCatalog, buildPicks, danstoreManifests, checkUrl, flathubIcon, sha256Of, versionOf, wingetManifestPath, type Release } from '../../scripts/catalog-lib.mjs';
 
 // DanStore's catalogue of the maker's apps: every file it lists must have an
 // https link, a size and a SHA-256, because DanStore runs nothing else.
@@ -59,6 +59,56 @@ describe('the app catalogue', () => {
     expect(danstore.version).toBe('1.2.2');
     expect(danstore.installers[0].sha256).toBe(hash);
     expect(danstore.screenshots).toEqual([`${site}/screenshots/windows/home-dark.webp`]);
+  });
+
+  it("lists DanStore's Linux and macOS files from their own latest.json, at Windows' version only", () => {
+    const everywhere = {
+      site,
+      apps: [
+        {
+          id: 'danstore',
+          name: 'DanStore',
+          danstoreRelease: true,
+          installers: [
+            { os: 'windows', arch: 'x64', type: 'exe' },
+            { os: 'linux', arch: 'x64', type: 'deb', detect: { packageName: 'danstore' } },
+            { os: 'linux', arch: 'arm64', type: 'appimage' },
+            { os: 'macos', arch: 'arm64', type: 'dmg', detect: { appBundle: 'DanStore.app' } },
+          ],
+        },
+      ],
+    };
+    const files = 'https://github.com/Riskraptor/Danstore/releases/download/desktop-v1.2.2';
+    const linux = {
+      version: '1.2.2',
+      deb: { x64: { url: `${files}/DanStore-1.2.2-linux-x64.deb`, sha256: hash, size: 30 } },
+      appimage: { arm64: { url: `${files}/DanStore-1.2.2-linux-arm64.AppImage`, sha256: hash, size: 40 } },
+      tarball: { x64: { url: `${files}/DanStore-1.2.2-linux-x64.tar.gz`, sha256: hash, size: 45 } },
+    };
+    const macos = { version: '1.2.2', dmg: { arm64: { url: `${files}/DanStore-1.2.2-macos-arm64.dmg`, sha256: hash.toUpperCase(), size: 50 } } };
+
+    const { catalogue, warnings } = buildCatalog(everywhere, {}, { windows: latest, linux, macos });
+    expect(warnings).toEqual([]);
+    expect(catalogue.apps[0].version).toBe('1.2.2');
+    expect(catalogue.apps[0].installers).toEqual([
+      { os: 'windows', arch: 'x64', type: 'exe', url: latest.setup.x64.url, sha256: hash, size: 16 },
+      { os: 'linux', arch: 'x64', type: 'deb', url: linux.deb.x64.url, sha256: hash, size: 30, detect: { packageName: 'danstore' } },
+      { os: 'linux', arch: 'arm64', type: 'appimage', url: linux.appimage.arm64.url, sha256: hash, size: 40 },
+      { os: 'macos', arch: 'arm64', type: 'dmg', url: macos.dmg.arm64.url, sha256: hash, size: 50, detect: { appBundle: 'DanStore.app' } },
+    ]);
+
+    // A system still on another version, or with no latest.json yet, is left out, and the build says so.
+    const behind = buildCatalog(everywhere, {}, { windows: latest, linux: { ...linux, version: '1.2.1' }, macos: null });
+    expect(behind.catalogue.apps[0].installers.map((i) => i.os)).toEqual(['windows']);
+    expect(behind.warnings).toEqual([
+      'DanStore (linux x64 deb): linux latest.json is 1.2.1, not 1.2.2',
+      'DanStore (linux arm64 appimage): linux latest.json is 1.2.1, not 1.2.2',
+      'DanStore (macos arm64 dmg): no latest.json for macos',
+    ]);
+
+    // Windows' latest.json on its own still works as it did.
+    expect(danstoreManifests(latest)).toEqual({ windows: latest, linux: null, macos: null });
+    expect(buildCatalog(everywhere, {}, latest).catalogue.apps[0].installers.map((i) => i.os)).toEqual(['windows']);
   });
 
   it('leaves out a file GitHub gives no SHA-256 for, and says so', () => {

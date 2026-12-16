@@ -111,7 +111,9 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public string? CheckError => Services.State.UpdateError;
     public bool HasItems => Items.Count > 0;
     public bool HasIgnored => Ignored.Count > 0;
-    public bool IsUpToDate => Items.Count == 0 && SourceUpdates.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null;
+    /// <summary>Every source answered and nothing needs updating (never while one is still checking or didn't answer).</summary>
+    public bool IsUpToDate => Items.Count == 0 && SourceUpdates.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null
+        && !IsCheckingSources && Services.Sources?.Unanswered.Count is null or 0;
     public string IgnoredText => $"Skipped ({Ignored.Count})";
     public string UpdateAllText => Items.Count(i => !i.IsBusy) + SourceUpdatesWaiting is var n and > 0 ? $"Update all ({n})" : "Update all";
     public bool CanUpdateAll => Items.Any(i => !i.IsBusy) || SourceUpdatesWaiting > 0;
@@ -222,13 +224,20 @@ public sealed partial class UpdatesViewModel : PageViewModel
     }
 
     [RelayCommand]
-    public void UpdateAll()
+    public void UpdateAll() => UpdateAll(includeOtherSources: true);
+
+    /// <param name="includeOtherSources">
+    /// The button takes everything. The automatic run takes the Store's apps,
+    /// and other sources' only when the person turned that on: an update to
+    /// Visual Studio or Docker shouldn't start unasked.
+    /// </param>
+    public void UpdateAll(bool includeOtherSources)
     {
         if (Items.Count == 0) Rebuild();
         // Frameworks first, then the smallest: most apps are done soonest. Each starts downloading as soon as its files are known.
         foreach (var item in UpdateOrder.Order(Items.Where(i => !i.IsBusy), i => i.Update)) Start(item);
         // Then everything the other sources have: one queue, one install at a time.
-        UpdateAllFromSources();
+        if (includeOtherSources) UpdateAllFromSources();
         OnPropertyChanged(nameof(UpdateAllText));
         OnPropertyChanged(nameof(CanUpdateAll));
     }

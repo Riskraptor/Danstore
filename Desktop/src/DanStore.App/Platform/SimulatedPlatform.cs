@@ -67,6 +67,8 @@ public sealed class SimulatedPlatform : IPlatform
     public bool IsElevated => false;
     public bool CanInstall => false;
     public string DeviceFamily { get; set; } = PcProfile.Desktop;
+    /// <summary>False to see DanStore as it is on Linux and macOS, without the Microsoft Store.</summary>
+    public bool SupportsStoreApps { get; set; } = true;
 
     /// <summary>The pretend PC's memory: 16 GB, change it to preview what the requirements card says.</summary>
     public long? InstalledMemory { get; set; } = 16L << 30;

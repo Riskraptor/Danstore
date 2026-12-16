@@ -85,12 +85,13 @@ public sealed class QuietUpdateRun(AppServices services, Action quit)
     /// <summary>
     /// A new DanStore, checked exactly as Settings' "Update" checks it (the
     /// signed release list, the setup's SHA-256), installed with nothing on
-    /// screen. Only an installed copy, and only once nothing is downloading:
-    /// its setup closes DanStore.
+    /// screen. Only an installed copy that needs nobody to type a password
+    /// (not the Linux .deb), and only once nothing is downloading: its setup
+    /// closes DanStore.
     /// </summary>
     private async Task UpdateDanStoreAsync()
     {
-        if (!AppUpdater.IsInstalledCopy || services.Installs.ActiveCount > 0) return;
+        if (!AppUpdater.UpdatesUnattended || services.Installs.ActiveCount > 0) return;
         try
         {
             var updater = new AppUpdater(services);

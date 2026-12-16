@@ -61,6 +61,13 @@ public sealed class AppSettings
     /// (DefaultSources.IsOnByDefault): app sources on, developer tools off.
     /// </summary>
     public Dictionary<string, bool> Sources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether "install updates automatically" also takes apps from other
+    /// sources (winget, Scoop…). Off unless the person turns it on: those
+    /// updates can be big and some need administrator permission.
+    /// </summary>
+    public bool UpdateOtherSourcesAutomatically { get; set; }
     public List<string> RecentSearches { get; set; } = [];
     /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
     public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;
@@ -76,7 +83,7 @@ public sealed class AppSettings
         !sideBySide && CheckUpdatesAutomatically && !InstallUpdatesAutomatically && !AskedToKeepAppsUpToDate;
 }
 
-/// <summary>Where DanStore keeps its files: %LOCALAPPDATA%\DanStore on Windows.</summary>
+/// <summary>Where DanStore keeps its files: each OS's own place for an app's data (see <see cref="DefaultRoot"/>).</summary>
 public sealed class AppPaths
 {
     public AppPaths(string? root = null)
@@ -86,10 +93,31 @@ public sealed class AppPaths
         var custom = Environment.GetEnvironmentVariable("DANSTORE_DATA") is { Length: > 0 } folder ? folder : null;
         Root = root
                ?? custom
-               ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "DanStore");
+               ?? DefaultRoot(Sources.HostOs.Current, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                   () => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create));
         SideBySide = root is null && custom is not null;
         Directory.CreateDirectory(Root);
     }
+
+    /// <summary>
+    /// The data folder when nothing says otherwise, where each OS expects an
+    /// app's own files: %LOCALAPPDATA%\DanStore on Windows (as always);
+    /// $XDG_DATA_HOME/DanStore on Linux, else ~/.local/share/DanStore (the XDG
+    /// rule, which also says a relative XDG_DATA_HOME is to be ignored); and
+    /// ~/Library/Application Support/DanStore on macOS.
+    /// </summary>
+    /// <param name="localAppData">Asked only on Windows, where it makes the folder.</param>
+    public static string DefaultRoot(Sources.OsKind os, Func<string, string?> environment, string home, Func<string> localAppData) => os switch
+    {
+        Sources.OsKind.Linux => environment("XDG_DATA_HOME") is { Length: > 1 } xdg && xdg.StartsWith('/')
+            ? UnixJoin(xdg, "DanStore")
+            : UnixJoin(home, ".local/share/DanStore"),
+        Sources.OsKind.MacOS => UnixJoin(home, "Library/Application Support/DanStore"),
+        _ => Path.Combine(localAppData(), "DanStore"),
+    };
+
+    /// <summary>Joined with "/" whatever OS asks (the tests run on Windows too).</summary>
+    private static string UnixJoin(string folder, string rest) => folder.TrimEnd('/') + "/" + rest;
 
     public string Root { get; }
 

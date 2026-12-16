@@ -920,7 +920,9 @@ public sealed partial class InstallManager
                 Total = j.Total,
                 OutputFolder = j.OutputFolder,
                 InstalledFamilyName = j.InstalledFamilyName,
-                Win32 = j.Source is Win32Source || (j.Source is null && j.ProductId is { } id && StoreIds.IsWin32ProductId(id)),
+                // A package from another source runs its own installer too: if DanStore closes
+                // midway, it isn't run again unasked at the next start.
+                Win32 = j.Source is Win32Source || j.Request.Package is not null || (j.Source is null && j.ProductId is { } id && StoreIds.IsWin32ProductId(id)),
                 Position = j.IsFinished ? 0 : j.QueuePosition,
                 Plan = j.IsFinished ? null : j.Source is MsixSource msix ? SavedPlan.From(msix, j.SourceResolvedUtc) : j.SavedPlan,
             }).ToList(),

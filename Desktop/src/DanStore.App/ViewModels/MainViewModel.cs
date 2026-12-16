@@ -42,6 +42,8 @@ public sealed partial class MainViewModel : ObservableObject
         Suggestions = new SuggestionsViewModel(
             (text, ct) =>
             {
+                // Suggestions come from the Microsoft Store: none where there's no Store.
+                if (!services.Platform.SupportsStoreApps) return Task.FromResult(DanStore.Core.Store.Suggestions.None);
                 if (!services.Desktop.IsMetered) _ = FetchResultsAheadAsync(text);
                 return services.Store.SuggestAsync(text, ct);
             },
@@ -76,6 +78,14 @@ public sealed partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(UpdatesNavName));
         };
         services.State.Changed += RefreshJobIcons;
+        if (services.Sources is { } sources)
+        {
+            sources.Changed += () =>
+            {
+                OnPropertyChanged(nameof(UpdateCount));
+                OnPropertyChanged(nameof(UpdatesNavName));
+            };
+        }
 
         _currentPage = Home;
         _updateTimer = new DispatcherTimer(TimeSpan.FromHours(6), DispatcherPriority.Background, async (_, _) => await CheckUpdatesInBackgroundAsync());
@@ -120,7 +130,19 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DownloadsNavName))]
     private int _activeDownloads;
 
-    public int UpdateCount => Services.State.UpdateCount;
+    /// <summary>The badge: the Store's updates and the other sources' (skipped ones aside).</summary>
+    public int UpdateCount => Services.State.UpdateCount + (Services.Sources?.Updates.Count(u => !IsSkipped(u)) ?? 0);
+
+    /// <summary>The badge and the rail's name, after skipping or bringing back an update.</summary>
+    public void RefreshUpdateCount()
+    {
+        OnPropertyChanged(nameof(UpdateCount));
+        OnPropertyChanged(nameof(UpdatesNavName));
+    }
+
+    /// <summary>A source update the person chose to skip ("Skip this version").</summary>
+    public bool IsSkipped(Core.Sources.PackageUpdate update) =>
+        Services.Settings.IgnoredUpdates.Contains($"{update.Package.Ref}@{update.NewVersion}", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The rail's Updates button for screen readers, with what its badge shows: "Updates, 3 available".</summary>
     public string UpdatesNavName => UpdateCount > 0 ? $"Updates, {UpdateCount} available" : "Updates";
@@ -137,6 +159,10 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyCollection<PageViewModel> ForwardStack => _forward;
 
     public bool IsHome => CurrentPage.Nav == NavItem.Home;
+
+    /// <summary>The Microsoft Store's apps and games (Windows): Linux and macOS show only the other sources.</summary>
+    public bool StoreAvailable => Services.Platform.SupportsStoreApps;
+    public string SearchHint => StoreAvailable ? "Search apps and games, or paste a Store link" : "Search apps";
     public bool IsApps => CurrentPage.Nav == NavItem.Apps;
     public bool IsGames => CurrentPage.Nav == NavItem.Games;
     public bool IsLibrary => CurrentPage.Nav == NavItem.Library;
@@ -166,6 +192,8 @@ public sealed partial class MainViewModel : ObservableObject
         else if (!updateFailed) AskToKeepAppsUpToDate();
         await Services.State.RefreshAsync();
         _updateTimer.Start();
+        // The other sources too, in the background: cards then know what's installed.
+        _ = Services.Sources?.RefreshAsync();
         await CheckUpdatesInBackgroundAsync();
         // After a failed update its note offers Update; no second note saying it's available.
         // Nor while the setup is installing it.
@@ -223,12 +251,13 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CheckUpdatesInBackgroundAsync()
     {
         if (!Services.Settings.CheckUpdatesAutomatically) return;
+        if (Services.Sources is { } sources) _ = sources.RefreshAsync();
         await Services.State.CheckUpdatesAsync();
         var count = Services.State.UpdateCount;
         if (count == 0) return;
         if (Services.Settings.InstallUpdatesAutomatically)
         {
-            Updates.UpdateAll();
+            Updates.UpdateAll(includeOtherSources: Services.Settings.UpdateOtherSourcesAutomatically);
             Toast(ToastKind.Info, $"Updating {Fmt.Plural(count, "app")}", "You can keep using your PC.", "View", () => Navigate(NavItem.Downloads));
         }
         else
@@ -244,8 +273,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         PageViewModel page = item switch
         {
-            NavItem.Apps => Apps,
-            NavItem.Games => Games,
+            // Apps and Games are the Microsoft Store's: Home where there's no Store (Ctrl+2, an old link).
+            NavItem.Apps when StoreAvailable => Apps,
+            NavItem.Games when StoreAvailable => Games,
             NavItem.Library => Library,
             NavItem.Updates => Updates,
             NavItem.Downloads => Downloads,
@@ -498,6 +528,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task LaunchProductAsync(string productId, string title)
     {
+        // "winget:Google.Antigravity", "kavangi:dannify": an app from another source.
+        if (Core.Sources.PackageRef.TryParse(productId, out var package) && Services.Sources is { } sources)
+        {
+            await OpenPackageAsync(sources.Describe(package, title));
+            return;
+        }
         if (Services.State.FindProduct(productId) is { } app) await LaunchAsync(app);
         else Toast(ToastKind.Error, $"Couldn't find {title} on this PC", "It may have been removed. Refresh your library and try again.");
     }
@@ -530,20 +566,25 @@ public sealed partial class MainViewModel : ObservableObject
                     Toast(ToastKind.Success, $"{job.Title} downloaded", job.OutputFolder, "Show files",
                         () => { if (job.OutputFolder is { } f) Services.Platform.OpenFolder(f); });
                     break;
+                case JobKind.Install or JobKind.Update when job.Request.Package is not null:
+                    _ = ToastPackageDoneAsync(job);
+                    break;
                 default:
                     var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
+                    var canOpen = job.ProductId is not null;
                     Toast(ToastKind.Success, $"{job.Title} is {verb}", job.WasUpToDate && job.Version is { } v ? $"Version {v} is the newest for this PC" : BackgroundMode.FinishedMessage(job),
-                        job.ProductId is null ? null : "Open",
-                        job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
+                        canOpen ? "Open" : null,
+                        canOpen && job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
                     break;
             }
         }
         else if (job.State == JobState.Failed)
         {
+            var failed = job.Kind == JobKind.Update ? $"Couldn't update {job.Title}" : $"Couldn't install {job.Title}";
             if (job.CanFix)
-                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job), job.Title);
+                Toast(ToastKind.Error, failed, job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job), job.Title);
             else
-                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads), job.Title);
+                Toast(ToastKind.Error, failed, job.Error, "Details", () => Navigate(NavItem.Downloads), job.Title);
         }
     }
 

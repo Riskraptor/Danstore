@@ -1,15 +1,16 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:vm="using:DanStore.App.ViewModels"
-                    xmlns:ctl="using:DanStore.App.Controls">
+                    xmlns:ctl="using:DanStore.App.Controls"
+                    xmlns:svc="using:DanStore.App.Services">
 
-  <!-- Get / Update / Installed on a package from another source, or a ring while it installs. -->
+  <!-- Get / Update / Open on a package from another source, or a ring while it installs. -->
   <DataTemplate x:Key="PackageAction" x:DataType="vm:PackageCardViewModel">
     <Panel>
       <Button Classes="pill" Classes.accent="{Binding IsActionAccent}" IsEnabled="{Binding CanAct}"
               Content="{Binding ActionText}" Command="{Binding ActCommand}"
               IsVisible="{Binding ShowAction}" AutomationProperties.Name="{Binding ActionName}" />
-      <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding IsBusy}"
+      <Button Classes="subtle round" Width="30" Height="30" IsVisible="{Binding CanStop}"
               Command="{Binding CancelCommand}" ToolTip.Tip="{Binding CancelName}"
               AutomationProperties.Name="{Binding CancelName}">
         <Panel>
@@ -18,37 +19,117 @@
           <PathIcon Data="{StaticResource Icon.Stop}" Width="8" Height="8" Foreground="{DynamicResource AccentBrush}" />
         </Panel>
       </Button>
+      <!-- Its installer is running: nothing to stop, only why. -->
+      <Panel Width="30" Height="30" IsVisible="{Binding ShowRingOnly}" Background="Transparent"
+             ToolTip.Tip="{Binding Job.StopHint, FallbackValue=''}" AutomationProperties.Name="{Binding Job.StatusText, FallbackValue=''}">
+        <ctl:ProgressRing Width="24" Height="24" Value="{Binding Job.Progress, FallbackValue=0}"
+                          IsIndeterminate="{Binding Job.IsIndeterminate, FallbackValue=True}" />
+      </Panel>
     </Panel>
   </DataTemplate>
 
-  <!-- A package as a wide row: search results from other sources, updates. -->
+  <!-- Where it comes from, as small chips: "winget", "Chocolatey". -->
+  <DataTemplate x:Key="SourceChips" x:DataType="vm:PackageCardViewModel">
+    <ItemsControl ItemsSource="{Binding SourceChips}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <Border Classes="sourcechip small"><TextBlock Text="{Binding}" /></Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </DataTemplate>
+
+  <!-- What hovering a package shows: its name, who makes it and a line about it. -->
+  <DataTemplate x:Key="PackageHoverCard" x:DataType="vm:PackageCardViewModel">
+    <StackPanel MaxWidth="300" Spacing="2">
+      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+      <TextBlock Text="{Binding Subtitle}" Classes="caption" MaxLines="1" TextTrimming="CharacterEllipsis"
+                 IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Summary}" Margin="0,6,0,0" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
+                 IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding SourcesText}" Classes="caption" Margin="0,6,0,0" />
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- A package as a wide row: search results from other sources, updates, Library. -->
   <DataTemplate x:Key="PackageListItem" x:DataType="vm:PackageCardViewModel">
     <Button Classes="card" Margin="0,0,0,8" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}"
-            AutomationProperties.Name="{Binding AccessibleName}">
-      <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,12">
-        <ctl:AppIcon Width="44" Height="44" CornerRadius="10" DecodeWidth="44" VerticalAlignment="Center"
+            AutomationProperties.Name="{Binding AccessibleName}" ToolTip.ShowDelay="700">
+      <ToolTip.Tip>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PackageHoverCard}" />
+      </ToolTip.Tip>
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="16,12">
+        <ctl:AppIcon Width="48" Height="48" CornerRadius="11" DecodeWidth="48" VerticalAlignment="Center"
                      Source="{Binding IconUrl}" ProductId="{Binding Key}" Title="{Binding Title}" />
-        <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Spacing="2">
+        <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Spacing="3">
           <TextBlock Text="{Binding Title}" Classes="strong" FontSize="15" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding SourcesText}" Classes="caption" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding Summary}" Classes="tertiary" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1"
+          <TextBlock Text="{Binding Summary}" Classes="caption" TextTrimming="CharacterEllipsis" MaxLines="1"
                      IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SourceChips}" Margin="0,3,0,0" />
         </StackPanel>
-        <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource PackageAction}" MinWidth="72"
+        <TextBlock Grid.Column="2" Text="{Binding VersionText}" Classes="caption tertiary" VerticalAlignment="Center" Margin="0,0,16,0"
+                   IsVisible="{Binding VersionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ContentControl Grid.Column="3" Content="{Binding}" ContentTemplate="{StaticResource PackageAction}" MinWidth="72"
                         HorizontalContentAlignment="Right" VerticalAlignment="Center" />
       </Grid>
     </Button>
   </DataTemplate>
 
-  <!-- A package as a tile: the maker's apps on Home. -->
+  <!-- A package as a tile, the size of a Store app's tile: rows on Home, "See all". -->
   <DataTemplate x:Key="PackageTile" x:DataType="vm:PackageCardViewModel">
-    <Button Classes="card tile" Height="226" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding AccessibleName}">
-      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,16,14,14">
+    <Button Classes="card tile" Height="244" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding AccessibleName}"
+            ToolTip.ShowDelay="600">
+      <ToolTip.Tip>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PackageHoverCard}" />
+      </ToolTip.Tip>
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="16,16,14,14">
         <ctl:AppIcon Width="60" Height="60" CornerRadius="12" DecodeWidth="60" HorizontalAlignment="Left"
                      Source="{Binding IconUrl}" ProductId="{Binding Key}" Title="{Binding Title}" />
-        <TextBlock Grid.Row="1" Text="{Binding Title}" Classes="strong" Margin="0,14,0,0" TextTrimming="CharacterEllipsis" />
-        <TextBlock Grid.Row="2" Text="{Binding Summary}" Classes="caption" Margin="0,4,0,0" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
-        <ContentControl Grid.Row="4" Content="{Binding}" ContentTemplate="{StaticResource PackageAction}" HorizontalAlignment="Right" />
+        <TextBlock Grid.Row="1" Margin="0,14,0,0" ctl:TextFold.Text="{Binding Title}" Classes="strong"
+                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" LineHeight="19" />
+        <TextBlock Grid.Row="2" Margin="0,3,0,0" Text="{Binding Summary}" Classes="caption"
+                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+        <!-- Where it comes from on a line of its own, so a long source name isn't cut by the button. -->
+        <Border Grid.Row="4" Classes="sourcechip small" HorizontalAlignment="Left" Margin="0,0,0,10"
+                IsVisible="{Binding SourceChips.Count, Converter={x:Static svc:Fmt.PositiveConverter}}">
+          <TextBlock Text="{Binding SourceChips[0], FallbackValue=''}" TextTrimming="CharacterEllipsis" />
+        </Border>
+        <ContentControl Grid.Row="5" HorizontalAlignment="Right" Content="{Binding}" ContentTemplate="{StaticResource PackageAction}" />
+      </Grid>
+    </Button>
+  </DataTemplate>
+
+  <!-- The maker's own apps on Home: a wide card each, with a screenshot when it has one. -->
+  <DataTemplate x:Key="MakerSpotlight" x:DataType="vm:MakerSpotlight">
+    <Button Classes="card" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="210"
+            Command="{Binding Card.OpenCommand}" AutomationProperties.Name="{Binding Card.AccessibleName}">
+      <Grid ColumnDefinitions="*,Auto">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="22,20,18,18">
+          <StackPanel Orientation="Horizontal" Spacing="14">
+            <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56"
+                         Source="{Binding Card.IconUrl}" ProductId="{Binding Card.Key}" Title="{Binding Card.Title}" />
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="{Binding Card.Title}" Classes="strong" FontSize="17" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Card.VersionText}" Classes="caption" />
+            </StackPanel>
+          </StackPanel>
+          <TextBlock Grid.Row="1" Margin="0,12,0,0" Text="{Binding Card.Summary}" TextWrapping="Wrap" MaxLines="3"
+                     TextTrimming="CharacterEllipsis" Classes="secondary" />
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="12" Height="12" Foreground="{DynamicResource TextTertiaryBrush}" />
+              <TextBlock Text="Free · signed by the maker of DanStore" Classes="caption tertiary" FontSize="11" />
+            </StackPanel>
+            <ContentControl Grid.Column="1" Content="{Binding Card}" ContentTemplate="{StaticResource PackageAction}" />
+          </Grid>
+        </Grid>
+        <Border Grid.Column="1" Width="300" Margin="0,14,14,14" CornerRadius="10" ClipToBounds="True" IsVisible="{Binding HasScreenshot}"
+                Background="{DynamicResource SubtleBrush}">
+          <ctl:Picture Source="{Binding Screenshot}" DecodeWidth="600" Stretch="UniformToFill" />
+        </Border>
       </Grid>
     </Button>
   </DataTemplate>

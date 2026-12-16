@@ -19,7 +19,8 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
     public async Task<UnifiedResults> SearchAsync(string query, CancellationToken ct)
     {
         var results = await Search.SearchAsync(query, ct).ConfigureAwait(false);
-        var picks = await PickIndexAsync(ct).ConfigureAwait(false);
+        // Only the catalogue already at hand: a slow site never holds up search results.
+        var picks = IndexOf(kavangi.Feed.Current);
         if (picks.Count == 0) return results;
         // A result that is one of the hand-picked apps gets its proper name, icon and line about it.
         var hits = results.Hits.Select(h => h with { Offers = h.Offers.Select(o => picks.TryGetValue(o.Ref, out var pick) ? Dressed(o, pick) : o).ToList() }).ToList();
@@ -38,20 +39,30 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         return PickedApps.ForThisComputer(catalogue.Picks, registry.Os, ready);
     }
 
+    /// <summary>The hand-picked app this package is, if it's one (its note, homepage and icon).</summary>
+    public async Task<CatalogPick?> PickForAsync(PackageRef package, CancellationToken ct) =>
+        (await PickIndexAsync(ct).ConfigureAwait(false)).GetValueOrDefault(package);
+
     /// <summary>Every pick's packages (for any OS), to recognise them in search results.</summary>
     private async Task<IReadOnlyDictionary<PackageRef, CatalogPick>> PickIndexAsync(CancellationToken ct)
     {
-        var index = new Dictionary<PackageRef, CatalogPick>();
         try
         {
-            foreach (var pick in (await kavangi.Feed.GetAsync(ct).ConfigureAwait(false)).Picks)
-                foreach (var package in pick.Packages)
-                    if (PackageRef.TryParse(package.Ref, out var reference)) index.TryAdd(reference, pick);
+            return IndexOf(await kavangi.Feed.GetAsync(ct).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warn($"Couldn't read the picks: {ex.Message}");
+            return new Dictionary<PackageRef, CatalogPick>();
         }
+    }
+
+    private static IReadOnlyDictionary<PackageRef, CatalogPick> IndexOf(CatalogDocument? catalogue)
+    {
+        var index = new Dictionary<PackageRef, CatalogPick>();
+        foreach (var pick in catalogue?.Picks ?? [])
+            foreach (var package in pick.Packages)
+                if (PackageRef.TryParse(package.Ref, out var reference)) index.TryAdd(reference, pick);
         return index;
     }
 
@@ -64,12 +75,12 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         Homepage = package.Homepage ?? pick.Homepage,
     };
 
-    /// <summary>Updates from every ready source, with the names of those that couldn't say.</summary>
-    public Task<(IReadOnlyList<PackageUpdate> Items, IReadOnlyList<string> Unanswered)> UpdatesAsync(CancellationToken ct) =>
+    /// <summary>Updates from every ready source, with those that couldn't say.</summary>
+    public Task<SourceAnswers<PackageUpdate>> UpdatesAsync(CancellationToken ct) =>
         FromEverySourceAsync(SourceCapabilities.ListUpdates, (s, t) => s.ListUpdatesAsync(t), ct);
 
     /// <summary>Installed packages from every ready source.</summary>
-    public Task<(IReadOnlyList<PackageInfo> Items, IReadOnlyList<string> Unanswered)> InstalledAsync(CancellationToken ct) =>
+    public Task<SourceAnswers<PackageInfo>> InstalledAsync(CancellationToken ct) =>
         FromEverySourceAsync(SourceCapabilities.ListInstalled, (s, t) => s.ListInstalledAsync(t), ct);
 
     public async Task<PackageDetails?> DetailsAsync(PackageRef package, CancellationToken ct) =>
@@ -91,7 +102,7 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         }
     }
 
-    private async Task<(IReadOnlyList<T> Items, IReadOnlyList<string> Unanswered)> FromEverySourceAsync<T>(
+    private async Task<SourceAnswers<T>> FromEverySourceAsync<T>(
         SourceCapabilities need, Func<IPackageSource, CancellationToken, Task<IReadOnlyList<T>>> ask, CancellationToken ct)
     {
         var sources = await registry.ReadyAsync(need, ct).ConfigureAwait(false);
@@ -109,6 +120,14 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
                 return (source, Items: (IReadOnlyList<T>?)null);
             }
         })).ConfigureAwait(false);
-        return (answers.Where(a => a.Items is not null).SelectMany(a => a.Items!).ToList(), answers.Where(a => a.Items is null).Select(a => a.source.Name).ToList());
+        return new SourceAnswers<T>(
+            answers.Where(a => a.Items is not null).SelectMany(a => a.Items!).ToList(),
+            answers.Where(a => a.Items is null).Select(a => a.source).ToList());
     }
+}
+
+/// <summary>What every ready source answered, and the sources that didn't answer in time.</summary>
+public sealed record SourceAnswers<T>(IReadOnlyList<T> Items, IReadOnlyList<IPackageSource> Unanswered)
+{
+    public IReadOnlyList<string> UnansweredNames => Unanswered.Select(s => s.Name).ToList();
 }

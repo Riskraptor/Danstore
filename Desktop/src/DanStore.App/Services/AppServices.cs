@@ -65,9 +65,16 @@ public sealed class AppServices : IDisposable
         var hub = sources ?? (platform is null ? CreateSources(paths) : null);
         if (hub is not null)
         {
-            Sources = new SourceState(hub, Post);
+            Sources = new SourceState(hub, Post, () => Installs.Jobs.Any(j => j.Request.Package is not null && !j.IsFinished), Time)
+            {
+                Launcher = new PackageLauncher(() => State.Apps, Platform.LaunchAsync, new Core.Sources.Process.ProcessRunner(), Core.Sources.Process.ExecutableFinder.ForThisComputer),
+            };
             Installs.RunPackage = hub.RunAsync;
-            Installs.PackageFinished += (_, _) => _ = Sources.RefreshAsync();
+            Installs.PackageFinished += (job, result) =>
+            {
+                if (PackageRef.TryParse(job.Request.Package, out var package))
+                    Sources.Applied(package, job.Kind == JobKind.Update ? OperationKind.Update : OperationKind.Install, result.Succeeded, job.Title, result.NothingChanged);
+            };
         }
         _current = this;
         _ = Task.Run(Images.Trim);
@@ -118,7 +125,11 @@ public sealed class AppServices : IDisposable
     /// Starts reading Home's saved copy and fetching a fresh one. Called at
     /// start-up before the window is set up, so both are ready sooner.
     /// </summary>
-    public void StartHomeFeed() => _homeFeed ??= new HomeFeed(Store, CancellationToken.None);
+    public void StartHomeFeed()
+    {
+        // Without the Microsoft Store (Linux, macOS) Home has no Store rows to fetch.
+        if (Platform.SupportsStoreApps) _homeFeed ??= new HomeFeed(Store, CancellationToken.None);
+    }
 
     /// <summary>The feed <see cref="StartHomeFeed"/> began, once (Home's first load uses it).</summary>
     public HomeFeed? TakeHomeFeed() => Interlocked.Exchange(ref _homeFeed, null);
@@ -134,21 +145,10 @@ public sealed class AppServices : IDisposable
     /// <summary>Every source for this OS, with the maker's catalogue checked against the release key.</summary>
     private SourceHub CreateSources(AppPaths paths) => SourceHubFactory.Create(paths, Settings, Platform, Downloader, Time);
 
-    private static IPlatform CreatePlatform(AppPaths paths)
-    {
-#if WINDOWS
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsPlatform(Path.Combine(paths.Root, "Cache", "Icons"));
-#endif
-        return new SimulatedPlatform();
-    }
+    /// <summary>Windows, Linux or macOS for this build; the simulated one elsewhere.</summary>
+    private static IPlatform CreatePlatform(AppPaths paths) => PlatformFactory.CreatePlatform(paths);
 
-    private static IDesktop CreateDesktop()
-    {
-#if WINDOWS
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsDesktop();
-#endif
-        return new SimulatedDesktop();
-    }
+    private static IDesktop CreateDesktop() => PlatformFactory.CreateDesktop();
 
     /// <summary>
     /// With "Finish unfinished downloads when I sign in" on and work left

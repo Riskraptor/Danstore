@@ -38,6 +38,9 @@ public sealed class PipSource(IProcessRunner runner, ExecutableFinder finder, Ht
     protected override string GetItUrl => "https://www.python.org/downloads/";
 
     /// <summary>"pip 24.0 from /usr/lib/python3/dist-packages/pip (python 3.12)" → "24.0". Anything else means pip isn't there.</summary>
+    /// <summary>Not the Microsoft Store's "python" placeholder, which only opens the Store.</summary>
+    protected override bool AcceptTool(string path) => !path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+
     protected override string? ReadVersion(string output)
     {
         var words = output.Split([' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);

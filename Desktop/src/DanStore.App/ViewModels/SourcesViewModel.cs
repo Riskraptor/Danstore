@@ -42,9 +42,24 @@ public sealed partial class SourcesViewModel(MainViewModel main) : PageViewModel
 
     public ObservableCollection<SourceRowViewModel> Rows { get; } = [];
 
+    /// <summary>Also install other sources' updates when "Install updates automatically" runs.</summary>
+    public bool UpdateOtherSourcesAutomatically
+    {
+        get => Services.Settings.UpdateOtherSourcesAutomatically;
+        set
+        {
+            if (Services.Settings.UpdateOtherSourcesAutomatically == value) return;
+            Services.Settings.UpdateOtherSourcesAutomatically = value;
+            Services.SaveSettings();
+            OnPropertyChanged();
+        }
+    }
+
     protected override async Task LoadAsync()
     {
         if (Services.Sources is not { } sources) return;
+        // The person may have just installed Scoop or Python: look again.
+        sources.Hub.Registry.RecheckAll();
         var statuses = await sources.Hub.Registry.StatusesAsync(CancellationToken.None);
         Rows.Clear();
         foreach (var (source, status) in statuses)
@@ -58,7 +73,9 @@ public sealed partial class SourcesViewModel(MainViewModel main) : PageViewModel
         else Services.Settings.Sources[row.Id] = row.IsOn;
         Services.SaveSettings();
         _ = Services.Sources?.RefreshAsync();
-        Main.Toast(ToastKind.Info, row.IsOn ? $"{row.Name} is on" : $"{row.Name} is off",
-            row.IsOn ? "Its apps show in searches and updates." : "Its apps no longer show in searches and updates.");
+        var said = !row.IsOn ? "Its apps no longer show in searches and updates."
+            : row.IsFound ? "Its apps show in searches and updates."
+            : $"Its apps will show once {row.Name} is installed on this computer.";
+        Main.Toast(ToastKind.Info, row.IsOn ? $"{row.Name} is on" : $"{row.Name} is off", said);
     }
 }

@@ -30,6 +30,15 @@ public sealed class SourceRegistry
 
     public bool IsEnabled(IPackageSource source) => _enabled(source.Id);
 
+    /// <summary>Looks again for every source's tool (Settings opened: the person may have just installed one).</summary>
+    public void RecheckAll()
+    {
+        foreach (var source in _all) source.Recheck();
+    }
+
+    /// <summary>Why a package's source can't do this now (needs administrator rights…), or null.</summary>
+    public string? WhyNot(PackageOperation operation) => Find(operation.Package.Source)?.WhyNot(operation);
+
     /// <summary>The sources to use now: for this OS, turned on, their tool found, and able to do it.</summary>
     public async Task<IReadOnlyList<IPackageSource>> ReadyAsync(SourceCapabilities need, CancellationToken ct)
     {

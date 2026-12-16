@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DanStore.App.ViewModels"
+             xmlns:ctl="using:DanStore.App.Controls"
+             x:Class="DanStore.App.Views.PickRowView"
+             x:DataType="vm:PickRowViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,48" Spacing="18" MaxWidth="1240" HorizontalAlignment="Stretch">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Title}" Classes="title" />
+        <TextBlock Text="{Binding CountText}" Classes="secondary" TextWrapping="Wrap" />
+      </StackPanel>
+      <ItemsControl Classes="tiles" ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource PackageTile}" ctl:ArrowKeys.Mode="Grid"
+                    AutomationProperties.Name="{Binding Title}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

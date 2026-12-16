@@ -12,6 +12,19 @@
                    Text="Besides the Microsoft Store, DanStore finds, installs and updates apps from these sources. Each one uses its own trusted tool, so it needs that tool on this computer." />
       </StackPanel>
 
+      <!-- Automatic updates: the Store's apps always; these only when asked. -->
+      <Border Classes="card" Padding="18,14">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="Update these by themselves too" Classes="cardtitle" />
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="When &quot;Install updates automatically&quot; is on, also update apps from winget, Scoop and the others. Some are big, and some ask for administrator permission." />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding UpdateOtherSourcesAutomatically}" VerticalAlignment="Center" Margin="16,0,0,0"
+                        AutomationProperties.Name="Update apps from other sources automatically" />
+        </Grid>
+      </Border>
+
       <ctl:ProgressRing Width="24" Height="24" IsIndeterminate="True" HorizontalAlignment="Left" IsVisible="{Binding IsLoading}" />
 
       <ItemsControl ItemsSource="{Binding Rows}" AutomationProperties.Name="Sources">

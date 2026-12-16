@@ -122,6 +122,17 @@ public sealed class CatalogTests : IDisposable
         Assert.Empty((await tampered.GetAsync(default)).Apps);
     }
 
+    [Fact]
+    public async Task After_a_failed_fetch_the_site_isnt_asked_again_on_every_look()
+    {
+        var site = new Site(_ => throw new HttpRequestException("down"));
+        var feed = new CatalogFeed(new HttpClient(site), _dir, [PublicKey]) { FreshFor = TimeSpan.Zero, RetryAfter = TimeSpan.FromMinutes(3) };
+        Assert.Empty((await feed.GetAsync(default)).Apps);
+        Assert.Empty((await feed.GetAsync(default)).Apps);
+        Assert.Empty((await feed.GetAsync(default)).Apps);
+        Assert.Equal(1, site.Requests);
+    }
+
     [Theory]
     [InlineData(OsKind.Windows, "x64", "exe")]
     [InlineData(OsKind.Windows, "arm64", "exe")]

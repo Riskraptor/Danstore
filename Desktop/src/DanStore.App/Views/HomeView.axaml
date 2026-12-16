@@ -102,7 +102,8 @@
       </Panel>
 
       <!-- Showing what DanStore saw last time -->
-      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StaleNote}" />
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StaleNote}"
+                      IsVisible="{Binding StaleNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
       <!-- Couldn't load -->
       <Border Classes="card" Padding="24" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -120,38 +121,58 @@
       <StackPanel x:Name="MakerApps" Spacing="14" IsVisible="{Binding HasMakerApps}">
         <StackPanel Spacing="2">
           <TextBlock Classes="section" Text="From the maker of DanStore" />
-          <TextBlock Classes="caption" Text="Free apps by the same developer, checked before they install." />
+          <TextBlock Classes="caption" Text="Free apps by the same developer, checked before they install and kept up to date here." />
         </StackPanel>
-        <ItemsControl ItemsSource="{Binding MakerApps}" ItemTemplate="{StaticResource PackageTile}" ctl:ArrowKeys.Mode="Grid"
+        <ItemsControl ItemsSource="{Binding MakerApps}" ItemTemplate="{StaticResource MakerSpotlight}" ctl:ArrowKeys.Mode="Grid"
                       AutomationProperties.Name="From the maker of DanStore">
           <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
+            <ItemsPanelTemplate><ctl:TileGrid MinItemWidth="460" MaxColumns="2" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
         </ItemsControl>
       </StackPanel>
 
-      <!-- Hand-picked, well-known apps from winget, Homebrew or Flathub, a row per kind. -->
+      <!-- Hand-picked, well-known apps from winget, Homebrew or Flathub: a row per kind, like the Store's rows. -->
       <ItemsControl x:Name="PickRows" ItemsSource="{Binding PickRows}">
         <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Spacing="28" /></ItemsPanelTemplate>
+          <ItemsPanelTemplate><StackPanel Spacing="22" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:PickRow">
-            <StackPanel Spacing="14">
-              <TextBlock Classes="section" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
-              <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource PackageTile}" ctl:ArrowKeys.Mode="Grid"
-                            AutomationProperties.Name="{Binding Title}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><ctl:TileGrid /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-              </ItemsControl>
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                <TextBlock Text="{Binding Title}" Classes="section" VerticalAlignment="Center" AutomationProperties.HeadingLevel="2" />
+                <Button Grid.Column="1" Classes="link" Margin="0,0,14,0" VerticalAlignment="Center"
+                        AutomationProperties.Name="{Binding Title, StringFormat='See all: {0}'}"
+                        Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenPickRowCommand}" CommandParameter="{Binding}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="See all" FontWeight="SemiBold" />
+                    <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="9" Height="9" Foreground="{DynamicResource AccentTextBrush}" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="2" Classes="subtle icon" Width="30" Height="30" Click="ScrollRowBack" KeyboardNavigation.IsTabStop="False"
+                        ToolTip.Tip="Scroll left" AutomationProperties.Name="{Binding Title, StringFormat='Scroll {0} left'}">
+                  <PathIcon Data="{StaticResource Icon.ChevronLeft}" Width="10" Height="10" />
+                </Button>
+                <Button Grid.Column="3" Classes="subtle icon" Width="30" Height="30" Click="ScrollRowForward" KeyboardNavigation.IsTabStop="False"
+                        ToolTip.Tip="Scroll right" AutomationProperties.Name="{Binding Title, StringFormat='Scroll {0} right'}">
+                  <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10" />
+                </Button>
+              </Grid>
+              <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="-4,-4,0,0" Padding="4,4,0,0">
+                <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource PackageTile}" ctl:ArrowKeys.Mode="Row"
+                              AutomationProperties.Name="{Binding Title}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </ScrollViewer>
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <!-- Starter packs -->
-      <StackPanel Spacing="14">
+      <!-- Starter packs (Microsoft Store and Windows apps) -->
+      <StackPanel Spacing="14" IsVisible="{Binding StoreAvailable}">
         <StackPanel Spacing="2">
           <TextBlock Classes="section" Text="Set up a PC in one click" />
           <TextBlock Classes="caption" Text="Hand-picked packs of free apps. DanStore installs the ones you don't have yet." />

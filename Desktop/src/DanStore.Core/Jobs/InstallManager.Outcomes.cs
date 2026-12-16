@@ -4,6 +4,7 @@ using DanStore.Core.Downloads;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
+using DanStore.Core.Sources;
 using DanStore.Core.Store;
 
 namespace DanStore.Core.Jobs;
@@ -55,6 +56,8 @@ public static class OutcomeText
     public static string SwitchesWhenOpened(string app) => $"{app} switches to the new version the next time you open it.";
 
     public const string StoppedWatching = "DanStore stopped watching the installer. It may still finish on its own.";
+
+    public static string ListedAs(string program) => $"Windows lists it as {program}.";
 
     public static string NotInInstalledApps(string app) =>
         $"The installer closed, but {app} isn't in Installed apps yet. If its setup window is still open, finish it there.";
@@ -333,6 +336,15 @@ public sealed partial class InstallManager
                 if (!wait) return (false, null);
                 if (Stopwatch.GetElapsedTime(start) >= ProgramWait)
                 {
+                    // The installer changed nothing: often because the app is already
+                    // there under another name (Adobe's Acrobat (64-bit) is its Reader too).
+                    if (before is not null && AlreadyThereAs(entry, programs) is { } same)
+                    {
+                        Log.Info($"{job.Title}: its installer changed nothing, and it is already installed as \"{same.Name}\" {same.Version}");
+                        entry.DisplayNames.Add(same.Name);
+                        Set(job, j => j.FollowUp ??= OutcomeText.ListedAs(same.Name));
+                        return (true, same.Version is { Length: > 0 } installed ? installed : null);
+                    }
                     Log.Warn($"{job.Title}: its installer exited, but after {ProgramWait.TotalSeconds:0} s it isn't in Installed apps");
                     return (false, null);
                 }
@@ -354,6 +366,31 @@ public sealed partial class InstallManager
             return (true, null);
         }
     }
+
+    /// <summary>
+    /// A program by the app's publisher whose name, word for word, starts the
+    /// app's: "Adobe Acrobat (64-bit)" for the Store's "Adobe Acrobat Reader DC"
+    /// (the fuller app, under a shorter name). Never a longer name such as an
+    /// add-in's, and never one word alone. Only asked after an installer
+    /// changed nothing, so a similar name alone never makes an app look installed.
+    /// </summary>
+    internal static InstalledApp? AlreadyThereAs(LibraryEntry entry, IReadOnlyList<InstalledApp> programs)
+    {
+        var title = AppNames.Words(entry.Title);
+        var maker = Maker(entry.Publisher);
+        if (maker is null) return null;
+        return programs
+            .Where(p => p.Kind == InstalledKind.Program && Maker(p.Publisher) == maker)
+            .Select(p => (Program: p, Words: AppNames.Words(p.Name)))
+            .Where(x => x.Words.Count >= 2 && x.Words.Count < title.Count && title.Take(x.Words.Count).SequenceEqual(x.Words))
+            .OrderByDescending(x => x.Words.Count)
+            .Select(x => x.Program)
+            .FirstOrDefault();
+    }
+
+    /// <summary>A publisher's first word, the way both the Store and Windows write it ("ADOBE INC.", "Adobe").</summary>
+    private static string? Maker(string? publisher) =>
+        publisher?.Split([' ', ',', '.'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToLowerInvariant();
 
     private static InstalledApp? NewOrChanged(IReadOnlyList<InstalledApp> before, IReadOnlyList<InstalledApp> after)
     {

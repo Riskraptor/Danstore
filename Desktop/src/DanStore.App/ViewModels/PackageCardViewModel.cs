@@ -35,9 +35,14 @@ public sealed partial class PackageCardViewModel : ObservableObject
     /// <summary>"From winget · also Scoop, Chocolatey".</summary>
     public string SourcesText { get; }
     public string Subtitle => string.Join(" · ", new[] { Package.Publisher, Package.Version is { } v ? $"Version {v}" : null }.Where(s => !string.IsNullOrWhiteSpace(s)));
+    /// <summary>"Version 3.0.24", or "2.35.2 → 2.41.1" when there's an update.</summary>
+    public string? VersionText => UpdateText ?? (Package.Version is { Length: > 0 } v ? $"Version {v}" : null);
+    /// <summary>Every source that has it, by name, the one used first.</summary>
+    public IReadOnlyList<string> SourceChips { get; init; } = [];
+    private string? UpdateText { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ShowAction), nameof(ActionName), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(ShowAction), nameof(ActionName), nameof(AccessibleName), nameof(CanStop), nameof(ShowRingOnly))]
     private InstallJob? _job;
 
     [ObservableProperty]
@@ -48,12 +53,20 @@ public sealed partial class PackageCardViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(CanAct), nameof(ActionName), nameof(AccessibleName))]
     private bool _hasUpdate;
 
+    /// <summary>Installed, and there's an app to open (not a command-line tool).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(CanAct), nameof(ActionName))]
+    private bool _canOpen;
+
     public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowAction => !IsBusy;
-    public bool CanAct => !IsInstalled || HasUpdate;
-    public bool IsActionAccent => CanAct;
-    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Installed" : "Get";
-    public string ActionName => HasUpdate ? $"Update {Title}" : IsInstalled ? $"{Title} is installed" : $"Get {Title}";
+    /// <summary>Waiting its turn: it can be called off. Once its installer runs, it can't (Job.StopHint says why).</summary>
+    public bool CanStop => Job is { CanCancel: true };
+    public bool ShowRingOnly => IsBusy && !CanStop;
+    public bool CanAct => !IsInstalled || HasUpdate || CanOpen;
+    public bool IsActionAccent => !IsInstalled || HasUpdate;
+    public string ActionText => HasUpdate ? "Update" : IsInstalled ? CanOpen ? "Open" : "Installed" : "Get";
+    public string ActionName => HasUpdate ? $"Update {Title}" : IsInstalled ? CanOpen ? $"Open {Title}" : $"{Title} is installed" : $"Get {Title}";
     public string CancelName => $"Cancel installing {Title}";
 
     public string AccessibleName
@@ -68,7 +81,9 @@ public sealed partial class PackageCardViewModel : ObservableObject
     [RelayCommand]
     private void Act()
     {
-        if (CanAct) Host?.GetPackage(this);
+        if (!CanAct) return;
+        if (IsInstalled && !HasUpdate) _ = Host?.OpenPackageAsync(Package);
+        else Host?.GetPackage(this);
     }
 
     [RelayCommand]
@@ -84,7 +99,15 @@ public sealed partial class PackageCardViewModel : ObservableObject
     {
         Job = services.Installs.FindActive(Key);
         IsInstalled = services.Sources?.IsInstalled(Ref) ?? false;
-        HasUpdate = services.Sources?.UpdateFor(Ref) is not null;
+        var update = services.Sources?.UpdateFor(Ref);
+        HasUpdate = update is not null;
+        var updateText = update is null ? null : $"{update.InstalledVersion} → {update.NewVersion}";
+        if (updateText != UpdateText)
+        {
+            UpdateText = updateText;
+            OnPropertyChanged(nameof(VersionText));
+        }
+        CanOpen = services.Sources?.CanOpen(Package) ?? false;
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
@@ -95,9 +118,11 @@ public sealed partial class PackageCardViewModel : ObservableObject
 
     private void OnJobPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(InstallJob.State)) return;
+        if (e.PropertyName is not (nameof(InstallJob.State) or nameof(InstallJob.StopHint))) return;
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(ShowAction));
         OnPropertyChanged(nameof(AccessibleName));
+        OnPropertyChanged(nameof(CanStop));
+        OnPropertyChanged(nameof(ShowRingOnly));
     }
 }
