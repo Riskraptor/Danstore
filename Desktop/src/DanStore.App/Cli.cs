@@ -107,6 +107,7 @@ internal static partial class Cli
         {
             "search" => await SearchAsync(values, store, hub).ConfigureAwait(false),
             "install" => await InstallAsync(values, store, installs, hub).ConfigureAwait(false),
+            "update" when values.Count > 0 => await UpdateOnlyAsync(values, installs, hub).ConfigureAwait(false),
             "update" => await UpdateAsync(options.Contains("--all"), store, platform, library, installs, hub).ConfigureAwait(false),
             _ => Usage(),
         };
@@ -167,6 +168,23 @@ internal static partial class Cli
             var title = details?.Title ?? id;
             Console.WriteLine($"Installing {title} ({id})");
             jobs.Add(installs.Enqueue(new JobRequest { ProductId = id, Title = title, Publisher = details?.Publisher, Kind = JobKind.Install }));
+        }
+        return await WaitAsync(jobs).ConfigureAwait(false);
+    }
+
+    /// <summary>"DanStore update winget:Git.Git": just these packages, to their newest version.</summary>
+    private static async Task<int> UpdateOnlyAsync(List<string> values, InstallManager installs, Core.Sources.SourceHub hub)
+    {
+        var jobs = new List<InstallJob>();
+        foreach (var value in values)
+        {
+            if (!Core.Sources.PackageRef.TryParse(value, out var package) || hub.Registry.Find(package.Source) is not { } source)
+            {
+                Console.Error.WriteLine($"error: \"{value}\" isn't a package from a source DanStore knows (like winget:Git.Git). Store apps update with \"DanStore update --all\".");
+                return 2;
+            }
+            Console.WriteLine($"Updating {package.Id} with {source.Name}");
+            jobs.Add(installs.Enqueue(JobRequest.ForPackage(package, package.Id, JobKind.Update)));
         }
         return await WaitAsync(jobs).ConfigureAwait(false);
     }
@@ -279,7 +297,7 @@ internal static partial class Cli
                 var line = job.IsFinished
                     ? job.IsCompleted
                         ? job.WasUpToDate ? $"{job.Title}: already up to date ({job.Version} is the newest for this PC)"
-                            : $"{job.Title}: installed {job.Version}".TrimEnd() + (job.FollowUp is { } next ? $". {next}" : "")
+                            : $"{job.Title}: {(job.Kind == JobKind.Update ? "updated" : "installed")} {job.Version}".TrimEnd() + (job.FollowUp is { } next ? $". {next}" : "")
                         : $"{job.Title}: {ForConsole(job.Error) ?? job.StatusText}{(job.ErrorDetails is { } details ? $" ({details})" : "")}"
                     : $"{job.Title}: {job.StatusText}";
                 if (!last.TryGetValue(job, out var previous) || previous != line)
@@ -318,6 +336,8 @@ internal static partial class Cli
                   Lists updates for everything installed, from every source.
               DanStore update --all
                   Installs all of them.
+              DanStore update <id> [<id> …]
+                  Updates just these, from other sources: winget:Git.Git…
               DanStore check
                   Looks for what stops installs on this PC: Windows services and
                   policies turned off, blocked servers, the clock, free space.

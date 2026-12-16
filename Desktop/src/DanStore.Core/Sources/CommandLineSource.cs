@@ -100,7 +100,7 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
             return OperationResult.Failed($"DanStore won't {verb} \"{operation.Package.Id}\": the name has characters a package can't have.");
         }
         if (CannotRunReason(operation) is { } reason) return OperationResult.Failed(reason);
-        progress?.Report(new OperationProgress($"{Capitalised(verb)}ing with {Name}…"));
+        progress?.Report(new OperationProgress($"{Doing(operation.Kind)} with {Name}…"));
         var result = await RunToolAsync(OperationArguments(operation), ct, OperationTimeout, line => Progress(line, progress)).ConfigureAwait(false);
         if (result is null) return OperationResult.Failed($"{Name} isn't installed on this computer, so DanStore can't {verb} {operation.DisplayName} with it.");
         var log = (result.Output + result.Error).Trim();
@@ -132,5 +132,10 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
     protected virtual string FailureMessage(PackageOperation operation, ProcessResult result) =>
         $"{Name} couldn't {Verb(operation.Kind)} {operation.DisplayName} (it stopped with code {result.ExitCode}). Details has what it said.";
 
-    private static string Capitalised(string verb) => char.ToUpperInvariant(verb[0]) + verb[1..];
+    private static string Doing(OperationKind kind) => kind switch
+    {
+        OperationKind.Update => "Updating",
+        OperationKind.Uninstall => "Uninstalling",
+        _ => "Installing",
+    };
 }

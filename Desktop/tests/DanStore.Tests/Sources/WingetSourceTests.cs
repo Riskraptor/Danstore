@@ -103,6 +103,23 @@ public sealed class WingetSourceTests
     }
 
     [Theory]
+    [InlineData(OperationKind.Install, "Installing with winget…")]
+    [InlineData(OperationKind.Update, "Updating with winget…")]
+    [InlineData(OperationKind.Uninstall, "Uninstalling with winget…")]
+    public async Task The_first_progress_says_what_is_happening_in_plain_words(OperationKind kind, string first)
+    {
+        var (winget, _) = Winget(r => r.On(_ => true, new ProcessResult(0, "", "")));
+        var said = new List<string>();
+        await winget.RunAsync(new PackageOperation(kind, new("winget", "Git.Git")) { Title = "Git" }, new SyncProgress(p => said.Add(p.Status)), default);
+        Assert.Equal(first, said[0]);
+    }
+
+    private sealed class SyncProgress(Action<OperationProgress> report) : IProgress<OperationProgress>
+    {
+        public void Report(OperationProgress value) => report(value);
+    }
+
+    [Theory]
     [InlineData(0x8A15002B, "Git was updated.")]
     [InlineData(0x8A150061, "Git was updated.")]
     [InlineData(0x8A150109, "Git was updated. Restart your computer to finish.")]

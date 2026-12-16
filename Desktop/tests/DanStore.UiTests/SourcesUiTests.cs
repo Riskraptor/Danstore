@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using DanStore.App.Platform;
 using DanStore.App.Services;
@@ -221,6 +222,58 @@ public sealed class SourcesUiTests
         Assert.False(services.Settings.Sources["pm"]);
         row.IsOn = true;
         Assert.False(services.Settings.Sources.ContainsKey("pm"));
+        window.Close();
+    }
+
+    /// <summary>Set DANSTORE_SOURCES_SHOTS to a folder to keep pictures of every new screen.</summary>
+    private static readonly string? ShotsFolder = Environment.GetEnvironmentVariable("DANSTORE_SOURCES_SHOTS");
+
+    private static async Task Shot(MainWindow window, string name)
+    {
+        await Settle(800);
+        if (ShotsFolder is null) return;
+        Directory.CreateDirectory(ShotsFolder);
+        window.CaptureRenderedFrame()?.Save(Path.Combine(ShotsFolder, name + ".png"));
+    }
+
+    [AvaloniaFact]
+    public async Task Pictures_of_every_new_screen()
+    {
+        var (window, vm, source, services) = Open(s =>
+        {
+            s.Catalogue.Add(s.Package("VideoLAN.VLC", "VLC media player", "3.0.21") with { Summary = "Plays almost any video or music file." });
+            s.Catalogue.Add(s.Package("Git.Git", "Git", "2.56.1"));
+            var studio = s.Package("Google.AndroidStudio", "Android Studio", "2025.2");
+            s.Installed.Add(studio with { Version = "2025.1" });
+            s.Updates.Add(new PackageUpdate(studio, "2025.1", "2025.2"));
+        });
+        window.Width = 1280;
+        window.Height = 900;
+        await services.Sources!.RefreshAsync();
+
+        vm.Home.OnActivated();
+        await Until(() => vm.Home.HasMakerApps && vm.Home.PickRows.Count == 1);
+        await Shot(window, "1-home");
+
+        var search = new SearchViewModel(vm, "VLC");
+        vm.NavigateTo(search);
+        await Until(() => search.SourceResults.Count > 0 && !search.IsSearchingSources);
+        await Shot(window, "2-search");
+
+        var page = new PackageDetailsViewModel(vm, source.Catalogue[0]);
+        vm.NavigateTo(page);
+        await Until(() => page.Details is not null);
+        await Shot(window, "3-package-page");
+
+        vm.Navigate(NavItem.Updates);
+        var updates = Assert.IsType<UpdatesViewModel>(vm.CurrentPage);
+        await Until(() => updates.SourceUpdates.Count == 1);
+        await Shot(window, "4-updates");
+
+        var sources = new SourcesViewModel(vm);
+        vm.NavigateTo(sources);
+        await Until(() => sources.Rows.Count == 2);
+        await Shot(window, "5-sources");
         window.Close();
     }
 }
