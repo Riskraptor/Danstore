@@ -11,8 +11,6 @@ using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
 using DanStore.Core.Sources;
-using DanStore.Core.Sources.Catalog;
-using DanStore.Core.Sources.Process;
 
 namespace DanStore.App.Services;
 
@@ -134,24 +132,7 @@ public sealed class AppServices : IDisposable
     }
 
     /// <summary>Every source for this OS, with the maker's catalogue checked against the release key.</summary>
-    private SourceHub CreateSources(AppPaths paths)
-    {
-        var http = new HttpClient(StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(60) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.VersionText}");
-        var runner = new ProcessRunner();
-        var finder = ExecutableFinder.ForThisComputer;
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        IInstallerRunner installer = HostOs.Current switch
-        {
-            OsKind.Windows => new WindowsInstallerRunner(Platform, Time),
-            OsKind.MacOS => new MacInstallerRunner(runner),
-            _ => new LinuxInstallerRunner(runner, finder, home),
-        };
-        var feed = new CatalogFeed(http, Path.Combine(paths.Root, "Cache", "Catalog"), AppInfo.ReleaseKeys);
-        var kavangi = new KavangiSource(feed, new DownloaderFetcher(Downloader), installer, HostOs.Current, HostOs.Architecture, paths.DownloadsFor(Settings));
-        var registry = new SourceRegistry(DefaultSources.Create(kavangi, runner, finder, http), HostOs.Current, id => DefaultSources.IsOn(id, Settings.Sources));
-        return new SourceHub(registry, kavangi);
-    }
+    private SourceHub CreateSources(AppPaths paths) => SourceHubFactory.Create(paths, Settings, Platform, Downloader, Time);
 
     private static IPlatform CreatePlatform(AppPaths paths)
     {

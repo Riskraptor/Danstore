@@ -290,6 +290,20 @@
                   <TextBlock Grid.Column="1" Text="{Binding StoreOnlyReason}" Classes="caption" TextWrapping="Wrap"
                              AutomationProperties.LiveSetting="Polite" />
                 </Grid>
+                <!-- A membership whose apps DanStore installs another way: Microsoft 365's apps from Microsoft's own installer. -->
+                <Border x:Name="AppsInstead" Classes="card" Padding="14,10" Margin="0,8,0,0"
+                        IsVisible="{Binding AppsInstead, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding AppsInstead.Title, FallbackValue=''}" Classes="strong" />
+                      <TextBlock Text="{Binding AppsInstead.Summary, FallbackValue=''}" Classes="caption" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding AppsInsteadNote}" Classes="caption tertiary" TextWrapping="Wrap"
+                                 IsVisible="{Binding AppsInsteadNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <ContentControl Grid.Column="1" Content="{Binding AppsInstead}" ContentTemplate="{StaticResource PackageAction}"
+                                    Margin="12,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
               </StackPanel>
             </Grid>
           </ThemeVariantScope>

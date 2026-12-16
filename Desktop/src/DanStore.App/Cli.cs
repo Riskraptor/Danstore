@@ -22,7 +22,7 @@ namespace DanStore.App;
 internal static partial class Cli
 {
     public static bool Handles(string[] args) =>
-        args.Length > 0 && args[0].ToLowerInvariant() is "install" or "update" or "check" or "repair" or "--version" or "version" or "--help" or "help" or "/?";
+        args.Length > 0 && args[0].ToLowerInvariant() is "install" or "update" or "search" or "check" or "repair" or "--version" or "version" or "--help" or "help" or "/?";
 
     public static int Run(string[] args, IPlatform? platform = null, AppPaths? paths = null)
     {
@@ -99,21 +99,55 @@ internal static partial class Cli
             Slicer = slicer,
             Device = device,
         };
+        // Every other source (winget, Scoop, Homebrew, npm, the maker's apps…), through the same queue.
+        var hub = Services.SourceHubFactory.Create(paths, settings, platform, downloader);
+        installs.RunPackage = hub.RunAsync;
 
         return command switch
         {
-            "install" => await InstallAsync(values, store, installs).ConfigureAwait(false),
-            "update" => await UpdateAsync(options.Contains("--all"), store, platform, library, installs).ConfigureAwait(false),
+            "search" => await SearchAsync(values, store, hub).ConfigureAwait(false),
+            "install" => await InstallAsync(values, store, installs, hub).ConfigureAwait(false),
+            "update" => await UpdateAsync(options.Contains("--all"), store, platform, library, installs, hub).ConfigureAwait(false),
             _ => Usage(),
         };
     }
 
-    private static async Task<int> InstallAsync(List<string> values, StoreService store, InstallManager installs)
+    /// <summary>"DanStore search vlc": the Store's matches, then every other source's.</summary>
+    private static async Task<int> SearchAsync(List<string> values, StoreService store, Core.Sources.SourceHub hub)
+    {
+        var words = string.Join(' ', values);
+        if (words.Length == 0) return Usage();
+        var others = hub.SearchAsync(words, CancellationToken.None);
+        try
+        {
+            var page = await store.SearchAsync(words, null, CancellationToken.None).ConfigureAwait(false);
+            foreach (var card in page.Results.Take(10)) Console.WriteLine($"  {card.Title,-44} {card.ProductId,-24} Microsoft Store");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"The Microsoft Store couldn't be searched: {ex.Message}");
+        }
+        var found = await others.ConfigureAwait(false);
+        foreach (var hit in found.Hits.Take(25))
+            Console.WriteLine($"  {hit.Best.Name,-44} {hit.Best.Ref,-24} {hit.Best.Version}");
+        foreach (var source in found.Unanswered) Console.Error.WriteLine($"{source} didn't answer in time.");
+        Console.WriteLine("Install one with \"DanStore install <id>\", for example \"DanStore install winget:Git.Git\".");
+        return 0;
+    }
+
+    private static async Task<int> InstallAsync(List<string> values, StoreService store, InstallManager installs, Core.Sources.SourceHub hub)
     {
         if (values.Count == 0) return Usage();
         var jobs = new List<InstallJob>();
         foreach (var value in values)
         {
+            // "winget:Git.Git", "kavangi:dannify": a package from another source.
+            if (Core.Sources.PackageRef.TryParse(value, out var package) && hub.Registry.Find(package.Source) is { } source)
+            {
+                Console.WriteLine($"Installing {package.Id} with {source.Name}");
+                jobs.Add(installs.Enqueue(JobRequest.ForPackage(package, package.Id)));
+                continue;
+            }
             var id = StoreIds.FindProductId(value);
             if (id is null)
             {
@@ -137,12 +171,31 @@ internal static partial class Cli
         return await WaitAsync(jobs).ConfigureAwait(false);
     }
 
-    private static async Task<int> UpdateAsync(bool all, StoreService store, IPlatform platform, LibraryStore library, InstallManager installs)
+    private static async Task<int> UpdateAsync(bool all, StoreService store, IPlatform platform, LibraryStore library, InstallManager installs, Core.Sources.SourceHub hub)
     {
         Console.WriteLine("Checking for updates…");
+        var fromSources = hub.UpdatesAsync(CancellationToken.None);
         var installed = await platform.GetInstalledAppsAsync(CancellationToken.None).ConfigureAwait(false);
         var checker = new UpdateChecker(store, platform, library);
         var updates = await checker.CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
+        var (others, unanswered) = await fromSources.ConfigureAwait(false);
+        foreach (var source in unanswered) Console.Error.WriteLine($"  {source} didn't answer, so its updates may be missing.");
+        foreach (var u in others)
+            Console.WriteLine($"  {u.Package.Name,-40} {u.InstalledVersion,-18} → {u.NewVersion,-18} {u.Package.Ref}");
+        if (updates.Count == 0 && others.Count == 0)
+        {
+            Console.WriteLine("Everything is up to date.");
+            return 0;
+        }
+        if (updates.Count == 0)
+        {
+            if (!all)
+            {
+                Console.WriteLine($"{others.Count} update(s). Run \"DanStore update --all\" to install them.");
+                return 0;
+            }
+            return await WaitAsync(others.Select(u => installs.Enqueue(JobRequest.ForPackage(u.Package.Ref, u.Package.Name, JobKind.Update))).ToList()).ConfigureAwait(false);
+        }
         // Newer versions that can't install on this PC: say why instead of offering them.
         foreach (var b in checker.Blocked.Values.OrderBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase))
             Console.WriteLine($"  Not offered: {b.Title}. {b.Note}");
@@ -155,7 +208,7 @@ internal static partial class Cli
             Console.WriteLine($"  {u.Title,-40} {u.InstalledVersion ?? "?",-18} → {u.NewVersion,-18} {PackageNames.FormatSize(u.DownloadSize)}");
         if (!all)
         {
-            Console.WriteLine($"{updates.Count} update(s). Run \"DanStore update --all\" to install them.");
+            Console.WriteLine($"{updates.Count + others.Count} update(s). Run \"DanStore update --all\" to install them.");
             return 0;
         }
         var jobs = updates.Select(u => installs.Enqueue(new JobRequest
@@ -165,6 +218,7 @@ internal static partial class Cli
             Publisher = u.Publisher,
             Kind = JobKind.Update,
         })).ToList();
+        jobs.AddRange(others.Select(u => installs.Enqueue(JobRequest.ForPackage(u.Package.Ref, u.Package.Name, JobKind.Update))));
         return await WaitAsync(jobs).ConfigureAwait(false);
     }
 
@@ -254,10 +308,14 @@ internal static partial class Cli
             DanStore {AppInfo.VersionText}: Microsoft Store apps, without the Microsoft Store.
 
             Usage:
+              DanStore search <words>
+                  Searches the Microsoft Store and every other source.
               DanStore install <id or link> [<id or link> …] [--all-users]
-                  Installs Store apps (9…) and Store-listed desktop apps (XP…).
+                  Installs Store apps (9…), Store-listed desktop apps (XP…), and
+                  apps from other sources: winget:Git.Git, scoop:extras/vlc,
+                  homebrew:cask/firefox, kavangi:dannify…
               DanStore update
-                  Lists updates for everything installed.
+                  Lists updates for everything installed, from every source.
               DanStore update --all
                   Installs all of them.
               DanStore check

@@ -417,6 +417,8 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>Whether this copy uses the other sources (not in most previews and tests).</summary>
     public bool HasSources => Services.Sources is not null;
+    /// <summary>This page itself when it shows the sources card, else null (then the card isn't made at all).</summary>
+    public SettingsViewModel? SourcesCard => HasSources ? this : null;
 
     [RelayCommand] private void OpenSources() => Main.NavigateTo(new SourcesViewModel(Main));
 
