@@ -1,0 +1,4 @@
+Mozilla Firefox	org.mozilla.firefox	134.0	flathub
+VLC	org.videolan.VLC	3.0.21	flathub
+Blender	org.blender.Blender		flathub
+Spotify	com.spotify.Client	1.2.52	flathub

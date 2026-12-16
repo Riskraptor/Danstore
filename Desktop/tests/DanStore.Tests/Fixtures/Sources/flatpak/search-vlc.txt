@@ -1,0 +1,4 @@
+VLC	org.videolan.VLC	3.0.21	flathub
+VLC Media Player (Beta)	org.videolan.VLC	3.0.21	flathub-beta
+VLC Recorder	net.example.VlcRecorder		flathub
+VLC Remote Control	io.github.example.vlcremote	1.4.2	flathub
