@@ -13,7 +13,7 @@ export const PAGE_UPDATED = {
   '/copyright': '2026-08-19',
   '/affiliate-disclosure': '2026-08-19',
   '/donate': '2026-10-25',
-  '/windows': '2026-12-11',
+  '/windows': '2026-12-16',
 } as const;
 
 export type DatedPage = keyof typeof PAGE_UPDATED;

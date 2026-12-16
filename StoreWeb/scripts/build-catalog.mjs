@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Writes public/catalog/apps.json for DanStore: reads catalog/apps.source.json,
 // asks GitHub for each app's newest release (with its files' SHA-256), and
-// takes DanStore's own files from public/downloads/windows/latest.json.
+// takes DanStore's own files from public/downloads/<system>/latest.json
+// (Windows', and Linux's and macOS's when the deploy put them there).
 // The release job then signs apps.json with the release key.
 //
 // Usage: node scripts/build-catalog.mjs   (from StoreWeb; GITHUB_TOKEN optional)
@@ -14,7 +15,17 @@ import { buildCatalog, buildPicks, checkUrl, flathubIcon } from './catalog-lib.m
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = JSON.parse(await readFile(join(root, 'catalog', 'apps.source.json'), 'utf8'));
 const picksSource = JSON.parse(await readFile(join(root, 'catalog', 'picks.source.json'), 'utf8'));
-const latest = JSON.parse((await readFile(join(root, 'public', 'downloads', 'windows', 'latest.json'), 'utf8')).replace(/^﻿/, ''));
+
+/** A system's latest.json from public/downloads, or null when this deploy has none. */
+async function readLatest(system, required) {
+  try {
+    return JSON.parse((await readFile(join(root, 'public', 'downloads', system, 'latest.json'), 'utf8')).replace(/^\uFEFF/, ''));
+  } catch (error) {
+    if (required || error.code !== 'ENOENT') throw error;
+    return null;
+  }
+}
+const latest = { windows: await readLatest('windows', true), linux: await readLatest('linux', false), macos: await readLatest('macos', false) };
 
 async function latestRelease(repo) {
   const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'danstore-catalog' };

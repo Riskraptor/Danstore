@@ -49,7 +49,7 @@
       "name": "DanStore",
       "publisher": "Daniel Kavangi",
       "summary": "Microsoft Store apps and every package manager in one store, without a Microsoft account.",
-      "description": "DanStore installs and updates Microsoft Store apps and games without a Microsoft account, straight from Microsoft's servers, along with apps from winget, Scoop, Chocolatey and more, all in one place.",
+      "description": "DanStore installs and updates Microsoft Store apps and games without a Microsoft account, straight from Microsoft's servers, along with apps from winget, Scoop, Chocolatey and more, all in one place. On Linux and macOS it brings Flathub, Homebrew and the maker's own apps together the same way.",
       "homepage": "https://danstore.kavangi.co.ke/windows",
       "categories": ["Utilities", "Productivity"],
       "icon": "/catalog/icons/danstore.png",
@@ -61,7 +61,13 @@
       "danstoreRelease": true,
       "installers": [
         { "os": "windows", "arch": "x64", "type": "exe", "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "detect": { "displayName": "DanStore" } },
-        { "os": "windows", "arch": "arm64", "type": "exe", "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "detect": { "displayName": "DanStore" } }
+        { "os": "windows", "arch": "arm64", "type": "exe", "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "detect": { "displayName": "DanStore" } },
+        { "os": "linux", "arch": "x64", "type": "deb", "detect": { "packageName": "danstore" } },
+        { "os": "linux", "arch": "arm64", "type": "deb", "detect": { "packageName": "danstore" } },
+        { "os": "linux", "arch": "x64", "type": "appimage" },
+        { "os": "linux", "arch": "arm64", "type": "appimage" },
+        { "os": "macos", "arch": "arm64", "type": "dmg", "detect": { "appBundle": "DanStore.app" } },
+        { "os": "macos", "arch": "x64", "type": "dmg", "detect": { "appBundle": "DanStore.app" } }
       ]
     }
   ]

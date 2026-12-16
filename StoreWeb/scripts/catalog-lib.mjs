@@ -36,12 +36,38 @@ function fromAsset(rule, assets) {
   return { installer: { url: asset.browser_download_url, sha256, size: asset.size } };
 }
 
-/** One installer from DanStore's own signed latest.json (setup files by processor). */
-function fromDanStore(rule, latest) {
-  const file = latest?.setup?.[rule.arch];
-  if (!file) return { problem: `latest.json has no ${rule.arch} setup` };
+/**
+ * DanStore's own signed latest.json for each system. Takes { windows, linux,
+ * macos } or, as before Linux and macOS, Windows' latest.json on its own.
+ */
+export function danstoreManifests(latest) {
+  if (latest && typeof latest === 'object' && !('setup' in latest) && ('windows' in latest || 'linux' in latest || 'macos' in latest)) {
+    return { windows: latest.windows ?? null, linux: latest.linux ?? null, macos: latest.macos ?? null };
+  }
+  return { windows: latest ?? null, linux: null, macos: null };
+}
+
+/** Where each kind of DanStore file is listed in its system's latest.json. */
+const DANSTORE_LISTS = { 'windows/exe': 'setup', 'linux/deb': 'deb', 'linux/appimage': 'appimage', 'macos/dmg': 'dmg' };
+
+/**
+ * One installer from DanStore's own signed latest.json. Every system's file
+ * must be the same version as Windows', so the catalogue never mixes them.
+ */
+function fromDanStore(rule, manifests) {
+  const list = DANSTORE_LISTS[`${rule.os}/${rule.type}`];
+  if (!list) return { problem: `DanStore has no ${rule.os} ${rule.type} file` };
+  const latest = manifests[rule.os];
+  if (!latest) return { problem: `no latest.json for ${rule.os}` };
+  const version = versionOf(manifests.windows?.version);
+  if (rule.os !== 'windows' && versionOf(latest.version) !== version) {
+    return { problem: `${rule.os} latest.json is ${versionOf(latest.version) || 'no version'}, not ${version}` };
+  }
+  const file = latest[list]?.[rule.arch];
+  const what = list === 'setup' ? `${rule.arch} setup` : `${rule.arch} ${rule.type}`;
+  if (!file) return { problem: `latest.json has no ${what}` };
   const sha256 = String(file.sha256 ?? '').toLowerCase();
-  if (!SHA256.test(sha256)) return { problem: `the ${rule.arch} setup has no SHA-256` };
+  if (!SHA256.test(sha256)) return { problem: `the ${what} has no SHA-256` };
   return { installer: { url: file.url, sha256, size: file.size } };
 }
 
@@ -51,18 +77,20 @@ function isUsable(installer) {
 
 /**
  * The catalogue. `releases` maps "owner/repo" to its latest GitHub release;
- * `danstoreLatest` is DanStore's latest.json. Returns { catalogue, warnings };
+ * `danstoreLatest` is DanStore's latest.json for each system ({ windows,
+ * linux, macos }, see danstoreManifests). Returns { catalogue, warnings };
  * throws when an app ends up with nothing to install.
  */
 export function buildCatalog(source, releases, danstoreLatest, now = new Date()) {
   const warnings = [];
+  const danstore = danstoreManifests(danstoreLatest);
   const apps = source.apps.map((app) => {
     const release = app.github ? releases[app.github] : null;
     if (app.github && !release) throw new Error(`${app.name}: no release found for ${app.github}`);
-    const version = app.danstoreRelease ? versionOf(danstoreLatest?.version) : versionOf(release?.tag_name);
+    const version = app.danstoreRelease ? versionOf(danstore.windows?.version) : versionOf(release?.tag_name);
     const installers = [];
     for (const rule of app.installers) {
-      const { installer, problem } = app.danstoreRelease ? fromDanStore(rule, danstoreLatest) : fromAsset(rule, release.assets ?? []);
+      const { installer, problem } = app.danstoreRelease ? fromDanStore(rule, danstore) : fromAsset(rule, release.assets ?? []);
       if (problem || !isUsable(installer)) {
         warnings.push(`${app.name} (${rule.os} ${rule.arch} ${rule.type}): ${problem ?? 'not https, or no size'}`);
         continue;
@@ -77,7 +105,7 @@ export function buildCatalog(source, releases, danstoreLatest, now = new Date())
       });
     }
     if (installers.length === 0) throw new Error(`${app.name}: nothing to install (${warnings.filter((w) => w.startsWith(app.name)).join('; ')})`);
-    const notes = app.danstoreRelease ? danstoreLatest?.notes : release?.body;
+    const notes = app.danstoreRelease ? danstore.windows?.notes : release?.body;
     return {
       id: app.id,
       name: app.name,

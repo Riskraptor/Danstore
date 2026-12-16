@@ -20,6 +20,7 @@ import {
 import PageLayout from '@/components/PageLayout';
 import { SEO, breadcrumbLd, faqLd } from '@/components/SEO';
 import { WindowsDownload } from '@/components/WindowsDownload';
+import { UnixDownload } from '@/components/UnixDownload';
 import { LogoMark } from '@/components/Logo';
 import { Screenshot, ThemedHomeScreenshot, WindowFrame } from '@/components/windows/AppScreenshot';
 import { ComparisonTables } from '@/components/windows/ComparisonTables';
@@ -152,6 +153,16 @@ const FAQS: { q: string; a: string; more?: ReactNode }[] = [
     a: 'The website lists the package files Microsoft publishes for an app, for you to download and install yourself. The Windows app does the whole job: it downloads and checks each app, installs it with everything it needs, and keeps it up to date.',
   },
   {
+    q: 'Is there DanStore for Linux or a Mac?',
+    a: 'Yes. DanStore for Linux and macOS installs and updates apps from Flathub, Homebrew and the maker’s own apps, all in one place. Microsoft Store apps install only on Windows.',
+    more: (
+      <>
+        {' '}
+        <a href="#linux">Download for Linux</a> or <a href="#macos">for macOS</a>.
+      </>
+    ),
+  },
+  {
     q: 'Is DanStore made by Microsoft?',
     a: `No. ${SITE.independence}`,
   },
@@ -200,10 +211,38 @@ const Hero = () => (
           genuine by comparing its SHA-256 code with the one under Verify download.
         </span>
       </p>
+      <p className="mt-3 text-caption text-muted-foreground">
+        Also for{' '}
+        <a href="#linux" className={textLink}>
+          Linux
+        </a>{' '}
+        and{' '}
+        <a href="#macos" className={textLink}>
+          macOS
+        </a>
+        .
+      </p>
     </div>
     <WindowFrame className="self-start">
       <ThemedHomeScreenshot sizes={HERO_SIZES} priority />
     </WindowFrame>
+  </section>
+);
+
+/** DanStore for Linux and macOS: their downloads, from each system's own signed latest.json. */
+const OtherSystems = () => (
+  <section className={section} aria-labelledby="other-systems-heading">
+    <h2 id="other-systems-heading" className={h2}>
+      Also for Linux and macOS
+    </h2>
+    <p className={lead}>
+      The same store on Linux and Mac: apps from Flathub, Homebrew and the maker’s own apps, installed and kept up to date in
+      one place. Microsoft Store apps install only on Windows.
+    </p>
+    <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <UnixDownload system="linux" />
+      <UnixDownload system="macos" />
+    </div>
   </section>
 );
 
@@ -343,6 +382,7 @@ const WindowsApp = () => (
       ]}
     />
     <Hero />
+    <OtherSystems />
     <Results />
     <Features />
     <Tour />
