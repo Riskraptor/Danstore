@@ -42,10 +42,17 @@ public sealed class ExecutableFinder(OsKind os, Func<string, string?> environmen
     {
         if (os != OsKind.Windows || Path.HasExtension(name))
         {
-            yield return Path.Combine(folder, name);
+            yield return Join(folder, name);
             yield break;
         }
-        foreach (var extension in WindowsExtensions) yield return Path.Combine(folder, name + extension);
+        foreach (var extension in WindowsExtensions) yield return Join(folder, name + extension);
+    }
+
+    /// <summary>The folder and file with the separator of the OS being searched (not necessarily this one's).</summary>
+    private string Join(string folder, string file)
+    {
+        var separator = os == OsKind.Windows ? '\\' : '/';
+        return folder.EndsWith('/') || folder.EndsWith('\\') ? folder + file : folder + separator + file;
     }
 
     /// <summary>Fills in %VARIABLE% and a leading ~ (the home folder).</summary>
