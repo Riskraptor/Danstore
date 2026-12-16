@@ -1,0 +1,9 @@
+Scoop is up to date.
+
+Name   Installed Version Latest Version Missing Dependencies Info
+----   ----------------- -------------- -------------------- ----
+git    2.45.1.windows.1  2.45.2.windows.1
+nodejs 22.3.0            22.4.0
+7zip   24.07             24.07
+broken 1.0                                                   Install failed
+vlc    3.0.20            3.0.21                              Held package
