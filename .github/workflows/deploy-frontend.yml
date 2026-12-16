@@ -153,6 +153,32 @@ jobs:
           base64 -d latest.json.sig > "$RUNNER_TEMP/latest.der"
           openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem" -signature "$RUNNER_TEMP/latest.der" latest.json
 
+      # DanStore's catalogue of its maker's apps: each app's newest version and,
+      # for every OS and processor, the file's link, size and SHA-256 (from its
+      # GitHub release; DanStore's own from latest.json above). Signed with the
+      # release key exactly like latest.json: DanStore uses no catalogue
+      # without that signature, and runs no file whose SHA-256 differs.
+      - name: Build and sign the app catalogue
+        working-directory: StoreWeb
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DANSTORE_RELEASE_KEY: ${{ secrets.DANSTORE_RELEASE_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/build-catalog.mjs
+          if [ -z "${DANSTORE_RELEASE_KEY:-}" ]; then
+            echo "::error::DANSTORE_RELEASE_KEY is needed: DanStore refuses an unsigned catalogue."
+            exit 1
+          fi
+          umask 077
+          KEY="$RUNNER_TEMP/catalog-key.pem"
+          DER="$RUNNER_TEMP/catalog.der"
+          trap 'rm -f "$KEY" "$DER"' EXIT
+          printf '%s\n' "$DANSTORE_RELEASE_KEY" > "$KEY"
+          openssl dgst -sha256 -sign "$KEY" -out "$DER" public/catalog/apps.json
+          base64 -w0 "$DER" > public/catalog/apps.json.sig
+          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/Desktop/installer/danstore-release-public.pem" -signature "$DER" public/catalog/apps.json
+
       # The Vercel deploy publishes latest.json, so installed copies are offered
       # the new app at once. Wait until the backend runs this commit's version
       # (deploy-backend-render.yml runs alongside, in no set order), so the new
@@ -237,7 +263,7 @@ jobs:
           # This is the regression guard for the "Vercel 404 on refresh"
           # bug: a broken rewrite pattern silently 404s all deep links.
           FAILED_ROUTES=""
-          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /downloads/windows/latest.json.sig /product/9WZDNCRFJ3TJ; do
+          for ROUTE in /packages /query /convert /donate /donation /windows /downloads/windows/latest.json /downloads/windows/latest.json.sig /catalog/apps.json /catalog/apps.json.sig /product/9WZDNCRFJ3TJ; do
             # -L: an old address that redirects on purpose (/donation -> /donate
             # in vercel.json) passes when the page it lands on loads.
             ROUTE_STATUS=$(curl -sSL -m 20 -o /dev/null -w "%{http_code}" "$SITE_URL$ROUTE" || echo "000")

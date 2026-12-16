@@ -1,0 +1,68 @@
+{
+  "$comment": "The maker's public apps for DanStore's catalogue. Only apps other people would use belong here, never personal projects. The release job (scripts/build-catalog.mjs) fills in each app's newest version, file links, sizes and SHA-256 from its GitHub release (DanStore's from latest.json), writes public/catalog/apps.json and signs it with the release key.",
+  "site": "https://danstore.kavangi.co.ke",
+  "apps": [
+    {
+      "id": "dannex",
+      "name": "Dannex Download Manager",
+      "publisher": "Daniel Kavangi",
+      "summary": "A fast, free download manager with torrents, video downloads and a built-in player.",
+      "description": "Dannex Download Manager downloads in several parts at once, resumes after a crash or a dropped connection, and catches downloads from your browser. It handles torrents and magnet links, saves videos from YouTube and other sites, plays videos while they download, and runs queues on a schedule. Free, with no ads and no account.",
+      "homepage": "https://dannex.kavangi.co.ke",
+      "license": "GPL-3.0",
+      "categories": ["Downloads", "Productivity", "Utilities"],
+      "icon": "/catalog/icons/dannex.png",
+      "screenshots": [
+        "https://raw.githubusercontent.com/Riskraptor/dannexdownloadmanager/main/docs/images/main-dark.webp",
+        "https://raw.githubusercontent.com/Riskraptor/dannexdownloadmanager/main/docs/images/progress.webp",
+        "https://raw.githubusercontent.com/Riskraptor/dannexdownloadmanager/main/docs/images/player.webp"
+      ],
+      "github": "Riskraptor/dannexdownloadmanager",
+      "installers": [
+        { "os": "windows", "arch": "x64", "type": "exe", "asset": "^DannexDownloadManager-[0-9.]+-setup\\.exe$", "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "detect": { "displayName": "Dannex Download Manager" } },
+        { "os": "linux", "arch": "x64", "type": "deb", "asset": "^DannexDownloadManager-[0-9.]+-linux-x86_64\\.deb$", "detect": { "packageName": "dannexdownloadmanager" } },
+        { "os": "linux", "arch": "x64", "type": "rpm", "asset": "^DannexDownloadManager-[0-9.]+-linux-x86_64\\.rpm$", "detect": { "packageName": "dannexdownloadmanager" } },
+        { "os": "linux", "arch": "x64", "type": "appimage", "asset": "^DannexDownloadManager-[0-9.]+-linux-x86_64\\.AppImage$" },
+        { "os": "macos", "arch": "arm64", "type": "dmg", "asset": "^DannexDownloadManager-[0-9.]+-macos-arm64(-experimental)?\\.dmg$", "detect": { "appBundle": "Dannex Download Manager.app" } },
+        { "os": "macos", "arch": "x64", "type": "dmg", "asset": "^DannexDownloadManager-[0-9.]+-macos-x86_64(-experimental)?\\.dmg$", "detect": { "appBundle": "Dannex Download Manager.app" } }
+      ]
+    },
+    {
+      "id": "dannify",
+      "name": "Dannify",
+      "publisher": "Daniel Kavangi",
+      "summary": "A music player: search and play anything, keep songs with artwork and tags, and listen together.",
+      "description": "Dannify searches and plays music, keeps the songs you like with their artwork and tags, builds playlists your way and starts a radio from any song. Your profile and liked songs need no account, and signing in to Google keeps them on your account too.",
+      "homepage": "https://riskraptor.github.io/Dannify/",
+      "categories": ["Music", "Entertainment"],
+      "icon": "/catalog/icons/dannify.png",
+      "github": "Riskraptor/Dannify",
+      "installers": [
+        { "os": "windows", "arch": "x64", "type": "exe", "asset": "^Dannify-Setup-[0-9.]+\\.exe$", "silentArgs": ["--quiet", "--no-launch"], "detect": { "displayName": "Dannify" } },
+        { "os": "linux", "arch": "x64", "type": "deb", "asset": "^linux-dannify_[0-9.]+_amd64\\.deb$", "detect": { "packageName": "dannify" } },
+        { "os": "macos", "arch": "arm64", "type": "dmg", "asset": "^macos-Dannify-[0-9.]+-arm64\\.dmg$", "detect": { "appBundle": "Dannify.app" } },
+        { "os": "macos", "arch": "x64", "type": "dmg", "asset": "^macos-Dannify-[0-9.]+-x64\\.dmg$", "detect": { "appBundle": "Dannify.app" } }
+      ]
+    },
+    {
+      "id": "danstore",
+      "name": "DanStore",
+      "publisher": "Daniel Kavangi",
+      "summary": "Microsoft Store apps and every package manager in one store, without a Microsoft account.",
+      "description": "DanStore installs and updates Microsoft Store apps and games without a Microsoft account, straight from Microsoft's servers, along with apps from winget, Scoop, Chocolatey and more, all in one place.",
+      "homepage": "https://danstore.kavangi.co.ke/windows",
+      "categories": ["Utilities", "Productivity"],
+      "icon": "/catalog/icons/danstore.png",
+      "screenshots": [
+        "/screenshots/windows/home-dark.webp",
+        "/screenshots/windows/app-page.webp",
+        "/screenshots/windows/downloads-progress.webp"
+      ],
+      "danstoreRelease": true,
+      "installers": [
+        { "os": "windows", "arch": "x64", "type": "exe", "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "detect": { "displayName": "DanStore" } },
+        { "os": "windows", "arch": "arm64", "type": "exe", "silentArgs": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "detect": { "displayName": "DanStore" } }
+      ]
+    }
+  ]
+}

@@ -29,3 +29,8 @@ dist-ssr
 *.tsbuildinfo
 test-results
 playwright-report
+
+# Made by the release job, never committed: DanStore for Windows and the signed app catalogue
+/public/downloads/
+/public/catalog/apps.json
+/public/catalog/apps.json.sig
