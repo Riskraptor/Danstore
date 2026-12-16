@@ -1,0 +1,23 @@
+----------------
+dotnet-ef
+Latest Version: 11.0.1
+Authors: Microsoft
+Tags: Entity, Framework, Core, entity-framework-core, EF, Data, O/RM, EntityFramework, EntityFrameworkCore, EFCore
+Downloads: 148380695
+Verified: True
+Description: Entity Framework Core Tools for the .NET Command-Line Interface.
+
+      Enables these commonly used dotnet-ef commands:
+      dotnet ef migrations add
+      dotnet ef migrations list
+      dotnet ef migrations script
+      dotnet ef dbcontext info
+      dotnet ef dbcontext scaffold
+      dotnet ef database drop
+      dotnet ef database update
+Versions: 
+	10.0.14 Downloads: 1976254
+	10.0.15 Downloads: 1810684
+	10.0.16 Downloads: 307583
+	11.0.0 Downloads: 1015068
+	11.0.1 Downloads: 204172

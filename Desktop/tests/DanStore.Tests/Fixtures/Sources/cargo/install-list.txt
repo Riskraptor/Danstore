@@ -1,0 +1,10 @@
+cargo-edit v0.13.1:
+    cargo-add
+    cargo-rm
+    cargo-upgrade
+ripgrep v14.1.1:
+    rg
+example-git-tool v0.3.0 (https://github.com/example/example-git-tool#1a2b3c4d):
+    example-git-tool
+local-tool v0.1.0 (C:\src\local-tool):
+    local-tool.exe
