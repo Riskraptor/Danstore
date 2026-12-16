@@ -69,6 +69,35 @@ public sealed class OpenAndNamesTests
         Assert.Equal("antigravity-program", LaunchMatch.Best(programs, Package("Google.Antigravity", "Antigravity"))?.Target);
     }
 
+    [Theory]
+    [InlineData(
+        "Name           Id                   Version   Available\n" +
+        "-------------------------------------------------------\n" +
+        "Docker Desktop Docker.DockerDesktop 4.102.0   4.103.0\n" +
+        "WeChat         Tencent.WeChat       3.9.12.54 3.9.12.57\n" +
+        "2 upgrades available.\n",
+        "Docker Desktop 4.102.0 → 4.103.0, WeChat 3.9.12.54 → 3.9.12.57")]
+    [InlineData(
+        "Name           Id                   Version Available\n" +
+        "-----------------------------------------------------\n" +
+        "Docker Desktop Docker.DockerDesktop 4.102.0 4.103.0\n" +
+        "1 upgrade available.\n",
+        "Docker Desktop 4.102.0 → 4.103.0")]
+    [InlineData(
+        // A short name squeezes "Name Id" to one space apart.
+        "Name Id      Version Available\n" +
+        "------------------------------\n" +
+        "Git  Git.Git 2.47.0  2.48.1\n" +
+        "1 upgrade available.\n",
+        "Git 2.47.0 → 2.48.1")]
+    public void A_few_updates_with_winget_count_line_under_them_are_all_read(string output, string expected)
+    {
+        // As winget printed it on a real PC: the count line runs across the Id column.
+        var updates = Core.Sources.Managers.Winget.WingetOutput.Updates(output, id => new PackageRef("winget", id));
+        Assert.Equal(expected, string.Join(", ", updates.Select(u => $"{u.Package.Name} {u.InstalledVersion} → {u.NewVersion}")));
+        Assert.Contains(updates[0].Package.Id, new[] { "Docker.DockerDesktop", "Git.Git" });
+    }
+
     [Fact]
     public void A_table_in_Chinese_lines_up_by_screen_width_as_winget_pads_it()
     {

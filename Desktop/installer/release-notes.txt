@@ -6,6 +6,7 @@ DanStore 1.4.0: new pages for every app, and apps you install from other sources
 - Search can show one source at a time, and Library has a tab for apps from other sources.
 - Install updates automatically now leaves apps from other sources alone unless you turn on Settings > Where apps come from > Update these by themselves too.
 - An installer that is already running is never stopped halfway. If one goes quiet, DanStore says to look for a Windows permission prompt.
+- Updates from winget no longer go missing when there are only a few of them (1.3.0 missed them when winget had fewer than five).
 - When winget has no newer version that installs on this PC, the update says so and isn't offered again and again.
 - An app the Microsoft Store already updates isn't listed a second time from winget.
 - Installs that need a restart say so, failed updates say "Couldn't update", and Details shows what the installer itself said.

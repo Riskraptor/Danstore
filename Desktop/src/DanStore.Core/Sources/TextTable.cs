@@ -47,30 +47,35 @@ public static class TextTable
     }
 
     /// <summary>
-    /// Where each header word starts, in screen columns. A header word that
-    /// the rows run straight across (two words of one header, like "Match
-    /// Type") isn't a column of its own.
+    /// Where each header word starts, in screen columns. A word after two or
+    /// more spaces is a column for certain: the tool padded the one before
+    /// it. A word after one space may be the second word of one header
+    /// ("Package Id", "Match Type"): it's a column only if the rows don't
+    /// run straight across it. A line that runs across a certain column
+    /// isn't a row ("2 upgrades available." under a short table) and has no
+    /// say in that.
     /// </summary>
     private static List<int> ColumnStarts(string header, List<string> body)
     {
-        var starts = new List<int>();
+        var starts = new List<(int Start, bool Padded)>();
         var column = 0;
-        var previous = ' ';
+        var spaces = 2;
         foreach (var c in header)
         {
-            if (c != ' ' && previous == ' ') starts.Add(column);
+            if (c != ' ' && spaces > 0) starts.Add((column, spaces >= 2));
+            spaces = c == ' ' ? spaces + 1 : 0;
             column += Width(c);
-            previous = c;
         }
-        if (body.Count == 0) return starts;
-        return starts.Where((start, index) => index == 0 || IsBoundary(start, body)).ToList();
+        var certain = starts.Skip(1).Where(s => s.Padded).Select(s => s.Start).ToList();
+        var rows = body.Where(line => !certain.Any(start => Crosses(line, start))).ToList();
+        return starts.Where((s, index) => index == 0 || s.Padded || IsBoundary(s.Start, rows)).Select(s => s.Start).ToList();
     }
 
-    private static bool IsBoundary(int start, List<string> body)
-    {
-        var crossed = body.Count(line => CharAt(line, start - 1) != ' ' && CharAt(line, start) != ' ');
-        return crossed <= body.Count / 5;
-    }
+    private static bool IsBoundary(int start, List<string> rows) =>
+        rows.Count(line => Crosses(line, start)) <= rows.Count / 5;
+
+    /// <summary>Whether the line's text runs on across this screen column.</summary>
+    private static bool Crosses(string line, int start) => CharAt(line, start - 1) != ' ' && CharAt(line, start) != ' ';
 
     private static string[] Cut(string line, List<int> starts)
     {
