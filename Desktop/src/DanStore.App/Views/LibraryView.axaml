@@ -11,13 +11,14 @@
         <TextBlock Text="{Binding Summary}" Classes="secondary" AutomationProperties.LiveSetting="Polite" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-        <Button Click="ExportList" ToolTip.Tip="Save your app list for another PC" AutomationProperties.Name="Export list">
+        <!-- The list is of Microsoft Store apps: Windows only. -->
+        <Button Click="ExportList" IsVisible="{Binding StoreAvailable}" ToolTip.Tip="Save your app list for another PC" AutomationProperties.Name="Export list">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="{StaticResource Icon.ArrowExportLtr}" Width="14" Height="14" />
             <TextBlock Text="Export list" />
           </StackPanel>
         </Button>
-        <Button Click="ImportList" ToolTip.Tip="Install apps from a saved list" AutomationProperties.Name="Import list">
+        <Button Click="ImportList" IsVisible="{Binding StoreAvailable}" ToolTip.Tip="Install apps from a saved list" AutomationProperties.Name="Import list">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="{StaticResource Icon.ArrowImport}" Width="14" Height="14" />
             <TextBlock Text="Import list" />
@@ -32,9 +33,9 @@
     <!-- Wraps onto a second line in a narrow window rather than cutting anything off. -->
     <WrapPanel Grid.Row="1" x:Name="FilterRow" ItemSpacing="16" LineSpacing="10" Margin="0,22,0,14">
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <RadioButton Classes="segment" GroupName="libfilter" Content="All" IsChecked="{Binding IsAll}" />
-        <RadioButton Classes="segment" GroupName="libfilter" Content="Store apps" IsChecked="{Binding IsStoreApps}" />
-        <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop apps" IsChecked="{Binding IsPrograms}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="All" IsChecked="{Binding IsAll}" IsVisible="{Binding StoreAvailable}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="Store apps" IsChecked="{Binding IsStoreApps}" IsVisible="{Binding StoreAvailable}" />
+        <RadioButton Classes="segment" GroupName="libfilter" Content="Desktop apps" IsChecked="{Binding IsPrograms}" IsVisible="{Binding StoreAvailable}" />
         <RadioButton Classes="segment" GroupName="libfilter" Content="From other sources" IsChecked="{Binding IsOtherSources}" IsVisible="{Binding HasSources}" />
       </StackPanel>
       <Panel Width="280" VerticalAlignment="Center">
@@ -42,7 +43,7 @@
         <PathIcon Data="{StaticResource Icon.Filter}" Width="13" Height="13" Margin="14,0,0,0" HorizontalAlignment="Left" Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False" />
       </Panel>
       <ComboBox ItemsSource="{Binding SortChoices}" SelectedIndex="{Binding SortIndex}" MinWidth="170" VerticalAlignment="Center" ToolTip.Tip="Sort" AutomationProperties.Name="Sort by" />
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip.Tip="Parts other apps need to run">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip.Tip="Parts other apps need to run" IsVisible="{Binding StoreAvailable}">
         <ToggleSwitch IsChecked="{Binding ShowFrameworks}" AutomationProperties.Name="Show shared components" AutomationProperties.HelpText="Parts other apps need to run" />
         <TextBlock Text="Shared components" VerticalAlignment="Center" />
       </StackPanel>

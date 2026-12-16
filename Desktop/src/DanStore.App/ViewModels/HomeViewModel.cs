@@ -115,6 +115,7 @@ public sealed partial class HomeViewModel : PageViewModel
     public ObservableCollection<HeroItem> Heroes { get; } = [];
     public ObservableCollection<AppRow> Rows { get; } = [];
     public IReadOnlyList<StarterPack> StarterPacks => Packs;
+    public bool StoreAvailable => Main.StoreAvailable;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Hero), nameof(HasHero))]
@@ -186,6 +187,12 @@ public sealed partial class HomeViewModel : PageViewModel
 
     protected override async Task LoadAsync()
     {
+        if (!Main.StoreAvailable)
+        {
+            // Linux and macOS: no Microsoft Store, so Home is the maker's apps and the hand-picked rows.
+            await LoadSourceRowsAsync();
+            return;
+        }
         var feed = Interlocked.Exchange(ref _feed, null) ?? new HomeFeed(Services.Store, CancellationToken.None);
         StaleNote = null;
         // Beside the Store's rows: the maker's apps and the hand-picked ones (HomeViewModel.Sources.cs).

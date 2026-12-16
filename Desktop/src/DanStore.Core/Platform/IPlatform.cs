@@ -56,6 +56,14 @@ public interface IPlatform
     /// <summary>"Windows.Desktop" on PCs: the device family packages target.</summary>
     string DeviceFamily { get; }
 
+    /// <summary>
+    /// Microsoft Store apps (app packages and the Store's desktop apps) can be
+    /// installed here: Windows only. Linux and macOS install from their own
+    /// sources (Homebrew, Flathub, the maker's apps…), and the interface hides
+    /// what only the Microsoft Store does when this is false.
+    /// </summary>
+    bool SupportsStoreApps => true;
+
     /// <summary>The memory fitted in this PC, in bytes, or null when it can't be read (then a game's memory needs go unchecked).</summary>
     long? InstalledMemory => null;
 

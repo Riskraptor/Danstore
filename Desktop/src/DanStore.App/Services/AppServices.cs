@@ -125,7 +125,11 @@ public sealed class AppServices : IDisposable
     /// Starts reading Home's saved copy and fetching a fresh one. Called at
     /// start-up before the window is set up, so both are ready sooner.
     /// </summary>
-    public void StartHomeFeed() => _homeFeed ??= new HomeFeed(Store, CancellationToken.None);
+    public void StartHomeFeed()
+    {
+        // Without the Microsoft Store (Linux, macOS) Home has no Store rows to fetch.
+        if (Platform.SupportsStoreApps) _homeFeed ??= new HomeFeed(Store, CancellationToken.None);
+    }
 
     /// <summary>The feed <see cref="StartHomeFeed"/> began, once (Home's first load uses it).</summary>
     public HomeFeed? TakeHomeFeed() => Interlocked.Exchange(ref _homeFeed, null);

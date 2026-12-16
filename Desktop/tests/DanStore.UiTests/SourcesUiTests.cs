@@ -111,7 +111,7 @@ public sealed class SourcesUiTests
         public Task FetchAsync(Uri url, string path, string sha256, long size, IProgress<double>? progress, CancellationToken ct) => Task.CompletedTask;
     }
 
-    private static (MainWindow Window, MainViewModel Vm, ListSource Source, AppServices Services) Open(Action<ListSource>? setUp = null)
+    private static (MainWindow Window, MainViewModel Vm, ListSource Source, AppServices Services) Open(Action<ListSource>? setUp = null, bool store = true)
     {
         var root = BrowsingUiTests.TempRoot();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -123,7 +123,7 @@ public sealed class SourcesUiTests
         setUp?.Invoke(source);
         var settings = new AppSettings();
         var hub = new SourceHub(new SourceRegistry([kavangi, source], HostOs.Current), kavangi);
-        var services = new AppServices(new AppPaths(root), new SimulatedPlatform(), http: new StoreHttp(new BrowsingUiTests.FakeStore()), sources: hub);
+        var services = new AppServices(new AppPaths(root), new SimulatedPlatform { SupportsStoreApps = store }, http: new StoreHttp(new BrowsingUiTests.FakeStore()), sources: hub);
         services.Settings.Theme = ThemeChoice.Light;
         DanStore.App.App.ApplyTheme(ThemeChoice.Light);
         var vm = new MainViewModel(services);
@@ -338,6 +338,46 @@ public sealed class SourcesUiTests
         vm.NavigateTo(sources);
         await Until(() => sources.Rows.Count == 2);
         await Shot(window, "5-sources");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Without_the_Microsoft_Store_every_page_shows_the_other_sources()
+    {
+        // As on Linux and macOS.
+        var (window, vm, _, services) = Open(s =>
+        {
+            s.Catalogue.Add(s.Package("org.videolan.VLC", "VLC media player", "3.0.21") with { Summary = "Plays almost any video or music file." });
+            s.Installed.Add(s.Package("org.gimp.GIMP", "GIMP", "3.0.4"));
+        }, store: false);
+        window.Width = 1280;
+        window.Height = 900;
+        await services.Sources!.RefreshAsync();
+        Assert.False(vm.StoreAvailable);
+        Assert.Equal("Search apps", vm.SearchHint);
+
+        // Apps and Games are the Store's: Ctrl+2 lands on Home.
+        vm.Navigate(NavItem.Apps);
+        Assert.Same(vm.Home, vm.CurrentPage);
+
+        vm.Home.OnActivated();
+        await Until(() => vm.Home.HasMakerApps && vm.Home.PickRows.Count == 1);
+        Assert.Empty(vm.Home.Rows);
+        Assert.Null(vm.Home.Error);
+        await Shot(window, "6-home-without-store");
+
+        var search = new SearchViewModel(vm, "VLC");
+        vm.NavigateTo(search);
+        await Until(() => !search.IsLoading && !search.IsSearchingSources);
+        Assert.Equal(["VLC media player"], search.SourceResults.Select(r => r.Title));
+        Assert.False(search.IsEmpty);
+        Assert.Equal("Apps", search.SourcesHeading);
+        await Shot(window, "7-search-without-store");
+
+        vm.Navigate(NavItem.Library);
+        Assert.True(vm.Library.IsOtherSources);
+        await Until(() => vm.Library.Packages.Count == 1);
+        await Shot(window, "8-library-without-store");
         window.Close();
     }
 }

@@ -13,14 +13,14 @@
       </StackPanel>
 
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding StoreAvailable}">
           <RadioButton Classes="segment" GroupName="kind" Content="All" IsChecked="{Binding IsAll}" />
           <RadioButton Classes="segment" GroupName="kind" Content="Apps" IsChecked="{Binding IsApps}" />
           <RadioButton Classes="segment" GroupName="kind" Content="Games" IsChecked="{Binding IsGames}" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" AutomationProperties.Name="Free only" />
-          <TextBlock Text="Free only" VerticalAlignment="Center" />
+          <ToggleSwitch IsChecked="{Binding FreeOnly}" VerticalAlignment="Center" AutomationProperties.Name="Free only" IsVisible="{Binding StoreAvailable}" />
+          <TextBlock Text="Free only" VerticalAlignment="Center" IsVisible="{Binding StoreAvailable}" />
           <!-- Tiles or a list: the one showing is lit, like the filters. -->
           <StackPanel x:Name="LayoutSwitch" Orientation="Horizontal" Spacing="2" Margin="14,0,0,0" VerticalAlignment="Center">
             <RadioButton Classes="segment icon" IsChecked="{Binding ShowTiles}" ToolTip.Tip="Show as tiles" AutomationProperties.Name="Show as tiles">
@@ -96,7 +96,7 @@
       <StackPanel x:Name="OtherSources" Spacing="12" Margin="0,10,0,0" IsVisible="{Binding ShowSources}">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-            <TextBlock Text="From other sources" Classes="subtitle" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding SourcesHeading}" Classes="subtitle" VerticalAlignment="Center" />
             <TextBlock Text="{Binding SourcesCountText}" Classes="caption tertiary" VerticalAlignment="Center" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsSearchingSources}">

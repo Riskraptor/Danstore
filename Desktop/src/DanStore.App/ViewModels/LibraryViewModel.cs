@@ -69,7 +69,11 @@ public sealed partial class LibraryViewModel : PageViewModel
     public LibraryViewModel(MainViewModel main) : base(main)
     {
         _showFrameworks = main.Services.Settings.ShowFrameworksInLibrary;
+        // Without the Microsoft Store (Linux, macOS) the library is what the other sources installed.
+        if (!main.StoreAvailable && HasSources) _filter = LibraryFilter.OtherSources;
     }
+
+    public bool StoreAvailable => Main.StoreAvailable;
 
     public override string Title => "Library";
     public override NavItem Nav => NavItem.Library;

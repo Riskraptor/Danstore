@@ -255,9 +255,20 @@ public sealed partial class SearchViewModel : PageViewModel
         foreach (var r in _sourceAll) r.Sync(Services);
     }
 
+    /// <summary>The Microsoft Store's results and filters (Windows); elsewhere only the other sources answer.</summary>
+    public bool StoreAvailable => Main.StoreAvailable;
+    public string SourcesHeading => StoreAvailable ? "From other sources" : "Apps";
+
     protected override async Task LoadAsync()
     {
         var ct = _cts.Token;
+        if (!StoreAvailable)
+        {
+            await SearchSourcesAsync(ct);
+            _received = !ct.IsCancellationRequested;
+            Apply();
+            return;
+        }
         // Side by side with the Store: a slow package manager never holds up the Store's results.
         _ = SearchSourcesAsync(ct);
         try

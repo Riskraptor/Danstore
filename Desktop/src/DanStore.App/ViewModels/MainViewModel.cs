@@ -42,6 +42,8 @@ public sealed partial class MainViewModel : ObservableObject
         Suggestions = new SuggestionsViewModel(
             (text, ct) =>
             {
+                // Suggestions come from the Microsoft Store: none where there's no Store.
+                if (!services.Platform.SupportsStoreApps) return Task.FromResult(DanStore.Core.Store.Suggestions.None);
                 if (!services.Desktop.IsMetered) _ = FetchResultsAheadAsync(text);
                 return services.Store.SuggestAsync(text, ct);
             },
@@ -157,6 +159,10 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyCollection<PageViewModel> ForwardStack => _forward;
 
     public bool IsHome => CurrentPage.Nav == NavItem.Home;
+
+    /// <summary>The Microsoft Store's apps and games (Windows): Linux and macOS show only the other sources.</summary>
+    public bool StoreAvailable => Services.Platform.SupportsStoreApps;
+    public string SearchHint => StoreAvailable ? "Search apps and games, or paste a Store link" : "Search apps";
     public bool IsApps => CurrentPage.Nav == NavItem.Apps;
     public bool IsGames => CurrentPage.Nav == NavItem.Games;
     public bool IsLibrary => CurrentPage.Nav == NavItem.Library;
@@ -267,8 +273,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         PageViewModel page = item switch
         {
-            NavItem.Apps => Apps,
-            NavItem.Games => Games,
+            // Apps and Games are the Microsoft Store's: Home where there's no Store (Ctrl+2, an old link).
+            NavItem.Apps when StoreAvailable => Apps,
+            NavItem.Games when StoreAvailable => Games,
             NavItem.Library => Library,
             NavItem.Updates => Updates,
             NavItem.Downloads => Downloads,
