@@ -1,0 +1,4 @@
+git|2.45.2
+git.install|2.45.2
+git-lfs|3.5.1
+gitextensions|5.0.1

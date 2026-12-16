@@ -1,0 +1,6 @@
+'main' bucket:
+    7zip (24.07)
+    git (2.45.2.windows.1)
+
+'extras' bucket:
+    vlc (3.0.21)

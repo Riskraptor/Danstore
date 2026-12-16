@@ -1,0 +1,8 @@
+Results from local buckets...
+
+Name         Version          Source Binaries
+----         ------          ------ --------
+git          2.45.2.windows.1 main
+git-lfs      3.5.1            main   git-lfs.exe
+gitui        0.26.3           main   gitui.exe
+git-with-openssh 2.45.2.windows.1 extras
