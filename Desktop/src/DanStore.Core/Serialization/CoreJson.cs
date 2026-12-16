@@ -23,4 +23,5 @@ namespace DanStore.Core.Serialization;
 [JsonSerializable(typeof(FeedbackReport))]
 [JsonSerializable(typeof(FeedbackOutboxFile))]
 [JsonSerializable(typeof(FeedbackAnswer))]
+[JsonSerializable(typeof(Sources.Catalog.CatalogDocument))]
 internal sealed partial class CoreJson : JsonSerializerContext;

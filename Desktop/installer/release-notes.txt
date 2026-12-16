@@ -1,10 +1,9 @@
-DanStore 1.2.2: Microsoft 365 and Game Pass links open in DanStore, plus 1.2.1's steadier downloads, short error messages and new Settings.
-- Links and IDs for memberships such as Microsoft 365 Personal and Game Pass open their page in DanStore, which says the Microsoft Store signs you up for them. Before, DanStore said "That isn't a Store link or Product ID".
-- If you first installed DanStore 1.0.0, it asks once whether to keep your apps up to date by themselves, even while DanStore is closed. Copies installed later do this already.
-- A dropped connection no longer stops a download with "Something unexpected stopped this". DanStore asks for the missing part again and carries on.
-- Calmer on a shaky connection: fewer repeat requests after a hiccup, and the log says when a download was retried or paused, and why.
-- A failed download is one short line, as in the Microsoft Store. Details shows the rest, the error code and Report this problem.
-- Messages throughout DanStore are shorter and in plainer words.
-- App icons that didn't load are tried again when you come back to the page or get back online.
-- Settings opens on a short page of cards, like Windows 11, each leading to its own page, and Find a setting takes you straight to any option.
-- A quick second click on Update or Resume no longer pauses it, and a pause or cancel just before you close DanStore is kept.
+DanStore 1.3.0: one store for every app, not only the Microsoft Store's: winget, Scoop, Chocolatey, hand-picked favourites and the maker's own apps, installed and kept up to date in one place.
+- Search finds apps everywhere at once. Under the Microsoft Store's results, "From other sources" shows the same app from winget, Scoop, Chocolatey and more in one row, with Get.
+- Home has new rows: free apps from the maker of DanStore (Dannex Download Manager and Dannify), then well-known apps picked by hand, such as Android Studio, Visual Studio Code, Chrome, Firefox, VLC, OBS Studio, Discord, Zoom, LibreOffice and Steam.
+- The Microsoft 365 apps (Word, Excel, PowerPoint, Outlook) install from Microsoft's own installer, from their page in DanStore. Using them needs your Microsoft 365 subscription.
+- Every app from another source has its own page: what it is, what's new, its licence and size, where it downloads from, and Get, Update or Uninstall.
+- Updates shows updates from every source, and Update all takes them all, one at a time, in the Downloads list.
+- Settings > Where apps come from shows each source, whether it's ready on this computer (and how to get it if not), and turns sources on or off. Developer tools (npm, pip, cargo and .NET tools) start off.
+- The maker's apps come from a list signed with DanStore's own key, and each download is checked before it installs.
+- The command line can search and install from every source: "DanStore search vlc", "DanStore install winget:Git.Git".

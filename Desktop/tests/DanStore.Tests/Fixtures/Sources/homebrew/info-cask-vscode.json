@@ -1,0 +1,22 @@
+{
+  "formulae": [],
+  "casks": [
+    {
+      "token": "visual-studio-code",
+      "full_token": "visual-studio-code",
+      "old_tokens": ["vscode"],
+      "tap": "homebrew/cask",
+      "name": ["Microsoft Visual Studio Code", "VS Code"],
+      "desc": "Open-source code editor",
+      "homepage": "https://code.visualstudio.com/",
+      "url": "https://update.code.visualstudio.com/1.96.0/darwin-universal/stable",
+      "version": "1.96.0",
+      "installed": null,
+      "outdated": false,
+      "sha256": "no_check",
+      "artifacts": [{ "app": ["Visual Studio Code.app"] }],
+      "auto_updates": true,
+      "deprecated": false
+    }
+  ]
+}

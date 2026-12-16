@@ -1,0 +1,5 @@
+Mozilla Firefox	org.mozilla.firefox	133.0	flathub	system
+VLC	org.videolan.VLC	3.0.20	flathub	user
+GIMP	org.gimp.GIMP	2.10.38	flathub	user
+Blender	org.blender.Blender		flathub	user
+Firefox (system copy)	org.mozilla.firefox	133.0	flathub	user

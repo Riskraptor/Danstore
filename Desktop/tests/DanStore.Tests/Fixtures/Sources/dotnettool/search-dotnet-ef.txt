@@ -1,0 +1,7 @@
+Package ID                    Latest Version      Authors            Downloads      Verified
+--------------------------------------------------------------------------------------------
+dotnet-ef                     11.0.1              Microsoft          148380695      x       
+microsoft.dotnet-openapi      11.0.1              Microsoft          8056627        x       
+dotnet-sql-cache              11.0.1              Microsoft          417013                 
+dotnet-mgfxc                  3.8.6.1             MonoGame Team      59794                  
+dotnet-encrypt                2019.12.1           Crypteron          3891                   

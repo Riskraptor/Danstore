@@ -1,0 +1,6 @@
+Chocolatey v2.2.2
+Outdated Packages
+git|2.45.1|2.45.2|false
+nodejs|22.3.0|22.4.0|false
+vlc|3.0.20|3.0.21|true
+7zip|24.7.0|24.7.0|false

@@ -1,0 +1,26 @@
+{
+  "name": "lib",
+  "dependencies": {
+    "@angular/cli": {
+      "version": "19.2.4",
+      "overridden": false
+    },
+    "corepack": {
+      "version": "0.31.0",
+      "overridden": false
+    },
+    "example-broken-tool": {
+      "missing": true,
+      "required": "*",
+      "peerMissing": false
+    },
+    "npm": {
+      "version": "10.9.2",
+      "overridden": false
+    },
+    "typescript": {
+      "version": "5.6.3",
+      "overridden": false
+    }
+  }
+}

@@ -1,0 +1,129 @@
+using System.Net;
+using DanStore.Core.Downloads;
+using DanStore.Core.Jobs;
+using DanStore.Core.Library;
+using DanStore.Core.Settings;
+using DanStore.Core.Sources;
+using DanStore.Core.Store;
+
+namespace DanStore.Tests.Sources;
+
+/// <summary>
+/// A package from another source goes through the same Downloads queue as a
+/// Store app: one line per package, one install at a time, and its source's
+/// own words when it's done or fails.
+/// </summary>
+public sealed class PackageJobTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "danstore-packagejobs-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (DirectoryNotFoundException) { }
+    }
+
+    private sealed class NoStore : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("") });
+    }
+
+    private InstallManager Manager(AppSettings? settings = null)
+    {
+        settings ??= new AppSettings();
+        var paths = new AppPaths(_dir);
+        var platform = new DownloadsQueueTests.FakePlatform();
+        var store = new StoreService(new StoreHttp(new NoStore()), platform, () => StoreMarket.UnitedStates);
+        return new InstallManager(store, platform, new Downloader(new NoStore()), new LibraryStore(paths), () => settings, paths, a => a());
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        for (var i = 0; i < 400 && !condition(); i++) await Task.Delay(25);
+        Assert.True(condition());
+    }
+
+    [Fact]
+    public async Task A_winget_install_runs_with_winget_and_finishes_in_its_words()
+    {
+        var manager = Manager(new AppSettings { InstallForAllUsers = true });
+        PackageOperation? ran = null;
+        manager.RunPackage = (operation, progress, ct) =>
+        {
+            ran = operation;
+            progress?.Report(new OperationProgress("Downloading 50%", 0.5));
+            return Task.FromResult(OperationResult.Done("Git was installed."));
+        };
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Git.Git"), "Git"));
+        await Until(() => job.IsFinished);
+
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Equal("Git was installed.", job.StatusText);
+        Assert.Equal((OperationKind.Install, new PackageRef("winget", "Git.Git"), "Git", InstallScope.Machine), (ran!.Kind, ran.Package, ran.Title, ran.Scope));
+    }
+
+    [Fact]
+    public async Task A_failure_shows_the_sources_plain_words()
+    {
+        var manager = Manager();
+        manager.RunPackage = (_, _, _) => Task.FromResult(OperationResult.Failed("Git is open. Close it and try again.", unchecked((int)0x8A150101)));
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Git.Git"), "Git", JobKind.Update));
+        await Until(() => job.IsFinished);
+
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal("Git is open. Close it and try again.", job.Error);
+        Assert.Equal("Exit code -1978334975", job.ErrorDetails);
+    }
+
+    [Fact]
+    public async Task The_same_package_asked_for_twice_is_one_line()
+    {
+        var manager = Manager();
+        var gate = new TaskCompletionSource<OperationResult>();
+        manager.RunPackage = (_, _, _) => gate.Task;
+        var first = manager.Enqueue(JobRequest.ForPackage(new("kavangi", "dannify"), "Dannify"));
+        var second = manager.Enqueue(JobRequest.ForPackage(new("kavangi", "dannify"), "Dannify"));
+        Assert.Same(first, second);
+        gate.SetResult(OperationResult.Done("Dannify was installed."));
+        await Until(() => first.IsFinished);
+        Assert.Single(manager.Jobs);
+    }
+
+    [Fact]
+    public async Task Package_installs_take_turns()
+    {
+        var manager = Manager();
+        var running = 0;
+        var most = 0;
+        manager.RunPackage = async (_, _, _) =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref running));
+            await Task.Delay(80);
+            Interlocked.Decrement(ref running);
+            return OperationResult.Done("done");
+        };
+        var jobs = new[] { "Git.Git", "7zip.7zip", "VideoLAN.VLC" }.Select(id => manager.Enqueue(JobRequest.ForPackage(new("winget", id), id))).ToList();
+        await Until(() => jobs.All(j => j.IsFinished));
+        Assert.Equal(1, most);
+    }
+
+    [Fact]
+    public async Task Without_sources_a_package_job_fails_plainly()
+    {
+        var job = Manager().Enqueue(JobRequest.ForPackage(new("scoop", "extras/vlc"), "VLC"));
+        await Until(() => job.IsFinished);
+        Assert.Equal(JobState.Failed, job.State);
+        Assert.Equal("VLC comes from scoop, which this copy of DanStore can't use.", job.Error);
+    }
+
+    [Theory]
+    [InlineData(null, "winget", true)]
+    [InlineData(null, "npm", false)]
+    [InlineData("npm", "npm", true)]
+    [InlineData("winget", "winget", false)]
+    public void App_sources_start_on_and_developer_tools_off_until_the_person_chooses(string? chosen, string id, bool on)
+    {
+        Dictionary<string, bool>? choices = chosen is null ? null : new() { [chosen] = !DefaultSources.IsOnByDefault(chosen) };
+        Assert.Equal(on, DefaultSources.IsOn(id, choices));
+    }
+}

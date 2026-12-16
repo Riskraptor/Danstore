@@ -91,6 +91,25 @@
           <TextBlock Text="Show more results" />
         </StackPanel>
       </Button>
+
+      <!-- The same words in every other source: winget, Scoop, Homebrew, the maker's apps… -->
+      <StackPanel x:Name="OtherSources" Spacing="10" Margin="0,10,0,0" IsVisible="{Binding ShowSources}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="From other sources" Classes="subtitle" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsSearchingSources}">
+            <ctl:ProgressRing Width="14" Height="14" IsIndeterminate="True" />
+            <TextBlock Text="Searching other sources…" Classes="caption" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{Binding SourcesNote}" Classes="caption" TextWrapping="Wrap"
+                   IsVisible="{Binding SourcesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ItemsControl x:Name="SourceResultList" ItemsSource="{Binding SourceResults}" ItemTemplate="{StaticResource PackageListItem}"
+                      ctl:ArrowKeys.Mode="Grid" AutomationProperties.Name="Results from other sources">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

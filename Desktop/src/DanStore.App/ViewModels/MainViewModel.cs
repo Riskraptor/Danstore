@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Services = services;
         AppCardViewModel.Host = this;
+        PackageCardViewModel.Host = this;
         Home = new HomeViewModel(this);
         Apps = new BrowseViewModel(this, ProductKind.App);
         Games = new BrowseViewModel(this, ProductKind.Game);

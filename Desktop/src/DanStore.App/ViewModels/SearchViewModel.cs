@@ -51,6 +51,47 @@ public sealed partial class SearchViewModel : PageViewModel
 
     public ObservableCollection<AppCardViewModel> Results { get; } = [];
 
+    // ── The other sources (winget, Scoop, Homebrew, the maker's apps…) ──
+
+    /// <summary>The same words searched in every other source, one row per app with every source that has it.</summary>
+    public ObservableCollection<PackageCardViewModel> SourceResults { get; } = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSources))] private bool _isSearchingSources;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSources))] private string? _sourcesNote;
+
+    public bool ShowSources => Services.Sources is not null && (IsSearchingSources || SourceResults.Count > 0 || SourcesNote is not null);
+
+    /// <summary>How many rows from other sources a search shows.</summary>
+    public const int SourceResultsShown = 30;
+
+    private async Task SearchSourcesAsync(CancellationToken ct)
+    {
+        if (Services.Sources is not { } sources) return;
+        IsSearchingSources = true;
+        try
+        {
+            var found = await sources.Hub.SearchAsync(Query, ct);
+            SourceResults.Clear();
+            foreach (var hit in found.Hits.Take(SourceResultsShown)) SourceResults.Add(Main.PackageCard(hit.Best, hit.Offers));
+            SourcesNote = found.Unanswered.Count == 0 ? null
+                : $"{string.Join(", ", found.Unanswered)} didn't answer in time, so {(found.Unanswered.Count == 1 ? "its" : "their")} apps aren't here.";
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Searching other sources for \"{Query}\": {ex.Message}");
+            SourcesNote = "The other sources couldn't be searched just now.";
+        }
+        finally
+        {
+            IsSearchingSources = false;
+            OnPropertyChanged(nameof(ShowSources));
+            Apply();
+        }
+    }
+
     /// <summary>
     /// Tiles, like the Apps page and the Microsoft Store's search, or a list.
     /// A setting, so the next search and the next start keep the choice.
@@ -133,6 +174,7 @@ public sealed partial class SearchViewModel : PageViewModel
         Layout = Services.Settings.SearchLayout;
         Sync();
         Services.State.Changed += Sync;
+        if (Services.Sources is { } sources) sources.Changed += Sync;
         // Left before the answer came: ask again now that the page is back.
         if (_interrupted && !IsLoading)
         {
@@ -145,6 +187,7 @@ public sealed partial class SearchViewModel : PageViewModel
     public override void OnDeactivated()
     {
         Services.State.Changed -= Sync;
+        if (Services.Sources is { } sources) sources.Changed -= Sync;
         _cts.Cancel();
         _cts.Dispose();
         _cts = new CancellationTokenSource();
@@ -158,11 +201,14 @@ public sealed partial class SearchViewModel : PageViewModel
     private void Sync()
     {
         foreach (var r in _all) r.Sync(Services);
+        foreach (var r in SourceResults) r.Sync(Services);
     }
 
     protected override async Task LoadAsync()
     {
         var ct = _cts.Token;
+        // Side by side with the Store: a slow package manager never holds up the Store's results.
+        _ = SearchSourcesAsync(ct);
         try
         {
             Add(await Services.Store.SearchAsync(Query, null, ct));
@@ -230,7 +276,8 @@ public sealed partial class SearchViewModel : PageViewModel
         var visible = _all.Where(r => OfKind(r) && (!FreeOnly || r.Card.IsFree)).ToList();
         // A new page only adds to the end; a filter change only removes or restores rows.
         Results.SyncTo(visible, ReferenceEquals, r => r);
-        IsEmpty = _received && Results.Count == 0;
+        // Found only elsewhere: the other sources' rows say so, not "Nothing matched".
+        IsEmpty = _received && Results.Count == 0 && SourceResults.Count == 0 && !IsSearchingSources;
         foreach (var name in new[] { nameof(CountText), nameof(EmptyTitle), nameof(EmptyMessage), nameof(EmptyActionText), nameof(CanSuggest) })
             OnPropertyChanged(name);
     }

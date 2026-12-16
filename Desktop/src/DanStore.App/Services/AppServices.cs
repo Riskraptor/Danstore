@@ -10,6 +10,7 @@ using DanStore.Core.Packages;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
+using DanStore.Core.Sources;
 
 namespace DanStore.App.Services;
 
@@ -26,7 +27,7 @@ public sealed class AppServices : IDisposable
     /// <param name="desktop">The desktop integration; a given (test) platform gets the simulated one, so tests never touch the real system.</param>
     /// <param name="http">The Store connection; tests pass one with a fake server behind it.</param>
     /// <param name="time">The clock for waits counted in hours and days (saved reports); tests pass one they move.</param>
-    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null, TimeProvider? time = null)
+    public AppServices(AppPaths paths, IPlatform? platform = null, IDesktop? desktop = null, StoreHttp? http = null, TimeProvider? time = null, SourceHub? sources = null)
     {
         Paths = paths;
         Time = time ?? TimeProvider.System;
@@ -59,6 +60,15 @@ public sealed class AppServices : IDisposable
         FeedbackClient = new FeedbackClient(Http.UntimedClient);
         FeedbackOutbox = new FeedbackOutbox(Path.Combine(paths.Root, "feedback-outbox.json"), FeedbackClient, Time);
         State = new InstalledState(this);
+        // The other sources (winget, Scoop, Homebrew, the maker's apps…): built
+        // for the real app; previews and tests that inject a platform pass their own, or none.
+        var hub = sources ?? (platform is null ? CreateSources(paths) : null);
+        if (hub is not null)
+        {
+            Sources = new SourceState(hub, Post);
+            Installs.RunPackage = hub.RunAsync;
+            Installs.PackageFinished += (_, _) => _ = Sources.RefreshAsync();
+        }
         _current = this;
         _ = Task.Run(Images.Trim);
         Log.Info($"DanStore {AppInfo.VersionText} on {Platform.OsDescription}");
@@ -83,6 +93,9 @@ public sealed class AppServices : IDisposable
     /// <summary>Pictures: icons, screenshots, banners (tests put one with a pretend picture server here).</summary>
     public ImageLoader Images { get; internal set; }
     public InstalledState State { get; }
+
+    /// <summary>The other sources and what they say is installed; null where they aren't used (most previews and tests).</summary>
+    public SourceState? Sources { get; }
 
     /// <summary>Sends reports and suggestions, and keeps the ones that can't go yet (see MainViewModel.OpenFeedback).</summary>
     public FeedbackOutbox FeedbackOutbox { get; }
@@ -117,6 +130,9 @@ public sealed class AppServices : IDisposable
         Downloader.Connections = Math.Clamp(Settings.ConnectionsPerDownload, 1, 16);
         Downloader.SpeedLimit = Math.Max(0, Settings.SpeedLimitKBps) * 1024L;
     }
+
+    /// <summary>Every source for this OS, with the maker's catalogue checked against the release key.</summary>
+    private SourceHub CreateSources(AppPaths paths) => SourceHubFactory.Create(paths, Settings, Platform, Downloader, Time);
 
     private static IPlatform CreatePlatform(AppPaths paths)
     {

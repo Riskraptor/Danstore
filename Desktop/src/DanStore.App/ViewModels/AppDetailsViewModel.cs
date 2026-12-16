@@ -415,6 +415,8 @@ public sealed partial class AppDetailsViewModel : PageViewModel
 
     partial void OnDetailsChanged(AppDetails? value)
     {
+        // A membership whose apps can be installed another way (Microsoft 365): AppDetailsViewModel.Sources.cs.
+        if (value is not null && AppsInstead is null) _ = FindAppsInsteadAsync(value);
         var platform = Services.Platform;
         Requirements = value is { Requirements.IsEmpty: false } d
             ? new RequirementsCard(RequirementsCheck.Check(d.Requirements, new PcFacts(platform.SystemArchitecture, platform.OsVersion, platform.InstalledMemory)))

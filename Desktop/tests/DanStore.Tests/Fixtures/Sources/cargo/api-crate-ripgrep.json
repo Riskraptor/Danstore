@@ -1,0 +1,242 @@
+{
+  "crate": {
+    "id": "ripgrep",
+    "name": "ripgrep",
+    "updated_at": "2026-11-22T23:02:08.647074Z",
+    "versions": null,
+    "keywords": [
+      "search",
+      "regex",
+      "pattern",
+      "grep",
+      "egrep"
+    ],
+    "categories": [
+      "command-line-utilities",
+      "text-processing"
+    ],
+    "badges": [],
+    "created_at": "2016-09-14T01:16:59.748952Z",
+    "downloads": 1722865,
+    "recent_downloads": 151912,
+    "default_version": "16.0.0",
+    "num_versions": 60,
+    "yanked": false,
+    "max_version": "16.0.0",
+    "newest_version": "16.0.0",
+    "max_stable_version": "16.0.0",
+    "description": "ripgrep is a line-oriented search tool that recursively searches the current\ndirectory for a regex pattern while respecting gitignore rules. ripgrep has\nfirst class support on Windows, macOS and Linux.\n",
+    "homepage": null,
+    "documentation": "https://github.com/BurntSushi/ripgrep",
+    "repository": "https://github.com/BurntSushi/ripgrep",
+    "links": {
+      "version_downloads": "/api/v1/crates/ripgrep/downloads",
+      "versions": null,
+      "owners": "/api/v1/crates/ripgrep/owners",
+      "owner_team": "/api/v1/crates/ripgrep/owner_team",
+      "owner_user": "/api/v1/crates/ripgrep/owner_user",
+      "reverse_dependencies": "/api/v1/crates/ripgrep/reverse_dependencies"
+    },
+    "exact_match": false,
+    "trustpub_only": false
+  },
+  "versions": [
+    {
+      "id": 3914686,
+      "crate": "ripgrep",
+      "num": "16.0.0",
+      "dl_path": "/api/v1/crates/ripgrep/16.0.0/download",
+      "readme_path": "/api/v1/crates/ripgrep/16.0.0/readme",
+      "updated_at": "2026-11-22T23:02:08.647074Z",
+      "created_at": "2026-11-22T23:02:08.647074Z",
+      "downloads": 15569,
+      "features": {
+        "pcre2": [
+          "grep/pcre2"
+        ]
+      },
+      "yanked": false,
+      "yank_message": null,
+      "lib_links": null,
+      "license": "Unlicense OR MIT",
+      "links": {
+        "dependencies": "/api/v1/crates/ripgrep/16.0.0/dependencies",
+        "version_downloads": "/api/v1/crates/ripgrep/16.0.0/downloads",
+        "authors": "/api/v1/crates/ripgrep/16.0.0/authors"
+      },
+      "crate_size": 237067,
+      "audit_actions": [],
+      "checksum": "bc0622e53bb9c097500ebbd2db7f00e4ec332cd1a2432cad3f127ee21655f41b",
+      "rust_version": "1.96",
+      "has_lib": false,
+      "bin_names": [
+        "rg"
+      ],
+      "edition": "2024",
+      "description": "ripgrep is a line-oriented search tool that recursively searches the current\ndirectory for a regex pattern while respecting gitignore rules. ripgrep has\nfirst class support on Windows, macOS and Linux.\n",
+      "homepage": null,
+      "documentation": "https://github.com/BurntSushi/ripgrep",
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "trustpub_data": {
+        "provider": "github",
+        "repository": "BurntSushi/ripgrep",
+        "run_id": "45080939891",
+        "sha": "669cb4c755db20b26c3af3d923c042ae224c7496"
+      },
+      "linecounts": {
+        "languages": {
+          "Fish": {
+            "code_lines": 22,
+            "comment_lines": 5,
+            "files": 1
+          },
+          "Rust": {
+            "code_lines": 11316,
+            "comment_lines": 441,
+            "files": 22
+          },
+          "Shell": {
+            "code_lines": 22,
+            "comment_lines": 6,
+            "files": 1
+          },
+          "Zsh": {
+            "code_lines": 385,
+            "comment_lines": 235,
+            "files": 1
+          }
+        },
+        "total_code_lines": 11745,
+        "total_comment_lines": 687
+      }
+    },
+    {
+      "id": 2793000,
+      "crate": "ripgrep",
+      "num": "15.2.0",
+      "dl_path": "/api/v1/crates/ripgrep/15.2.0/download",
+      "readme_path": "/api/v1/crates/ripgrep/15.2.0/readme",
+      "updated_at": "2026-07-15T16:28:46.152381Z",
+      "created_at": "2026-07-15T16:28:46.152381Z",
+      "downloads": 99301,
+      "features": {
+        "pcre2": [
+          "grep/pcre2"
+        ]
+      },
+      "yanked": false,
+      "yank_message": null,
+      "lib_links": null,
+      "license": "Unlicense OR MIT",
+      "links": {
+        "dependencies": "/api/v1/crates/ripgrep/15.2.0/dependencies",
+        "version_downloads": "/api/v1/crates/ripgrep/15.2.0/downloads",
+        "authors": "/api/v1/crates/ripgrep/15.2.0/authors"
+      },
+      "crate_size": 223476,
+      "audit_actions": [
+        {
+          "action": "publish",
+          "user": {
+            "id": 189,
+            "login": "BurntSushi",
+            "name": "Andrew Gallant",
+            "avatar": "https://avatars.githubusercontent.com/u/456674?v=4",
+            "url": "https://github.com/BurntSushi",
+            "github_username_matches": true,
+            "created_at": "2010-10-27T16:54:30Z"
+          },
+          "time": "2026-07-15T16:28:46.152381Z"
+        }
+      ],
+      "checksum": "a30750b6d0743bfdd2656ebbaf4555aa278c43144b84bc389bcbfa399485ec71",
+      "rust_version": "1.85",
+      "has_lib": false,
+      "bin_names": [
+        "rg"
+      ],
+      "edition": "2024",
+      "description": "ripgrep is a line-oriented search tool that recursively searches the current\ndirectory for a regex pattern while respecting gitignore rules. ripgrep has\nfirst class support on Windows, macOS and Linux.\n",
+      "homepage": "https://github.com/BurntSushi/ripgrep",
+      "documentation": "https://github.com/BurntSushi/ripgrep",
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "trustpub_data": null,
+      "linecounts": {
+        "languages": {
+          "Fish": {
+            "code_lines": 22,
+            "comment_lines": 5,
+            "files": 1
+          },
+          "Rust": {
+            "code_lines": 10615,
+            "comment_lines": 427,
+            "files": 21
+          },
+          "Shell": {
+            "code_lines": 22,
+            "comment_lines": 6,
+            "files": 1
+          },
+          "Zsh": {
+            "code_lines": 378,
+            "comment_lines": 235,
+            "files": 1
+          }
+        },
+        "total_code_lines": 11037,
+        "total_comment_lines": 673
+      }
+    }
+  ],
+  "keywords": [
+    {
+      "id": "search",
+      "keyword": "search",
+      "created_at": "2014-11-20T19:59:55.450866Z",
+      "crates_cnt": 1979
+    },
+    {
+      "id": "regex",
+      "keyword": "regex",
+      "created_at": "2015-12-09T12:50:21.719427Z",
+      "crates_cnt": 499
+    },
+    {
+      "id": "pattern",
+      "keyword": "pattern",
+      "created_at": "2016-02-16T20:12:56.68643Z",
+      "crates_cnt": 284
+    },
+    {
+      "id": "grep",
+      "keyword": "grep",
+      "created_at": "2016-09-14T01:15:27.961017Z",
+      "crates_cnt": 267
+    },
+    {
+      "id": "egrep",
+      "keyword": "egrep",
+      "created_at": "2016-09-14T01:15:27.961017Z",
+      "crates_cnt": 6
+    }
+  ],
+  "categories": [
+    {
+      "id": "command-line-utilities",
+      "category": "Command line utilities",
+      "slug": "command-line-utilities",
+      "description": "Applications to run at the command line.",
+      "created_at": "2017-01-17T19:13:05.112025Z",
+      "crates_cnt": 40450
+    },
+    {
+      "id": "text-processing",
+      "category": "Text processing",
+      "slug": "text-processing",
+      "description": "Crates to deal with the complexities of human language when expressed in textual form.",
+      "created_at": "2017-01-17T19:13:05.112025Z",
+      "crates_cnt": 8278
+    }
+  ]
+}

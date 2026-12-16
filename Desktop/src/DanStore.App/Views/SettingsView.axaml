@@ -114,6 +114,26 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+
+        <!-- Where apps come from besides the Store: winget, Scoop, Homebrew, the maker's apps…
+             Made only when this copy uses other sources, so it's never a hidden extra card. -->
+        <ContentControl Content="{Binding SourcesCard}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:SettingsViewModel">
+              <Button x:Name="SourcesCard" Classes="category" Command="{Binding OpenSourcesCommand}"
+                      AutomationProperties.Name="Where apps come from: winget, Scoop, Homebrew and more">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <PathIcon Data="{StaticResource Icon.Globe}" Width="20" Height="20" Margin="2,0,18,0" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Classes="cardtitle" Text="Where apps come from" />
+                    <TextBlock Classes="caption" Text="winget, Scoop, Chocolatey, Homebrew, Flathub, developer tools and the maker's apps" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <PathIcon Grid.Column="2" Classes="chevron" Data="{StaticResource Icon.ChevronRight}" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
       </StackPanel>
 
       <!-- The matches under "Find a setting", over the page. Nothing in it takes

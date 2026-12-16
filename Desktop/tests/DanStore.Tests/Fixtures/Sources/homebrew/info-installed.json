@@ -1,0 +1,114 @@
+{
+  "formulae": [
+    {
+      "name": "wget",
+      "full_name": "wget",
+      "tap": "homebrew/core",
+      "oldnames": [],
+      "aliases": [],
+      "versioned_formulae": [],
+      "desc": "Internet file retriever",
+      "license": "GPL-3.0-or-later",
+      "homepage": "https://www.gnu.org/software/wget/",
+      "versions": { "stable": "1.25.0", "head": "HEAD", "bottle": true },
+      "urls": { "stable": { "url": "https://ftp.gnu.org/gnu/wget/wget-1.25.0.tar.gz", "tag": null, "revision": null, "checksum": "766e48423e79359ea31e41db9e5c289675947a7fcf2efdcedb726ac9d0da3784" } },
+      "revision": 0,
+      "version_scheme": 0,
+      "keg_only": false,
+      "dependencies": ["libidn2", "openssl@3"],
+      "installed": [
+        { "version": "1.25.0", "used_options": [], "built_as_bottle": true, "poured_from_bottle": true, "time": 1731500000, "runtime_dependencies": [{ "full_name": "openssl@3", "version": "3.4.0", "declared_directly": true }], "installed_as_dependency": false, "installed_on_request": true }
+      ],
+      "linked_keg": "1.25.0",
+      "pinned": false,
+      "outdated": false,
+      "deprecated": false,
+      "disabled": false
+    },
+    {
+      "name": "git",
+      "full_name": "git",
+      "tap": "homebrew/core",
+      "desc": "Distributed revision control system",
+      "license": "GPL-2.0-only",
+      "homepage": "https://git-scm.com",
+      "versions": { "stable": "2.47.1", "head": "HEAD", "bottle": true },
+      "revision": 0,
+      "installed": [
+        { "version": "2.46.0", "used_options": [], "built_as_bottle": true, "poured_from_bottle": true, "time": 1726000000, "installed_on_request": true }
+      ],
+      "linked_keg": "2.46.0",
+      "pinned": false,
+      "outdated": true
+    },
+    {
+      "name": "python@3.12",
+      "full_name": "python@3.12",
+      "tap": "homebrew/core",
+      "desc": "Interpreted, interactive, object-oriented programming language",
+      "license": "Python-2.0",
+      "homepage": "https://www.python.org/",
+      "versions": { "stable": "3.12.8", "head": null, "bottle": true },
+      "revision": 0,
+      "installed": [
+        { "version": "3.12.7_1", "installed_as_dependency": true, "installed_on_request": false },
+        { "version": "3.12.8", "installed_as_dependency": true, "installed_on_request": false }
+      ],
+      "linked_keg": null,
+      "pinned": false,
+      "outdated": false
+    },
+    {
+      "name": "fancy-tool",
+      "full_name": "someone/tap/fancy-tool",
+      "tap": "someone/tap",
+      "desc": "A tool from a third-party tap",
+      "homepage": "https://example.org/fancy-tool",
+      "versions": { "stable": "0.9.1", "head": null, "bottle": false },
+      "revision": 0,
+      "installed": [ { "version": "0.9.1" } ],
+      "linked_keg": "0.9.1",
+      "pinned": false,
+      "outdated": false
+    }
+  ],
+  "casks": [
+    {
+      "token": "visual-studio-code",
+      "full_token": "visual-studio-code",
+      "old_tokens": ["vscode"],
+      "tap": "homebrew/cask",
+      "name": ["Microsoft Visual Studio Code", "VS Code"],
+      "desc": "Open-source code editor",
+      "homepage": "https://code.visualstudio.com/",
+      "url": "https://update.code.visualstudio.com/1.95.3/darwin-universal/stable",
+      "version": "1.96.0",
+      "installed": "1.95.3",
+      "installed_time": 1731400000,
+      "outdated": true,
+      "sha256": "no_check",
+      "artifacts": [{ "app": ["Visual Studio Code.app"] }, { "binary": ["$APPDIR/Visual Studio Code.app/Contents/Resources/app/bin/code"] }],
+      "caveats": null,
+      "depends_on": { "macos": { ">=": ["10.15"] } },
+      "auto_updates": true,
+      "deprecated": false,
+      "disabled": false
+    },
+    {
+      "token": "firefox",
+      "full_token": "firefox",
+      "old_tokens": [],
+      "tap": "homebrew/cask",
+      "name": ["Mozilla Firefox"],
+      "desc": "Web browser",
+      "homepage": "https://www.mozilla.org/firefox/",
+      "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/133.0/mac/en-US/Firefox%20133.0.dmg",
+      "version": "133.0",
+      "installed": "132.0.2",
+      "installed_time": 1731300000,
+      "outdated": true,
+      "artifacts": [{ "app": ["Firefox.app"] }, { "zap": [{ "trash": ["~/Library/Caches/Firefox"] }] }],
+      "auto_updates": true
+    }
+  ]
+}

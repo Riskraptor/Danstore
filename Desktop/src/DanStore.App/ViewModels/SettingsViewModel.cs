@@ -415,6 +415,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand] private void OpenLog() => Services.Platform.OpenUri(Services.Paths.LogFile);
     [RelayCommand] private void OpenWebsite() => Services.Platform.OpenUri(AppInfo.Website);
 
+    /// <summary>Whether this copy uses the other sources (not in most previews and tests).</summary>
+    public bool HasSources => Services.Sources is not null;
+    /// <summary>This page itself when it shows the sources card, else null (then the card isn't made at all).</summary>
+    public SettingsViewModel? SourcesCard => HasSources ? this : null;
+
+    [RelayCommand] private void OpenSources() => Main.NavigateTo(new SourcesViewModel(Main));
+
     // Send feedback: the form over the window, about DanStore itself.
     [RelayCommand] private void ReportProblem() => Main.OpenFeedback(FeedbackKind.Problem, new FeedbackPrefill());
     [RelayCommand] private void SuggestApp() => Main.OpenFeedback(FeedbackKind.AppSuggestion, new FeedbackPrefill());

@@ -1,0 +1,11 @@
+{
+  "formulae": [
+    { "name": "git", "installed_versions": ["2.46.0"], "current_version": "2.47.1", "pinned": false, "pinned_version": null },
+    { "name": "python@3.12", "installed_versions": ["3.12.7_1", "3.12.8"], "current_version": "3.12.9", "pinned": false, "pinned_version": null },
+    { "name": "node", "installed_versions": ["22.11.0"], "current_version": "23.3.0", "pinned": true, "pinned_version": "22.11.0" }
+  ],
+  "casks": [
+    { "name": "visual-studio-code", "installed_versions": "1.95.3", "current_version": "1.96.0" },
+    { "name": "firefox", "installed_versions": ["132.0.2"], "current_version": "133.0" }
+  ]
+}

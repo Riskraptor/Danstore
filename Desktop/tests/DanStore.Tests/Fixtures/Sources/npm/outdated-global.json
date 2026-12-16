@@ -1,0 +1,23 @@
+{
+  "@angular/cli": {
+    "current": "19.2.4",
+    "wanted": "19.2.4",
+    "latest": "22.3.1",
+    "dependent": "global",
+    "location": "/usr/local/lib/node_modules/@angular/cli"
+  },
+  "typescript": {
+    "current": "5.6.3",
+    "wanted": "5.6.3",
+    "latest": "7.0.2",
+    "dependent": "global",
+    "location": "/usr/local/lib/node_modules/typescript"
+  },
+  "corepack": {
+    "current": "0.31.0",
+    "wanted": "0.31.0",
+    "latest": "0.31.0",
+    "dependent": "global",
+    "location": "/usr/local/lib/node_modules/corepack"
+  }
+}

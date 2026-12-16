@@ -1,0 +1,19 @@
+VLC - VLC media player
+
+          ID: org.videolan.VLC
+         Ref: app/org.videolan.VLC/x86_64/stable
+        Arch: x86_64
+      Branch: stable
+     Version: 3.0.21
+     License: LGPL-2.1-or-later
+      Origin: flathub
+  Collection: org.flathub.Stable
+    Download: 73.2 MB
+   Installed: 197.7 MB
+     Runtime: org.kde.Platform/x86_64/6.7
+         Sdk: org.kde.Sdk/x86_64/6.7
+
+      Commit: 1d1e0b3a5f8c4b8a9f0f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f
+      Parent: 4f7b2a1c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a
+     Subject: Update to 3.0.21 (a1b2c3d4)
+        Date: 2024-06-11 10:14:35 +0000

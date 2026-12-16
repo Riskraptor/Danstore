@@ -54,6 +54,13 @@ public sealed class AppSettings
     /// <summary>Store market override ("US"); empty follows Windows.</summary>
     public string? Market { get; set; }
     public List<string> IgnoredUpdates { get; set; } = [];
+
+    /// <summary>
+    /// Sources the person turned on or off in Settings, by id ("winget": true,
+    /// "npm": false). A source not listed keeps its default
+    /// (DefaultSources.IsOnByDefault): app sources on, developer tools off.
+    /// </summary>
+    public Dictionary<string, bool> Sources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> RecentSearches { get; set; } = [];
     /// <summary>Search results as tiles (the default, as in the Microsoft Store) or as a list; the last choice is kept.</summary>
     public ResultsLayout SearchLayout { get; set; } = ResultsLayout.Tiles;

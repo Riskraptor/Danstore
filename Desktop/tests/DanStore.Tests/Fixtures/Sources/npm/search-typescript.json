@@ -1,0 +1,17 @@
+[
+
+{"name":"typescript","keywords":["TypeScript","Microsoft","compiler","language","javascript"],"version":"7.0.2","description":"TypeScript is a language for application scale JavaScript development","sanitized_name":"typescript","license":"Apache-2.0","date":"2026-07-08T15:55:18.431Z","links":{"homepage":"https://www.typescriptlang.org/","repository":"git+https://github.com/microsoft/TypeScript.git","bugs":"https://github.com/microsoft/TypeScript/issues","npm":"https://www.npmjs.com/package/typescript"}}
+
+,
+
+{"name":"@babel/preset-typescript","keywords":["babel-preset","typescript"],"version":"8.1.8","description":"Babel preset for TypeScript.","sanitized_name":"@babel/preset-typescript","license":"MIT","date":"2026-12-15T15:07:34.151Z","links":{"homepage":"https://babel.dev/docs/en/next/babel-preset-typescript","repository":"git+https://github.com/babel/babel.git","bugs":"https://github.com/babel/babel/issues?utf8=%E2%9C%93&q=is%3Aissue+label%3A%22area%3A%20typescript%22+is%3Aopen","npm":"https://www.npmjs.com/package/@babel/preset-typescript"}}
+
+,
+
+{"name":"@typescript-eslint/scope-manager","keywords":["eslint","typescript","estree"],"version":"8.76.0","description":"TypeScript scope analyser for ESLint","sanitized_name":"@typescript-eslint/scope-manager","license":"MIT","date":"2026-12-14T17:07:11.817Z","links":{"homepage":"https://typescript-eslint.io/packages/scope-manager/","repository":"https://github.com/typescript-eslint/typescript-eslint.git","bugs":"https://github.com/typescript-eslint/typescript-eslint/issues","npm":"https://www.npmjs.com/package/@typescript-eslint/scope-manager"}}
+
+,
+
+{"name":"@typescript-eslint/types","keywords":["eslint","typescript","estree"],"version":"8.76.0","description":"Types for the TypeScript-ESTree AST spec","sanitized_name":"@typescript-eslint/types","license":"MIT","date":"2026-12-14T17:06:51.865Z","links":{"homepage":"https://typescript-eslint.io","repository":"https://github.com/typescript-eslint/typescript-eslint.git","bugs":"https://github.com/typescript-eslint/typescript-eslint/issues","npm":"https://www.npmjs.com/package/@typescript-eslint/types"}}
+]
+
