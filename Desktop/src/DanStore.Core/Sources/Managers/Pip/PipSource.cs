@@ -44,14 +44,9 @@ public sealed class PipSource(IProcessRunner runner, ExecutableFinder finder, Ht
         return words.Length >= 2 && words[0] == "pip" && char.IsDigit(words[1][0]) ? words[1] : null;
     }
 
-    public override async Task<SourceStatus> DetectAsync(CancellationToken ct)
-    {
-        var status = await base.DetectAsync(ct).ConfigureAwait(false);
-        // Found a program called python, but "-m pip" didn't answer: no pip in it, or the Store's placeholder.
-        return status is { Found: true, Version: null }
-            ? SourceStatus.Missing("pip needs Python with pip set up, and this computer doesn't have that yet.", GetItUrl)
-            : status;
-    }
+    /// <summary>Found a program called python, but "-m pip" didn't answer as pip: no pip in it, or the Store's placeholder.</summary>
+    protected override bool IsUsable(ProcessResult versionResult) => ReadVersion(versionResult.Output + versionResult.Error) is not null;
+    protected override string NotUsableProblem => "pip needs Python with pip set up, and this computer doesn't have that yet.";
 
     /// <summary>Runs "python -m pip …", or returns null when there's no working pip.</summary>
     private async Task<ProcessResult?> PipAsync(IReadOnlyList<string> arguments, CancellationToken ct, TimeSpan? timeout = null) =>

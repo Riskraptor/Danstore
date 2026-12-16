@@ -19,7 +19,8 @@ public sealed class ProcessRunner : IProcessRunner
         var output = new StringBuilder();
         var error = new StringBuilder();
         process.OutputDataReceived += (_, e) => Collect(e.Data, output, onLine);
-        process.ErrorDataReceived += (_, e) => Collect(e.Data, error, null);
+        // Some tools (cargo) print their progress on the error stream.
+        process.ErrorDataReceived += (_, e) => Collect(e.Data, error, onLine);
         try
         {
             if (!process.Start()) return ProcessResult.CouldNotStart($"{command.FileName} didn't start.");

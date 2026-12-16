@@ -40,9 +40,15 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
         if (tool is null) return _status = SourceStatus.Missing($"{Name} isn't installed on this computer.", GetItUrl);
         var result = await runner.RunAsync(new CommandSpec(tool, VersionArguments) { Timeout = TimeSpan.FromSeconds(20) }, null, ct).ConfigureAwait(false);
         if (result.NotStarted || result.TimedOut) return _status = SourceStatus.Missing($"{Name} is installed but didn't answer.", GetItUrl);
+        if (!IsUsable(result)) return _status = SourceStatus.Missing(NotUsableProblem, GetItUrl);
         _tool = tool;
         return _status = new SourceStatus { Found = true, Path = tool, Version = ReadVersion(result.Output + result.Error) };
     }
+
+    /// <summary>Whether the tool that answered can do the job (a Python without pip answers, but can't).</summary>
+    protected virtual bool IsUsable(ProcessResult versionResult) => true;
+    /// <summary>Plain words for a tool that answered but can't do the job.</summary>
+    protected virtual string NotUsableProblem => $"{Name} is installed but isn't set up to install apps.";
 
     /// <summary>Forgets what DetectAsync found, after the person installs or removes the tool.</summary>
     public void Recheck() => (_status, _tool) = (null, null);
