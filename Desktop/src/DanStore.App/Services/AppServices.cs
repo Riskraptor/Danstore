@@ -65,9 +65,16 @@ public sealed class AppServices : IDisposable
         var hub = sources ?? (platform is null ? CreateSources(paths) : null);
         if (hub is not null)
         {
-            Sources = new SourceState(hub, Post);
+            Sources = new SourceState(hub, Post, () => Installs.Jobs.Any(j => j.Request.Package is not null && !j.IsFinished), Time)
+            {
+                Launcher = new PackageLauncher(() => State.Apps, Platform.LaunchAsync, new Core.Sources.Process.ProcessRunner(), Core.Sources.Process.ExecutableFinder.ForThisComputer),
+            };
             Installs.RunPackage = hub.RunAsync;
-            Installs.PackageFinished += (_, _) => _ = Sources.RefreshAsync();
+            Installs.PackageFinished += (job, result) =>
+            {
+                if (PackageRef.TryParse(job.Request.Package, out var package))
+                    Sources.Applied(package, job.Kind == JobKind.Update ? OperationKind.Update : OperationKind.Install, result.Succeeded, job.Title);
+            };
         }
         _current = this;
         _ = Task.Run(Images.Trim);

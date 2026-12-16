@@ -6,14 +6,14 @@ public static class WingetOutput
     /// <summary>Search and list rows: Name, Id, Version first, in every language.</summary>
     public static IReadOnlyList<PackageInfo> Packages(string output, Func<string, PackageRef> reference) =>
         Rows(output)
-            .Select(r => new PackageInfo { Ref = reference(r[1]), Name = r[0], Version = NullIfUnknown(r[2]) })
+            .Select(r => new PackageInfo { Ref = reference(r[1]), Name = AppNames.CleanTitle(r[0], NullIfUnknown(r[2])), Version = NullIfUnknown(r[2]) })
             .ToList();
 
     /// <summary>Upgrade rows: Name, Id, Version, Available.</summary>
     public static IReadOnlyList<PackageUpdate> Updates(string output, Func<string, PackageRef> reference) =>
         Rows(output)
             .Where(r => r.Length >= 4 && r[3].Length > 0 && NullIfUnknown(r[2]) is not null)
-            .Select(r => new PackageUpdate(new PackageInfo { Ref = reference(r[1]), Name = r[0], Version = r[3] }, r[2], r[3]))
+            .Select(r => new PackageUpdate(new PackageInfo { Ref = reference(r[1]), Name = AppNames.CleanTitle(r[0], r[2]), Version = r[3] }, r[2], r[3]))
             .ToList();
 
     /// <summary>

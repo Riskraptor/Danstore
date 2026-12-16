@@ -498,6 +498,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task LaunchProductAsync(string productId, string title)
     {
+        // "winget:Google.Antigravity", "kavangi:dannify": an app from another source.
+        if (Core.Sources.PackageRef.TryParse(productId, out var package) && Services.Sources is { } sources)
+        {
+            await OpenPackageAsync(sources.Describe(package, title));
+            return;
+        }
         if (Services.State.FindProduct(productId) is { } app) await LaunchAsync(app);
         else Toast(ToastKind.Error, $"Couldn't find {title} on this PC", "It may have been removed. Refresh your library and try again.");
     }
@@ -530,11 +536,15 @@ public sealed partial class MainViewModel : ObservableObject
                     Toast(ToastKind.Success, $"{job.Title} downloaded", job.OutputFolder, "Show files",
                         () => { if (job.OutputFolder is { } f) Services.Platform.OpenFolder(f); });
                     break;
+                case JobKind.Install or JobKind.Update when job.Request.Package is not null:
+                    _ = ToastPackageDoneAsync(job);
+                    break;
                 default:
                     var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
+                    var canOpen = job.ProductId is not null;
                     Toast(ToastKind.Success, $"{job.Title} is {verb}", job.WasUpToDate && job.Version is { } v ? $"Version {v} is the newest for this PC" : BackgroundMode.FinishedMessage(job),
-                        job.ProductId is null ? null : "Open",
-                        job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
+                        canOpen ? "Open" : null,
+                        canOpen && job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
                     break;
             }
         }

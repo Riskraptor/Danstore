@@ -198,12 +198,12 @@ internal static partial class Cli
     {
         Console.WriteLine("Checking for updates…");
         var fromSources = hub?.UpdatesAsync(CancellationToken.None)
-            ?? Task.FromResult<(IReadOnlyList<Core.Sources.PackageUpdate>, IReadOnlyList<string>)>(([], []));
+            ?? Task.FromResult(new Core.Sources.SourceAnswers<Core.Sources.PackageUpdate>([], []));
         var installed = await platform.GetInstalledAppsAsync(CancellationToken.None).ConfigureAwait(false);
         var checker = new UpdateChecker(store, platform, library);
         var updates = await checker.CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
         var (others, unanswered) = await fromSources.ConfigureAwait(false);
-        foreach (var source in unanswered) Console.Error.WriteLine($"  {source} didn't answer, so its updates may be missing.");
+        foreach (var source in unanswered) Console.Error.WriteLine($"  {source.Name} didn't answer, so its updates may be missing.");
         foreach (var u in others)
             Console.WriteLine($"  {u.Package.Name,-40} {u.InstalledVersion,-18} → {u.NewVersion,-18} {u.Package.Ref}");
         if (updates.Count == 0 && others.Count == 0)

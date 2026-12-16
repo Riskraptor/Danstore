@@ -108,6 +108,67 @@ public sealed class PackageJobTests : IDisposable
     }
 
     [Fact]
+    public async Task A_running_installer_is_never_stopped_halfway()
+    {
+        var manager = Manager();
+        var gate = new TaskCompletionSource<OperationResult>();
+        CancellationToken given = default;
+        manager.RunPackage = (_, _, ct) =>
+        {
+            given = ct;
+            return gate.Task;
+        };
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Docker.DockerDesktop"), "Docker Desktop", JobKind.Update));
+        await Until(() => job.State == JobState.Installing);
+
+        Assert.False(job.CanCancel);
+        Assert.False(job.CanPause);
+        Assert.Equal(InstallManager.PackageRunningHint, job.StopHint);
+        Assert.False(given.CanBeCanceled);
+        manager.Cancel(job);
+        gate.SetResult(OperationResult.Done("Docker Desktop was updated."));
+        await Until(() => job.IsFinished);
+        Assert.Equal(JobState.Completed, job.State);
+        Assert.Null(job.StopHint);
+    }
+
+    [Fact]
+    public async Task A_waiting_line_can_still_be_cancelled()
+    {
+        var manager = Manager();
+        var first = new TaskCompletionSource<OperationResult>();
+        manager.RunPackage = (_, _, _) => first.Task;
+        var running = manager.Enqueue(JobRequest.ForPackage(new("winget", "Git.Git"), "Git"));
+        await Until(() => running.State == JobState.Installing);
+        var waiting = manager.Enqueue(JobRequest.ForPackage(new("winget", "7zip.7zip"), "7-Zip"));
+        Assert.True(waiting.CanCancel);
+        manager.Cancel(waiting);
+        await Until(() => waiting.IsFinished);
+        Assert.Equal(JobState.Cancelled, waiting.State);
+        first.SetResult(OperationResult.Done("Git was installed."));
+        await Until(() => running.IsFinished);
+    }
+
+    [Fact]
+    public async Task An_installer_that_goes_quiet_suggests_looking_for_a_permission_prompt()
+    {
+        var manager = Manager();
+        manager.QuietInstallerHintAfter = TimeSpan.FromMilliseconds(50);
+        var gate = new TaskCompletionSource<OperationResult>();
+        manager.RunPackage = (_, progress, _) =>
+        {
+            progress?.Report(new OperationProgress("Starting package install..."));
+            return gate.Task;
+        };
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Wibu-Systems.CodeMeterRuntimeKit"), "CodeMeter Runtime Kit", JobKind.Update));
+        await Until(() => job.StatusText?.Contains(InstallManager.PermissionHint) == true);
+        Assert.StartsWith("Starting package install", job.StatusText);
+        gate.SetResult(OperationResult.Done("CodeMeter Runtime Kit was updated."));
+        await Until(() => job.IsFinished);
+        Assert.Equal("CodeMeter Runtime Kit was updated.", job.StatusText);
+    }
+
+    [Fact]
     public async Task Without_sources_a_package_job_fails_plainly()
     {
         var job = Manager().Enqueue(JobRequest.ForPackage(new("scoop", "extras/vlc"), "VLC"));

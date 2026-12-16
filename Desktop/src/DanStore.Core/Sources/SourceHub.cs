@@ -64,12 +64,12 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         Homepage = package.Homepage ?? pick.Homepage,
     };
 
-    /// <summary>Updates from every ready source, with the names of those that couldn't say.</summary>
-    public Task<(IReadOnlyList<PackageUpdate> Items, IReadOnlyList<string> Unanswered)> UpdatesAsync(CancellationToken ct) =>
+    /// <summary>Updates from every ready source, with those that couldn't say.</summary>
+    public Task<SourceAnswers<PackageUpdate>> UpdatesAsync(CancellationToken ct) =>
         FromEverySourceAsync(SourceCapabilities.ListUpdates, (s, t) => s.ListUpdatesAsync(t), ct);
 
     /// <summary>Installed packages from every ready source.</summary>
-    public Task<(IReadOnlyList<PackageInfo> Items, IReadOnlyList<string> Unanswered)> InstalledAsync(CancellationToken ct) =>
+    public Task<SourceAnswers<PackageInfo>> InstalledAsync(CancellationToken ct) =>
         FromEverySourceAsync(SourceCapabilities.ListInstalled, (s, t) => s.ListInstalledAsync(t), ct);
 
     public async Task<PackageDetails?> DetailsAsync(PackageRef package, CancellationToken ct) =>
@@ -91,7 +91,7 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         }
     }
 
-    private async Task<(IReadOnlyList<T> Items, IReadOnlyList<string> Unanswered)> FromEverySourceAsync<T>(
+    private async Task<SourceAnswers<T>> FromEverySourceAsync<T>(
         SourceCapabilities need, Func<IPackageSource, CancellationToken, Task<IReadOnlyList<T>>> ask, CancellationToken ct)
     {
         var sources = await registry.ReadyAsync(need, ct).ConfigureAwait(false);
@@ -109,6 +109,14 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
                 return (source, Items: (IReadOnlyList<T>?)null);
             }
         })).ConfigureAwait(false);
-        return (answers.Where(a => a.Items is not null).SelectMany(a => a.Items!).ToList(), answers.Where(a => a.Items is null).Select(a => a.source.Name).ToList());
+        return new SourceAnswers<T>(
+            answers.Where(a => a.Items is not null).SelectMany(a => a.Items!).ToList(),
+            answers.Where(a => a.Items is null).Select(a => a.source).ToList());
     }
+}
+
+/// <summary>What every ready source answered, and the sources that didn't answer in time.</summary>
+public sealed record SourceAnswers<T>(IReadOnlyList<T> Items, IReadOnlyList<IPackageSource> Unanswered)
+{
+    public IReadOnlyList<string> UnansweredNames => Unanswered.Select(s => s.Name).ToList();
 }

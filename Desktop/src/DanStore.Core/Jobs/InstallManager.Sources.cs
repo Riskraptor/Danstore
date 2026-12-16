@@ -6,8 +6,10 @@ namespace DanStore.Core.Jobs;
 /// <summary>
 /// Packages from other sources (winget, Scoop, Homebrew, the maker's
 /// catalogue…) go through the same queue as Store apps, so the Downloads
-/// page shows them, one install runs at a time, and pause and cancel work
-/// the same. Their source does the work; the queue keeps the line.
+/// page shows them and one install runs at a time. Their source does the
+/// work; the queue keeps the line. A waiting line can be paused or
+/// cancelled; one whose installer is running can't, as stopping an
+/// installer halfway can leave the app broken.
 /// </summary>
 public sealed partial class InstallManager
 {
@@ -16,6 +18,15 @@ public sealed partial class InstallManager
 
     /// <summary>Raised (on the UI thread) when a package job finishes, with what its source said.</summary>
     public event Action<InstallJob, OperationResult>? PackageFinished;
+
+    /// <summary>How long an installer may say nothing before the line suggests looking for a Windows prompt.</summary>
+    internal TimeSpan QuietInstallerHintAfter { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>Shown on a line whose installer is running: why there's no Cancel.</summary>
+    public const string PackageRunningHint = "The installer is running and stops by itself when it's done.";
+
+    /// <summary>Added to the line when an installer has been quiet a while: many wait for a permission prompt.</summary>
+    public const string PermissionHint = "If Windows asks for permission, choose Yes to carry on.";
 
     private async Task RunPackageJobAsync(InstallJob job, PackageRef package, AppSettings settings, CancellationToken ct)
     {
@@ -32,11 +43,15 @@ public sealed partial class InstallManager
         OperationResult result;
         try
         {
+            // Last chance to stop: once the installer starts, it runs to the end.
+            ct.ThrowIfCancellationRequested();
+            var verb = job.Kind == JobKind.Update ? "Updating…" : "Installing…";
             Set(job, j =>
             {
                 j.State = JobState.Installing;
                 j.ProgressKnown = false;
-                j.StatusText = job.Kind == JobKind.Update ? "Updating…" : "Installing…";
+                j.StatusText = verb;
+                j.StopHint = PackageRunningHint;
             });
             var operation = new PackageOperation(job.Kind == JobKind.Update ? OperationKind.Update : OperationKind.Install, package)
             {
@@ -44,27 +59,7 @@ public sealed partial class InstallManager
                 DownloadFolder = _paths.DownloadsFor(settings),
                 Scope = settings.InstallForAllUsers ? InstallScope.Machine : InstallScope.Default,
             };
-            // Passed on at once (not queued like Progress<T>), and never after the end:
-            // a late "Downloading 50%" mustn't replace "Git was installed".
-            var done = false;
-            var progress = new Reporter<OperationProgress>(p =>
-            {
-                if (Volatile.Read(ref done)) return;
-                Set(job, j =>
-                {
-                    j.StatusText = p.Status.Length > 120 ? p.Status[..120] + "…" : p.Status;
-                    j.ProgressKnown = p.Fraction is not null;
-                    if (p.Fraction is { } f) j.Progress = f;
-                });
-            });
-            try
-            {
-                result = await run(operation, progress, ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                Volatile.Write(ref done, true);
-            }
+            result = await RunWatchedAsync(job, run, operation, verb).ConfigureAwait(false);
         }
         finally
         {
@@ -72,6 +67,7 @@ public sealed partial class InstallManager
         }
         if (result.Log is { Length: > 0 } log) Log.Info($"{package}: {(log.Length > 2000 ? log[^2000..] : log)}");
         _post(() => PackageFinished?.Invoke(job, result));
+        Set(job, j => j.StopHint = null);
         if (result.Succeeded)
         {
             Finish(job, JobState.Completed, result.Message);
@@ -79,6 +75,61 @@ public sealed partial class InstallManager
         }
         Set(job, j => j.ErrorDetails = result.ExitCode is { } code ? $"Exit code {code}" : null);
         Fail(job, result.Message);
+    }
+
+    /// <summary>
+    /// Runs the source, passing its progress to the line at once (and never
+    /// after the end, so a late "Downloading 50%" can't replace "Git was
+    /// installed"), and adding the permission hint when it goes quiet.
+    /// </summary>
+    private async Task<OperationResult> RunWatchedAsync(InstallJob job, Func<PackageOperation, IProgress<OperationProgress>?, CancellationToken, Task<OperationResult>> run, PackageOperation operation, string verb)
+    {
+        var done = false;
+        var lastStatus = verb;
+        long lastReport = Clock.GetTimestamp();
+        var progress = new Reporter<OperationProgress>(p =>
+        {
+            if (Volatile.Read(ref done)) return;
+            Interlocked.Exchange(ref lastReport, Clock.GetTimestamp());
+            lastStatus = p.Status.Length > 120 ? p.Status[..120] + "…" : p.Status;
+            Set(job, j =>
+            {
+                j.StatusText = lastStatus;
+                j.ProgressKnown = p.Fraction is not null;
+                if (p.Fraction is { } f) j.Progress = f;
+            });
+        });
+        using var watching = new CancellationTokenSource();
+        var watcher = WatchForSilenceAsync(job, () => Clock.GetElapsedTime(Interlocked.Read(ref lastReport)), () => lastStatus, watching.Token);
+        try
+        {
+            // Never the job's token: cancelling would kill the installer midway.
+            return await run(operation, progress, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            Volatile.Write(ref done, true);
+            await watching.CancelAsync().ConfigureAwait(false);
+            await watcher.ConfigureAwait(false);
+        }
+    }
+
+    private async Task WatchForSilenceAsync(InstallJob job, Func<TimeSpan> quietFor, Func<string> status, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), Clock, ct).ConfigureAwait(false);
+                if (quietFor() < QuietInstallerHintAfter) continue;
+                var text = status();
+                if (!text.Contains(PermissionHint, StringComparison.Ordinal)) Set(job, j => j.StatusText = $"{text.TrimEnd('.', '…')}… {PermissionHint}");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The installer finished.
+        }
     }
 
     /// <summary>An IProgress that reports on the caller's thread, in order.</summary>

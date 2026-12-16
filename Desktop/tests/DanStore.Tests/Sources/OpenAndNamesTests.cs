@@ -1,0 +1,71 @@
+using DanStore.Core.Sources;
+
+namespace DanStore.Tests.Sources;
+
+/// <summary>
+/// Names as Windows lists them carry their version ("Antigravity 2.35.2"),
+/// which goes stale the moment the app updates; and opening an app from
+/// another source means finding its shortcut by name. These are the real
+/// names from the owner's PC when "Update all" ran.
+/// </summary>
+public sealed class OpenAndNamesTests
+{
+    [Theory]
+    [InlineData("Antigravity 2.35.2", "2.35.2", "Antigravity")]
+    [InlineData("CodeMeter Runtime Kit v8.30", "8.30.6879.500", "CodeMeter Runtime Kit")]
+    [InlineData("Microsoft Visual C++ 2013 Redistributable (x86) - 12.0.30501", "12.0.30501.0", "Microsoft Visual C++ 2013 Redistributable (x86)")]
+    [InlineData("WinRAR 7.23 (64-bit)", "7.23.0", "WinRAR (64-bit)")]
+    [InlineData("7-Zip 24.09 (x64)", "24.09", "7-Zip (x64)")]
+    [InlineData("Python 3.15.2 (64-bit)", "3.15.2", "Python (64-bit)")]
+    [InlineData("Docker Desktop", "4.102.0", "Docker Desktop")]
+    [InlineData("Microsoft Visual C++ 2013 Redistributable", null, "Microsoft Visual C++ 2013 Redistributable")]
+    [InlineData("Antigravity 2.41.1", null, "Antigravity")]
+    [InlineData("Dannex Download Manager version 2.4.4", "2.4.4", "Dannex Download Manager")]
+    [InlineData("2.0", "2.0", "2.0")]
+    public void The_version_is_taken_out_of_the_name(string name, string? version, string clean) =>
+        Assert.Equal(clean, AppNames.CleanTitle(name, version));
+
+    [Theory]
+    [InlineData("Antigravity 2.41.1", "Antigravity")]
+    [InlineData("WinRAR (64-bit)", "WinRAR")]
+    [InlineData("Visual Studio Code", "visual-studio-code")]
+    public void Two_names_of_one_app_share_a_key(string a, string b) => Assert.Equal(AppNames.Key(a), AppNames.Key(b));
+
+    private static PackageInfo Package(string id, string name) => new() { Ref = new("winget", id), Name = name };
+
+    private static readonly LaunchCandidate[] Shortcuts =
+    [
+        new("CodeMeter Control Center", @"C:\SM\CodeMeter Control Center.lnk"),
+        new("CodeMeter User Help", @"C:\SM\CodeMeter User Help.lnk"),
+        new("WinRAR help", @"C:\SM\WinRAR help.lnk"),
+        new("WinRAR", @"C:\SM\WinRAR.lnk"),
+        new("Docker Desktop Installer", @"C:\SM\Docker Desktop Installer.lnk"),
+        new("Docker Desktop", @"C:\Desktop\Docker Desktop.lnk"),
+        new("Uninstall Docker Desktop", @"C:\SM\Uninstall Docker Desktop.lnk"),
+        new("Dannex Download Manager", @"C:\SM\Dannex Download Manager.lnk"),
+        new("Visual Studio Code", @"C:\SM\Visual Studio Code.lnk"),
+    ];
+
+    [Theory]
+    [InlineData("RARLab.WinRAR", "WinRAR (64-bit)", @"C:\SM\WinRAR.lnk")]
+    [InlineData("Docker.DockerDesktop", "Docker Desktop", @"C:\Desktop\Docker Desktop.lnk")]
+    [InlineData("Microsoft.VisualStudioCode", "Microsoft Visual Studio Code", @"C:\SM\Visual Studio Code.lnk")]
+    [InlineData("dannex", "Dannex Download Manager", @"C:\SM\Dannex Download Manager.lnk")]
+    public void An_app_is_opened_by_its_own_shortcut_never_its_help_or_uninstaller(string id, string name, string target) =>
+        Assert.Equal(target, LaunchMatch.Best(Shortcuts, Package(id, name))?.Target);
+
+    [Theory]
+    [InlineData("Wibu-Systems.CodeMeterRuntimeKit", "CodeMeter Runtime Kit")]
+    [InlineData("jqlang.jq", "jq")]
+    [InlineData("Git.Git", "Git")]
+    public void A_tool_without_its_own_shortcut_has_nothing_to_open(string id, string name) =>
+        Assert.Null(LaunchMatch.Best(Shortcuts, Package(id, name)));
+
+    [Fact]
+    public void An_installed_program_found_by_its_listed_name_opens_after_an_update()
+    {
+        // Windows lists Antigravity as "Antigravity 2.41.1" after the update; the package is still "Antigravity".
+        var programs = new[] { new LaunchCandidate("Antigravity 2.41.1", "antigravity-program") };
+        Assert.Equal("antigravity-program", LaunchMatch.Best(programs, Package("Google.Antigravity", "Antigravity"))?.Target);
+    }
+}

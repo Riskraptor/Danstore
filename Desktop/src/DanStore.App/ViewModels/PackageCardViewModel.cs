@@ -48,12 +48,17 @@ public sealed partial class PackageCardViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(CanAct), nameof(ActionName), nameof(AccessibleName))]
     private bool _hasUpdate;
 
+    /// <summary>Installed, and there's an app to open (not a command-line tool).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(CanAct), nameof(ActionName))]
+    private bool _canOpen;
+
     public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowAction => !IsBusy;
-    public bool CanAct => !IsInstalled || HasUpdate;
-    public bool IsActionAccent => CanAct;
-    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Installed" : "Get";
-    public string ActionName => HasUpdate ? $"Update {Title}" : IsInstalled ? $"{Title} is installed" : $"Get {Title}";
+    public bool CanAct => !IsInstalled || HasUpdate || CanOpen;
+    public bool IsActionAccent => !IsInstalled || HasUpdate;
+    public string ActionText => HasUpdate ? "Update" : IsInstalled ? CanOpen ? "Open" : "Installed" : "Get";
+    public string ActionName => HasUpdate ? $"Update {Title}" : IsInstalled ? CanOpen ? $"Open {Title}" : $"{Title} is installed" : $"Get {Title}";
     public string CancelName => $"Cancel installing {Title}";
 
     public string AccessibleName
@@ -68,7 +73,9 @@ public sealed partial class PackageCardViewModel : ObservableObject
     [RelayCommand]
     private void Act()
     {
-        if (CanAct) Host?.GetPackage(this);
+        if (!CanAct) return;
+        if (IsInstalled && !HasUpdate) _ = Host?.OpenPackageAsync(Package);
+        else Host?.GetPackage(this);
     }
 
     [RelayCommand]
@@ -85,6 +92,7 @@ public sealed partial class PackageCardViewModel : ObservableObject
         Job = services.Installs.FindActive(Key);
         IsInstalled = services.Sources?.IsInstalled(Ref) ?? false;
         HasUpdate = services.Sources?.UpdateFor(Ref) is not null;
+        CanOpen = services.Sources?.CanOpen(Package) ?? false;
     }
 
     partial void OnJobChanged(InstallJob? oldValue, InstallJob? newValue)
