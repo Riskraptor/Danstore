@@ -42,11 +42,24 @@ export interface CatalogApp {
   installers: CatalogInstaller[];
 }
 
+export interface CatalogPick {
+  id: string;
+  name: string;
+  publisher?: string;
+  summary?: string;
+  category: string;
+  icon?: string;
+  homepage?: string;
+  note?: string;
+  packages: { os: string; ref: string }[];
+}
+
 export interface Catalogue {
   kind: 'danstore-catalog';
   version: 1;
   generated: string;
   apps: CatalogApp[];
+  picks?: CatalogPick[];
 }
 
 export function versionOf(tag: unknown): string;
@@ -58,3 +71,11 @@ export function buildCatalog(
   danstoreLatest: unknown,
   now?: Date,
 ): { catalogue: Catalogue; warnings: string[] };
+export function wingetManifestPath(id: string): string;
+export function checkUrl(ref: string): string | null;
+export function flathubIcon(appstream: unknown): string | undefined;
+export function buildPicks(
+  source: { categories?: string[]; picks: { id: string; name: string; publisher?: string; summary?: string; category: string; icon?: string; homepage?: string; note?: string; packages: { os: string; ref: string }[] }[] },
+  found: Set<string>,
+  icons?: Record<string, string>,
+): { picks: CatalogPick[]; warnings: string[] };

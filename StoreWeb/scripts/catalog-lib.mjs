@@ -100,3 +100,69 @@ export function buildCatalog(source, releases, danstoreLatest, now = new Date())
     warnings,
   };
 }
+
+// ── Hand-picked apps ────────────────────────────────────────────────────
+
+/** "Microsoft.VisualStudioCode" → "manifests/m/Microsoft/VisualStudioCode", its folder in microsoft/winget-pkgs. */
+export function wingetManifestPath(id) {
+  return `manifests/${id[0].toLowerCase()}/${id.split('.').join('/')}`;
+}
+
+/** Where the release job checks that a package exists, or null for a source it can't check. */
+export function checkUrl(ref) {
+  const colon = ref.indexOf(':');
+  const source = ref.slice(0, colon);
+  const id = ref.slice(colon + 1);
+  switch (source) {
+    case 'winget':
+      return `https://api.github.com/repos/microsoft/winget-pkgs/contents/${wingetManifestPath(id).split('/').map(encodeURIComponent).join('/')}`;
+    case 'homebrew':
+      return id.startsWith('cask/')
+        ? `https://formulae.brew.sh/api/cask/${encodeURIComponent(id.slice(5))}.json`
+        : `https://formulae.brew.sh/api/formula/${encodeURIComponent(id)}.json`;
+    case 'flatpak':
+      return `https://flathub.org/api/v2/appstream/${encodeURIComponent(id)}`;
+    default:
+      return null;
+  }
+}
+
+/** The icon Flathub lists for an app (its appstream answer), if any. */
+export function flathubIcon(appstream) {
+  const icon = appstream?.icon ?? appstream?.icons?.find((i) => i?.url)?.url;
+  return typeof icon === 'string' && icon.startsWith('https://') ? icon : undefined;
+}
+
+/**
+ * The picks for the catalogue: each keeps only the packages the release job
+ * found (`found` holds their refs), and a pick with none left is dropped.
+ * `icons` maps a pick's id to an icon found for it. Ordered by category.
+ */
+export function buildPicks(source, found, icons = {}) {
+  const warnings = [];
+  const order = source.categories ?? [];
+  const picks = [];
+  for (const pick of source.picks) {
+    for (const p of pick.packages) if (!found.has(p.ref)) warnings.push(`${pick.name}: ${p.ref} wasn't found`);
+    const packages = pick.packages.filter((p) => found.has(p.ref)).map((p) => ({ os: p.os, ref: p.ref }));
+    if (packages.length === 0) {
+      warnings.push(`${pick.name}: left out, none of its packages were found`);
+      continue;
+    }
+    const icon = pick.icon ?? icons[pick.id];
+    picks.push({
+      id: pick.id,
+      name: pick.name,
+      ...(pick.publisher ? { publisher: pick.publisher } : {}),
+      ...(pick.summary ? { summary: pick.summary } : {}),
+      category: pick.category,
+      ...(icon ? { icon } : {}),
+      ...(pick.homepage ? { homepage: pick.homepage } : {}),
+      ...(pick.note ? { note: pick.note } : {}),
+      packages,
+    });
+  }
+  const rank = (p) => (order.indexOf(p.category) < 0 ? order.length : order.indexOf(p.category));
+  picks.sort((a, b) => rank(a) - rank(b));
+  return { picks, warnings };
+}

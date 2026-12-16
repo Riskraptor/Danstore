@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absolute, buildCatalog, sha256Of, versionOf, type Release } from '../../scripts/catalog-lib.mjs';
+import { absolute, buildCatalog, buildPicks, checkUrl, flathubIcon, sha256Of, versionOf, wingetManifestPath, type Release } from '../../scripts/catalog-lib.mjs';
 
 // DanStore's catalogue of the maker's apps: every file it lists must have an
 // https link, a size and a SHA-256, because DanStore runs nothing else.
@@ -89,5 +89,51 @@ describe('the app catalogue', () => {
     expect(sha256Of({ digest: 'md5:abc' })).toBeNull();
     expect(absolute('/x.png', `${site}/`)).toBe(`${site}/x.png`);
     expect(absolute('https://raw.githubusercontent.com/a.webp', site)).toBe('https://raw.githubusercontent.com/a.webp');
+  });
+});
+
+// Hand-picked apps (Android Studio, VS Code, Microsoft 365…): only packages
+// found in their source this release reach the catalogue.
+describe('the hand-picked apps', () => {
+  const picksSource = {
+    categories: ['Developer tools', 'Office and notes'],
+    picks: [
+      { id: 'm365', name: 'Microsoft 365 apps', category: 'Office and notes', note: 'Sign in to use them.',
+        packages: [{ os: 'windows', ref: 'winget:Microsoft.Office' }] },
+      { id: 'android-studio', name: 'Android Studio', category: 'Developer tools',
+        packages: [{ os: 'windows', ref: 'winget:Google.AndroidStudio' }, { os: 'linux', ref: 'flatpak:com.google.AndroidStudio' }, { os: 'macos', ref: 'homebrew:cask/android-studio' }] },
+      { id: 'gone', name: 'Gone App', category: 'Developer tools', packages: [{ os: 'windows', ref: 'winget:Nobody.Gone' }] },
+    ],
+  };
+
+  it('keeps only the packages found, in category order, with icons found for them', () => {
+    const found = new Set(['winget:Microsoft.Office', 'winget:Google.AndroidStudio', 'flatpak:com.google.AndroidStudio']);
+    const { picks, warnings } = buildPicks(picksSource, found, { 'android-studio': 'https://dl.flathub.org/icon.png' });
+    expect(picks.map((p) => p.id)).toEqual(['android-studio', 'm365']);
+    expect(picks[0].packages).toEqual([{ os: 'windows', ref: 'winget:Google.AndroidStudio' }, { os: 'linux', ref: 'flatpak:com.google.AndroidStudio' }]);
+    expect(picks[0].icon).toBe('https://dl.flathub.org/icon.png');
+    expect(picks[1].note).toBe('Sign in to use them.');
+    expect(warnings).toEqual([
+      "Android Studio: homebrew:cask/android-studio wasn't found",
+      "Gone App: winget:Nobody.Gone wasn't found",
+      'Gone App: left out, none of its packages were found',
+    ]);
+  });
+
+  it('checks each package where its own source keeps it', () => {
+    expect(wingetManifestPath('Microsoft.VisualStudioCode')).toBe('manifests/m/Microsoft/VisualStudioCode');
+    expect(wingetManifestPath('Python.Python.3.13')).toBe('manifests/p/Python/Python/3/13');
+    expect(checkUrl('winget:Notepad++.Notepad++')).toBe('https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/n/Notepad%2B%2B/Notepad%2B%2B');
+    expect(checkUrl('homebrew:cask/visual-studio-code')).toBe('https://formulae.brew.sh/api/cask/visual-studio-code.json');
+    expect(checkUrl('homebrew:git')).toBe('https://formulae.brew.sh/api/formula/git.json');
+    expect(checkUrl('flatpak:org.videolan.VLC')).toBe('https://flathub.org/api/v2/appstream/org.videolan.VLC');
+    expect(checkUrl('npm:typescript')).toBeNull();
+  });
+
+  it('takes an https icon from Flathub and nothing else', () => {
+    expect(flathubIcon({ icon: 'https://dl.flathub.org/a.png' })).toBe('https://dl.flathub.org/a.png');
+    expect(flathubIcon({ icons: [{ url: 'https://dl.flathub.org/b.png' }] })).toBe('https://dl.flathub.org/b.png');
+    expect(flathubIcon({ icon: 'http://insecure.example/a.png' })).toBeUndefined();
+    expect(flathubIcon(null)).toBeUndefined();
   });
 });
