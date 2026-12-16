@@ -19,7 +19,8 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
     public async Task<UnifiedResults> SearchAsync(string query, CancellationToken ct)
     {
         var results = await Search.SearchAsync(query, ct).ConfigureAwait(false);
-        var picks = await PickIndexAsync(ct).ConfigureAwait(false);
+        // Only the catalogue already at hand: a slow site never holds up search results.
+        var picks = IndexOf(kavangi.Feed.Current);
         if (picks.Count == 0) return results;
         // A result that is one of the hand-picked apps gets its proper name, icon and line about it.
         var hits = results.Hits.Select(h => h with { Offers = h.Offers.Select(o => picks.TryGetValue(o.Ref, out var pick) ? Dressed(o, pick) : o).ToList() }).ToList();
@@ -45,17 +46,23 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
     /// <summary>Every pick's packages (for any OS), to recognise them in search results.</summary>
     private async Task<IReadOnlyDictionary<PackageRef, CatalogPick>> PickIndexAsync(CancellationToken ct)
     {
-        var index = new Dictionary<PackageRef, CatalogPick>();
         try
         {
-            foreach (var pick in (await kavangi.Feed.GetAsync(ct).ConfigureAwait(false)).Picks)
-                foreach (var package in pick.Packages)
-                    if (PackageRef.TryParse(package.Ref, out var reference)) index.TryAdd(reference, pick);
+            return IndexOf(await kavangi.Feed.GetAsync(ct).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warn($"Couldn't read the picks: {ex.Message}");
+            return new Dictionary<PackageRef, CatalogPick>();
         }
+    }
+
+    private static IReadOnlyDictionary<PackageRef, CatalogPick> IndexOf(CatalogDocument? catalogue)
+    {
+        var index = new Dictionary<PackageRef, CatalogPick>();
+        foreach (var pick in catalogue?.Picks ?? [])
+            foreach (var package in pick.Packages)
+                if (PackageRef.TryParse(package.Ref, out var reference)) index.TryAdd(reference, pick);
         return index;
     }
 

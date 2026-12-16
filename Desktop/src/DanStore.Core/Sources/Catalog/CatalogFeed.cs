@@ -15,9 +15,15 @@ public sealed class CatalogFeed(HttpClient http, string cacheFolder, IReadOnlyLi
     public Uri Url { get; init; } = DefaultUrl;
     /// <summary>How long a fetched catalogue is used before asking again.</summary>
     public TimeSpan FreshFor { get; init; } = TimeSpan.FromHours(6);
+    /// <summary>After a failed fetch (offline, site down), how long before trying again.</summary>
+    public TimeSpan RetryAfter { get; init; } = TimeSpan.FromMinutes(3);
 
     private CatalogDocument? _current;
     private DateTimeOffset _fetched;
+    private DateTimeOffset _failed = DateTimeOffset.MinValue;
+
+    /// <summary>The catalogue already at hand, without asking the site: for searches, which never wait on it.</summary>
+    public CatalogDocument? Current => _current;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private string DataFile => Path.Combine(cacheFolder, "apps.json");
@@ -30,12 +36,15 @@ public sealed class CatalogFeed(HttpClient http, string cacheFolder, IReadOnlyLi
         try
         {
             if (_current is { } fresh && DateTimeOffset.UtcNow - _fetched < FreshFor) return fresh;
+            // Just failed: the saved copy for a while, instead of a minute's wait on every look.
+            if (DateTimeOffset.UtcNow - _failed < RetryAfter) return _current ??= LoadSaved() ?? new CatalogDocument();
             var fetched = await FetchAsync(ct).ConfigureAwait(false);
             if (fetched is not null)
             {
                 (_current, _fetched) = (fetched, DateTimeOffset.UtcNow);
                 return fetched;
             }
+            _failed = DateTimeOffset.UtcNow;
             return _current ??= LoadSaved() ?? new CatalogDocument();
         }
         finally

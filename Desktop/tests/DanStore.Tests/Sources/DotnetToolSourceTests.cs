@@ -136,7 +136,7 @@ public sealed class DotnetToolSourceTests
     [InlineData("Tool 'dotnet-ef' is not currently installed.", "dotnet-ef isn't installed as a .NET tool.")]
     [InlineData("error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.", "The .NET tool couldn't reach the internet to get dotnet-ef. Check your connection and try again.")]
     [InlineData("The process cannot access the file because it is being used by another process.", "dotnet-ef is open or in use. Close it and try again.")]
-    [InlineData("something unexpected", "dotnet tool couldn't install dotnet-ef (it stopped with code 1). Details has what it said.")]
+    [InlineData("something unexpected", "dotnet tool couldn't install dotnet-ef. Details has what it said.")]
     public async Task A_failure_says_what_went_wrong_in_plain_words(string said, string message)
     {
         var (dotnet, _, _) = Dotnet(r => r.On("tool", "", exitCode: 1, error: said));

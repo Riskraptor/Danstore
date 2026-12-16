@@ -33,6 +33,8 @@ public sealed record OperationResult
     public string? Log { get; init; }
     /// <summary>The change takes effect after a restart.</summary>
     public bool NeedsRestart { get; init; }
+    /// <summary>The tool had nothing to do: the update it offered doesn't install on this computer, or it's already the newest.</summary>
+    public bool NothingChanged { get; init; }
 
     public static OperationResult Done(string message, string? log = null) => new() { Succeeded = true, Message = message, Log = log };
     public static OperationResult Failed(string message, int? exitCode = null, string? log = null) => new() { Succeeded = false, Message = message, ExitCode = exitCode, Log = log };

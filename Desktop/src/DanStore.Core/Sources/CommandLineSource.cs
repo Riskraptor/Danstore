@@ -26,6 +26,9 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
     protected abstract IReadOnlyList<string> OperationArguments(PackageOperation operation);
     /// <summary>Plain words for why this operation can't run now (it needs administrator rights, say), checked before anything runs; null when it can.</summary>
     protected virtual string? CannotRunReason(PackageOperation operation) => null;
+
+    /// <summary>Why this can't run now, for the app to say up front (Update all leaves it out).</summary>
+    public override string? WhyNot(PackageOperation operation) => CannotRunReason(operation);
     /// <summary>How long an install may take before it's stopped.</summary>
     protected virtual TimeSpan OperationTimeout => TimeSpan.FromMinutes(30);
     /// <summary>Whether the run worked: exit code 0 by default; some tools also succeed with "already installed" codes, or fail while exiting 0.</summary>
@@ -36,10 +39,11 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
     public override async Task<SourceStatus> DetectAsync(CancellationToken ct)
     {
         if (_status is { } known) return known;
-        var tool = finder.Find(ToolNames, ExtraFolders);
+        var tool = finder.Find(ToolNames, ExtraFolders, AcceptTool);
         if (tool is null) return _status = SourceStatus.Missing($"{Name} isn't installed on this computer.", GetItUrl);
         var result = await runner.RunAsync(new CommandSpec(tool, VersionArguments) { Timeout = TimeSpan.FromSeconds(20) }, null, ct).ConfigureAwait(false);
-        if (result.NotStarted || result.TimedOut) return _status = SourceStatus.Missing($"{Name} is installed but didn't answer.", GetItUrl);
+        // Not kept: a tool that was busy (winget while App Installer updates) is asked again next time.
+        if (result.NotStarted || result.TimedOut) return SourceStatus.Missing($"{Name} is installed but didn't answer. Try again in a moment.", GetItUrl);
         if (!IsUsable(result)) return _status = SourceStatus.Missing(NotUsableProblem, GetItUrl);
         _tool = tool;
         return _status = new SourceStatus { Found = true, Path = tool, Version = ReadVersion(result.Output + result.Error) };
@@ -51,7 +55,10 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
     protected virtual string NotUsableProblem => $"{Name} is installed but isn't set up to install apps.";
 
     /// <summary>Forgets what DetectAsync found, after the person installs or removes the tool.</summary>
-    public void Recheck() => (_status, _tool) = (null, null);
+    public override void Recheck() => (_status, _tool) = (null, null);
+
+    /// <summary>Whether a file found on PATH is really the tool (not, say, the Store's "python" placeholder).</summary>
+    protected virtual bool AcceptTool(string path) => true;
 
     /// <summary>The version number in the tool's --version output.</summary>
     protected virtual string? ReadVersion(string output)
@@ -66,17 +73,22 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
 
     /// <summary>
     /// The tool can't run twice at once (winget's local index and Scoop's
-    /// buckets break when two commands use them together), so its runs take turns.
+    /// buckets break when two commands use them together), so its runs take
+    /// turns: installs with installs, lookups with lookups. A lookup doesn't
+    /// wait for an install, or a search would wait for a whole Update all.
     /// </summary>
     protected virtual bool OneAtATime => false;
-    private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly SemaphoreSlim _lookupTurn = new(1, 1);
+    private readonly SemaphoreSlim _changeTurn = new(1, 1);
 
     /// <summary>Runs the tool (after finding it), or returns null when it isn't here.</summary>
-    protected async Task<ProcessResult?> RunToolAsync(IReadOnlyList<string> arguments, CancellationToken ct, TimeSpan? timeout = null, Action<string>? onLine = null)
+    /// <param name="changes">An install, update or uninstall, rather than a lookup.</param>
+    protected async Task<ProcessResult?> RunToolAsync(IReadOnlyList<string> arguments, CancellationToken ct, TimeSpan? timeout = null, Action<string>? onLine = null, bool changes = false)
     {
         if (_tool is null && !(await DetectAsync(ct).ConfigureAwait(false)).Found) return null;
         var spec = new CommandSpec(_tool!, arguments) { Timeout = timeout ?? TimeSpan.FromSeconds(60), Environment = ToolEnvironment };
-        if (OneAtATime) await _turn.WaitAsync(ct).ConfigureAwait(false);
+        var turn = changes ? _changeTurn : _lookupTurn;
+        if (OneAtATime) await turn.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var result = await runner.RunAsync(spec, onLine, ct).ConfigureAwait(false);
@@ -85,7 +97,7 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
         }
         finally
         {
-            if (OneAtATime) _turn.Release();
+            if (OneAtATime) turn.Release();
         }
     }
 
@@ -101,7 +113,7 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
         }
         if (CannotRunReason(operation) is { } reason) return OperationResult.Failed(reason);
         progress?.Report(new OperationProgress($"{Doing(operation.Kind)} with {Name}…"));
-        var result = await RunToolAsync(OperationArguments(operation), ct, OperationTimeout, line => Progress(line, progress)).ConfigureAwait(false);
+        var result = await RunToolAsync(OperationArguments(operation), ct, OperationTimeout, line => Progress(line, progress), changes: true).ConfigureAwait(false);
         if (result is null) return OperationResult.Failed($"{Name} isn't installed on this computer, so DanStore can't {verb} {operation.DisplayName} with it.");
         var log = (result.Output + result.Error).Trim();
         if (result.TimedOut) return OperationResult.Failed($"{Name} took too long to {verb} {operation.DisplayName}, so DanStore stopped it.", null, log);
@@ -130,7 +142,7 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
 
     /// <summary>Plain words for a failed run; subclasses know their tool's exit codes.</summary>
     protected virtual string FailureMessage(PackageOperation operation, ProcessResult result) =>
-        $"{Name} couldn't {Verb(operation.Kind)} {operation.DisplayName} (it stopped with code {result.ExitCode}). Details has what it said.";
+        $"{Name} couldn't {Verb(operation.Kind)} {operation.DisplayName}. Details has what it said.";
 
     private static string Doing(OperationKind kind) => kind switch
     {

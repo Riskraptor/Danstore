@@ -55,6 +55,8 @@ public sealed partial class HomeViewModel
             PickRows.Clear();
             foreach (var (category, apps) in Core.Sources.Catalog.PickedApps.ByCategory(picks))
                 PickRows.Add(new PickRow(category, apps.Select(a => Main.PackageCard(a.Package))));
+            // Nothing came (offline at start, the site down): ask again later rather than never.
+            if (MakerApps.Count == 0 && PickRows.Count == 0) _sourceRowsLoaded = false;
         }
         catch (Exception ex)
         {
@@ -65,6 +67,8 @@ public sealed partial class HomeViewModel
 
     private void SyncSourceRows()
     {
+        // The other sources answered after Home loaded empty: try the rows again.
+        if (!_sourceRowsLoaded) _ = LoadSourceRowsAsync();
         foreach (var app in MakerApps) app.Card.Sync(Services);
         foreach (var row in PickRows)
             foreach (var app in row.Apps) app.Sync(Services);

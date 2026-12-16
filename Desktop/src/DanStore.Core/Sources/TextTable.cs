@@ -8,7 +8,10 @@ namespace DanStore.Core.Sources;
 ///   PowerToys   Microsoft.Pow… 0.102.0
 ///
 /// Columns are found from where each header word starts, so the reading
-/// doesn't depend on the header's language. A two-word header over short
+/// doesn't depend on the header's language. Positions are counted the way
+/// the tool pads them, in screen columns: Chinese, Japanese and Korean
+/// characters take two, so a table in those languages (or a row with such
+/// a name) lines up as it does on screen. A two-word header over short
 /// values ("Installed Version" above "1.2") can look like two columns, so
 /// tools with such headers (scoop status) are read word by word instead.
 /// Anything before the header (progress spinners) and after the table (a
@@ -44,16 +47,20 @@ public static class TextTable
     }
 
     /// <summary>
-    /// Where each header word starts. A header word that the rows run
-    /// straight across (two words of one header, like "Match Type") isn't
-    /// a column of its own.
+    /// Where each header word starts, in screen columns. A header word that
+    /// the rows run straight across (two words of one header, like "Match
+    /// Type") isn't a column of its own.
     /// </summary>
     private static List<int> ColumnStarts(string header, List<string> body)
     {
         var starts = new List<int>();
-        for (var i = 0; i < header.Length; i++)
+        var column = 0;
+        var previous = ' ';
+        foreach (var c in header)
         {
-            if (header[i] != ' ' && (i == 0 || header[i - 1] == ' ')) starts.Add(i);
+            if (c != ' ' && previous == ' ') starts.Add(column);
+            column += Width(c);
+            previous = c;
         }
         if (body.Count == 0) return starts;
         return starts.Where((start, index) => index == 0 || IsBoundary(start, body)).ToList();
@@ -61,7 +68,7 @@ public static class TextTable
 
     private static bool IsBoundary(int start, List<string> body)
     {
-        var crossed = body.Count(line => start < line.Length && line[start - 1] != ' ' && line[start] != ' ');
+        var crossed = body.Count(line => CharAt(line, start - 1) != ' ' && CharAt(line, start) != ' ');
         return crossed <= body.Count / 5;
     }
 
@@ -70,10 +77,59 @@ public static class TextTable
         var values = new string[starts.Count];
         for (var c = 0; c < starts.Count; c++)
         {
-            var from = Math.Min(starts[c], line.Length);
-            var to = c + 1 < starts.Count ? Math.Min(starts[c + 1], line.Length) : line.Length;
-            values[c] = line[from..to].Trim();
+            var from = IndexAt(line, starts[c]);
+            var to = c + 1 < starts.Count ? IndexAt(line, starts[c + 1]) : line.Length;
+            values[c] = from < to ? line[from..to].Trim() : "";
         }
         return values;
     }
+
+    /// <summary>The character shown at a screen column (' ' past the end).</summary>
+    private static char CharAt(string line, int column)
+    {
+        if (column < 0) return ' ';
+        var position = 0;
+        foreach (var c in line)
+        {
+            var width = Width(c);
+            if (column < position + width) return c;
+            position += width;
+        }
+        return ' ';
+    }
+
+    /// <summary>The index of the first character at or after a screen column.</summary>
+    private static int IndexAt(string line, int column)
+    {
+        var position = 0;
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (position >= column) return i;
+            position += Width(line[i]);
+        }
+        return line.Length;
+    }
+
+    /// <summary>
+    /// Screen columns a character takes: two for East Asian wide and
+    /// full-width characters (and characters outside the basic plane, whose
+    /// first half counts for both), none for a second half.
+    /// </summary>
+    internal static int Width(char c) => c switch
+    {
+        _ when char.IsLowSurrogate(c) => 0,
+        _ when char.IsHighSurrogate(c) => 2,
+        >= 'ᄀ' and <= 'ᅟ' => 2,
+        >= '⺀' and <= '〾' => 2,
+        >= 'ぁ' and <= '㏿' => 2,
+        >= '㐀' and <= '䶿' => 2,
+        >= '一' and <= '鿿' => 2,
+        >= 'ꀀ' and <= '꓏' => 2,
+        >= '가' and <= '힣' => 2,
+        >= '豈' and <= '﫿' => 2,
+        >= '︰' and <= '﹏' => 2,
+        >= '＀' and <= '｠' => 2,
+        >= '￠' and <= '￦' => 2,
+        _ => 1,
+    };
 }

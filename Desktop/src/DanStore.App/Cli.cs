@@ -208,7 +208,8 @@ internal static partial class Cli
             Console.WriteLine($"  {u.Package.Name,-40} {u.InstalledVersion,-18} → {u.NewVersion,-18} {u.Package.Ref}");
         if (updates.Count == 0 && others.Count == 0)
         {
-            Console.WriteLine("Everything is up to date.");
+            // CI's install test looks for these words: everything that answered.
+            Console.WriteLine(unanswered.Count == 0 ? "Everything is up to date." : "Everything that answered is up to date.");
             return 0;
         }
         if (updates.Count == 0)

@@ -157,7 +157,7 @@ public sealed class ScoopSourceTests
     [InlineData("ERROR Download failed: unable to connect", "Git needs the internet to install. Check your connection and try again.")]
     [InlineData("ERROR Hash check failed!", "The Git download isn't the one its publisher listed, so it wasn't installed. Try again later.")]
     [InlineData("ERROR 'git' is still running.", "Git is open. Close it and try again.")]
-    [InlineData("something odd", "Scoop couldn't install Git (it stopped with code 1). Details has what it said.")]
+    [InlineData("something odd", "Scoop couldn't install Git. Details has what it said.")]
     public async Task A_failure_says_what_went_wrong_in_plain_words(string output, string message)
     {
         var (scoop, _) = Scoop(r => r.On("install", output, exitCode: 1));

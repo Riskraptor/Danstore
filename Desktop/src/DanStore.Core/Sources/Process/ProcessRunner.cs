@@ -36,9 +36,14 @@ public sealed class ProcessRunner : IProcessRunner
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(command.Timeout);
+        // Exited, not "exited and its output closed": an installer that starts the app it
+        // installed can leave that app holding the output open, and that's not the tool waiting.
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.Exited += (_, _) => exited.TrySetResult();
+        if (process.HasExited) exited.TrySetResult();
         try
         {
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            await exited.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -46,8 +51,8 @@ public sealed class ProcessRunner : IProcessRunner
             if (ct.IsCancellationRequested) throw;
             return new ProcessResult(-1, output.ToString(), error.ToString()) { TimedOut = true };
         }
-        // WaitForExit (no timeout) lets the last lines of output arrive.
-        process.WaitForExit();
+        // The last lines of output arrive, unless something else holds it open.
+        process.WaitForExit(3000);
         return new ProcessResult(process.ExitCode, output.ToString(), error.ToString());
     }
 

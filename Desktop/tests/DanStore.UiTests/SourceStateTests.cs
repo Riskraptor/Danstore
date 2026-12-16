@@ -86,4 +86,20 @@ public sealed class SourceStateTests
         Assert.Empty(state.Updates);
         _ = Scoop;
     }
+
+    [Fact]
+    public void An_update_the_source_had_nothing_to_install_for_isnt_offered_again()
+    {
+        var state = State();
+        var antigravity = Update("winget", "Google.Antigravity", "2.35.2", "2.41.1");
+        state.Merge(new([], []), new([antigravity], []));
+        state.Applied(new("winget", "Google.Antigravity"), OperationKind.Update, succeeded: true, nothingChanged: true);
+        Assert.Empty(state.Updates);
+
+        // winget lists it again on the next check: it stays held (until a newer version comes).
+        state.Merge(new([], []), new([antigravity], []));
+        Assert.Empty(state.Updates);
+        state.Merge(new([], []), new([Update("winget", "Google.Antigravity", "2.35.2", "2.42.0")], []));
+        Assert.Single(state.Updates);
+    }
 }

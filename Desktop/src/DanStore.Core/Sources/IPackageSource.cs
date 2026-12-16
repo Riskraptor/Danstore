@@ -28,6 +28,12 @@ public interface IPackageSource
 
     /// <summary>Installs, updates or uninstalls. Never throws for a failed tool run: the result says so.</summary>
     Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct);
+
+    /// <summary>Plain words for why this can't run now (Chocolatey without administrator rights), or null when it can.</summary>
+    string? WhyNot(PackageOperation operation) => null;
+
+    /// <summary>Forgets whether its tool is installed, so the next look checks again (after the person installs it).</summary>
+    void Recheck() { }
 }
 
 /// <summary>
@@ -53,6 +59,10 @@ public abstract class PackageSource : IPackageSource
 
     public virtual Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.FromResult(OperationResult.Failed($"{Name} can't {Verb(operation.Kind)} apps."));
+
+    public virtual void Recheck() { }
+
+    public virtual string? WhyNot(PackageOperation operation) => null;
 
     /// <summary>A package of this source.</summary>
     protected PackageRef Ref(string id) => new(Id, id);

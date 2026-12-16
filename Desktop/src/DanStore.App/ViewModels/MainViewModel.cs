@@ -186,6 +186,8 @@ public sealed partial class MainViewModel : ObservableObject
         else if (!updateFailed) AskToKeepAppsUpToDate();
         await Services.State.RefreshAsync();
         _updateTimer.Start();
+        // The other sources too, in the background: cards then know what's installed.
+        _ = Services.Sources?.RefreshAsync();
         await CheckUpdatesInBackgroundAsync();
         // After a failed update its note offers Update; no second note saying it's available.
         // Nor while the setup is installing it.
@@ -243,6 +245,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CheckUpdatesInBackgroundAsync()
     {
         if (!Services.Settings.CheckUpdatesAutomatically) return;
+        if (Services.Sources is { } sources) _ = sources.RefreshAsync();
         await Services.State.CheckUpdatesAsync();
         var count = Services.State.UpdateCount;
         if (count == 0) return;
@@ -570,10 +573,11 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else if (job.State == JobState.Failed)
         {
+            var failed = job.Kind == JobKind.Update ? $"Couldn't update {job.Title}" : $"Couldn't install {job.Title}";
             if (job.CanFix)
-                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job), job.Title);
+                Toast(ToastKind.Error, failed, job.Error, "Fix and retry", () => _ = Downloads.FixAndRetryAsync(job), job.Title);
             else
-                Toast(ToastKind.Error, $"Couldn't install {job.Title}", job.Error, "Details", () => Navigate(NavItem.Downloads), job.Title);
+                Toast(ToastKind.Error, failed, job.Error, "Details", () => Navigate(NavItem.Downloads), job.Title);
         }
     }
 

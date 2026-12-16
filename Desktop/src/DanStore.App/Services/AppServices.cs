@@ -73,7 +73,7 @@ public sealed class AppServices : IDisposable
             Installs.PackageFinished += (job, result) =>
             {
                 if (PackageRef.TryParse(job.Request.Package, out var package))
-                    Sources.Applied(package, job.Kind == JobKind.Update ? OperationKind.Update : OperationKind.Install, result.Succeeded, job.Title);
+                    Sources.Applied(package, job.Kind == JobKind.Update ? OperationKind.Update : OperationKind.Install, result.Succeeded, job.Title, result.NothingChanged);
             };
         }
         _current = this;

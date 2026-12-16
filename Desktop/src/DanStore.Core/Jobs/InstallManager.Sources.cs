@@ -57,7 +57,10 @@ public sealed partial class InstallManager
             {
                 Title = job.Request.Title,
                 DownloadFolder = _paths.DownloadsFor(settings),
-                Scope = settings.InstallForAllUsers ? InstallScope.Machine : InstallScope.Default,
+                // Each source's own default (per-user where it can): "make Store apps
+                // available to everyone" is about Store apps, and forcing winget or
+                // Scoop to install for everyone breaks the many apps that can't.
+                Scope = InstallScope.Default,
             };
             result = await RunWatchedAsync(job, run, operation, verb).ConfigureAwait(false);
         }
@@ -67,14 +70,37 @@ public sealed partial class InstallManager
         }
         if (result.Log is { Length: > 0 } log) Log.Info($"{package}: {(log.Length > 2000 ? log[^2000..] : log)}");
         _post(() => PackageFinished?.Invoke(job, result));
-        Set(job, j => j.StopHint = null);
+        Set(job, j =>
+        {
+            j.StopHint = null;
+            if (result.NeedsRestart) j.FollowUp = "Restart your PC to finish.";
+            // The source had nothing to install: said as "up to date", not "updated".
+            if (result.NothingChanged) j.WasUpToDate = true;
+        });
         if (result.Succeeded)
         {
             Finish(job, JobState.Completed, result.Message);
             return;
         }
-        Set(job, j => j.ErrorDetails = result.ExitCode is { } code ? $"Exit code {code}" : null);
+        Set(job, j => j.ErrorDetails = FailureDetails(result));
         Fail(job, result.Message);
+    }
+
+    /// <summary>
+    /// What Details shows for a failed package job: the tool's own last
+    /// words (not a wall of output) and its exit code written the way its
+    /// documentation does (winget's 0x8A15… codes).
+    /// </summary>
+    internal static string? FailureDetails(OperationResult result)
+    {
+        var lines = (result.Log ?? "").Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.Length > 1 && l.Any(char.IsLetter)).TakeLast(3).ToList();
+        var said = string.Join(" ", lines);
+        if (said.Length > 300) said = said[..300] + "…";
+        var code = result.ExitCode is { } c ? c < 0 ? $"Error code 0x{c:X8}" : $"Error code {c}" : null;
+        var parts = new[] { said.Length > 0 ? $"It said: {said}" : null, code }.Where(p => p is not null);
+        var details = string.Join(". ", parts);
+        return details.Length > 0 ? details : null;
     }
 
     /// <summary>

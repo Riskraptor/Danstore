@@ -158,6 +158,8 @@
                     </StackPanel>
                     <TextBlock Text="{Binding Card.Job.StatusText, FallbackValue=''}" Classes="caption" TextTrimming="CharacterEllipsis"
                                IsVisible="{Binding Card.IsBusy}" />
+                    <TextBlock Text="{Binding Blocked}" Classes="caption" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                               IsVisible="{Binding IsBlocked}" />
                   </StackPanel>
                   <Button Grid.Column="2" Classes="subtle" Content="Skip this version" Margin="0,0,8,0" VerticalAlignment="Center"
                           IsVisible="{Binding !Card.IsBusy}" AutomationProperties.Name="{Binding SkipName}"

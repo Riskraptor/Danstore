@@ -82,8 +82,9 @@ public sealed partial class MainViewModel
             await launcher.ReloadAsync();
             canOpen = launcher.CanOpen(sources.Describe(reference, job.Title));
         }
-        var verb = job.Kind == JobKind.Update ? "updated" : "installed";
-        Toast(ToastKind.Success, $"{job.Title} is {verb}", job.StatusText,
+        var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
+        var message = job.FollowUp is { } next ? $"{job.StatusText} {next}" : job.StatusText;
+        Toast(ToastKind.Success, $"{job.Title} is {verb}", message,
             canOpen ? "Open" : null,
             canOpen && job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
     }

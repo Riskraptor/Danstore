@@ -14,7 +14,7 @@ public sealed class ExecutableFinder(OsKind os, Func<string, string?> environmen
 
     /// <summary>The full path of the first of the names found, or null.</summary>
     /// <param name="extraFolders">Where this tool installs itself, besides PATH ("%USERPROFILE%\scoop\shims").</param>
-    public string? Find(IEnumerable<string> names, IEnumerable<string>? extraFolders = null)
+    public string? Find(IEnumerable<string> names, IEnumerable<string>? extraFolders = null, Func<string, bool>? accept = null)
     {
         var folders = PathFolders().Concat((extraFolders ?? []).Select(Expand)).Where(f => f.Length > 0).ToList();
         foreach (var name in names)
@@ -23,7 +23,7 @@ public sealed class ExecutableFinder(OsKind os, Func<string, string?> environmen
             {
                 foreach (var candidate in Candidates(folder, name))
                 {
-                    if (fileExists(candidate)) return candidate;
+                    if (fileExists(candidate) && (accept?.Invoke(candidate) ?? true)) return candidate;
                 }
             }
         }

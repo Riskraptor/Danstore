@@ -148,7 +148,7 @@ public sealed class CargoSourceTests
     [InlineData("error: failed to download from `https://static.crates.io/x`\nspurious network error", "Cargo couldn't reach the internet to get ripgrep. Check your connection and try again.")]
     [InlineData("error: failed to move rg.exe: Access is denied. (os error 5)", "Cargo couldn't change ripgrep's files. Close ripgrep if it's running, then try again.")]
     [InlineData("error: package ID specification `rg` did not match any packages", "ripgrep isn't installed with Cargo.")]
-    [InlineData("error: something else entirely", "Cargo couldn't install ripgrep (it stopped with code 101). Details has what it said.")]
+    [InlineData("error: something else entirely", "Cargo couldn't install ripgrep. Details has what it said.")]
     public async Task A_failure_says_what_went_wrong_in_plain_words(string said, string message)
     {
         var (cargo, _, _) = Cargo(answers: r => r.On("install", "", exitCode: 101, error: said));

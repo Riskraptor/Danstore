@@ -276,7 +276,8 @@ public sealed class BackgroundMode : IDisposable
     /// <summary>The Windows notification for a finished job, or null when there's nothing to say.</summary>
     public static (string Title, string? Message, string Link, bool IsError)? Notification(InstallJob job)
     {
-        var page = job.ProductId is { } id ? $"danstore://app/{Uri.EscapeDataString(id)}" : "danstore://downloads";
+        // A package from another source has no Store page to link to: its line in Downloads.
+        var page = job.ProductId is { } id && job.Request.Package is null ? $"danstore://app/{Uri.EscapeDataString(id)}" : "danstore://downloads";
         return job.State switch
         {
             JobState.Completed when job.Kind == JobKind.Download => ($"{job.Title} downloaded", job.OutputFolder, "danstore://downloads", false),

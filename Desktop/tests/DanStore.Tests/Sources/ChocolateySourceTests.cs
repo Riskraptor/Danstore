@@ -134,7 +134,7 @@ public sealed class ChocolateySourceTests
     [InlineData(1, "Access to the path 'C:\\ProgramData\\chocolatey\\lib' is denied.", ChocolateyCodes.NeedsAdministrator)]
     [InlineData(1, "git not installed. The package was not found with the source(s) listed.", "Chocolatey doesn't have Git. Check the name and try again.")]
     [InlineData(1, "Unable to connect to the remote server", "Git needs the internet to install. Check your connection and try again.")]
-    [InlineData(1, "something odd", "Chocolatey couldn't install Git (it stopped with code 1). Details has what it said.")]
+    [InlineData(1, "something odd", "Chocolatey couldn't install Git. Details has what it said.")]
     public async Task A_failure_says_what_went_wrong_in_plain_words(int code, string output, string message)
     {
         var (choco, _) = Choco(r => r.On("install", output, exitCode: code));

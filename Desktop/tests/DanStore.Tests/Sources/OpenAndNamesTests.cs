@@ -68,4 +68,27 @@ public sealed class OpenAndNamesTests
         var programs = new[] { new LaunchCandidate("Antigravity 2.41.1", "antigravity-program") };
         Assert.Equal("antigravity-program", LaunchMatch.Best(programs, Package("Google.Antigravity", "Antigravity"))?.Target);
     }
+
+    [Fact]
+    public void A_table_in_Chinese_lines_up_by_screen_width_as_winget_pads_it()
+    {
+        // 名称 and 版本 take two screen columns per character, as winget pads them.
+        var table = string.Join("\n",
+            "名称                   ID                          版本      可用",
+            "-------------------------------------------------------------------",
+            "微信                   Tencent.WeChat              4.0.5     4.0.6",
+            "Microsoft Visual C++   Microsoft.VCRedist.2015+.x64 14.40    14.44",
+            "2 个可用升级。");
+        var rows = TextTable.Parse(table);
+        Assert.Equal(["微信", "Tencent.WeChat", "4.0.5", "4.0.6"], rows[0]);
+        Assert.Equal("Microsoft.VCRedist.2015+.x64", rows[1][1]);
+    }
+
+    [Theory]
+    [InlineData('a', 1)]
+    [InlineData('名', 2)]
+    [InlineData('가', 2)]
+    [InlineData('ア', 2)]
+    [InlineData('Ａ', 2)]
+    public void Wide_characters_take_two_columns(char c, int width) => Assert.Equal(width, TextTable.Width(c));
 }

@@ -19,7 +19,10 @@ public sealed class SourceState(SourceHub hub, Action<Action> post, Func<bool>? 
     private Dictionary<PackageRef, PackageInfo> _installed = [];
     private Dictionary<PackageRef, PackageUpdate> _updates = [];
     private Task? _checking;
+    private bool _checkAgain;
     private bool _refreshWhenIdle;
+    /// <summary>Updates the source had nothing to install for ("ref@version"): not offered again until DanStore restarts.</summary>
+    private readonly HashSet<string> _held = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
 
     public SourceHub Hub => hub;
@@ -50,13 +53,33 @@ public sealed class SourceState(SourceHub hub, Action<Action> post, Func<bool>? 
     public string? InstalledVersion(PackageRef package) => _installed.TryGetValue(package, out var p) ? p.Version : null;
     public PackageUpdate? UpdateFor(PackageRef package) => _updates.GetValueOrDefault(package);
 
-    /// <summary>Asks every source again; a check already under way is joined, not repeated.</summary>
+    /// <summary>
+    /// Asks every source again. A check already under way may have asked a
+    /// source before what changed, so it runs once more when it ends.
+    /// </summary>
     public Task RefreshAsync()
     {
         lock (_lock)
         {
-            if (_checking is { IsCompleted: false } running) return running;
-            return _checking = Task.Run(CheckAsync);
+            if (_checking is { IsCompleted: false } running)
+            {
+                _checkAgain = true;
+                return running;
+            }
+            return _checking = Task.Run(CheckUntilSettledAsync);
+        }
+    }
+
+    private async Task CheckUntilSettledAsync()
+    {
+        while (true)
+        {
+            await CheckAsync().ConfigureAwait(false);
+            lock (_lock)
+            {
+                if (!_checkAgain) return;
+                _checkAgain = false;
+            }
         }
     }
 
@@ -65,8 +88,18 @@ public sealed class SourceState(SourceHub hub, Action<Action> post, Func<bool>? 
     /// longer offered, an install is installed), and the sources are asked
     /// again once no other package job is waiting (call on the UI thread).
     /// </summary>
-    public void Applied(PackageRef package, OperationKind kind, bool succeeded, string? title = null)
+    public void Applied(PackageRef package, OperationKind kind, bool succeeded, string? title = null, bool nothingChanged = false)
     {
+        // The source had nothing to install for that update here: it isn't offered again and again.
+        if (succeeded && nothingChanged && kind == OperationKind.Update)
+        {
+            if (_updates.TryGetValue(package, out var held)) _held.Add($"{package}@{held.NewVersion}");
+            var remaining = new Dictionary<PackageRef, PackageUpdate>(_updates);
+            remaining.Remove(package);
+            Publish(new Dictionary<PackageRef, PackageInfo>(_installed), remaining);
+            Changed?.Invoke();
+            return;
+        }
         if (succeeded)
         {
             var installed = new Dictionary<PackageRef, PackageInfo>(_installed);
@@ -150,6 +183,7 @@ public sealed class SourceState(SourceHub hub, Action<Action> post, Func<bool>? 
         var updateMap = _updates.Where(p => silent.Contains(p.Key.Source)).ToDictionary(p => p.Key, p => p.Value);
         foreach (var update in updates.Items)
         {
+            if (_held.Contains($"{update.Package.Ref}@{update.NewVersion}")) continue;
             updateMap[update.Package.Ref] = update;
             // A source that lists updates but not its installed packages still knows these are installed.
             installedMap.TryAdd(update.Package.Ref, update.Package with { Version = update.InstalledVersion });

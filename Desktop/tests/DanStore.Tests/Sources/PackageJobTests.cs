@@ -59,7 +59,8 @@ public sealed class PackageJobTests : IDisposable
 
         Assert.Equal(JobState.Completed, job.State);
         Assert.Equal("Git was installed.", job.StatusText);
-        Assert.Equal((OperationKind.Install, new PackageRef("winget", "Git.Git"), "Git", InstallScope.Machine), (ran!.Kind, ran.Package, ran.Title, ran.Scope));
+        // "Make Store apps available to everyone" is about Store apps: winget installs the way it normally would.
+        Assert.Equal((OperationKind.Install, new PackageRef("winget", "Git.Git"), "Git", InstallScope.Default), (ran!.Kind, ran.Package, ran.Title, ran.Scope));
     }
 
     [Fact]
@@ -72,7 +73,8 @@ public sealed class PackageJobTests : IDisposable
 
         Assert.Equal(JobState.Failed, job.State);
         Assert.Equal("Git is open. Close it and try again.", job.Error);
-        Assert.Equal("Exit code -1978334975", job.ErrorDetails);
+        // The code as winget's documentation writes it, never a raw negative number.
+        Assert.Equal("Error code 0x8A150101", job.ErrorDetails);
     }
 
     [Fact]
@@ -166,6 +168,75 @@ public sealed class PackageJobTests : IDisposable
         gate.SetResult(OperationResult.Done("CodeMeter Runtime Kit was updated."));
         await Until(() => job.IsFinished);
         Assert.Equal("CodeMeter Runtime Kit was updated.", job.StatusText);
+    }
+
+    [Fact]
+    public async Task A_package_job_whose_installer_was_running_when_DanStore_closed_isnt_run_again()
+    {
+        var file = Path.Combine(_dir, "jobs.json");
+        var manager = Manager();
+        manager.EnablePersistence(file);
+        var gate = new TaskCompletionSource<OperationResult>();
+        manager.RunPackage = (_, _, _) => gate.Task;
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Docker.DockerDesktop"), "Docker Desktop", JobKind.Update));
+        await Until(() => job.State == JobState.Installing && SavedAs(file, "Installing"));
+
+        // DanStore closes here; at the next start the line says what happened instead of running it twice.
+        var next = Manager();
+        var ran = false;
+        next.RunPackage = (_, _, _) => { ran = true; return Task.FromResult(OperationResult.Done("again")); };
+        next.EnablePersistence(file);
+        var restored = Assert.Single(next.Jobs);
+        Assert.Equal(JobState.Failed, restored.State);
+        Assert.StartsWith("DanStore closed while the installer was running", restored.Error);
+        await Task.Delay(100);
+        Assert.False(ran);
+        gate.SetResult(OperationResult.Done("Docker Desktop was updated."));
+    }
+
+    /// <summary>Whether the saved queue says this yet (it may be mid-write: then not yet).</summary>
+    private static bool SavedAs(string file, string text)
+    {
+        try
+        {
+            return File.Exists(file) && File.ReadAllText(file).Contains(text);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task A_failure_shows_the_tools_own_last_words_and_its_code_as_documented()
+    {
+        var manager = Manager();
+        manager.RunPackage = (_, _, _) => Task.FromResult(OperationResult.Failed("winget couldn't update Docker Desktop. Details has what it said.",
+            unchecked((int)0x8A150006), "Found Docker Desktop [Docker.DockerDesktop]\n████ 100%\nStarting package install...\nInstaller failed with exit code: 1603"));
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Docker.DockerDesktop"), "Docker Desktop", JobKind.Update));
+        await Until(() => job.IsFinished);
+        Assert.Equal("It said: Found Docker Desktop [Docker.DockerDesktop] Starting package install... Installer failed with exit code: 1603. Error code 0x8A150006", job.ErrorDetails);
+        Assert.DoesNotContain("-1978", job.Error);
+    }
+
+    [Fact]
+    public async Task An_install_that_needs_a_restart_says_so_when_it_finishes()
+    {
+        var manager = Manager();
+        manager.RunPackage = (_, _, _) => Task.FromResult(OperationResult.Done("Git was installed.") with { NeedsRestart = true });
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Git.Git"), "Git"));
+        await Until(() => job.IsFinished);
+        Assert.Equal("Restart your PC to finish.", job.FollowUp);
+    }
+
+    [Fact]
+    public async Task Nothing_to_install_is_up_to_date_not_updated()
+    {
+        var manager = Manager();
+        manager.RunPackage = (_, _, _) => Task.FromResult(OperationResult.Done("winget has no newer version of Antigravity that installs on this PC.") with { NothingChanged = true });
+        var job = manager.Enqueue(JobRequest.ForPackage(new("winget", "Google.Antigravity"), "Antigravity", JobKind.Update));
+        await Until(() => job.IsFinished);
+        Assert.True(job.WasUpToDate);
     }
 
     [Fact]

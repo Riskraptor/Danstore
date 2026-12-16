@@ -60,6 +60,7 @@ public sealed partial class SearchViewModel : PageViewModel
     public ObservableCollection<SourceFilterChip> SourceFilters { get; } = [];
 
     private List<PackageCardViewModel> _sourceAll = [];
+    private bool _sourcesInterrupted;
     private string? _sourceFilter;
     private bool _showAllSources;
 
@@ -89,6 +90,7 @@ public sealed partial class SearchViewModel : PageViewModel
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            _sourcesInterrupted = true;
         }
         catch (Exception ex)
         {
@@ -222,7 +224,13 @@ public sealed partial class SearchViewModel : PageViewModel
         if (_interrupted && !IsLoading)
         {
             _interrupted = false;
+            _sourcesInterrupted = false;
             _ = SafeLoadAsync();
+        }
+        else if (_sourcesInterrupted && !IsSearchingSources)
+        {
+            _sourcesInterrupted = false;
+            _ = SearchSourcesAsync(_cts.Token);
         }
     }
 

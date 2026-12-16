@@ -111,7 +111,9 @@ public sealed partial class UpdatesViewModel : PageViewModel
     public string? CheckError => Services.State.UpdateError;
     public bool HasItems => Items.Count > 0;
     public bool HasIgnored => Ignored.Count > 0;
-    public bool IsUpToDate => Items.Count == 0 && SourceUpdates.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null;
+    /// <summary>Every source answered and nothing needs updating (never while one is still checking or didn't answer).</summary>
+    public bool IsUpToDate => Items.Count == 0 && SourceUpdates.Count == 0 && Services.State.LastChecked is not null && !IsChecking && CheckError is null
+        && !IsCheckingSources && Services.Sources?.Unanswered.Count is null or 0;
     public string IgnoredText => $"Skipped ({Ignored.Count})";
     public string UpdateAllText => Items.Count(i => !i.IsBusy) + SourceUpdatesWaiting is var n and > 0 ? $"Update all ({n})" : "Update all";
     public bool CanUpdateAll => Items.Any(i => !i.IsBusy) || SourceUpdatesWaiting > 0;

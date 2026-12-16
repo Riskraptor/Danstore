@@ -210,7 +210,7 @@ public sealed class FlatpakSourceTests
     {
         var (flatpak, _) = Flatpak(r => r.On("remote-add", "").On("install", "", exitCode: 1, error: "error: something new"));
         var result = await flatpak.RunAsync(Op(OperationKind.Install), null, default);
-        Assert.Equal("Flatpak couldn't install VLC (it stopped with code 1). Details has what it said.", result.Message);
+        Assert.Equal("Flatpak couldn't install VLC. Details has what it said.", result.Message);
     }
 
     [Fact]

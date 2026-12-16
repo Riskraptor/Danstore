@@ -90,7 +90,11 @@ public sealed partial class PackageDetailsViewModel : PageViewModel
     public bool HasHomepage => IsWebLink(Homepage);
     public string? Note => Pick?.Note;
     public bool HasNote => !string.IsNullOrWhiteSpace(Note);
-    public bool CanUninstall => Card.IsInstalled && !IsUninstalling && !Card.IsBusy && Main.Services.Sources?.Hub.Registry.Find(Card.Ref.Source) is { } s && (s.Capabilities & SourceCapabilities.Uninstall) != 0;
+    public bool CanUninstall => Card.IsInstalled && !IsUninstalling && !Card.IsBusy && !IsDanStoreItself
+        && Main.Services.Sources?.Hub.Registry.Find(Card.Ref.Source) is { } s && (s.Capabilities & SourceCapabilities.Uninstall) != 0;
+
+    /// <summary>DanStore's own entry in the maker's catalogue: it updates itself and is uninstalled from Windows Settings.</summary>
+    private bool IsDanStoreItself => Card.Ref == new PackageRef(Core.Sources.Catalog.KavangiSource.SourceId, "danstore");
 
     /// <summary>"Version 3.0.24 · installed 3.0.21" under the name.</summary>
     public string VersionLine

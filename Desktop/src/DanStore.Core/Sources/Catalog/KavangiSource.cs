@@ -96,7 +96,8 @@ public sealed class KavangiSource(CatalogFeed feed, IFileFetcher fetcher, IInsta
         progress?.Report(new OperationProgress($"Downloading {app.Name}…", 0));
         try
         {
-            await fetcher.FetchAsync(new Uri(file.Url), path, file.Sha256, file.Size, new Progress<double>(f => progress?.Report(new OperationProgress($"Downloading {app.Name}…", f))), ct).ConfigureAwait(false);
+            // Passed on at once (not queued on another thread), so "Downloading… 100%" never lands after "Installing".
+            await fetcher.FetchAsync(new Uri(file.Url), path, file.Sha256, file.Size, new Now(f => progress?.Report(new OperationProgress($"Downloading {app.Name}…", f))), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -124,6 +125,11 @@ public sealed class KavangiSource(CatalogFeed feed, IFileFetcher fetcher, IInsta
         IconUrl = app.Icon,
         Homepage = app.Homepage,
     };
+
+    private sealed class Now(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
 
     /// <summary>The catalogue lists DanStore too, for people finding it on another computer.</summary>
     private static bool IsDanStore(CatalogApp app) => string.Equals(app.Id, "danstore", StringComparison.OrdinalIgnoreCase);

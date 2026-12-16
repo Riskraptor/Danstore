@@ -120,7 +120,8 @@ public sealed class WingetSourceTests
     }
 
     [Theory]
-    [InlineData(0x8A15002B, "Git was updated.")]
+    [InlineData(0x8A15002B, "winget has no newer version of Git that installs on this PC.")]
+    [InlineData(0x8A15004F, "winget has no newer version of Git that installs on this PC.")]
     [InlineData(0x8A150061, "Git was updated.")]
     [InlineData(0x8A150109, "Git was updated. Restart your computer to finish.")]
     public async Task Nothing_left_to_do_counts_as_done(uint code, string message)
@@ -129,6 +130,57 @@ public sealed class WingetSourceTests
         var result = await winget.RunAsync(new PackageOperation(OperationKind.Update, new("winget", "Git.Git")) { Title = "Git" }, null, default);
         Assert.True(result.Succeeded);
         Assert.Equal(message, result.Message);
+    }
+
+    [Fact]
+    public async Task An_update_winget_cant_install_here_changes_nothing_and_says_so()
+    {
+        var (winget, _) = Winget(r => r.On("upgrade --id", "No applicable upgrade found.", exitCode: unchecked((int)0x8A15002B)));
+        var result = await winget.RunAsync(new PackageOperation(OperationKind.Update, new("winget", "Google.Antigravity")) { Title = "Antigravity" }, null, default);
+        Assert.True(result.Succeeded);
+        Assert.True(result.NothingChanged);
+    }
+
+    [Theory]
+    [InlineData(OperationKind.Update, "Git isn't installed any more, so there's nothing to update.")]
+    [InlineData(OperationKind.Install, "winget doesn't have Git any more.")]
+    public async Task Not_found_means_different_things_for_an_install_and_an_update(OperationKind kind, string message)
+    {
+        var (winget, _) = Winget(r => r.On(_ => true, new ProcessResult(unchecked((int)0x8A150014), "", "")));
+        var result = await winget.RunAsync(new PackageOperation(kind, new("winget", "Git.Git")) { Title = "Git" }, null, default);
+        Assert.Equal(message, result.Message);
+    }
+
+    [Fact]
+    public async Task A_search_doesnt_wait_for_an_install_that_is_running()
+    {
+        var runner = new BlockingInstalls();
+        var winget = new WingetSource(runner, FakeProcessRunner.FinderWith(OsKind.Windows, "winget.exe"));
+        var install = winget.RunAsync(new PackageOperation(OperationKind.Update, new("winget", "Docker.DockerDesktop")) { Title = "Docker Desktop" }, null, default);
+        await runner.InstallStarted.Task;
+
+        var search = winget.SearchAsync("vlc", default);
+        Assert.Same(search, await Task.WhenAny(search, Task.Delay(5000)));
+        runner.FinishInstall.SetResult();
+        await install;
+    }
+
+    /// <summary>An install that runs until told to finish; anything else answers at once.</summary>
+    private sealed class BlockingInstalls : IProcessRunner
+    {
+        public TaskCompletionSource InstallStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FinishInstall { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<ProcessResult> RunAsync(CommandSpec command, Action<string>? onLine, CancellationToken ct)
+        {
+            if (command.Arguments.FirstOrDefault() is "upgrade" && command.Arguments.Contains("--id"))
+            {
+                InstallStarted.TrySetResult();
+                await FinishInstall.Task.WaitAsync(ct);
+                return new ProcessResult(0, "Successfully installed", "");
+            }
+            return new ProcessResult(0, command.Arguments.FirstOrDefault() == "--version" ? "v1.30.320" : "", "");
+        }
     }
 
     [Theory]

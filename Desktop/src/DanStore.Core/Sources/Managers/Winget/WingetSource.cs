@@ -74,5 +74,18 @@ public sealed class WingetSource(IProcessRunner runner, ExecutableFinder finder)
     protected override bool NeedsRestart(int exitCode) => WingetCodes.NeedsRestart(exitCode);
 
     protected override string FailureMessage(PackageOperation operation, ProcessResult result) =>
-        WingetCodes.Describe(result.ExitCode, operation.DisplayName) ?? base.FailureMessage(operation, result);
+        WingetCodes.Describe(result.ExitCode, operation.DisplayName, operation.Kind) ?? base.FailureMessage(operation, result);
+
+    /// <summary>
+    /// An update winget lists but can't install here (another installer
+    /// type, scope or processor) ends "done" with nothing changed: it's said
+    /// as such, and the app doesn't offer the same update again and again.
+    /// </summary>
+    public override async Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var result = await base.RunAsync(operation, progress, ct).ConfigureAwait(false);
+        if (operation.Kind == OperationKind.Update && result is { Succeeded: true, ExitCode: { } code } && WingetCodes.MeansNoUpdateHere(code))
+            return result with { Message = $"winget has no newer version of {operation.DisplayName} that installs on this PC.", NothingChanged = true };
+        return result;
+    }
 }

@@ -238,7 +238,7 @@ public sealed class HomebrewSourceTests
         var (brew, _) = Brew(answers: r => r.On("install", "", exitCode: 1, error: "Error: something new"));
         var result = await brew.RunAsync(Op(OperationKind.Install, "wget", "wget"), null, default);
         Assert.False(result.Succeeded);
-        Assert.Equal("Homebrew couldn't install wget (it stopped with code 1). Details has what it said.", result.Message);
+        Assert.Equal("Homebrew couldn't install wget. Details has what it said.", result.Message);
     }
 
     [Theory]
