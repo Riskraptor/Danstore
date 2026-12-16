@@ -1,0 +1,10 @@
+Name                            Id                               Version        Available
+-----------------------------------------------------------------------------------------
+Git                             Git.Git                          2.55.0         2.56.1.2
+PowerToys                       Microsoft.PowerToys              0.102.3290
+Visual Studio Code              Microsoft.VisualStudioCode       1.96.0
+7-Zip 24.09 (x64)               7zip.7zip                        24.09          25.01
+VLC media player                VideoLAN.VLC                     3.0.24
+Microsoft Edge WebView2 Runtime Microsoft.EdgeWebView2Runtime    143.0.3650.80
+Mozilla Firefox (x64 en-US)     Mozilla.Firefox                  145.0.1        146.0
+Some Long Application Name Tha… SomePublisher.SomeLongApplicat…  1.0

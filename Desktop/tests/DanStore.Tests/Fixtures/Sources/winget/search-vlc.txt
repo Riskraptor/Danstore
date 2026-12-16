@@ -1,0 +1,11 @@
+Name                Id                         Version    Match
+----------------------------------------------------------------------
+VLC media player    VideoLAN.VLC               3.0.24     Moniker: vlc
+pympress            Cimbali.pympress           1.8.6      Tag: vlc
+wcap                mmozeiko.wcap              2025.11.27 Tag: vlc
+SubRenamer          qwqcode.SubRenamer         2.4.0      Tag: vlc
+Streamlink          Streamlink.Streamlink      8.6.3-1    Tag: vlc
+tuna                univrsal.tuna              1.9.12     Tag: vlc
+GridPlayer          vzhd1701.GridPlayer        0.6.0      Tag: vlc
+Jellyfin VLC Bridge CrySer66.JellyfinVlcBridge 1.21.0     Tag: vlc
+<additional entries truncated due to result limit>

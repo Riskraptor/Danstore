@@ -28,6 +28,8 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
     protected virtual TimeSpan OperationTimeout => TimeSpan.FromMinutes(30);
     /// <summary>Exit codes that mean it worked even though they aren't 0 (an "already installed").</summary>
     protected virtual bool IsSuccess(int exitCode, string output) => exitCode == 0;
+    /// <summary>Exit codes that mean it worked but takes effect after a restart.</summary>
+    protected virtual bool NeedsRestart(int exitCode) => false;
 
     public override async Task<SourceStatus> DetectAsync(CancellationToken ct)
     {
@@ -54,14 +56,29 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
         return null;
     }
 
+    /// <summary>
+    /// The tool can't run twice at once (winget's local index and Scoop's
+    /// buckets break when two commands use them together), so its runs take turns.
+    /// </summary>
+    protected virtual bool OneAtATime => false;
+    private readonly SemaphoreSlim _turn = new(1, 1);
+
     /// <summary>Runs the tool (after finding it), or returns null when it isn't here.</summary>
     protected async Task<ProcessResult?> RunToolAsync(IReadOnlyList<string> arguments, CancellationToken ct, TimeSpan? timeout = null, Action<string>? onLine = null)
     {
         if (_tool is null && !(await DetectAsync(ct).ConfigureAwait(false)).Found) return null;
         var spec = new CommandSpec(_tool!, arguments) { Timeout = timeout ?? TimeSpan.FromSeconds(60), Environment = ToolEnvironment };
-        var result = await runner.RunAsync(spec, onLine, ct).ConfigureAwait(false);
-        if (!result.Succeeded) Log.Info($"{Name}: \"{spec}\" ended with {result.ExitCode}{(result.TimedOut ? " (timed out)" : "")}");
-        return result;
+        if (OneAtATime) await _turn.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await runner.RunAsync(spec, onLine, ct).ConfigureAwait(false);
+            if (!result.Succeeded) Log.Info($"{Name}: \"{spec}\" ended with {result.ExitCode}{(result.TimedOut ? " (timed out)" : "")}");
+            return result;
+        }
+        finally
+        {
+            if (OneAtATime) _turn.Release();
+        }
     }
 
     /// <summary>Environment variables the tool needs to behave (no prompts, no colours).</summary>
@@ -79,7 +96,12 @@ public abstract class CommandLineSource(IProcessRunner runner, ExecutableFinder 
         if (result is null) return OperationResult.Failed($"{Name} isn't installed on this computer, so DanStore can't {verb} {operation.DisplayName} with it.");
         var log = (result.Output + result.Error).Trim();
         if (result.TimedOut) return OperationResult.Failed($"{Name} took too long to {verb} {operation.DisplayName}, so DanStore stopped it.", null, log);
-        if (IsSuccess(result.ExitCode, result.Output)) return OperationResult.Done(Finished(operation), log);
+        if (IsSuccess(result.ExitCode, result.Output))
+        {
+            var restart = NeedsRestart(result.ExitCode);
+            var message = restart ? $"{Finished(operation)} Restart your computer to finish." : Finished(operation);
+            return OperationResult.Done(message, log) with { NeedsRestart = restart, ExitCode = result.ExitCode };
+        }
         return OperationResult.Failed(FailureMessage(operation, result), result.ExitCode, log);
     }
 

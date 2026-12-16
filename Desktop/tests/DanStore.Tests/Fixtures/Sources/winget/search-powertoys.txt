@@ -1,0 +1,12 @@
+Name                                            Id                                          Version      Match
+---------------------------------------------------------------------------------------------------------------------------------
+PowerToys                                       Microsoft.PowerToys                         0.102.3290   
+SSH for Command Palette                         8LWXpg.SSHforCommandPalette                 1.0.0        Tag: powertoys
+Agents Panel for Command Palette                CostaFotiadis.AgentsPanelForCommandPalette  1.0.0.0      Tag: powertoys
+Markets Extension for Command Palette           CostaFotiadis.MarketsExtensionForCmdPalette 1.2.0.0      Tag: powertoys
+Visualizer for Command Palette                  CostaFotiadis.VisualizerForCommandPalette   1.0.0.0      Tag: powertoys
+Steam Dock Extension                            DennieZorg.SteamDockExtension               0.1.0        Tag: powertoys
+Browser Bookmarks for PowerToys Command Palette GOODJINC.CmdPalBrowserBookmarks             0.2.3        Tag: powertoys
+ZeroLaunch-rs                                   ghost-him.ZeroLaunch-rs                     1.5.12       Tag: powertoys
+MWBToggle                                       itsnateai.MWBToggle                         2.5.24       Tag: powertoys
+Tailscale Command Palette                       nickknissen.TailscaleCommandPalette         2.0.1        Tag: powertoys

@@ -1,0 +1,7 @@
+   - \ | / Name                Id                   Version   Available
+---------------------------------------------------------------
+Git                 Git.Git              2.55.0    2.56.1.2
+7-Zip 24.09 (x64)   7zip.7zip            24.09     25.01
+Mozilla Firefox     Mozilla.Firefox      145.0.1   146.0
+Odd Tool            Odd.Tool             Unknown   2.0
+4 upgrades available.

@@ -1,0 +1,166 @@
+using DanStore.Core.Sources;
+using DanStore.Core.Sources.Managers.Winget;
+using DanStore.Core.Sources.Process;
+
+namespace DanStore.Tests.Sources;
+
+/// <summary>
+/// winget, read from what the real tool prints (search and show captured
+/// from winget 1.30; list and upgrade in the same layout), and the commands
+/// DanStore gives it.
+/// </summary>
+public sealed class WingetSourceTests
+{
+    private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Sources", "winget", name));
+
+    private static (WingetSource Source, FakeProcessRunner Runner) Winget(Action<FakeProcessRunner>? answers = null)
+    {
+        var runner = new FakeProcessRunner().On("--version", "v1.30.320");
+        answers?.Invoke(runner);
+        return (new WingetSource(runner, FakeProcessRunner.FinderWith(OsKind.Windows, "winget.exe")), runner);
+    }
+
+    [Fact]
+    public async Task Search_reads_names_ids_and_versions_from_the_table()
+    {
+        var (winget, runner) = Winget(r => r.On("search", Fixture("search-vlc.txt")));
+        var results = await winget.SearchAsync("vlc", default);
+
+        Assert.Equal(8, results.Count);
+        Assert.Equal(new PackageRef("winget", "VideoLAN.VLC"), results[0].Ref);
+        Assert.Equal("VLC media player", results[0].Name);
+        Assert.Equal("3.0.24", results[0].Version);
+        // A name that fills its column right up to the next one is still read whole.
+        Assert.Contains(results, r => r.Name == "Jellyfin VLC Bridge" && r.Id == "CrySer66.JellyfinVlcBridge" && r.Version == "1.21.0");
+        Assert.Equal("search --query vlc --count 40 --source winget --accept-source-agreements --disable-interactivity", runner.Commands[^1]);
+    }
+
+    [Fact]
+    public async Task A_row_without_a_match_column_value_is_read_too()
+    {
+        var (winget, _) = Winget(r => r.On("search", Fixture("search-powertoys.txt")));
+        var results = await winget.SearchAsync("powertoys", default);
+        Assert.Equal(("PowerToys", "Microsoft.PowerToys", "0.102.3290"), (results[0].Name, results[0].Id, results[0].Version));
+        Assert.All(results, r => Assert.DoesNotContain(" ", r.Id));
+    }
+
+    [Fact]
+    public async Task Nothing_found_is_an_empty_list_not_an_error()
+    {
+        var (winget, _) = Winget(r => r.On("search", Fixture("search-none.txt"), exitCode: unchecked((int)0x8A150014)));
+        Assert.Empty(await winget.SearchAsync("zzqqxxnothing", default));
+    }
+
+    [Fact]
+    public async Task Installed_apps_leave_out_ids_winget_cut_short()
+    {
+        var (winget, _) = Winget(r => r.On("list", Fixture("list.txt")));
+        var installed = await winget.ListInstalledAsync(default);
+
+        Assert.Equal(7, installed.Count);
+        Assert.Contains(installed, p => p.Id == "Microsoft.EdgeWebView2Runtime" && p.Name == "Microsoft Edge WebView2 Runtime" && p.Version == "143.0.3650.80");
+        Assert.DoesNotContain(installed, p => p.Id.EndsWith('…'));
+    }
+
+    [Fact]
+    public async Task Updates_have_the_installed_and_new_version_and_skip_unknown_versions()
+    {
+        var (winget, runner) = Winget(r => r.On("upgrade", Fixture("upgrade.txt")));
+        var updates = await winget.ListUpdatesAsync(default);
+
+        Assert.Equal(["Git.Git", "7zip.7zip", "Mozilla.Firefox"], updates.Select(u => u.Package.Id));
+        Assert.Equal(("2.55.0", "2.56.1.2"), (updates[0].InstalledVersion, updates[0].NewVersion));
+        Assert.Equal("upgrade --source winget --accept-source-agreements --disable-interactivity", runner.Commands[^1]);
+    }
+
+    [Fact]
+    public async Task Details_come_from_winget_show()
+    {
+        var (winget, _) = Winget(r => r.On("show", Fixture("show-git.txt")));
+        var details = await winget.GetDetailsAsync("Git.Git", default);
+
+        Assert.NotNull(details);
+        Assert.Equal(("Git", "Git.Git", "2.56.1.2"), (details.Package.Name, details.Package.Id, details.Package.Version));
+        Assert.Equal("The Git Development Community", details.Package.Publisher);
+        Assert.Equal("https://gitforwindows.org/", details.Package.Homepage);
+        Assert.Equal("GPL-2.0", details.License);
+        Assert.StartsWith("Git is a free and open source distributed version control system", details.Description);
+        Assert.Contains("Git for Windows focuses on", details.Description);
+        Assert.Equal(["git", "vcs"], details.Tags);
+        Assert.Equal("github.com", details.DownloadsFrom);
+        Assert.Contains("hardware-acceleration", details.ReleaseNotes);
+    }
+
+    [Fact]
+    public async Task Installing_never_lets_winget_stop_to_ask()
+    {
+        var (winget, runner) = Winget(r => r.On("install", "Successfully installed"));
+        var result = await winget.RunAsync(new PackageOperation(OperationKind.Install, new("winget", "Git.Git")) { Title = "Git", Scope = InstallScope.User }, null, default);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("Git was installed.", result.Message);
+        Assert.Equal("install --id Git.Git --exact --silent --source winget --accept-source-agreements --disable-interactivity --accept-package-agreements --scope user", runner.Commands[^1]);
+    }
+
+    [Theory]
+    [InlineData(0x8A15002B, "Git was updated.")]
+    [InlineData(0x8A150061, "Git was updated.")]
+    [InlineData(0x8A150109, "Git was updated. Restart your computer to finish.")]
+    public async Task Nothing_left_to_do_counts_as_done(uint code, string message)
+    {
+        var (winget, _) = Winget(r => r.On("upgrade --id", "", exitCode: unchecked((int)code)));
+        var result = await winget.RunAsync(new PackageOperation(OperationKind.Update, new("winget", "Git.Git")) { Title = "Git" }, null, default);
+        Assert.True(result.Succeeded);
+        Assert.Equal(message, result.Message);
+    }
+
+    [Theory]
+    [InlineData(0x8A150101, "Git is open. Close it and try again.")]
+    [InlineData(0x8A150105, "There isn't enough free space for Git. Free some space and try again.")]
+    [InlineData(0x8A150107, "Git needs the internet to install. Check your connection and try again.")]
+    [InlineData(0x8A150011, "The Git installer winget downloaded isn't the one its publisher listed, so it wasn't run. Try again later.")]
+    public async Task A_failure_says_what_went_wrong_in_plain_words(uint code, string message)
+    {
+        var (winget, _) = Winget(r => r.On("install", "some output", exitCode: unchecked((int)code)));
+        var result = await winget.RunAsync(new PackageOperation(OperationKind.Install, new("winget", "Git.Git")) { Title = "Git" }, null, default);
+        Assert.False(result.Succeeded);
+        Assert.Equal(message, result.Message);
+        Assert.Equal("some output", result.Log);
+    }
+
+    [Fact]
+    public async Task An_unsafe_id_is_refused_before_anything_runs()
+    {
+        var (winget, runner) = Winget();
+        var result = await winget.RunAsync(new PackageOperation(OperationKind.Install, new("winget", "Git.Git & calc")), null, default);
+        Assert.False(result.Succeeded);
+        Assert.DoesNotContain(runner.Commands, c => c.StartsWith("install", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Without_winget_the_source_says_so_and_how_to_get_it()
+    {
+        var winget = new WingetSource(new FakeProcessRunner(), FakeProcessRunner.FinderWith(OsKind.Windows));
+        var status = await winget.DetectAsync(default);
+        Assert.False(status.Found);
+        Assert.Equal("winget isn't installed on this computer.", status.Problem);
+        Assert.NotNull(status.GetItUrl);
+        Assert.Empty(await winget.SearchAsync("git", default));
+    }
+
+    [Fact]
+    public async Task Its_version_is_read_from_winget()
+    {
+        var (winget, _) = Winget();
+        Assert.Equal("1.30.320", (await winget.DetectAsync(default)).Version);
+    }
+
+    [Fact]
+    public void Winget_is_for_Windows_only()
+    {
+        var (winget, _) = Winget();
+        Assert.True(winget.RunsOn(OsKind.Windows));
+        Assert.False(winget.RunsOn(OsKind.Linux));
+        Assert.False(winget.RunsOn(OsKind.MacOS));
+    }
+}
