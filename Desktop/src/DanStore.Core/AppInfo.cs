@@ -6,8 +6,34 @@ public static class AppInfo
 {
     public const string Name = "DanStore";
     public const string Website = "https://danstore.kavangi.co.ke";
-    /// <summary>Where the published build describes itself (version, download, checksum).</summary>
+    /// <summary>Where the published Windows build describes itself (version, download, checksum); see <see cref="UpdateManifestUrlFor"/>.</summary>
     public const string UpdateManifestUrl = Website + "/downloads/windows/latest.json";
+
+    /// <summary>
+    /// Where each OS's published build describes itself: every OS has its own
+    /// latest.json (and latest.json.sig) in its own folder, so a release for
+    /// one never offers another's files.
+    /// </summary>
+    public static string UpdateManifestUrlFor(Sources.OsKind os) => $"{Website}/downloads/{DownloadsFolder(os)}/latest.json";
+
+    /// <summary>"windows", "linux" or "macos": the folder under /downloads/ on the website.</summary>
+    public static string DownloadsFolder(Sources.OsKind os) => os switch
+    {
+        Sources.OsKind.Linux => "linux",
+        Sources.OsKind.MacOS => "macos",
+        _ => "windows",
+    };
+
+    /// <summary>
+    /// The page to download DanStore by hand, written the way people type it
+    /// (no https://). Linux and macOS have their own part of the download page.
+    /// </summary>
+    public static string DownloadPageFor(Sources.OsKind os) => os switch
+    {
+        Sources.OsKind.Linux => "danstore.kavangi.co.ke/windows#linux",
+        Sources.OsKind.MacOS => "danstore.kavangi.co.ke/windows#macos",
+        _ => "danstore.kavangi.co.ke/windows",
+    };
 
     /// <summary>
     /// The public halves (SubjectPublicKeyInfo, base64) of the keys a release

@@ -134,21 +134,10 @@ public sealed class AppServices : IDisposable
     /// <summary>Every source for this OS, with the maker's catalogue checked against the release key.</summary>
     private SourceHub CreateSources(AppPaths paths) => SourceHubFactory.Create(paths, Settings, Platform, Downloader, Time);
 
-    private static IPlatform CreatePlatform(AppPaths paths)
-    {
-#if WINDOWS
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsPlatform(Path.Combine(paths.Root, "Cache", "Icons"));
-#endif
-        return new SimulatedPlatform();
-    }
+    /// <summary>Windows, Linux or macOS for this build; the simulated one elsewhere.</summary>
+    private static IPlatform CreatePlatform(AppPaths paths) => PlatformFactory.CreatePlatform(paths);
 
-    private static IDesktop CreateDesktop()
-    {
-#if WINDOWS
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsDesktop();
-#endif
-        return new SimulatedDesktop();
-    }
+    private static IDesktop CreateDesktop() => PlatformFactory.CreateDesktop();
 
     /// <summary>
     /// With "Finish unfinished downloads when I sign in" on and work left

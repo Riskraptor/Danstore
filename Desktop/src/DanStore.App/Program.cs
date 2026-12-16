@@ -20,6 +20,8 @@ internal static class Program
             return 0;
         }
 #endif
+        // Started by a Linux or macOS self-update: wait for the old version to close first.
+        args = WaitForUpdatedCopy(args);
         // "DanStore install …" and friends run without a window.
         if (Cli.Handles(args)) return Cli.Run(args);
         // A second launch (a link, a package file, or just the shortcut)
@@ -60,6 +62,27 @@ internal static class Program
             ShowFatal($"DanStore had to close because something went wrong.\n\nYour downloads are kept and carry on next time. Details are in {new Core.Settings.AppPaths().LogFile}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// After a self-update on Linux or macOS, the new DanStore starts while the
+    /// old one is still closing. It waits (up to half a minute) for that one
+    /// to be gone, so it opens its own window instead of handing over to it.
+    /// </summary>
+    private static string[] WaitForUpdatedCopy(string[] args)
+    {
+        var rest = Core.Platform.Relaunch.Take(args, out var processId);
+        if (processId is not { } id) return rest;
+        try
+        {
+            using var old = System.Diagnostics.Process.GetProcessById(id);
+            old.WaitForExit(TimeSpan.FromSeconds(30));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
+        return rest;
     }
 
     private static void ShowFatal(string message)

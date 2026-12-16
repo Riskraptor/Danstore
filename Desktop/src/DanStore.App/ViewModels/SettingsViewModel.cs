@@ -538,11 +538,11 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <summary>DanStore's updater, for tests to keep it from starting anything.</summary>
     internal AppUpdater Updater => _updater;
 
-    internal Task StartSetupAndClose(AvailableRelease release, string setup)
+    internal async Task StartSetupAndClose(AvailableRelease release, string setup)
     {
-        _updater.StartSetup(release, setup, background: false);
+        // Windows' setup, or (Linux, macOS) the new version put in place and started.
+        await _updater.StartSetupAsync(release, setup, background: false);
         if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
-        return Task.CompletedTask;
     }
 
     /// <summary>What stopped DanStore's update, in plain words (the full error is in the log).</summary>

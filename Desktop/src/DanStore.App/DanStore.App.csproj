@@ -1,14 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Two builds of the same app:
+    The builds of the same app:
       net10.0-windows10.0.19041.0  the real Windows app (installs through
                                    Windows' own package APIs), published
                                    ahead-of-time compiled for a small, fast
                                    native executable;
-      net10.0                      a simulated platform, so the interface
-                                   can be previewed, screenshotted and tested
-                                   anywhere.
+      net10.0 for a linux-* or     the real Linux or macOS app (LINUX or
+      osx-* runtime                MACOS defined: Platform/LinuxPlatform.cs,
+                                   MacPlatform.cs), also ahead-of-time compiled:
+                                   dotnet publish -f net10.0 -r linux-x64;
+      net10.0                      with no runtime given, a simulated
+                                   platform, so the interface can be previewed,
+                                   screenshotted and tested anywhere.
+    DanStoreRealUnix says which net10.0 build it is: on by itself for a linux-*
+    or osx-* runtime; -p:DanStoreRealUnix=false keeps such a build simulated.
   -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -36,6 +42,35 @@
     <DebuggerSupport>false</DebuggerSupport>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(DanStoreRealUnix)' == '' and ($(RuntimeIdentifier.StartsWith('linux-')) or $(RuntimeIdentifier.StartsWith('osx-')))">
+    <DanStoreRealUnix>true</DanStoreRealUnix>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(DanStoreRealUnix)' == 'true'">
+    <DefineConstants Condition="$(RuntimeIdentifier.StartsWith('linux-'))">$(DefineConstants);LINUX</DefineConstants>
+    <DefineConstants Condition="$(RuntimeIdentifier.StartsWith('osx-'))">$(DefineConstants);MACOS</DefineConstants>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <EventSourceSupport>false</EventSourceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!--
+    Linux needs no ICU (the system's text library, missing from minimal and
+    some newer systems): DanStore's own text is English, and its Store market
+    already falls back sensibly without a culture. So the AppImage and the
+    .tar.gz run on any distribution. macOS always has ICU, so it keeps it.
+  -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(DanStoreRealUnix)' == 'true' and $(RuntimeIdentifier.StartsWith('linux-'))">
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <Target Name="DanStoreRealUnixNeedsARuntime" BeforeTargets="Build" Condition="'$(TargetFramework)' == 'net10.0' and '$(DanStoreRealUnix)' == 'true' and !$(RuntimeIdentifier.StartsWith('linux-')) and !$(RuntimeIdentifier.StartsWith('osx-'))">
+    <Error Text="DanStoreRealUnix needs a linux-* or osx-* runtime (dotnet publish -f net10.0 -r linux-x64)." />
+  </Target>
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" Exclude="Assets\Icons.axaml" />
