@@ -105,8 +105,8 @@ internal static partial class Cli
 
         return command switch
         {
-            "search" => await SearchAsync(values, store, hub).ConfigureAwait(false),
-            "install" => await InstallAsync(values, store, installs, hub).ConfigureAwait(false),
+            "search" => await SearchAsync(values, platform.SupportsStoreApps ? store : null, hub).ConfigureAwait(false),
+            "install" => await InstallAsync(values, platform.SupportsStoreApps ? store : null, installs, hub).ConfigureAwait(false),
             "update" when values.Count > 0 => await UpdateOnlyAsync(values, installs, hub).ConfigureAwait(false),
             // --store-only: the Microsoft Store's apps alone, as before 1.3.0 (scripts, and CI's install test).
             "update" => await UpdateAsync(options.Contains("--all"), store, platform, library, installs, options.Contains("--store-only") ? null : hub).ConfigureAwait(false),
@@ -114,20 +114,24 @@ internal static partial class Cli
         };
     }
 
-    /// <summary>"DanStore search vlc": the Store's matches, then every other source's.</summary>
-    private static async Task<int> SearchAsync(List<string> values, StoreService store, Core.Sources.SourceHub hub)
+    /// <summary>"DanStore search vlc": the Store's matches (on Windows), then every other source's.</summary>
+    /// <param name="store">Null where Microsoft Store apps can't be installed (Linux, macOS).</param>
+    private static async Task<int> SearchAsync(List<string> values, StoreService? store, Core.Sources.SourceHub hub)
     {
         var words = string.Join(' ', values);
         if (words.Length == 0) return Usage();
         var others = hub.SearchAsync(words, CancellationToken.None);
-        try
+        if (store is not null)
         {
-            var page = await store.SearchAsync(words, null, CancellationToken.None).ConfigureAwait(false);
-            foreach (var card in page.Results.Take(10)) Console.WriteLine($"  {card.Title,-44} {card.ProductId,-24} Microsoft Store");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Console.Error.WriteLine($"The Microsoft Store couldn't be searched: {ex.Message}");
+            try
+            {
+                var page = await store.SearchAsync(words, null, CancellationToken.None).ConfigureAwait(false);
+                foreach (var card in page.Results.Take(10)) Console.WriteLine($"  {card.Title,-44} {card.ProductId,-24} Microsoft Store");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.Error.WriteLine($"The Microsoft Store couldn't be searched: {ex.Message}");
+            }
         }
         var found = await others.ConfigureAwait(false);
         foreach (var hit in found.Hits.Take(25))
@@ -137,11 +141,17 @@ internal static partial class Cli
             Console.WriteLine($"  {hit.Best.Name,-44} {hit.Best.Ref,-24} {hit.Best.Version}{(also.Count > 0 ? $"  (also {string.Join(", ", also)})" : "")}");
         }
         foreach (var source in found.Unanswered) Console.Error.WriteLine($"{source} didn't answer in time.");
-        Console.WriteLine("Install one with \"DanStore install <id>\", for example \"DanStore install winget:Git.Git\".");
+        // An example that works here: winget's ids are Windows-only.
+        if (store is not null) Console.WriteLine("Install one with \"DanStore install <id>\", for example \"DanStore install winget:Git.Git\".");
+        else if (found.Hits.Count > 0) Console.WriteLine($"Install one with \"DanStore install <id>\", for example \"DanStore install {found.Hits[0].Best.Ref}\".");
+        else Console.WriteLine(Core.Sources.HostOs.Current == Core.Sources.OsKind.MacOS
+            ? $"Nothing found for \"{words}\". DanStore searches Homebrew once it's installed (brew.sh)."
+            : $"Nothing found for \"{words}\". DanStore searches Flathub and Homebrew once flatpak or Homebrew is installed.");
         return 0;
     }
 
-    private static async Task<int> InstallAsync(List<string> values, StoreService store, InstallManager installs, Core.Sources.SourceHub hub)
+    /// <param name="store">Null where Microsoft Store apps can't be installed (Linux, macOS).</param>
+    private static async Task<int> InstallAsync(List<string> values, StoreService? store, InstallManager installs, Core.Sources.SourceHub hub)
     {
         if (values.Count == 0) return Usage();
         var jobs = new List<InstallJob>();
@@ -157,7 +167,15 @@ internal static partial class Cli
             var id = StoreIds.FindProductId(value);
             if (id is null)
             {
-                Console.Error.WriteLine($"error: \"{value}\" isn't a Store Product ID or link.");
+                Console.Error.WriteLine(store is null
+                    ? $"error: \"{value}\" isn't a package DanStore knows. Look for it with \"DanStore search <words>\"."
+                    : $"error: \"{value}\" isn't a Store Product ID or link.");
+                return 2;
+            }
+            if (store is null)
+            {
+                // Said before anything downloads: it couldn't install here anyway.
+                Console.Error.WriteLine($"error: {id} is a Microsoft Store app, and those install only on Windows.");
                 return 2;
             }
             AppDetails? details = null;
@@ -330,7 +348,7 @@ internal static partial class Cli
     private static void PrintHelp()
     {
         Console.WriteLine($"""
-            DanStore {AppInfo.VersionText}: Microsoft Store apps, without the Microsoft Store.
+            DanStore {AppInfo.VersionText}: {(BuildTarget.IsLinuxOrMac ? "apps from every source, in one place (Microsoft Store apps are Windows-only)." : "Microsoft Store apps, without the Microsoft Store.")}
 
             Usage:
               DanStore search <words>
@@ -362,13 +380,8 @@ internal static partial class Cli
             """);
     }
 
-    private static IPlatform CreatePlatform(AppPaths paths)
-    {
-#if WINDOWS
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return new WindowsPlatform(Path.Combine(paths.Root, "Cache", "Icons"));
-#endif
-        return new SimulatedPlatform();
-    }
+    /// <summary>Windows, Linux or macOS for this build; the simulated one elsewhere.</summary>
+    private static IPlatform CreatePlatform(AppPaths paths) => PlatformFactory.CreatePlatform(paths);
 
     /// <summary>
     /// DanStore is a windowed app, so a command prompt doesn't give it a

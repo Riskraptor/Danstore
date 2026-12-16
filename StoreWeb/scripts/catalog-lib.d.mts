@@ -65,6 +65,14 @@ export interface Catalogue {
 export function versionOf(tag: unknown): string;
 export function sha256Of(asset: { digest?: string | null } | null | undefined): string | null;
 export function absolute(url: string | undefined, site: string): string | undefined;
+/** DanStore's own signed latest.json for each system it ships on. */
+export interface DanStoreManifests {
+  windows: unknown;
+  linux: unknown;
+  macos: unknown;
+}
+
+export function danstoreManifests(latest: unknown): DanStoreManifests;
 export function buildCatalog(
   source: unknown,
   releases: Record<string, Release>,
