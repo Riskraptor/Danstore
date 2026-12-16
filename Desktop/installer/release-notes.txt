@@ -10,6 +10,7 @@ DanStore 1.4.0: new pages for every app, and apps you install from other sources
 - When winget has no newer version that installs on this PC, the update says so and isn't offered again and again.
 - An app the Microsoft Store already updates isn't listed a second time from winget.
 - An app that is already on this PC under another name counts as installed: Adobe Acrobat Reader DC no longer fails when Adobe Acrobat is installed, it says "Windows lists it as Adobe Acrobat (64-bit)".
+- An uninstall that removes the app but whose uninstaller still reports an error now counts as done, instead of "Couldn't uninstall" for an app that is gone.
 - Installs that need a restart say so, failed updates say "Couldn't update", and Details shows what the installer itself said.
 - Searching doesn't wait behind an install, and a source that is busy isn't reported as missing.
 - winget's lists in Chinese, Japanese and Korean are read correctly.

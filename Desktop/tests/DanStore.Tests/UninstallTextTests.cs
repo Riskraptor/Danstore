@@ -48,3 +48,30 @@ public sealed class UninstallTextTests
     public void A_program_without_an_uninstaller_is_sent_to_windows_settings() =>
         Assert.Equal("Zoom has no uninstaller DanStore can run. You can remove it in Windows Settings > Apps > Installed apps.", UninstallText.NoUninstaller("Zoom"));
 }
+
+public sealed class UninstallCheckTests
+{
+    private static InstalledApp Program(string id, string name = "PawnIO", string version = "2.0.1") =>
+        new() { Id = id, Name = name, Version = version, Kind = InstalledKind.Program };
+
+    [Fact]
+    public void A_program_whose_uninstaller_returned_an_error_but_is_gone_was_uninstalled()
+    {
+        // Reported from a real PC: PawnIO's uninstall.exe exited with code 32,
+        // and PawnIO was no longer in Installed apps afterwards.
+        var pawnIo = Program(@"HKLM\PawnIO");
+        Assert.False(UninstallCheck.StillListed(pawnIo, [Program(@"HKLM\{AC76BA86-1033-FFFF-7760-BC15014EA700}", "Adobe Acrobat (64-bit)", "26.003.22210")]));
+        Assert.False(UninstallCheck.StillListed(pawnIo, []));
+    }
+
+    [Fact]
+    public void A_program_still_in_Installed_apps_wasnt_uninstalled()
+    {
+        var pawnIo = Program(@"HKLM\PawnIO");
+        Assert.True(UninstallCheck.StillListed(pawnIo, [Program(@"hklm\pawnio")]));
+        // Listed once from the 32-bit view and once from the 64-bit one: still there.
+        Assert.True(UninstallCheck.StillListed(pawnIo, [Program(@"HKLM32\PawnIO")]));
+        // Another version of it under another key is another program.
+        Assert.False(UninstallCheck.StillListed(pawnIo, [Program(@"HKLM\PawnIO 3", version: "3.0")]));
+    }
+}

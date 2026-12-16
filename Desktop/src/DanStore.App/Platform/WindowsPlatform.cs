@@ -502,6 +502,11 @@ public sealed partial class WindowsPlatform : IPlatform
         if (UninstallText.FromExit(app.Name, code) is { } failure)
         {
             Log.Warn($"{app.Name}: its uninstaller ({Path.GetFileName(file)}) exited with code {code}");
+            if (code != 1602 && !UninstallCheck.StillListed(app, WindowsPrograms.Read(_iconCache, ct)))
+            {
+                Log.Info($"{app.Name} isn't in Installed apps anymore, so it was uninstalled all the same");
+                return;
+            }
             throw new InstallFailedException(failure, code);
         }
     }
