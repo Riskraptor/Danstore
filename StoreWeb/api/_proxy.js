@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { allowsWithoutOrigin } from './_feedbackAccess.js';
+import { edgeCacheControl } from './_edgeCache.js';
 
 // ============================================
 // Shared Vercel Proxy -> Render Backend
@@ -42,22 +43,6 @@ const STRIP_RESPONSE_HEADERS = new Set([
     'transfer-encoding', 'connection', 'content-encoding',
     'content-length', 'keep-alive',
 ]);
-
-// Public, config-shaped GET endpoints get CDN caching so users are served
-// instantly from the edge even while the Render backend is cold-starting.
-const EDGE_CACHE_RULES = [
-    { pattern: /^\/api\/donate\/?$/, cacheControl: 'public, s-maxage=300, stale-while-revalidate=86400' },
-    // The donate page polls this to detect a Ko-fi confirmation, so keep the
-    // edge TTL tiny: it only exists to absorb bursts, not to delay thanks.
-    { pattern: /^\/api\/donate\/supporters\/?$/, cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' },
-    // The Store's charts (home page, app pages) change over hours, and the
-    // backend caches them for six; the query string keys region and chart.
-    { pattern: /^\/api\/charts\/?$/, cacheControl: 'public, s-maxage=3600, stale-while-revalidate=86400' },
-    // Searches are the same for everyone in a region (the query string keys
-    // query, region and page), so popular ones are answered from the edge
-    // without waiting on the backend.
-    { pattern: /^\/api\/search\/?$/, cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600' },
-];
 
 function isHostAllowed(value, selfHost) {
     if (!value) return false;
@@ -202,16 +187,14 @@ export default async function handleProxy(req, res) {
         res.setHeader(key, value);
     }
 
-    // Reports are never cached at the edge, whatever the backend says.
-    if (/^\/api\/feedback(\/|$)/.test(requestPath)) {
-        res.setHeader('cache-control', 'no-store');
-    } else if (isIdempotent && response.status === 200) {
-        const rule = EDGE_CACHE_RULES.find(r => r.pattern.test(requestPath));
-        if (rule) res.setHeader('cache-control', rule.cacheControl);
-    } else if (response.status >= 500) {
-        // Never let the CDN cache backend errors.
-        res.setHeader('cache-control', 'no-store');
-    }
+    // How long Vercel's edge may keep this answer (see _edgeCache.js).
+    const cacheControl = edgeCacheControl({
+        method: req.method,
+        path: requestPath,
+        status: response.status,
+        backendCacheControl: String(response.headers?.['cache-control'] || ''),
+    });
+    if (cacheControl) res.setHeader('cache-control', cacheControl);
 
     res.status(response.status).send(Buffer.from(response.data));
 }

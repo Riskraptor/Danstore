@@ -845,12 +845,20 @@ static string? PickImage(IEnumerable<StoreLib.Models.Image>? images, params stri
 // version" on the app page than its own packages page listed.
 static TimeSpan ProductDetailsTtl() => TimeSpan.FromMinutes(30);
 
-static MemoryCacheEntryOptions CacheOptions(TimeSpan absolute) => new()
+// Kept for the whole of `absolute`, however rarely asked for in between.
+static MemoryCacheEntryOptions CacheOptions(TimeSpan absolute) => SharedAnswers.For(absolute);
+
+// Keeps an answer for `ttl`, noting when it stops being kept, so caches in between
+// (Vercel's edge) can be told how long they may share it. See Catalog/SharedAnswers.cs.
+KeptAnswer Keep(string key, object answer, TimeSpan ttl)
 {
-    Size = 1,
-    AbsoluteExpirationRelativeToNow = absolute,
-    SlidingExpiration = TimeSpan.FromMinutes(15),
-};
+    var kept = new KeptAnswer(answer, time.GetUtcNow() + ttl);
+    cache.Set(key, kept, SharedAnswers.For(ttl));
+    return kept;
+}
+
+// A kept answer, sent with how much longer caches in between may keep it.
+IResult Shared(KeptAnswer kept) => new SharedUntil(Results.Json(kept.Answer), kept.Until, time);
 
 // Coalesce concurrent identical work into a single task that all callers await.
 async Task<T> CoalesceAsync<T>(string key, Func<Task<T>> factory) where T : class
@@ -1193,7 +1201,12 @@ app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, 
     var cacheKey = $"query2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
-        return cachedResult is WithoutTrailers pending ? new NoStore(Results.Json(pending.Answer)) : Results.Json(cachedResult);
+        return cachedResult switch
+        {
+            WithoutTrailers pending => new NoStore(Results.Json(pending.Answer)),
+            KeptAnswer kept => Shared(kept),
+            _ => Results.Json(cachedResult),
+        };
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
@@ -1214,9 +1227,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, 
             if (sp is null)
                 return Results.Json(new { found = false, error = "Product not found.", productId = cleanId }, statusCode: StatusCodes.Status404NotFound);
 
-            var win32 = ShapeStorefrontProduct(sp);
-            cache.Set(cacheKey, win32, CacheOptions(ProductDetailsTtl()));
-            return Results.Json(win32);
+            return Shared(Keep(cacheKey, ShapeStorefrontProduct(sp), ProductDetailsTtl()));
         }
 
         // Asked alongside the catalog. The storefront only has production listings. Stopped
@@ -1263,9 +1274,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, 
             trailersTask = StorefrontTrailersAsync(storefront, productId, locale, stopTrailers.Token);
         if (trailersTask is null)
         {
-            var noTrailers = ShapeCatalogProduct(listing, []);
-            cache.Set(cacheKey, noTrailers, CacheOptions(ProductDetailsTtl()));
-            return Results.Json(noTrailers);
+            return Shared(Keep(cacheKey, ShapeCatalogProduct(listing, []), ProductDetailsTtl()));
         }
 
         if (!await FinishesWithin(trailersTask, TrailerWait()))
@@ -1276,7 +1285,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, 
             _ = trailersTask.ContinueWith(done =>
             {
                 if (done.IsCompletedSuccessfully && done.Result is { } late)
-                    cache.Set(cacheKey, ShapeCatalogProduct(listing, late), CacheOptions(ProductDetailsTtl()));
+                    Keep(cacheKey, ShapeCatalogProduct(listing, late), ProductDetailsTtl());
             }, TaskScheduler.Default);
             return new NoStore(Results.Json(early));
         }
@@ -1288,8 +1297,7 @@ app.MapGet("/api/query", async (StorefrontClient storefront, MSHttpClient http, 
             cache.Set(cacheKey, new WithoutTrailers(response), CacheOptions(WithoutTrailersTtl()));
             return new NoStore(Results.Json(response));
         }
-        cache.Set(cacheKey, response, CacheOptions(ProductDetailsTtl()));
-        return Results.Json(response);
+        return Shared(Keep(cacheKey, response, ProductDetailsTtl()));
     });
 });
 
@@ -1339,8 +1347,9 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, StorefrontClient storefr
     var locale = ParseLocale(market, lang);
     var cacheKey = $"packages2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
+    // Shared only as long as the backend keeps it: until every link still has time to be clicked.
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
-        return Results.Json(cachedResult);
+        return cachedResult is KeptAnswer kept ? Shared(kept) : Results.Json(cachedResult);
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
@@ -1430,7 +1439,7 @@ app.MapGet("/api/packages", async (HttpContext httpCtx, StorefrontClient storefr
 
             // Cache only while every link still has time left to be clicked.
             if (PackageLinkPolicy.CacheDuration(linksExpireAt, now) is { } ttl)
-                cache.Set(cacheKey, (object)response, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = ttl });
+                return Shared(Keep(cacheKey, response, ttl));
             return Results.Json(response);
         }
         catch (Exception ex)
@@ -1545,12 +1554,11 @@ async Task<IResult> Win32PackagesAsync(StorefrontClient storefront, string produ
         }).ToList(),
     };
     // Installer URLs are content-addressed CDN paths without a signed expiry.
-    cache.Set(cacheKey, (object)response, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1) });
-    return Results.Json(response);
+    return Shared(Keep(cacheKey, response, TimeSpan.FromHours(1)));
 }
 
 // /api/addons: DLC list.
-app.MapGet("/api/addons", async (string? id, string? type, string? environment, string? market, string? lang) =>
+app.MapGet("/api/addons", async (MSHttpClient http, string? id, string? type, string? environment, string? market, string? lang) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))
@@ -1560,13 +1568,13 @@ app.MapGet("/api/addons", async (string? id, string? type, string? environment, 
     var cacheKey = $"addons2_{cleanId}_{idType}_{endpoint}_{locale.MarketAsString}_{locale.LanguageAsString}";
 
     if (cache.TryGetValue(cacheKey, out object? cachedResult))
-        return Results.Json(cachedResult);
+        return cachedResult is KeptAnswer kept ? Shared(kept) : Results.Json(cachedResult);
 
     return await CoalesceAsync<IResult>(cacheKey, async () =>
     {
         try
         {
-            var handler = new DisplayCatalogHandler(endpoint, locale);
+            var handler = new DisplayCatalogHandler(endpoint, locale, http);
             await handler.QueryDCATAsync(cleanId, idType);
             if (!handler.IsFound) return Results.NotFound();
 
@@ -1583,11 +1591,11 @@ app.MapGet("/api/addons", async (string? id, string? type, string? environment, 
                 }).ToList(),
             };
 
-            cache.Set(cacheKey, response, CacheOptions(TimeSpan.FromHours(2)));
-            return Results.Json(response);
+            return Shared(Keep(cacheKey, response, TimeSpan.FromHours(2)));
         }
         catch (Exception ex)
         {
+            // An empty list stands in for one that couldn't be fetched: never kept or shared.
             logger.LogDebug(ex, "Addons fetch failed for {Id}", cleanId);
             return Results.Json(new { productId = cleanId, totalAddons = 0, addons = Array.Empty<object>() });
         }
@@ -1632,11 +1640,17 @@ app.MapGet("/api/diag/fe3", async () =>
 });
 
 // /api/convert: id ↔ id conversions.
-app.MapGet("/api/convert", async (StorefrontClient storefront, string? id, string? type) =>
+app.MapGet("/api/convert", async (StorefrontClient storefront, MSHttpClient http, string? id, string? type) =>
 {
     var idType = StoreIds.ParseType(type);
     if (!StoreIds.TryNormalize(id, idType, out var cleanId))
         return InvalidId();
+
+    // An app's IDs hardly ever change, so a conversion is kept as long as add-on lists are.
+    var cacheKey = $"convert_{cleanId}_{idType}";
+    var convertTtl = TimeSpan.FromHours(2);
+    if (cache.TryGetValue(cacheKey, out KeptAnswer? keptConversion) && keptConversion is not null)
+        return Shared(keptConversion);
 
     try
     {
@@ -1646,7 +1660,7 @@ app.MapGet("/api/convert", async (StorefrontClient storefront, string? id, strin
             var sp = await storefront.GetProductAsync(cleanId, "US", "en-us", cts.Token);
             if (sp is null) return Results.NotFound(new { error = "Product not found" });
             // Win32 apps have no package family or Windows Update category.
-            return Results.Json(new
+            return Shared(Keep(cacheKey, new
             {
                 productId = sp.ProductId,
                 packageFamilyName = (string?)null,
@@ -1656,17 +1670,18 @@ app.MapGet("/api/convert", async (StorefrontClient storefront, string? id, strin
                 alternateIds = Array.Empty<object>(),
                 wuCategoryId = (string?)null,
                 isWin32 = true,
-            });
+            }, convertTtl));
         }
 
-        var handler = DisplayCatalogHandler.ProductionConfig();
+        // What DisplayCatalogHandler.ProductionConfig() makes, through the host's client.
+        var handler = new DisplayCatalogHandler(DCatEndpoint.Production, new Locale(Market.US, Lang.en, true), http);
         await handler.QueryDCATAsync(cleanId, idType);
 
         if (!handler.IsFound || handler.ProductListing?.Product == null)
             return Results.NotFound(new { error = "Product not found" });
 
         var product = handler.ProductListing.Product;
-        return Results.Json(new
+        return Shared(Keep(cacheKey, new
         {
             productId = product.ProductId,
             packageFamilyName = product.Properties?.PackageFamilyName,
@@ -1676,7 +1691,7 @@ app.MapGet("/api/convert", async (StorefrontClient storefront, string? id, strin
             alternateIds = product.AlternateIds?.Select(a => new { type = a.IdType, value = a.Value }).ToList(),
             wuCategoryId = product.DisplaySkuAvailabilities?.FirstOrDefault()?.Sku?.Properties?.FulfillmentData?.WuCategoryId,
             isWin32 = false,
-        });
+        }, convertTtl));
     }
     catch (Exception ex)
     {
