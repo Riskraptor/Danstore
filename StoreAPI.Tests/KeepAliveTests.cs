@@ -13,9 +13,9 @@ public class KeepAliveTests
     [Fact]
     public void Turns_on_automatically_on_render()
     {
-        var options = KeepAliveOptions.FromEnvironment(Env(("RENDER_EXTERNAL_URL", "https://danstore-218d.onrender.com/")));
+        var options = KeepAliveOptions.FromEnvironment(Env(("RENDER_EXTERNAL_URL", "https://danstore-gd3c.onrender.com/")));
         Assert.True(options.Enabled);
-        Assert.Equal(new Uri("https://danstore-218d.onrender.com/health/live"), options.Target);
+        Assert.Equal(new Uri("https://danstore-gd3c.onrender.com/health/live"), options.Target);
         Assert.Equal(TimeSpan.FromMinutes(10), options.Interval);
     }
 

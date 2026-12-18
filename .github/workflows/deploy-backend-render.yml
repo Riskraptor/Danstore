@@ -12,7 +12,7 @@ on:
 
 env:
   # Public URL of the Render service: used only for post-deploy health checks.
-  BACKEND_URL: https://danstore-218d.onrender.com
+  BACKEND_URL: https://danstore-gd3c.onrender.com
 
 jobs:
   verify:
