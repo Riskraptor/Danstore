@@ -15,13 +15,12 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using StoreAPI.Catalog;
 using StoreAPI.Hosting;
-using StoreAPI.Donations;
 using StoreAPI.Feedback;
 using StoreLib.Models;
 using StoreLib.Services;
 using StoreLib.Utilities;
 
-const string ApiVersion = "2.7.0";
+const string ApiVersion = "2.8.0";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,27 +73,6 @@ var skipSecretCheck = string.Equals(
 var diagEnabled = string.Equals(
     Environment.GetEnvironmentVariable("DANSTORE_DIAG"), "true",
     StringComparison.OrdinalIgnoreCase);
-
-// ----- Donations (Ko-fi) -----
-// Everything the donate page shows comes from these env vars, and every
-// payment is confirmed by Ko-fi calling POST /api/donate/kofi/webhook with
-// the verification token below. Nothing is self-reported by visitors.
-var kofiUsername = KofiLinks.NormalizeUsername(Environment.GetEnvironmentVariable("DANSTORE_KOFI_USERNAME"));
-var kofiVerificationToken = Environment.GetEnvironmentVariable("DANSTORE_KOFI_VERIFICATION_TOKEN")?.Trim();
-var kofiCurrency = KofiWebhookParser.NormalizeCurrency(Environment.GetEnvironmentVariable("DANSTORE_KOFI_CURRENCY"));
-// Owner-only token for operational endpoints (webhook status). Without it
-// those endpoints answer 404, exactly like a route that doesn't exist.
-var adminToken = Environment.GetEnvironmentVariable("DANSTORE_ADMIN_TOKEN")?.Trim();
-// Where the donation ledger lives. On Render, attach a persistent disk and
-// point this at its mount path so records survive deploys and restarts.
-var donationDataDir = Environment.GetEnvironmentVariable("DANSTORE_DATA_DIR");
-if (string.IsNullOrWhiteSpace(donationDataDir))
-    donationDataDir = Path.Combine(builder.Environment.ContentRootPath, "data");
-if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DANSTORE_KOFI_USERNAME")) && kofiUsername is null)
-{
-    Console.Error.WriteLine(
-        "[WARN] DANSTORE_KOFI_USERNAME is not a valid Ko-fi username (letters, digits, '_', '.', '-'); donations are disabled.");
-}
 
 // ============================================
 // STARTUP VALIDATION (fail fast, fail loud)
@@ -200,11 +178,6 @@ builder.Services.AddCors(opt =>
 
 builder.Services.AddMemoryCache(o => o.SizeLimit = cacheEntryLimit);
 
-// Verified-donation ledger (see Donations/DonationStore.cs). A singleton so
-// the webhook, the public supporters feed and tests all see the same data.
-builder.Services.AddSingleton(sp =>
-    new DonationStore(donationDataDir, sp.GetRequiredService<ILogger<DonationStore>>()));
-
 // Reports and suggestions become issues in a private GitHub repository (see
 // Feedback/ and docs/feedback.md). Tests swap the tracker, the limiter and the
 // options through DI.
@@ -277,22 +250,6 @@ builder.Services.AddRateLimiter(options =>
             return RateLimitPartition.GetNoLimiter("health");
         }
 
-        // Ko-fi's servers call the webhook directly (never through the Vercel
-        // proxy). It authenticates itself with the verification token, so it
-        // only needs a generous ceiling against floods, in its own bucket so
-        // a burst of real payments can never be starved by page traffic.
-        if (context.Request.Path.StartsWithSegments("/api/donate/kofi/webhook"))
-        {
-            return RateLimitPartition.GetSlidingWindowLimiter("kofi-webhook:" + key, _ => new SlidingWindowRateLimiterOptions
-            {
-                PermitLimit = 120,
-                Window = TimeSpan.FromMinutes(1),
-                SegmentsPerWindow = 6,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0,
-            });
-        }
-
         // The feedback status check asks GitHub (at most every few minutes,
         // see GitHubIssueTracker.CheckAsync); nobody needs it more than a
         // few times a minute, so it has a small bucket of its own.
@@ -301,21 +258,6 @@ builder.Services.AddRateLimiter(options =>
             return RateLimitPartition.GetSlidingWindowLimiter("feedback-status:" + key, _ => new SlidingWindowRateLimiterOptions
             {
                 PermitLimit = 10,
-                Window = TimeSpan.FromMinutes(1),
-                SegmentsPerWindow = 6,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0,
-            });
-        }
-
-        // Public donation endpoints: the donate page polls the supporters
-        // feed every ~10s while a visitor is paying, so allow that comfortably
-        // while still capping abuse well below the general limit.
-        if (context.Request.Path.StartsWithSegments("/api/donate"))
-        {
-            return RateLimitPartition.GetSlidingWindowLimiter("donate:" + key, _ => new SlidingWindowRateLimiterOptions
-            {
-                PermitLimit = 40,
                 Window = TimeSpan.FromMinutes(1),
                 SegmentsPerWindow = 6,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
@@ -400,14 +342,6 @@ app.Use(async (context, next) =>
 var inflight = new ConcurrentDictionary<string, Lazy<Task<object>>>();
 
 // ============================================
-// DONATION STATE (verified Ko-fi payments, persisted)
-// ============================================
-// Resolving the singleton here (rather than lazily on first request) makes
-// the ledger load, and any "data dir not writable" warning, happen at
-// startup where operators actually see it.
-var donations = app.Services.GetRequiredService<DonationStore>();
-
-// ============================================
 // PIPELINE
 // ============================================
 // Order matters here. CORS MUST run before auth, and auth MUST skip OPTIONS
@@ -425,16 +359,6 @@ app.Use(async (context, next) =>
 
     // Health probes never require auth.
     if (path.StartsWithSegments("/health"))
-    {
-        await next();
-        return;
-    }
-
-    // Donation endpoints are public by design: the config and supporters
-    // feed are read-only, and the only writer is Ko-fi's webhook, which
-    // authenticates itself with the verification token inside its payload
-    // (Ko-fi cannot send our shared secret header).
-    if (path.StartsWithSegments("/api/donate"))
     {
         await next();
         return;
@@ -864,78 +788,6 @@ async Task<T> CoalesceAsync<T>(string key, Func<Task<T>> factory) where T : clas
     {
         inflight.TryRemove(key, out _);
     }
-}
-
-// All donation config is env-driven so the owner can change the Ko-fi
-// handle, goal and milestones in Render (the backend host) without ever
-// touching source. The frontend just calls /api/donate and renders whatever
-// the backend exposes: single source of truth.
-
-static List<(decimal Amount, string Title, string Description, string? Icon)> ReadMilestones()
-{
-    // Up to 6 milestones, each driven by a quartet of env vars:
-    //   DANSTORE_MILESTONE_1_AMOUNT=50
-    //   DANSTORE_MILESTONE_1_TITLE=Cover monthly hosting
-    //   DANSTORE_MILESTONE_1_DESC=Server + Render bill
-    //   DANSTORE_MILESTONE_1_ICON=🚀
-    // Amounts are in DANSTORE_KOFI_CURRENCY and are measured against the
-    // verified total from the Ko-fi webhook.
-    var list = new List<(decimal, string, string, string?)>();
-    for (int i = 1; i <= 6; i++)
-    {
-        var amountStr = Environment.GetEnvironmentVariable($"DANSTORE_MILESTONE_{i}_AMOUNT");
-        if (string.IsNullOrWhiteSpace(amountStr)
-            || !decimal.TryParse(amountStr, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
-            || amount <= 0)
-            continue;
-        var title = KofiWebhookParser.SanitizeText(Environment.GetEnvironmentVariable($"DANSTORE_MILESTONE_{i}_TITLE"), 80)
-                    ?? $"Milestone {i}";
-        var desc = KofiWebhookParser.SanitizeText(Environment.GetEnvironmentVariable($"DANSTORE_MILESTONE_{i}_DESC"), 200) ?? "";
-        var icon = KofiWebhookParser.SanitizeText(Environment.GetEnvironmentVariable($"DANSTORE_MILESTONE_{i}_ICON"), 8);
-        list.Add((amount, title, desc, icon));
-    }
-    return list.OrderBy(m => m.Item1).ToList();
-}
-
-// Optional fundraising goal shown as a progress bar on the donate page:
-//   DANSTORE_DONATION_GOAL_AMOUNT=120
-//   DANSTORE_DONATION_GOAL_TITLE=One year of hosting
-static (decimal Amount, string Title)? ReadGoal()
-{
-    var raw = Environment.GetEnvironmentVariable("DANSTORE_DONATION_GOAL_AMOUNT");
-    if (string.IsNullOrWhiteSpace(raw)
-        || !decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
-        || amount <= 0)
-        return null;
-    var title = KofiWebhookParser.SanitizeText(Environment.GetEnvironmentVariable("DANSTORE_DONATION_GOAL_TITLE"), 80)
-                ?? "Fundraising goal";
-    return (amount, title);
-}
-
-// Ko-fi posts `application/x-www-form-urlencoded` with the JSON in a `data`
-// field. Accept raw JSON too (handy for curl and for tests), including a
-// JSON object that wraps the payload as {"data": "<json string>"}.
-static async Task<string?> ReadKofiBodyAsync(HttpRequest request)
-{
-    if (request.HasFormContentType)
-    {
-        var form = await request.ReadFormAsync();
-        return form.TryGetValue("data", out var data) ? data.ToString() : null;
-    }
-
-    using var reader = new StreamReader(request.Body, Encoding.UTF8);
-    var raw = await reader.ReadToEndAsync();
-    return KofiWebhookParser.UnwrapDataEnvelope(raw);
-}
-
-static string HumanizeTimeAgo(DateTime utc)
-{
-    var diff = DateTime.UtcNow - utc;
-    if (diff.TotalSeconds < 60) return "just now";
-    if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}m ago";
-    if (diff.TotalHours < 24) return $"{(int)diff.TotalHours}h ago";
-    if (diff.TotalDays < 30) return $"{(int)diff.TotalDays}d ago";
-    return utc.ToString("yyyy-MM-dd");
 }
 
 // ============================================
@@ -1780,251 +1632,6 @@ app.MapPost("/api/packages/batch", async (HttpContext context) =>
 });
 
 // ============================================
-// DONATION ENDPOINTS (Ko-fi: public, no shared secret)
-// ============================================
-// Payments happen on ko-fi.com. DanStore never touches card details; it
-// only learns about a payment when Ko-fi calls the webhook below with the
-// verification token. The public endpoints are read-only views over that
-// verified ledger: nothing on this page is self-reported by visitors.
-
-// /api/donate: everything the frontend needs to render the donate page.
-// All values come from env vars (single source of truth).
-app.MapGet("/api/donate", (HttpContext ctx) =>
-{
-    // The config only changes when env vars change (i.e. on redeploy), so
-    // cache the computed payload and let CDNs cache it too. This keeps the
-    // donate page instant and resilient to backend cold starts.
-    ctx.Response.Headers.CacheControl = "public, max-age=60, s-maxage=300, stale-while-revalidate=86400";
-    if (cache.TryGetValue("donate_config", out object? cachedDonateConfig) && cachedDonateConfig is not null)
-        return Results.Json(cachedDonateConfig);
-
-    var milestones = ReadMilestones().Select(m => new
-    {
-        amount = m.Amount,
-        title = m.Title,
-        description = m.Description,
-        icon = m.Icon,
-    }).ToList();
-    var goal = ReadGoal();
-
-    var donateConfig = new
-    {
-        enabled = kofiUsername is not null,
-        provider = "kofi",
-        kofi = kofiUsername is null ? null : new
-        {
-            username = kofiUsername,
-            url = KofiLinks.ProfileUrl(kofiUsername),
-            embedUrl = KofiLinks.EmbedUrl(kofiUsername),
-            buttonImageUrl = KofiLinks.ButtonImageUrl,
-        },
-        currency = kofiCurrency,
-        // True when the webhook can confirm payments, so the frontend knows
-        // whether to wait for a live "thank you" or just link out.
-        liveConfirmation = kofiUsername is not null && !string.IsNullOrEmpty(kofiVerificationToken),
-        goal = goal is null ? null : new { amount = goal.Value.Amount, title = goal.Value.Title },
-        milestones,
-        customMessage = KofiWebhookParser.SanitizeText(Environment.GetEnvironmentVariable("DANSTORE_DONATION_MESSAGE"), 280),
-    };
-    cache.Set("donate_config", (object)donateConfig, CacheOptions(TimeSpan.FromSeconds(60)));
-    return Results.Json(donateConfig);
-});
-
-// /api/donate/supporters: verified totals, goal progress and the public
-// supporter wall. `since` (ISO-8601) additionally reports payments the
-// webhook accepted after that instant, which is how the donate page shows
-// a real "thank you" the moment Ko-fi confirms a payment.
-app.MapGet("/api/donate/supporters", (HttpContext ctx, string? since, int? limit) =>
-{
-    ctx.Response.Headers.CacheControl = "public, max-age=5, s-maxage=5, stale-while-revalidate=30";
-
-    var take = Math.Clamp(limit ?? 12, 1, 50);
-    DateTime? sinceUtc = null;
-    if (!string.IsNullOrWhiteSpace(since))
-    {
-        if (!DateTimeOffset.TryParse(since, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
-            return Results.BadRequest(new { error = "Invalid 'since' timestamp; use ISO-8601." });
-        sinceUtc = parsed.UtcDateTime;
-    }
-
-    var totals = donations.Totals();
-    var primary = totals.ByCurrency.FirstOrDefault(c => c.Currency == kofiCurrency);
-    var raised = primary?.Amount ?? 0m;
-    var goal = ReadGoal();
-
-    object Shape(DonationRecord r, bool revealName) => new
-    {
-        name = revealName ? r.FromName : "A supporter",
-        amount = r.Amount,
-        currency = r.Currency,
-        message = revealName ? r.Message : null,
-        type = r.Type.ToString(),
-        tierName = revealName ? r.TierName : null,
-        isSubscription = r.IsSubscription,
-        isFirstSubscriptionPayment = r.IsFirstSubscriptionPayment,
-        atUtc = r.ReceivedAtUtc,
-        timeAgo = HumanizeTimeAgo(r.ReceivedAtUtc),
-    };
-
-    var recent = donations.Recent(take, publicOnly: true).Select(r => Shape(r, true)).ToList();
-
-    object? newSince = null;
-    if (sinceUtc.HasValue)
-    {
-        // Payments that landed after the visitor opened the page. Names and
-        // messages are only revealed when the supporter opted in to being
-        // public: a private tip still triggers the thank-you, anonymously.
-        var entries = donations.Recent(5, publicOnly: false, sinceUtc)
-            .Select(r => Shape(r, r.IsPublic))
-            .ToList();
-        newSince = new { count = donations.CountSince(sinceUtc.Value), entries };
-    }
-
-    return Results.Json(new
-    {
-        serverTimeUtc = DateTime.UtcNow,
-        currency = kofiCurrency,
-        liveConfirmation = kofiUsername is not null && !string.IsNullOrEmpty(kofiVerificationToken),
-        totals = new
-        {
-            count = totals.Count,
-            supporterCount = totals.SupporterCount,
-            subscriptionCount = totals.SubscriptionCount,
-            raised,
-            byCurrency = totals.ByCurrency.Select(c => new { c.Currency, c.Amount, c.Count }).ToList(),
-            firstAtUtc = totals.FirstAtUtc,
-            latestAtUtc = totals.LatestAtUtc,
-        },
-        goal = goal is null ? null : new
-        {
-            amount = goal.Value.Amount,
-            title = goal.Value.Title,
-            raised,
-            percent = Math.Clamp(Math.Round(raised / goal.Value.Amount * 100m, 1), 0m, 100m),
-            reached = raised >= goal.Value.Amount,
-        },
-        recent,
-        newSince,
-    });
-});
-
-// /api/donate/webhook/status: owner-only operational view to confirm the
-// Ko-fi webhook is wired up (use Ko-fi's "Send test" button and watch
-// testDeliveries / lastTestAtUtc move). Requires the X-DanStore-Admin-Token
-// header to match DANSTORE_ADMIN_TOKEN; anything else gets a plain 404 so
-// the endpoint is invisible to the public.
-app.MapGet("/api/donate/webhook/status", (HttpContext ctx) =>
-{
-    ctx.Response.Headers.CacheControl = "no-store";
-    if (string.IsNullOrEmpty(adminToken)
-        || !ctx.Request.Headers.TryGetValue("X-DanStore-Admin-Token", out var providedAdmin)
-        || providedAdmin.Count == 0
-        || !CryptographicEquals(providedAdmin.ToString().Trim(), adminToken))
-    {
-        return Results.NotFound();
-    }
-
-    var s = donations.Status;
-    return Results.Json(new
-    {
-        configured = !string.IsNullOrEmpty(kofiVerificationToken),
-        kofiConfigured = kofiUsername is not null,
-        persistent = donations.IsPersistent,
-        storedCount = donations.Totals().Count,
-        received = Interlocked.Read(ref s.Received),
-        accepted = Interlocked.Read(ref s.Accepted),
-        duplicates = Interlocked.Read(ref s.Duplicates),
-        testDeliveries = Interlocked.Read(ref s.TestDeliveries),
-        rejectedToken = Interlocked.Read(ref s.RejectedToken),
-        malformed = Interlocked.Read(ref s.Malformed),
-        lastReceivedAtUtc = s.LastReceivedAtUtc,
-        lastAcceptedAtUtc = s.LastAcceptedAtUtc,
-        lastTestAtUtc = s.LastTestAtUtc,
-        lastRejectedAtUtc = s.LastRejectedAtUtc,
-        lastMalformedAtUtc = s.LastMalformedAtUtc,
-        serverTimeUtc = DateTime.UtcNow,
-    });
-});
-
-// /api/donate/kofi/webhook: the endpoint to paste into Ko-fi:
-//   Ko-fi → Settings → API / Webhooks → Webhook URL
-//   https://<this backend host>/api/donate/kofi/webhook
-// Ko-fi POSTs application/x-www-form-urlencoded with one field, `data`,
-// holding the JSON payload; the `verification_token` inside it must match
-// DANSTORE_KOFI_VERIFICATION_TOKEN. Ko-fi treats any non-2xx as a failed
-// delivery and retries, so: duplicates are acknowledged with 200, only a
-// bad token (401) or an unparseable body (400) is refused, and every
-// accepted record is written to disk before the 200 goes back.
-app.MapPost("/api/donate/kofi/webhook", async (HttpContext ctx) =>
-{
-    var now = DateTime.UtcNow;
-    donations.MarkReceived(now);
-
-    if (string.IsNullOrEmpty(kofiVerificationToken))
-    {
-        logger.LogError("Ko-fi webhook called but DANSTORE_KOFI_VERIFICATION_TOKEN is not configured");
-        return Results.Json(new { error = "Webhook not configured" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    // Real payloads are ~1 KB. Refuse anything absurd before reading it.
-    if (ctx.Request.ContentLength is > 64 * 1024)
-    {
-        donations.MarkMalformed(now);
-        return Results.Json(new { error = "Payload too large" }, statusCode: StatusCodes.Status413PayloadTooLarge);
-    }
-
-    string? json;
-    try
-    {
-        json = await ReadKofiBodyAsync(ctx.Request);
-    }
-    catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
-    {
-        donations.MarkMalformed(now);
-        logger.LogWarning(ex, "Ko-fi webhook: unreadable request body");
-        return Results.BadRequest(new { error = "Unreadable request body" });
-    }
-
-    var parse = KofiWebhookParser.TryParse(json, out var payload);
-    if (parse != KofiWebhookParser.ParseStatus.Ok || payload is null)
-    {
-        donations.MarkMalformed(now);
-        logger.LogWarning("Ko-fi webhook: malformed payload ({Reason})", parse);
-        return Results.BadRequest(new { error = "Malformed Ko-fi payload", reason = parse.ToString() });
-    }
-
-    if (!KofiWebhookParser.VerifyToken(payload, kofiVerificationToken))
-    {
-        donations.MarkRejectedToken(now);
-        logger.LogWarning("Ko-fi webhook: verification token mismatch (message {MessageId})", payload.MessageId);
-        return Results.Json(new { error = "Invalid verification token" }, statusCode: StatusCodes.Status401Unauthorized);
-    }
-
-    var record = KofiWebhookParser.ToRecord(payload, now);
-    var result = donations.TryAdd(record);
-    if (result == AddResult.Duplicate)
-    {
-        donations.MarkDuplicate();
-        logger.LogInformation("Ko-fi webhook: duplicate delivery of {MessageId} acknowledged", record.Id);
-        return Results.Json(new { ok = true, duplicate = true, test = record.IsTest });
-    }
-
-    if (record.IsTest)
-    {
-        donations.MarkTest(now);
-        logger.LogInformation("Ko-fi webhook: test delivery accepted ({MessageId})", record.Id);
-        return Results.Json(new { ok = true, duplicate = false, test = true });
-    }
-
-    donations.MarkAccepted(now);
-    logger.LogInformation(
-        "Ko-fi {Type}: {Amount} {Currency} from {Name} (public: {IsPublic}, subscription: {IsSubscription}, id {MessageId})",
-        record.Type, record.Amount, record.Currency, record.FromName, record.IsPublic, record.IsSubscription, record.Id);
-    return Results.Json(new { ok = true, duplicate = false, test = false });
-});
-
-// ============================================
 // SEO: XML SITEMAP
 // ============================================
 // Generate XML sitemap for better search engine indexing.
@@ -2081,14 +1688,10 @@ app.MapFeedback(ClientKey);
 // ============================================
 logger.LogInformation(
     "DanStore API v{Version} starting (rate limit: {Rate}/min, cache entries: {Cache}, " +
-    "secret configured: {HasSecret}, CORS origins: {Origins}, OTel: enabled, " +
-    "Ko-fi: {Kofi}, Ko-fi webhook: {Webhook}, donation ledger: {Ledger})",
+    "secret configured: {HasSecret}, CORS origins: {Origins}, OTel: enabled)",
     ApiVersion, rateLimitPerMinute, cacheEntryLimit,
     !string.IsNullOrEmpty(apiSecret),
-    string.Join(", ", corsOrigins),
-    kofiUsername ?? "(not configured)",
-    string.IsNullOrEmpty(kofiVerificationToken) ? "not configured" : "configured",
-    donations.IsPersistent ? donations.FilePath : "memory-only");
+    string.Join(", ", corsOrigins));
 
 // Said once, so a host without the settings is noticed. Names only, never values.
 if (!app.Services.GetRequiredService<FeedbackOptions>().IsConfigured)

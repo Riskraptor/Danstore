@@ -109,38 +109,3 @@ export const useConvert = (request: Omit<LookupRequest, 'environment'> | null) =
   });
 };
 
-export const useDonationConfig = () => {
-  return useQuery({
-    queryKey: ['donation-config'],
-    queryFn: () => api.getDonationConfig(),
-    // The backend can cold-start (~30-60s on Render's free tier), so retry
-    // generously with backoff instead of surfacing a scary error right away.
-    staleTime: 10 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
-    retry: 3,
-    retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15000),
-    refetchOnWindowFocus: false,
-  });
-};
-
-/**
- * The verified supporter feed. While a visitor is paying on Ko-fi the donate
- * page polls this (with `since` = when the page opened) so the moment the
- * webhook confirms the payment, the page can say thank you.
- */
-export const useDonationSupporters = (
-  since?: string,
-  options: { enabled?: boolean; refetchInterval?: number | false } = {}
-) => {
-  return useQuery({
-    queryKey: ['donation-supporters', since ?? null],
-    queryFn: () => api.getDonationSupporters(since),
-    enabled: options.enabled ?? true,
-    staleTime: 5 * 1000,
-    refetchInterval: options.refetchInterval ?? false,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    retry: 2,
-    retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15000),
-  });
-};

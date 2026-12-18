@@ -47,17 +47,15 @@ describe('vercel.json routing', () => {
   });
 
   // api/[...path].js only catches one segment after /api/ (live, December 2026:
-  // /api/donate reached the proxy, /api/donate/supporters got Vercel's own 404).
+  // a one-segment address reached the proxy, a nested one got Vercel's own 404).
   // The function still reads the address asked for, so the proxy forwards it as is.
-  it('sends the nested API addresses the site and the app call to the proxy', () => {
-    expect(destinationFor('/api/donate/supporters')).toBe('/api');
+  it('sends the nested API address the app calls to the proxy', () => {
     expect(destinationFor('/api/feedback/status')).toBe('/api');
   });
 
   it('leaves the API addresses that have their own functions alone', () => {
     expect(destinationFor('/api/app/9NKSQGP7F2NH')).toBeNull();
     expect(destinationFor('/api/share/abc123')).toBeNull();
-    expect(destinationFor('/api/donate')).toBeNull();
     expect(destinationFor('/api/feedback')).toBeNull();
   });
 });

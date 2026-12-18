@@ -434,7 +434,7 @@ jobs:
             exit 1
           fi
 
-          # ...and the donation config API must answer through the proxy.
+          # ...and the API must answer through the proxy (the Store's charts).
           # (Allow generous retries: the Render backend may be cold-starting.)
           BODY_FILE=$(mktemp); HDR_FILE=$(mktemp)
           for i in 1 2 3 4 5 6; do
@@ -442,8 +442,8 @@ jobs:
               -H "Referer: $SITE_URL/" \
               -H "Sec-Fetch-Site: same-origin" \
               -H "Sec-Fetch-Mode: cors" \
-              "$SITE_URL/api/donate" || echo "000")
-            echo "Attempt $i: $SITE_URL/api/donate -> HTTP $API_STATUS"
+              "$SITE_URL/api/charts?chart=trending&media=games&size=11&market=KE&lang=en" || echo "000")
+            echo "Attempt $i: $SITE_URL/api/charts -> HTTP $API_STATUS"
             [ "$API_STATUS" = "200" ] && break
             sleep 15
           done
@@ -456,13 +456,13 @@ jobs:
             head -c 500 "$BODY_FILE"; echo
             echo "--- Backend directly ---"
             curl -sS -m 60 -i "https://danstore-gd3c.onrender.com/health" | head -30 || true
-            echo "::error::/api/donate did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-gd3c.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
+            echo "::error::/api/charts did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-gd3c.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
             exit 1
           fi
-          # Addresses two segments under /api/ reach the proxy only through the
+          # An address two segments under /api/ reaches the proxy only through the
           # rewrite in vercel.json (api/[...path].js catches one segment): Vercel's
           # own 404 here means that rewrite is broken, whatever the backend says.
-          for ROUTE in /api/donate/supporters /api/feedback/status; do
+          for ROUTE in /api/feedback/status; do
             ROUTE_HEADERS=$(curl -sS -m 60 -o /dev/null -D - -H "Referer: $SITE_URL/" -A "DanStore/smoke (Windows)" "$SITE_URL$ROUTE" || true)
             if echo "$ROUTE_HEADERS" | grep -qiE '^x-vercel-error: *NOT_FOUND'; then
               echo "::error::$SITE_URL$ROUTE never reached the proxy (Vercel answered NOT_FOUND): check the /api rewrite in vercel.json."

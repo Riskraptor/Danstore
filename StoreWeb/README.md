@@ -88,17 +88,15 @@ errors when `SENTRY_DSN` is set on Render (see `../.env.example`).
 - shadcn-ui
 - Tailwind CSS
 
-## Donations (Ko-fi)
+## Donations (GitHub Sponsors)
 
-Support goes through [Ko-fi](https://ko-fi.com). The site never handles money
-itself; the full setup (Ko-fi account, webhook, env vars) is in
-[`../KOFI_SETUP.md`](../KOFI_SETUP.md).
+Support goes through [GitHub Sponsors](https://github.com/sponsors/Riskraptor).
+The site never handles money and keeps no donation details: GitHub takes the
+payment on its own page.
 
 - The header donate button and the footer "Support this project" link open the support popup (`DonationDialog` → `DonationPanel`); `/donate` and `/donation` render the same panel as a page for direct links and search.
-- `GET /api/donate` supplies the Ko-fi handle, embed URL, currency, goal and milestones.
-- `GET /api/donate/supporters?since=<ISO>` supplies totals, goal progress and the public supporter list. Once the checkout has loaded the panel polls it every 10 s; when Ko-fi's webhook confirms a payment made after that moment, the panel shows a thank-you in place (by name if the supporter chose to be public).
-- The visitor pays inside the popup: Ko-fi's checkout is embedded (`frame-src https://ko-fi.com` in `vercel.json`), with a small "checkout not loading?" link to ko-fi.com as the only fallback.
-- `VITE_KOFI_USERNAME` (optional) lets the page still link to Ko-fi if the backend is unreachable. The backend's `DANSTORE_KOFI_USERNAME` is the source of truth.
+- The panel links to `SITE.sponsorsUrl` (`src/lib/site.ts`) in a new tab and asks the backend nothing.
+- The repository's own "Sponsor" button comes from `.github/FUNDING.yml`.
 
 ## DanStore for Windows (`/windows`)
 

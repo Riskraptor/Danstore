@@ -178,41 +178,6 @@ test.describe('Guides index', () => {
 });
 
 test.describe('Donation page accessibility', () => {
-  const config = {
-    enabled: true,
-    provider: 'kofi',
-    kofi: {
-      username: 'danstore',
-      url: 'https://ko-fi.com/danstore',
-      embedUrl: 'https://ko-fi.com/danstore/?hidefeed=true&widget=true&embed=true&preview=true',
-    },
-    currency: 'USD',
-    liveConfirmation: true,
-    goal: { amount: 100, title: 'One year of hosting' },
-    milestones: [],
-  };
-  const supporters = {
-    serverTimeUtc: '2026-01-01T00:00:00Z',
-    currency: 'USD',
-    liveConfirmation: true,
-    totals: { count: 1, supporterCount: 1, subscriptionCount: 0, raised: 40, byCurrency: [] },
-    goal: { amount: 100, title: 'One year of hosting', raised: 40, percent: 40, reached: false },
-    recent: [],
-    newSince: { count: 0, entries: [] },
-  };
-
-  test.beforeEach(async ({ page, context }) => {
-    await context.route('https://ko-fi.com/**', (route) =>
-      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>stub</title>' })
-    );
-    await page.route('**/api/donate', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(config) })
-    );
-    await page.route('**/api/donate/supporters**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(supporters) })
-    );
-  });
-
   test('the /donate page keeps focus free, and the popup closes with Escape', async ({ page }) => {
     await page.goto('/donate');
     await expect(page.getByRole('heading', { level: 1, name: /help keep danstore running/i })).toBeVisible();
@@ -237,15 +202,5 @@ test.describe('Donation page accessibility', () => {
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-  });
-
-  test('exposes goal progress for assistive tech', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('banner').getByRole('link', { name: /support danstore/i }).click();
-
-    const progress = page.getByRole('dialog').getByRole('progressbar');
-    await expect(progress).toHaveAttribute('aria-valuenow', '40');
-    await expect(progress).toHaveAttribute('aria-valuemax', '100');
-    await expect(progress).toHaveAttribute('aria-label', /one year of hosting/i);
   });
 });

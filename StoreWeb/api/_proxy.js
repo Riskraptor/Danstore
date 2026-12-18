@@ -46,10 +46,6 @@ const STRIP_RESPONSE_HEADERS = new Set([
 // Public, config-shaped GET endpoints get CDN caching so users are served
 // instantly from the edge even while the Render backend is cold-starting.
 const EDGE_CACHE_RULES = [
-    { pattern: /^\/api\/donate\/?$/, cacheControl: 'public, s-maxage=300, stale-while-revalidate=86400' },
-    // The donate page polls this to detect a Ko-fi confirmation, so keep the
-    // edge TTL tiny: it only exists to absorb bursts, not to delay thanks.
-    { pattern: /^\/api\/donate\/supporters\/?$/, cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' },
     // The Store's charts (home page, app pages) change over hours, and the
     // backend caches them for six; the query string keys region and chart.
     { pattern: /^\/api\/charts\/?$/, cacheControl: 'public, s-maxage=3600, stale-while-revalidate=86400' },

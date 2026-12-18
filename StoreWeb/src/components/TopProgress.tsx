@@ -7,12 +7,11 @@ const SHOW_AFTER_MS = 250;
 /**
  * A thin bar along the top of the window while a search or lookup is loading.
  * Package lookups can take a while the first time, and the bar shows the page
- * is still working wherever the visitor has scrolled. Donation polling runs
- * quietly in the background and is left out. Decorative: each tool has its
- * own loading state for assistive technology.
+ * is still working wherever the visitor has scrolled. Decorative: each tool
+ * has its own loading state for assistive technology.
  */
 export const TopProgress = () => {
-  const fetching = useIsFetching({ predicate: (query) => !String(query.queryKey[0]).startsWith('donation') }) > 0;
+  const fetching = useIsFetching() > 0;
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
