@@ -10,7 +10,7 @@ import path from 'node:path';
 import { PRODUCT_ID_RE, appPath } from '../../src/lib/appSeo.js';
 import { injectIntoTemplate, relatedChart, renderAppBody, renderAppHead, renderMissingBody, renderMissingHead } from '../_appPage.js';
 
-const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
+const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-gd3c.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
 const BACKEND_TIMEOUT_MS = 12000;
 

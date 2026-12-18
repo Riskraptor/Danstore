@@ -47,7 +47,7 @@ backend is cold-starting.
 2. **Webhook URL**: paste the backend's URL, **not** the Vercel site:
 
    ```
-   https://danstore-218d.onrender.com/api/donate/kofi/webhook
+   https://danstore-gd3c.onrender.com/api/donate/kofi/webhook
    ```
 
    (The Vercel proxy only forwards same-origin browser requests, so a
@@ -61,7 +61,7 @@ backend is cold-starting.
 
    ```
    curl -H "X-DanStore-Admin-Token: <your DANSTORE_ADMIN_TOKEN>" \
-     https://danstore-218d.onrender.com/api/donate/webhook/status
+     https://danstore-gd3c.onrender.com/api/donate/webhook/status
    ```
 
    `configured` should be `true`, `testDeliveries` ≥ 1 and `lastTestAtUtc`

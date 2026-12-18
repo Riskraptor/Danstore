@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   // Backend URL (defaults to deployed Render instance for convenience).
-  const proxyTarget = env.VITE_DEV_PROXY_TARGET || 'https://danstore-218d.onrender.com';
+  const proxyTarget = env.VITE_DEV_PROXY_TARGET || 'https://danstore-gd3c.onrender.com';
 
   // Shared secret MUST come from the developer's local env; never ship it.
   // If absent during dev, the proxy will still work (backend will 403),

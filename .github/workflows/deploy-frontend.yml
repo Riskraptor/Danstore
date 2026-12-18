@@ -16,7 +16,7 @@ env:
   SITE_URL: https://danstore.kavangi.co.ke
   # The Render backend's public URL, as in deploy-backend-render.yml: used only
   # to wait for its new version before the site goes live.
-  BACKEND_URL: https://danstore-218d.onrender.com
+  BACKEND_URL: https://danstore-gd3c.onrender.com
 
 jobs:
   verify:
@@ -455,8 +455,8 @@ jobs:
             echo "--- Response body (last attempt, first 500 chars) ---"
             head -c 500 "$BODY_FILE"; echo
             echo "--- Backend directly ---"
-            curl -sS -m 60 -i "https://danstore-218d.onrender.com/health" | head -30 || true
-            echo "::error::/api/donate did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-218d.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
+            curl -sS -m 60 -i "https://danstore-gd3c.onrender.com/health" | head -30 || true
+            echo "::error::/api/donate did not return 200 after deploy. See the diagnostics above: an x-render-routing: no-server header or a 404 from the backend /health means the Render service at danstore-gd3c.onrender.com is gone or has no live deploy (did the service get recreated under a new URL? Update DANSTORE_BACKEND_URL on Vercel and BACKEND_URL in the workflows). Otherwise check DANSTORE_API_SECRET on Vercel."
             exit 1
           fi
           # Addresses two segments under /api/ reach the proxy only through the
