@@ -117,7 +117,7 @@ public class ProductQueryMediaTests
     private async Task<(JsonElement Body, FakeStorefront Storefront)> QueryAsync(string id, string storefrontJson)
     {
         var storefront = new FakeStorefront(storefrontJson);
-        // Disposed straight after, so this host lets go of the donation ledger the shared one writes to.
+        // Disposed straight after, so each test gets its own fake storefront.
         await using var factory = _fx.Factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<MSHttpClient>(storefront)));
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-DanStore-Secret", "test-shared-secret");

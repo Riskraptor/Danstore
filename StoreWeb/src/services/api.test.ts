@@ -15,7 +15,7 @@ describe('apiUrl', () => {
     expect(apiUrl('/query', { id: '9N0DX20HK701', type: undefined, environment: null, size: 11 })).toBe(
       '/api/query?id=9N0DX20HK701&size=11'
     );
-    expect(apiUrl('/donate')).toBe('/api/donate');
+    expect(apiUrl('/charts')).toBe('/api/charts');
     expect(apiUrl('/search', { query: 'a&b c' })).toBe('/api/search?query=a%26b+c');
   });
 });

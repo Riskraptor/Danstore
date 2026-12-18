@@ -359,81 +359,6 @@ export interface ConvertResponse {
   isWin32?: boolean;
 }
 
-// ----- Donations (Ko-fi) -----
-// Payments happen on ko-fi.com; the backend learns about them through
-// Ko-fi's webhook and exposes read-only, verified data here.
-
-export interface DonationMilestone {
-  /** In `DonationConfigResponse.currency`. */
-  amount: number;
-  title: string;
-  description: string;
-  icon?: string | null;
-}
-
-export interface DonationGoal {
-  amount: number;
-  title: string;
-}
-
-export interface KofiLinks {
-  username: string;
-  /** https://ko-fi.com/<username> */
-  url: string;
-  /** Ko-fi's embeddable payment panel (iframe src). */
-  embedUrl: string;
-  buttonImageUrl?: string | null;
-}
-
-export interface DonationConfigResponse {
-  enabled: boolean;
-  provider: 'kofi';
-  kofi: KofiLinks | null;
-  /** ISO-4217 code the goal/milestones are measured in. */
-  currency: string;
-  /** True when the Ko-fi webhook is configured, so payments confirm live. */
-  liveConfirmation: boolean;
-  goal: DonationGoal | null;
-  milestones: DonationMilestone[];
-  customMessage?: string | null;
-}
-
-export type DonationKind = 'Donation' | 'Subscription' | 'ShopOrder' | 'Commission';
-
-export interface DonationSupporter {
-  name: string;
-  amount: number;
-  currency: string;
-  message?: string | null;
-  type: DonationKind;
-  tierName?: string | null;
-  isSubscription: boolean;
-  isFirstSubscriptionPayment: boolean;
-  atUtc: string;
-  timeAgo: string;
-}
-
-export interface DonationSupportersResponse {
-  serverTimeUtc: string;
-  currency: string;
-  liveConfirmation: boolean;
-  totals: {
-    count: number;
-    supporterCount: number;
-    subscriptionCount: number;
-    /** Verified total in `currency`. */
-    raised: number;
-    byCurrency: { currency: string; amount: number; count: number }[];
-    firstAtUtc?: string | null;
-    latestAtUtc?: string | null;
-  };
-  goal: (DonationGoal & { raised: number; percent: number; reached: boolean }) | null;
-  /** Supporters who opted in to being shown publicly, newest first. */
-  recent: DonationSupporter[];
-  /** Only present when `since` was sent: payments confirmed after it. */
-  newSince: { count: number; entries: DonationSupporter[] } | null;
-}
-
 // ============================================
 // API FUNCTIONS
 // ============================================
@@ -506,22 +431,6 @@ export const convertId = async (
   type: IdType = 'ProductId'
 ): Promise<ConvertResponse> => {
   return get('/convert', { id, type });
-};
-
-export const getDonationConfig = async (): Promise<DonationConfigResponse> => {
-  return get('/donate');
-};
-
-/**
- * Verified totals, goal progress and the public supporter wall. Pass the
- * ISO timestamp of when the page opened as `since` to learn about payments
- * Ko-fi confirmed after that moment.
- */
-export const getDonationSupporters = async (
-  since?: string,
-  limit = 12
-): Promise<DonationSupportersResponse> => {
-  return get('/donate/supporters', { since, limit });
 };
 
 // ============================================

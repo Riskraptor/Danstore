@@ -7,14 +7,10 @@ const ok = (path: string, backendCacheControl = '', method = 'GET') =>
   edgeCacheControl({ method, path, status: 200, backendCacheControl });
 
 describe('edgeCacheControl', () => {
-  it('keeps the same fixed rules for donations, charts and searches', () => {
-    expect(ok('/api/donate', 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400'))
-      .toBe('public, s-maxage=300, stale-while-revalidate=86400');
-    expect(ok('/api/donate/supporters', 'public, max-age=5, s-maxage=5, stale-while-revalidate=30'))
-      .toBe('public, s-maxage=5, stale-while-revalidate=30');
+  it('keeps the same fixed rules for charts and searches', () => {
     expect(ok('/api/charts')).toBe('public, s-maxage=3600, stale-while-revalidate=86400');
     expect(ok('/api/search')).toBe('public, s-maxage=600, stale-while-revalidate=3600');
-    expect(EDGE_CACHE_RULES).toHaveLength(4);
+    expect(EDGE_CACHE_RULES).toHaveLength(2);
   });
 
   it("passes on the backend's own time for app details, add-ons, conversions and downloads", () => {

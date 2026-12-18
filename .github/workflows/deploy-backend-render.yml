@@ -31,69 +31,21 @@ jobs:
       - name: Build
         run: dotnet build StoreLib.sln --no-restore -c Release
 
-      - name: Test (Ko-fi webhook, donation ledger)
+      - name: Test
         run: dotnet test StoreLib.sln --no-build -c Release --logger "console;verbosity=minimal"
 
-  deploy:
-    needs: verify
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - name: Trigger Render Deploy
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        run: |
-          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
-            echo "::error::RENDER_DEPLOY_HOOK_URL secret is not set. Copy it from Render Dashboard -> your service -> Settings -> Deploy Hook."
-            exit 1
-          fi
-
-          echo "Triggering Render deployment..."
-          ATTEMPT=0
-          DELAYS=(0 2 4 8 16)
-          for DELAY in "${DELAYS[@]}"; do
-            ATTEMPT=$((ATTEMPT + 1))
-            sleep "$DELAY"
-            BODY_FILE=$(mktemp)
-            HTTP_STATUS=$(curl -sS -X POST -o "$BODY_FILE" -w "%{http_code}" "$RENDER_DEPLOY_HOOK_URL" || echo "000")
-            echo "Attempt $ATTEMPT: Render responded with HTTP status: $HTTP_STATUS"
-
-            case "$HTTP_STATUS" in
-              200|201|202)
-                echo "Render deployment triggered successfully."
-                exit 0
-                ;;
-              400|401|404|410)
-                # Permanent failures: retrying the same URL will never work.
-                echo "Response body: $(cat "$BODY_FILE")"
-                if grep -q 'api.github.com/repositories' "$BODY_FILE"; then
-                  # Render reached the service but cannot fetch the GitHub repo:
-                  # the Render<->GitHub connection has lost access (common after
-                  # making the repo private or reinstalling the GitHub App).
-                  echo "::error::Render accepted the hook but CANNOT ACCESS THIS GITHUB REPOSITORY. Fix it in Render, not GitHub Actions: (1) Render Dashboard -> your service -> Settings -> Build & Deploy -> Repository -> reconnect the repo; (2) GitHub -> Settings -> Applications -> Render -> Configure -> grant Repository access to this repo. The deploy hook URL itself is fine."
-                else
-                  echo "::error::Render rejected the deploy hook (HTTP $HTTP_STATUS). The RENDER_DEPLOY_HOOK_URL secret is invalid or stale, or the Render service is suspended/deleted. Fix: open the Render Dashboard -> your service -> Settings -> Deploy Hook, copy the FULL hook URL (it looks like https://api.render.com/deploy/srv-xxx?key=yyy), and update the RENDER_DEPLOY_HOOK_URL secret in GitHub repo Settings -> Secrets and variables -> Actions. Also confirm the service is not suspended."
-                fi
-                exit 1
-                ;;
-              *)
-                echo "Transient failure (HTTP $HTTP_STATUS), will retry..."
-                ;;
-            esac
-          done
-          echo "::error::Render deploy hook failed after $ATTEMPT attempts."
-          exit 1
-
   verify-live:
-    needs: deploy
+    # Render deploys this commit by itself (auto-deploy on master), so there is
+    # no deploy hook to call: this only waits for the new version to go live.
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Wait for the new version to go live
         run: |
-          # The deploy hook only QUEUES a build on Render; it says nothing
-          # about whether the build succeeds. Poll /health until it reports
+          # Render builds and deploys on its own; this says whether that
+          # build worked. Poll /health until it reports
           # the version in this commit's Program.cs (or time out).
           EXPECTED_VERSION=$(grep -oP 'const string ApiVersion = "\K[^"]+' StoreAPI/Program.cs || true)
           echo "Expecting deployed version: ${EXPECTED_VERSION:-unknown}"
