@@ -13,9 +13,9 @@ export const SITE = {
   // Public contact channel already published by the project owner.
   whatsapp: '+254715417220',
   whatsappUrl: 'https://wa.me/254715417220',
-  // Public Ko-fi page for donations (ko-fi.com/dkavangi). The backend's
-  // setting wins when it answers; this lets the button show straight away.
-  kofiUsername: 'dkavangi',
+  // Where donations go: the project's GitHub Sponsors page. GitHub takes the
+  // payment; the site only links there.
+  sponsorsUrl: 'https://github.com/sponsors/Riskraptor',
   // Independence statement: required wherever affiliation could be implied.
   independence:
     'DanStore is an independent service and is not affiliated with, sponsored by, or endorsed by Microsoft Corporation. Windows, Microsoft Store, and related product names are trademarks of Microsoft Corporation, used here for descriptive purposes only.',

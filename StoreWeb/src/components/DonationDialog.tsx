@@ -8,8 +8,8 @@ interface DonationDialogProps {
 }
 
 /**
- * The site-wide "Support DanStore" popup. Checkout opens on Ko-fi in a new
- * tab; the thank-you shows here once the payment is confirmed.
+ * The site-wide "Support DanStore" popup. The payment happens on GitHub
+ * Sponsors, in a new tab.
  */
 export const DonationDialog = ({ open, onOpenChange }: DonationDialogProps) => (
   <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>

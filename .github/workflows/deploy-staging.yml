@@ -19,12 +19,12 @@ jobs:
           echo "=== Render backend /health (direct) ==="
           curl -sS -m 70 -i "https://danstore-gd3c.onrender.com/health" | head -30 || echo "(unreachable)"
           echo
-          echo "=== Vercel proxy /api/donate ==="
+          echo "=== Vercel proxy /api/charts ==="
           curl -sS -m 70 -i \
             -H "Referer: https://danstore.kavangi.co.ke/" \
             -H "Sec-Fetch-Site: same-origin" \
             -H "Sec-Fetch-Mode: cors" \
-            "https://danstore.kavangi.co.ke/api/donate" | head -40 || echo "(unreachable)"
+            "https://danstore.kavangi.co.ke/api/charts?chart=trending&media=games&size=11&market=KE&lang=en" | head -40 || echo "(unreachable)"
           echo
           echo "=== SPA deep-link refresh statuses ==="
           for ROUTE in /packages /query /convert /donate /donation; do
@@ -69,7 +69,7 @@ jobs:
       - name: Build
         run: dotnet build StoreLib.sln --no-restore -c Release
 
-      - name: Test (Ko-fi webhook, donation ledger)
+      - name: Test
         run: dotnet test StoreLib.sln --no-build -c Release --logger "console;verbosity=minimal"
 
   verify:

@@ -11,7 +11,7 @@ const Donate = () => (
   <PageLayout breadcrumbs={[{ name: 'Support DanStore', path: '/donate' }]}>
     <SEO
       title="Support DanStore"
-      description="DanStore is free and run by one developer. If it saves you time, you can support it on Ko-fi."
+      description="DanStore is free and run by one developer. If it saves you time, you can support it on GitHub Sponsors."
       path="/donate"
       jsonLd={[breadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Support DanStore', path: '/donate' }])]}
     />

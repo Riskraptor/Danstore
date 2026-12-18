@@ -44,10 +44,8 @@ const Privacy = () => (
           it.
         </li>
         <li>
-          <strong>Donations:</strong> payments are made on Ko-fi, which handles the payment details. Ko-fi then
-          tells {SITE.name} the supporter’s display name, message, amount and email address. {SITE.name} keeps the
-          name, message and amount, shows the name and message publicly only if the supporter chose that on Ko-fi, and
-          keeps the email address only as a one-way hash (it can’t be turned back into the address).
+          <strong>Donations:</strong> payments are made on GitHub Sponsors, on GitHub’s own site, which handles
+          the payment details. {SITE.name}’s website and servers don’t receive or keep any donation details.
         </li>
       </ul>
 
@@ -102,7 +100,7 @@ const Privacy = () => (
         <li><strong>Microsoft:</strong> Store and package information comes from Microsoft’s public services; images and files load from Microsoft’s servers (see above).</li>
         <li><strong>Vercel:</strong> hosts the website.</li>
         <li><strong>Render:</strong> hosts the backend that talks to Microsoft’s services.</li>
-        <li><strong>Ko-fi:</strong> processes donations.</li>
+        <li><strong>GitHub:</strong> processes donations through GitHub Sponsors.</li>
         <li><strong>WhatsApp (Meta):</strong> carries messages you send through the contact links.</li>
       </ul>
       <p>Each provider processes data under its own privacy policy.</p>
@@ -110,16 +108,14 @@ const Privacy = () => (
       <h2>Data retention</h2>
       <p>
         {SITE.name} does not keep your searches or lookups in a database. Short-lived logs kept for
-        security and reliability are kept only as long as those purposes need. Donation records are
-        kept so supporters can be thanked and the donation total shown.
+        security and reliability are kept only as long as those purposes need.
       </p>
 
       <h2>Your rights</h2>
       <p>
         {SITE.name} is run from Kenya. Under Kenya’s Data Protection Act, 2019, you have the right to be told how
         personal data about you is used, to access it, to have it corrected or deleted, and to object to its
-        processing. Because {SITE.name} has no accounts, the only personal data it may hold is a donation record or a
-        message you sent. To ask about it, use the <Link to="/contact">contact page</Link>. You can also complain to
+        processing. Because {SITE.name} has no accounts, the only personal data it may hold is a message you sent. To ask about it, use the <Link to="/contact">contact page</Link>. You can also complain to
         Kenya’s Office of the Data Protection Commissioner.
       </p>
     </Prose>
