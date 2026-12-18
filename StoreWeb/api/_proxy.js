@@ -12,7 +12,7 @@ import { edgeCacheControl } from './_edgeCache.js';
 // SECURITY: The shared secret is intentionally NOT defaulted.
 // Configure DANSTORE_API_SECRET in Vercel project env vars.
 
-const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-218d.onrender.com';
+const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || 'https://danstore-gd3c.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || '';
 const CANONICAL_ORIGIN = 'https://danstore.kavangi.co.ke';
 

@@ -17,7 +17,7 @@ jobs:
       - name: Probe backend and proxy
         run: |
           echo "=== Render backend /health (direct) ==="
-          curl -sS -m 70 -i "https://danstore-218d.onrender.com/health" | head -30 || echo "(unreachable)"
+          curl -sS -m 70 -i "https://danstore-gd3c.onrender.com/health" | head -30 || echo "(unreachable)"
           echo
           echo "=== Vercel proxy /api/donate ==="
           curl -sS -m 70 -i \

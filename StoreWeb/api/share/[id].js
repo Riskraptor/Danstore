@@ -4,7 +4,7 @@
 
 import { PRODUCT_ID_RE } from '../../src/lib/appSeo.js';
 
-const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || process.env.API_URL || 'https://danstore-218d.onrender.com';
+const BACKEND_HOST = process.env.DANSTORE_BACKEND_URL || process.env.API_URL || 'https://danstore-gd3c.onrender.com';
 const SHARED_SECRET = process.env.DANSTORE_API_SECRET || process.env.API_SECRET || '';
 const SITE_URL = 'https://danstore.kavangi.co.ke';
 
