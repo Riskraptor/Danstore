@@ -205,12 +205,19 @@
                   <TextBlock Text="From a terminal" Classes="label" />
                   <SelectableTextBlock Text="{Binding CommandLine}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="13" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="subtle" VerticalAlignment="Center" Command="{Binding CopyCommandLineCommand}"
+                <!-- Says "Copied" itself for a moment. As wide for both, so nothing moves. -->
+                <Button x:Name="CopyCommandButton" Grid.Column="1" Classes="subtle" VerticalAlignment="Center" MinWidth="96" HorizontalContentAlignment="Center" Command="{Binding CopyCommandLineCommand}"
                         ToolTip.Tip="Copy" AutomationProperties.Name="Copy the command">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <PathIcon Data="{StaticResource Icon.Copy}" Width="13" Height="13" />
-                    <TextBlock Text="Copy" />
-                  </StackPanel>
+                  <Panel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !CommandCopied.IsShown}">
+                      <PathIcon Data="{StaticResource Icon.Copy}" Width="13" Height="13" />
+                      <TextBlock Text="Copy" />
+                    </StackPanel>
+                    <StackPanel x:Name="CommandCopiedMark" Orientation="Horizontal" Spacing="6" IsVisible="{Binding CommandCopied.IsShown}">
+                      <PathIcon Data="{StaticResource Icon.Checkmark}" Foreground="{DynamicResource SuccessBrush}" Width="13" Height="13" />
+                      <TextBlock Text="Copied" />
+                    </StackPanel>
+                  </Panel>
                 </Button>
               </Grid>
             </Border>

@@ -162,6 +162,25 @@ jobs:
           & $openssl dgst -sha256 -verify installer/danstore-release-public.pem -signature $der artifacts/release/latest.json
           if ($LASTEXITCODE -ne 0) { throw "latest.json.sig doesn't match installer/danstore-release-public.pem, so installed copies would refuse this release" }
 
+      # What people have now, so the next step is the update they get. It comes
+      # from the website; if that's down, the new one is a fresh install instead
+      # (this build may be the one that brings the website back).
+      - name: Install the DanStore that's out now
+        run: |
+          $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          "PATH_BEFORE=$path" | Out-File $env:GITHUB_ENV -Append
+          try {
+            $latest = Invoke-RestMethod https://danstore.kavangi.co.ke/downloads/windows/latest.json -MaximumRetryCount 3 -RetryIntervalSec 5
+            $file = $latest.setup.x64
+            $setup = "$env:RUNNER_TEMP\current-setup.exe"
+            Invoke-WebRequest $file.url -OutFile $setup -MaximumRetryCount 3 -RetryIntervalSec 5
+          }
+          catch { Write-Host "::notice::Couldn't download the current DanStore, so updating from it isn't tried here: $_"; exit 0 }
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $file.sha256) { throw "The website's setup program doesn't match its latest.json" }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The current setup exited with $($p.ExitCode)" }
+          Write-Host "Installed DanStore $($latest.version), to be updated"
+
       - name: Install DanStore with its setup program
         working-directory: Desktop/artifacts/release
         run: |
@@ -169,7 +188,7 @@ jobs:
           $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "Setup exited with $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\DanStore"
-          foreach ($f in 'DanStore.exe', 'unins000.exe') {
+          foreach ($f in 'DanStore.exe', 'unins000.exe', 'bin\danstore.exe') {
             if (-not (Test-Path "$app\$f")) { throw "$f is missing from $app" }
           }
           $cmd = (Get-ItemProperty 'HKCU:\Software\Classes\danstore\shell\open\command').'(default)'
@@ -177,6 +196,53 @@ jobs:
           if (-not (Test-Path 'HKCU:\Software\Classes\.msixbundle\OpenWithProgids')) { throw '"Open with" for .msixbundle is missing' }
           "DANSTORE=$app\DanStore.exe" | Out-File $env:GITHUB_ENV -Append
           Write-Host "Installed to $app"
+
+      # Every app's page shows a line to type in a terminal, and 1.4.0's never
+      # worked: nothing put it on PATH, and a terminal showed none of its words.
+      # So the line DanStore itself gives is typed into real terminal windows.
+      - name: The command DanStore shows works in a new terminal
+        working-directory: Desktop
+        timeout-minutes: 10
+        run: |
+          $bin = "$(Split-Path $env:DANSTORE)\bin"
+          function Get-UserPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+          function Assert-OnPathOnce($when) {
+            $times = @((Get-UserPath) -split ';' | Where-Object { $_ -eq $bin }).Count
+            if ($times -ne 1) { throw "$bin is on PATH $times times ${when}: $(Get-UserPath)" }
+          }
+          Assert-OnPathOnce 'after setup'
+          if (-not (Get-UserPath).StartsWith($env:PATH_BEFORE)) { throw "Setup changed the rest of PATH: $env:PATH_BEFORE -> $(Get-UserPath)" }
+          # The same setup again, as an update is.
+          $setup = Get-ChildItem artifacts/release/*-x64-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup exited with $($p.ExitCode) the second time" }
+          Assert-OnPathOnce 'after a second setup'
+
+          # What it tells people to type.
+          $hint = & $env:DANSTORE search jq | Out-String
+          if ($hint -notmatch 'Install one with "(.+?) install <id>"') { throw "The search doesn't say how to install: $hint" }
+          $command = $Matches[1]
+          if ($command -ne 'danstore') { throw "DanStore shows `"$command`", though setup put danstore on PATH" }
+
+          function Assert-Shows($shell, $line, $expected) {
+            $shown = ./scripts/in-terminal.ps1 -Shell $shell -Line $line
+            Write-Host "[$shell] > $line`n$shown`n"
+            # The last line is the result: what comes after it wasn't waited for.
+            if ($shown -notmatch "(?s)^$expected$") { throw "Not what $shell should show" }
+          }
+          foreach ($shell in 'powershell', 'pwsh') {
+            Assert-Shows $shell "$command --version" 'DanStore \d+\.\d+\.\d+\s+\[exit 0\]'
+            # As the website and older versions wrote it.
+            Assert-Shows $shell 'DanStore --version' 'DanStore \d+\.\d+\.\d+\s+\[exit 0\]'
+            # An error is seen too, and a link with "&" in it arrives whole.
+            Assert-Shows $shell "$command install 'https://apps.microsoft.com/detail/not-an-id?hl=en-US&gl=US'" 'error: "https://apps\.microsoft\.com/detail/not-an-id\?hl=en-US&gl=US" isn.t a Store Product ID or link\.\s+\[exit 2\]'
+            # Into a file and into another command.
+            Assert-Shows $shell "$command --version > `"$env:RUNNER_TEMP\version.txt`"; Get-Content `"$env:RUNNER_TEMP\version.txt`"" 'DanStore \d+\.\d+\.\d+\s+\[exit 0\]'
+            Assert-Shows $shell "$command --version | findstr DanStore" 'DanStore \d+\.\d+\.\d+\s+\[exit 0\]'
+          }
+          # The line from the report that led here, with a small package.
+          Assert-Shows 'powershell' "$command install npm:cowsay" '.*Done\.\s+\[exit 0\]'
+          if (-not (npm ls -g --depth=0 cowsay | Select-String cowsay)) { throw "npm doesn't list cowsay after DanStore installed it" }
 
       - name: The setup and everything it installed carry a valid code signature
         if: env.CODE_SIGNED == 'true'
@@ -437,6 +503,9 @@ jobs:
           for ($i = 0; $i -lt 20 -and (Test-Path "$app\DanStore.exe"); $i++) { Start-Sleep -Milliseconds 500 }
           if (Test-Path "$app\DanStore.exe") { throw 'DanStore.exe is still there' }
           if (Test-Path 'HKCU:\Software\Classes\danstore') { throw 'danstore:// is still registered' }
+          $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          if ($path.TrimEnd(';') -ne $env:PATH_BEFORE.TrimEnd(';')) { throw "PATH isn't as it was before DanStore: $env:PATH_BEFORE -> $path" }
+          if ((Get-Item HKCU:\Environment).GetValueKind('Path') -ne 'ExpandString') { throw 'PATH no longer expands entries like %USERPROFILE%' }
 
       - name: Log
         if: always()
@@ -530,6 +599,11 @@ jobs:
           dpkg-deb --info "$deb"
           sudo apt-get install -y -q "./$deb"
           danstore --version
+          # The hint names the command this package installed, and it works.
+          danstore search dannex | tee "$RUNNER_TEMP/deb-search.txt"
+          if grep -q 'Install one with' "$RUNNER_TEMP/deb-search.txt"; then
+            grep -q 'Install one with "danstore install <id>"' "$RUNNER_TEMP/deb-search.txt" || { echo "::error::The .deb shows a command other than danstore"; exit 1; }
+          fi
           desktop-file-validate /usr/share/applications/danstore.desktop
           test -f /usr/share/icons/hicolor/256x256/apps/danstore.png
           sudo apt-get remove -y -q danstore
@@ -542,7 +616,13 @@ jobs:
           tarball=$(ls DanStore-*-linux-${{ matrix.arch }}.tar.gz)
           mkdir -p "$RUNNER_TEMP/tarball"
           tar -xzf "$tarball" -C "$RUNNER_TEMP/tarball"
-          "$RUNNER_TEMP"/tarball/DanStore-*/DanStore --version
+          app=$(ls "$RUNNER_TEMP"/tarball/DanStore-*/DanStore)
+          "$app" --version
+          # Nothing puts this one on PATH, so it shows its own file.
+          "$app" search dannex | tee "$RUNNER_TEMP/tar-search.txt"
+          if grep -q 'Install one with' "$RUNNER_TEMP/tar-search.txt"; then
+            grep -qF "Install one with \"$app install <id>\"" "$RUNNER_TEMP/tar-search.txt" || { echo "::error::The .tar.gz shows a command that isn't its own file"; exit 1; }
+          fi
 
       # The x64 runner comes with Homebrew (not on PATH; DanStore looks in its folder).
       - name: Search and install from Homebrew through the native app

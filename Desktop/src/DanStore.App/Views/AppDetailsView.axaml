@@ -206,7 +206,10 @@
                   <Button x:Name="ShareButton" Grid.Column="1" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="Share (copies a link)"
                           Command="{Binding ShareCommand}" AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Share {0}'}"
                           AutomationProperties.HelpText="Copies a link to this app's page">
-                    <PathIcon Data="{StaticResource Icon.Share}" />
+                    <Panel>
+                      <PathIcon Data="{StaticResource Icon.Share}" IsVisible="{Binding !LinkCopied.IsShown}" />
+                      <PathIcon x:Name="LinkCopiedMark" Data="{StaticResource Icon.Checkmark}" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding LinkCopied.IsShown}" />
+                    </Panel>
                   </Button>
                   <Button Grid.Column="2" Classes="icon" Width="42" Height="42" Margin="8,0,0,0" ToolTip.Tip="More options"
                           AutomationProperties.Name="{Binding DisplayTitle, StringFormat='More options for {0}'}">

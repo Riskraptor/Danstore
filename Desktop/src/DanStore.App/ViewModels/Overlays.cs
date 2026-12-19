@@ -62,6 +62,11 @@ public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, s
     public string? Message { get; } = kind == ToastKind.Error && actionText is not null ? Core.ErrorText.Brief(message, appName) : message;
     public string? ActionText { get; } = actionText;
     public bool HasAction => ActionText is not null;
+
+    /// <summary>Word for word the same note, whenever it was shown.</summary>
+    internal bool SaysTheSameAs(ToastViewModel other) =>
+        (Kind, Title, Message, ActionText) == (other.Kind, other.Title, other.Message, other.ActionText);
+
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
     public bool IsSuccess => Kind == ToastKind.Success;
     public bool IsError => Kind == ToastKind.Error;
@@ -79,6 +84,36 @@ public sealed partial class ToastViewModel(MainViewModel main, ToastKind kind, s
     {
         _timer?.Stop();
         main.Toasts.Remove(this);
+    }
+}
+
+/// <summary>
+/// "Copied", shown for a moment on the very button that copied: no note pops
+/// up for something the person just did themselves. Screen readers are told
+/// through <see cref="MainViewModel.Announce"/>.
+/// </summary>
+public sealed partial class CopiedMark : ObservableObject
+{
+    internal static readonly TimeSpan ShownFor = TimeSpan.FromSeconds(2);
+
+    private readonly DispatcherTimer _timer = new() { Interval = ShownFor };
+
+    public CopiedMark() => _timer.Tick += (_, _) => Hide();
+
+    [ObservableProperty] private bool _isShown;
+
+    /// <summary>Shown afresh: another click starts the moment again.</summary>
+    public void Show()
+    {
+        _timer.Stop();
+        IsShown = true;
+        _timer.Start();
+    }
+
+    public void Hide()
+    {
+        _timer.Stop();
+        IsShown = false;
     }
 }
 

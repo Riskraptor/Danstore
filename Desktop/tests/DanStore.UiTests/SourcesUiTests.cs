@@ -1,8 +1,10 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using DanStore.App.Platform;
 using DanStore.App.Services;
 using DanStore.App.ViewModels;
@@ -267,6 +269,53 @@ public sealed class SourcesUiTests
         Assert.Contains(page.Facts, f => f.Label == "Licence" && f.Value == "MIT");
         Assert.Contains(page.Facts, f => f.Label == "Version" && f.Value == "2.56");
         Assert.Equal("Get", page.Card.ActionText);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Copying_the_command_is_said_on_the_button_and_not_in_a_note()
+    {
+        var (window, vm, source, _) = Open(s => s.Catalogue.Add(s.Package("@openai/codex", "codex", "0.179.0")));
+        string? copied = null;
+        vm.CopyText = text => { copied = text; return Task.CompletedTask; };
+        var page = new PackageDetailsViewModel(vm, source.Catalogue[0]);
+        vm.NavigateTo(page);
+        await Until(() => page.Details is not null);
+        await Settle(200);
+        Control Find(string name) => window.GetVisualDescendants().OfType<Control>().Single(c => c.Name == name);
+        var width = Find("CopyCommandButton").Bounds.Width;
+
+        // As someone in a hurry does.
+        await page.CopyCommandLineCommand.ExecuteAsync(null);
+        await page.CopyCommandLineCommand.ExecuteAsync(null);
+        await Settle(100);
+
+        Assert.Equal("danstore install pm:@openai/codex", copied);
+        Assert.Equal(copied, page.CommandLine);
+        Assert.Empty(vm.Toasts);
+        Assert.True(Find("CommandCopiedMark").IsEffectivelyVisible);
+        Assert.Equal("Copied", vm.PoliteAnnouncement.TrimEnd('\u200B'));
+        // Nothing jumps as it changes.
+        Assert.Equal(width, Find("CopyCommandButton").Bounds.Width);
+        await Shot(window, "3b-command-copied");
+
+        await Until(() => !page.CommandCopied.IsShown);
+        Assert.False(Find("CommandCopiedMark").IsEffectivelyVisible);
+
+        // Windows refuses when another app has the clipboard open: that one is a note.
+        vm.CopyText = _ => Task.FromException(new InvalidOperationException("clipboard busy (test)"));
+        await page.CopyCommandLineCommand.ExecuteAsync(null);
+        Assert.False(page.CommandCopied.IsShown);
+        Assert.Equal("Couldn't copy the command", Assert.Single(vm.Toasts).Title);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_copy_without_the_danstore_command_shows_its_full_path()
+    {
+        var (window, vm, source, _) = Open(s => s.Catalogue.Add(s.Package("Git.Git", "Git", "2.56")));
+        vm.TerminalProgram = @"D:\Tools\DanStore\bin\danstore.exe";
+        Assert.Equal(@"D:\Tools\DanStore\bin\danstore.exe install pm:Git.Git", new PackageDetailsViewModel(vm, source.Catalogue[0]).CommandLine);
         window.Close();
     }
 

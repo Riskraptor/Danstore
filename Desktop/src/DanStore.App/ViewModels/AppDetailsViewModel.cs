@@ -880,30 +880,25 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     /// <summary>DanStore's own page for the app, which opens it in DanStore or offers DanStore to people without it.</summary>
     public string ShareLink => $"{AppInfo.Website}/product/{ProductId}";
 
-    [RelayCommand]
-    private Task Share() => CopyAsync(ShareLink, "Link copied", "Couldn't copy the link");
+    /// <summary>The Share button shows a check mark for a moment once the link is copied.</summary>
+    public CopiedMark LinkCopied { get; } = new();
 
-    /// <summary>"Copy Product ID" in the "…" menu.</summary>
     [RelayCommand]
-    private Task CopyProductId() => CopyAsync(ProductId, "Product ID copied", "Couldn't copy the Product ID");
+    private async Task Share()
+    {
+        if (!await Main.TryCopyAsync(ShareLink, "Couldn't copy the link")) return;
+        LinkCopied.Show();
+        Main.Announce("Link copied");
+    }
 
     /// <summary>
-    /// Puts <paramref name="text"/> on the clipboard and says so. Windows can
-    /// refuse (another app has the clipboard open): that is a note, not a crash.
+    /// "Copy Product ID" in the "…" menu, which closes as it's chosen: there is
+    /// no button left to say it on, so a short note does.
     /// </summary>
-    private async Task CopyAsync(string text, string copied, string failed)
+    [RelayCommand]
+    private async Task CopyProductId()
     {
-        try
-        {
-            await Main.CopyText(text);
-        }
-        catch (Exception ex)
-        {
-            Core.Log.Warn($"Copying to the clipboard: {ex.GetType().Name}: {ex.Message}");
-            Main.Toast(ToastKind.Error, failed, "Another app may be using the clipboard. Try again in a moment.");
-            return;
-        }
-        Main.Toast(ToastKind.Success, copied, text);
+        if (await Main.TryCopyAsync(ProductId, "Couldn't copy the Product ID")) Main.Toast(ToastKind.Success, "Product ID copied");
     }
 
     /// <summary>Report this app: the feedback form, already about this app.</summary>

@@ -1,5 +1,6 @@
 using DanStore.App;
 using DanStore.App.Platform;
+using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Settings;
 
@@ -87,6 +88,27 @@ public sealed class CliTests
         Assert.DoesNotContain("Details", said, StringComparison.Ordinal);
         Assert.Equal("The installer was cancelled.", Cli.ForConsole("The installer was cancelled."));
         Assert.Null(Cli.ForConsole(null));
+    }
+
+    [Fact]
+    public void CtrlC_cancels_what_waits_and_never_an_installer_that_runs()
+    {
+        static InstallJob Job(string title, JobState state, string? stopHint = null) =>
+            new(new JobRequest { Title = title }) { State = state, StopHint = stopHint };
+        var cancelled = new List<string>();
+        var said = new List<string>();
+
+        Cli.Stop(
+            [
+                Job("Done already", JobState.Completed),
+                Job("Git", JobState.Installing, InstallManager.PackageRunningHint),
+                Job("VLC", JobState.Downloading),
+                Job("codex", JobState.Queued),
+            ],
+            job => cancelled.Add(job.Title), said.Add);
+
+        Assert.Equal(["VLC", "codex"], cancelled);
+        Assert.Equal("Git: The installer is running and stops by itself when it's done. Press Ctrl+C again to leave without waiting for it.", Assert.Single(said));
     }
 
     [Fact]
