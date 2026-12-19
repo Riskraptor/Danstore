@@ -497,14 +497,18 @@ jobs:
       - name: Uninstall DanStore cleanly
         run: |
           $app = Split-Path $env:DANSTORE
+          function Get-UserPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+          # Everything but DanStore's own folder stays, also what apps installed
+          # in the steps above added (VS Code does).
+          $others = (@((Get-UserPath) -split ';') | Where-Object { $_ -ne "$app\bin" }) -join ';'
+          if ($others -eq (Get-UserPath)) { throw "$app\bin isn't on PATH any more: $others" }
           $p = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Uninstall exited with $($p.ExitCode)" }
           # The uninstaller finishes removing itself a moment after it exits.
           for ($i = 0; $i -lt 20 -and (Test-Path "$app\DanStore.exe"); $i++) { Start-Sleep -Milliseconds 500 }
           if (Test-Path "$app\DanStore.exe") { throw 'DanStore.exe is still there' }
           if (Test-Path 'HKCU:\Software\Classes\danstore') { throw 'danstore:// is still registered' }
-          $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-          if ($path.TrimEnd(';') -ne $env:PATH_BEFORE.TrimEnd(';')) { throw "PATH isn't as it was before DanStore: $env:PATH_BEFORE -> $path" }
+          if ((Get-UserPath) -ne $others) { throw "Uninstalling should leave PATH as `"$others`", and it is `"$(Get-UserPath)`"" }
           if ((Get-Item HKCU:\Environment).GetValueKind('Path') -ne 'ExpandString') { throw 'PATH no longer expands entries like %USERPROFILE%' }
 
       - name: Log
