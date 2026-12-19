@@ -83,6 +83,9 @@ CloseApplications=yes
 CloseApplicationsFilter={#AppExe}
 RestartApplications=no
 ChangesAssociations=yes
+; The danstore command goes on PATH (see the terminal task): open programs are
+; told, so the next terminal knows it.
+ChangesEnvironment=yes
 SetupLogging=yes
 
 [Languages]
@@ -90,6 +93,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+; On unless unticked; an update keeps the choice, and gives it to copies from
+; before 1.4.1. Off, the app shows the command's full path instead.
+Name: "terminal"; Description: "Use the danstore command in a terminal (adds it to PATH)"; GroupDescription: "Command line:"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,*.dbg"
@@ -176,4 +182,102 @@ end;
 function IsBackgroundUpdate: Boolean;
 begin
   Result := HasParam('/BACKGROUND=1');
+end;
+
+// ── The danstore command on PATH ──────────────────────────────────────────
+// {app}\bin holds only danstore.exe, so nothing else of DanStore's is on PATH.
+
+function EnvironmentKey: String;
+begin
+  if IsAdminInstallMode then
+    Result := 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+  else
+    Result := 'Environment';
+end;
+
+function SameFolder(Entry, Folder: String): Boolean;
+begin
+  StringChangeEx(Entry, '"', '', True);
+  Result := CompareText(RemoveBackslashUnlessRoot(Trim(Entry)), RemoveBackslashUnlessRoot(Folder)) = 0;
+end;
+
+// PATH without this folder. Everything else stays exactly as it was, empty
+// entries and all; Found says whether the folder was there.
+function PathWithout(const Path, Folder: String; var Found: Boolean): String;
+var
+  Rest, Entry: String;
+  Cut: Integer;
+  First: Boolean;
+begin
+  Result := '';
+  Rest := Path;
+  First := True;
+  Found := False;
+  repeat
+    Cut := Pos(';', Rest);
+    if Cut > 0 then
+    begin
+      Entry := Copy(Rest, 1, Cut - 1);
+      Rest := Copy(Rest, Cut + 1, Length(Rest));
+    end
+    else
+      Entry := Rest;
+    if SameFolder(Entry, Folder) then
+      Found := True
+    else
+    begin
+      if First then
+        Result := Entry
+      else
+        Result := Result + ';' + Entry;
+      First := False;
+    end;
+  until Cut = 0;
+end;
+
+procedure PutCommandOnPath(Wanted: Boolean);
+var
+  Path, Without, Folder: String;
+  Found: Boolean;
+begin
+  Folder := ExpandConstant('{app}\bin');
+  if not RegQueryStringValue(HKA, EnvironmentKey, 'Path', Path) then
+  begin
+    // There but unreadable: never written over.
+    if RegValueExists(HKA, EnvironmentKey, 'Path') then
+    begin
+      Log('PATH could not be read, so it is left alone');
+      Exit;
+    end;
+    Path := '';
+  end;
+  Without := PathWithout(Path, Folder, Found);
+  if Found = Wanted then
+    Exit;
+  if Wanted then
+  begin
+    if (Path <> '') and (Path[Length(Path)] <> ';') then
+      Path := Path + ';';
+    Path := Path + Folder;
+  end
+  else
+    Path := Without;
+  // Expandable text, as Windows keeps PATH: entries like %USERPROFILE%\bin go on working.
+  if RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Path) then
+    Log('PATH updated for the danstore command')
+  else
+    Log('PATH could not be written');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // Before [Run] starts DanStore, which reads PATH to know what command to show.
+  if CurStep = ssPostInstall then
+    PutCommandOnPath(WizardIsTaskSelected('terminal'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    PutCommandOnPath(False);
 end;

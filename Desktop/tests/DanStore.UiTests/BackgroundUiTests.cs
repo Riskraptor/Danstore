@@ -369,6 +369,28 @@ public sealed class BackgroundUiTests
     }
 
     [AvaloniaFact]
+    public async Task The_same_note_again_takes_the_first_ones_place()
+    {
+        var s = Open();
+        try
+        {
+            s.Vm.Toast(ToastKind.Success, "Fixed", "All done.");
+            s.Vm.Toast(ToastKind.Info, "Another");
+            s.Vm.Toast(ToastKind.Success, "Fixed", "All done.");
+            Assert.Equal(["Another", "Fixed"], s.Vm.Toasts.Select(t => t.Title));
+            Assert.True(s.Vm.Toasts.Last().IsCountingDown);
+
+            // Not the same: other words, or another kind.
+            s.Vm.Toast(ToastKind.Error, "Fixed", "All done.");
+            Assert.Equal(3, s.Vm.Toasts.Count);
+        }
+        finally
+        {
+            await CloseAsync(s);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task In_app_notes_wait_while_held_or_while_nobody_is_looking()
     {
         var s = Open();

@@ -398,6 +398,36 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Puts text on the clipboard: the window's, once it is shown (see MainWindow).</summary>
     public Func<string, Task> CopyText { get; set; } = Pickers.CopyAsync;
 
+    /// <summary>
+    /// Copies <paramref name="text"/> and says whether that worked. Windows can
+    /// refuse (another app has the clipboard open): that is a note titled
+    /// <paramref name="failed"/>, not a crash. Success is for the caller to show,
+    /// quietly, where the person clicked (<see cref="CopiedMark"/>).
+    /// </summary>
+    public async Task<bool> TryCopyAsync(string text, string failed)
+    {
+        try
+        {
+            await CopyText(text);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Copying to the clipboard: {ex.GetType().Name}: {ex.Message}");
+            Toast(ToastKind.Error, failed, "Another app may be using the clipboard. Try again in a moment.");
+            return false;
+        }
+    }
+
+    private string? _terminalProgram;
+
+    /// <summary>What to type in a terminal to run this copy of DanStore (see <see cref="Platform.Terminal.Program"/>).</summary>
+    public string TerminalProgram
+    {
+        get => _terminalProgram ??= Platform.Terminal.Program();
+        internal set => _terminalProgram = value;
+    }
+
     /// <summary>A category's charts (top free, top paid, best rated), from the categories on Apps or Games.</summary>
     public void OpenCategory(ProductKind kind, StoreCategory category) => NavigateTo(new BrowseViewModel(this, kind, category));
 
@@ -647,10 +677,13 @@ public sealed partial class MainViewModel : ObservableObject
     private void ShowToast(ToastKind kind, string title, string? message, string? actionText, Action? action, string? appName, bool untilAnswered)
     {
         var toast = new ToastViewModel(this, kind, title, message, actionText, action, appName) { UntilAnswered = untilAnswered };
+        // The same note again (a second click, a retry) takes the first one's place instead of piling up.
+        Toasts.FirstOrDefault(t => t.SaysTheSameAs(toast))?.Dismiss();
         Toasts.Add(toast);
         // The oldest note makes room, but not a question that hasn't been answered.
         while (Toasts.Count > 3) Toasts.Remove(Toasts.FirstOrDefault(t => !t.UntilAnswered) ?? Toasts[0]);
-        if (!untilAnswered) toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : 6), _windowAway);
+        // A few words with nothing to do are read at a glance.
+        if (!untilAnswered) toast.StartAutoDismiss(TimeSpan.FromSeconds(kind == ToastKind.Error ? 10 : toast.HasMessage || toast.HasAction ? 6 : 3), _windowAway);
         // Said as it appears; an error interrupts, anything else waits for a pause.
         var said = string.IsNullOrWhiteSpace(message) ? title : title.EndsWith('.') || title.EndsWith('?') ? $"{title} {message}" : $"{title}. {message}";
         Announce(said, urgent: kind == ToastKind.Error);

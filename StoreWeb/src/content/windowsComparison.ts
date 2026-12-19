@@ -173,7 +173,7 @@ export const WINDOWS_COMPARISON = {
     {
       id: 'command-line',
       feature: 'Install and update apps from the command line',
-      danStore: { has: 'yes', note: 'DanStore install, update, check and repair' },
+      danStore: { has: 'yes', note: 'danstore install, update, check and repair' },
       microsoftStore: { has: 'partly', note: 'Only through winget, which covers part of the catalogue' },
     },
     {
