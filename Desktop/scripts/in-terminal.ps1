@@ -39,6 +39,10 @@ try {
     Set-Content $script -Encoding utf8BOM -Value @"
 `$env:Path = $(Quote $path)
 $($settings -join "`n")
+# Wide, so no line is cut in two: how wide a window opens differs between PCs.
+`$wide = `$Host.UI.RawUI.BufferSize
+`$wide.Width = 300
+`$Host.UI.RawUI.BufferSize = `$wide
 `$global:LASTEXITCODE = `$null
 $Line
 Write-Host "[exit `$LASTEXITCODE]"
