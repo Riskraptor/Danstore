@@ -1,7 +1,5 @@
-DanStore 1.4.0, the first for Linux and macOS: the same store as on Windows, for the apps your computer can run.
-- Search finds apps from Flathub on Linux and Homebrew on Mac and Linux, together with free apps from the maker of DanStore, all in one list.
-- Get, update and uninstall apps from one place. Updates shows what's new from every source, and Update all takes them one at a time.
-- DanStore keeps itself up to date. Each new version is checked against DanStore's own signature before it's put in place.
-- Home shows the maker's apps and rows of hand-picked apps, every app has its own page with screenshots and its details, and Library lists what you installed.
-- Microsoft Store apps install only on Windows, so they don't show here.
-- The command line works too: "DanStore search vlc", "DanStore install flatpak:org.videolan.VLC".
+DanStore 1.4.1: the terminal command on every app's page now works, and copying no longer pops up notes.
+- The command an app's page shows is now right for your copy: "danstore install …" with the .deb, and the file's own path with the AppImage, the .tar.gz and the Mac app.
+- Ctrl+C stops what hasn't started installing yet, and says so when an installer is still finishing.
+- Copy says "Copied" on the button itself instead of a note in the corner.
+- The same note no longer piles up when you do something twice, and short notes leave sooner.

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using DanStore.App.Platform;
 using DanStore.App.Services;
 using DanStore.Core;
@@ -14,19 +13,22 @@ namespace DanStore.App;
 
 /// <summary>
 /// DanStore without the window, for scripts and setting up machines:
-///   DanStore.exe install 9NKSQGP7F2NH XP89DCGQ3K6VLD [--all-users]
-///   DanStore.exe update [--all]
-///   DanStore.exe check | repair
-/// It uses the same engine, settings and records as the app.
+///   danstore install 9NKSQGP7F2NH XP89DCGQ3K6VLD [--all-users]
+///   danstore update [--all]
+///   danstore check | repair
+/// It uses the same engine, settings and records as the app. On Windows,
+/// danstore is a small program of its own (src/DanStore.Command) that runs this one.
 /// </summary>
-internal static partial class Cli
+internal static class Cli
 {
-    public static bool Handles(string[] args) =>
-        args.Length > 0 && args[0].ToLowerInvariant() is "install" or "update" or "search" or "check" or "repair" or "--version" or "version" or "--help" or "help" or "/?";
+    public static bool Handles(string[] args) => CommandWords.RunWithoutWindow(args);
+
+    /// <summary>What to type to run this copy, for the lines that suggest a next command.</summary>
+    private static string Danstore => Terminal.Program();
 
     public static int Run(string[] args, IPlatform? platform = null, AppPaths? paths = null)
     {
-        AttachToParentConsole();
+        Terminal.Connect();
         try
         {
             return RunAsync(args, platform, paths).GetAwaiter().GetResult();
@@ -114,7 +116,7 @@ internal static partial class Cli
         };
     }
 
-    /// <summary>"DanStore search vlc": the Store's matches (on Windows), then every other source's.</summary>
+    /// <summary>"danstore search vlc": the Store's matches (on Windows), then every other source's.</summary>
     /// <param name="store">Null where Microsoft Store apps can't be installed (Linux, macOS).</param>
     private static async Task<int> SearchAsync(List<string> values, StoreService? store, Core.Sources.SourceHub hub)
     {
@@ -142,8 +144,8 @@ internal static partial class Cli
         }
         foreach (var source in found.Unanswered) Console.Error.WriteLine($"{source} didn't answer in time.");
         // An example that works here: winget's ids are Windows-only.
-        if (store is not null) Console.WriteLine("Install one with \"DanStore install <id>\", for example \"DanStore install winget:Git.Git\".");
-        else if (found.Hits.Count > 0) Console.WriteLine($"Install one with \"DanStore install <id>\", for example \"DanStore install {found.Hits[0].Best.Ref}\".");
+        if (store is not null) Console.WriteLine($"Install one with \"{Danstore} install <id>\", for example \"{Danstore} install winget:Git.Git\".");
+        else if (found.Hits.Count > 0) Console.WriteLine($"Install one with \"{Danstore} install <id>\", for example \"{TerminalCommand.Install(BuildTarget.Os, Danstore, found.Hits[0].Best.Ref)}\".");
         else Console.WriteLine(Core.Sources.HostOs.Current == Core.Sources.OsKind.MacOS
             ? $"Nothing found for \"{words}\". DanStore searches Homebrew once it's installed (brew.sh)."
             : $"Nothing found for \"{words}\". DanStore searches Flathub and Homebrew once flatpak or Homebrew is installed.");
@@ -168,7 +170,7 @@ internal static partial class Cli
             if (id is null)
             {
                 Console.Error.WriteLine(store is null
-                    ? $"error: \"{value}\" isn't a package DanStore knows. Look for it with \"DanStore search <words>\"."
+                    ? $"error: \"{value}\" isn't a package DanStore knows. Look for it with \"{Danstore} search <words>\"."
                     : $"error: \"{value}\" isn't a Store Product ID or link.");
                 return 2;
             }
@@ -192,10 +194,10 @@ internal static partial class Cli
             Console.WriteLine($"Installing {title} ({id})");
             jobs.Add(installs.Enqueue(new JobRequest { ProductId = id, Title = title, Publisher = details?.Publisher, Kind = JobKind.Install }));
         }
-        return await WaitAsync(jobs).ConfigureAwait(false);
+        return await WaitAsync(jobs, installs).ConfigureAwait(false);
     }
 
-    /// <summary>"DanStore update winget:Git.Git": just these packages, to their newest version.</summary>
+    /// <summary>"danstore update winget:Git.Git": just these packages, to their newest version.</summary>
     private static async Task<int> UpdateOnlyAsync(List<string> values, InstallManager installs, Core.Sources.SourceHub hub)
     {
         var jobs = new List<InstallJob>();
@@ -203,13 +205,13 @@ internal static partial class Cli
         {
             if (!Core.Sources.PackageRef.TryParse(value, out var package) || hub.Registry.Find(package.Source) is not { } source)
             {
-                Console.Error.WriteLine($"error: \"{value}\" isn't a package from a source DanStore knows (like winget:Git.Git). Store apps update with \"DanStore update --all\".");
+                Console.Error.WriteLine($"error: \"{value}\" isn't a package from a source DanStore knows (like winget:Git.Git). Store apps update with \"{Danstore} update --all\".");
                 return 2;
             }
             Console.WriteLine($"Updating {package.Id} with {source.Name}");
             jobs.Add(installs.Enqueue(JobRequest.ForPackage(package, package.Id, JobKind.Update)));
         }
-        return await WaitAsync(jobs).ConfigureAwait(false);
+        return await WaitAsync(jobs, installs).ConfigureAwait(false);
     }
 
     private static async Task<int> UpdateAsync(bool all, StoreService store, IPlatform platform, LibraryStore library, InstallManager installs, Core.Sources.SourceHub? hub)
@@ -234,10 +236,10 @@ internal static partial class Cli
         {
             if (!all)
             {
-                Console.WriteLine($"{others.Count} update(s). Run \"DanStore update --all\" to install them.");
+                Console.WriteLine($"{others.Count} update(s). Run \"{Danstore} update --all\" to install them.");
                 return 0;
             }
-            return await WaitAsync(others.Select(u => installs.Enqueue(JobRequest.ForPackage(u.Package.Ref, u.Package.Name, JobKind.Update))).ToList()).ConfigureAwait(false);
+            return await WaitAsync(others.Select(u => installs.Enqueue(JobRequest.ForPackage(u.Package.Ref, u.Package.Name, JobKind.Update))).ToList(), installs).ConfigureAwait(false);
         }
         // Newer versions that can't install on this PC: say why instead of offering them.
         foreach (var b in checker.Blocked.Values.OrderBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase))
@@ -251,7 +253,7 @@ internal static partial class Cli
             Console.WriteLine($"  {u.Title,-40} {u.InstalledVersion ?? "?",-18} → {u.NewVersion,-18} {PackageNames.FormatSize(u.DownloadSize)}");
         if (!all)
         {
-            Console.WriteLine($"{updates.Count + others.Count} update(s). Run \"DanStore update --all\" to install them.");
+            Console.WriteLine($"{updates.Count + others.Count} update(s). Run \"{Danstore} update --all\" to install them.");
             return 0;
         }
         var jobs = updates.Select(u => installs.Enqueue(new JobRequest
@@ -262,7 +264,7 @@ internal static partial class Cli
             Kind = JobKind.Update,
         })).ToList();
         jobs.AddRange(others.Select(u => installs.Enqueue(JobRequest.ForPackage(u.Package.Ref, u.Package.Name, JobKind.Update))));
-        return await WaitAsync(jobs).ConfigureAwait(false);
+        return await WaitAsync(jobs, installs).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -290,7 +292,7 @@ internal static partial class Cli
         else if (fixes.Count > 0)
         {
             Console.WriteLine();
-            Console.WriteLine("Run \"DanStore repair\" to fix what can be fixed.");
+            Console.WriteLine($"Run \"{Danstore} repair\" to fix what can be fixed.");
         }
         var problems = items.Count(i => i.Status == CheckStatus.Problem);
         Console.WriteLine(problems == 0 ? "Nothing on this PC stops installs." : $"{problems} problem(s) can stop installs.");
@@ -311,8 +313,44 @@ internal static partial class Cli
     internal static string? ForConsole(string? error) =>
         error?.Replace(LocalFileProblem.KeepsHappening, LocalFileProblem.KeepsHappeningInConsole, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Ctrl+C: what isn't installing yet is cancelled. An installer already
+    /// running is never killed midway (half an app is worse than one too many),
+    /// so its line says that it finishes, and how to leave without waiting.
+    /// </summary>
+    internal static void Stop(IEnumerable<InstallJob> jobs, Action<InstallJob> cancel, Action<string> say)
+    {
+        foreach (var job in jobs.Where(j => j.IsUnderway).ToList())
+        {
+            if (job.StopHint is { } hint) say($"{job.Title}: {hint} Press Ctrl+C again to leave without waiting for it.");
+            else cancel(job);
+        }
+    }
+
     /// <summary>Prints each job's progress as it changes and returns 0 only if all of them succeeded.</summary>
-    private static async Task<int> WaitAsync(List<InstallJob> jobs)
+    private static async Task<int> WaitAsync(List<InstallJob> jobs, InstallManager installs)
+    {
+        var stopping = false;
+        void OnCtrlC(object? sender, ConsoleCancelEventArgs e)
+        {
+            // The second time, DanStore ends at once.
+            if (stopping) return;
+            stopping = true;
+            e.Cancel = true;
+            Stop(jobs, installs.Cancel, Console.WriteLine);
+        }
+        Console.CancelKeyPress += OnCtrlC;
+        try
+        {
+            return await PrintUntilDoneAsync(jobs).ConfigureAwait(false);
+        }
+        finally
+        {
+            Console.CancelKeyPress -= OnCtrlC;
+        }
+    }
+
+    private static async Task<int> PrintUntilDoneAsync(List<InstallJob> jobs)
     {
         var last = new Dictionary<InstallJob, string>();
         while (true)
@@ -351,54 +389,35 @@ internal static partial class Cli
             DanStore {AppInfo.VersionText}: {(BuildTarget.IsLinuxOrMac ? "apps from every source, in one place (Microsoft Store apps are Windows-only)." : "Microsoft Store apps, without the Microsoft Store.")}
 
             Usage:
-              DanStore search <words>
+              danstore search <words>
                   Searches the Microsoft Store and every other source.
-              DanStore install <id or link> [<id or link> …] [--all-users]
+              danstore install <id or link> [<id or link> …] [--all-users]
                   Installs Store apps (9…), Store-listed desktop apps (XP…), and
                   apps from other sources: winget:Git.Git, scoop:extras/vlc,
                   homebrew:cask/firefox, kavangi:dannify…
-              DanStore update
+              danstore update
                   Lists updates for everything installed, from every source.
-              DanStore update --all
+              danstore update --all
                   Installs all of them.
-              DanStore update [--all] --store-only
+              danstore update [--all] --store-only
                   Only the Microsoft Store's apps, not other sources.
-              DanStore update <id> [<id> …]
+              danstore update <id> [<id> …]
                   Updates just these, from other sources: winget:Git.Git…
-              DanStore check
+              danstore check
                   Looks for what stops installs on this PC: Windows services and
                   policies turned off, blocked servers, the clock, free space.
-              DanStore repair
+              danstore repair
                   Fixes what "check" finds (asks for administrator rights).
-              DanStore --version
+              danstore --version
 
             Options:
               --all-users   install for every account on this PC (administrator)
               --no-repair   don't fix Windows settings that block an install
 
-            Run DanStore without arguments to open the app.
+            Run danstore without arguments to open the app.
             """);
     }
 
     /// <summary>Windows, Linux or macOS for this build; the simulated one elsewhere.</summary>
     private static IPlatform CreatePlatform(AppPaths paths) => PlatformFactory.CreatePlatform(paths);
-
-    /// <summary>
-    /// DanStore is a windowed app, so a command prompt doesn't give it a
-    /// console; borrow the parent's, unless output is already redirected (a
-    /// script capturing it), in which case it already goes there.
-    /// </summary>
-    private static void AttachToParentConsole()
-    {
-#if WINDOWS
-        if (Console.IsOutputRedirected) return;
-        if (AttachConsole(-1)) Console.WriteLine();
-#endif
-    }
-
-#if WINDOWS
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool AttachConsole(int processId);
-#endif
 }

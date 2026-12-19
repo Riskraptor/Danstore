@@ -38,6 +38,7 @@ $root = Split-Path -Parent $PSScriptRoot           # Desktop/
 $artifacts = Join-Path $root 'artifacts'
 $release = Join-Path $artifacts 'release'
 $project = Join-Path $root 'src/DanStore.App/DanStore.App.csproj'
+$command = Join-Path $root 'src/DanStore.Command/DanStore.Command.csproj'
 $framework = 'net10.0-windows10.0.19041.0'
 
 if (-not $Version) {
@@ -105,11 +106,15 @@ foreach ($arch in $Architectures) {
     Write-Host "::group::Publish $arch"
     dotnet publish $project -c $Configuration -f $framework -r "win-$arch" -o $publish "-p:Version=$Version" -nologo
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $arch" }
+    # danstore.exe, for terminals, in a folder of its own: that one goes on PATH.
+    dotnet publish $command -c $Configuration -r "win-$arch" -o (Join-Path $publish 'bin') "-p:Version=$Version" -nologo
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the danstore command failed for $arch" }
     Write-Host '::endgroup::'
     Get-ChildItem $publish -Include *.pdb, *.dbg -Recurse | Remove-Item -Force
 
     $exe = Join-Path $publish 'DanStore.exe'
     if (-not (Test-Path $exe)) { throw "No DanStore.exe in $publish" }
+    if (-not (Test-Path (Join-Path $publish 'bin/danstore.exe'))) { throw "No bin/danstore.exe in $publish" }
     if ($codeSigning) {
         # Smart App Control checks every program and library it loads; the
         # ones their makers already signed keep their own signature.

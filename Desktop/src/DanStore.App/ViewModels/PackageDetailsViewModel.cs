@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DanStore.App.Services;
 using DanStore.Core;
+using DanStore.Core.Platform;
 using DanStore.Core.Sources;
 
 namespace DanStore.App.ViewModels;
@@ -112,7 +113,10 @@ public sealed partial class PackageDetailsViewModel : PageViewModel
     }
 
     /// <summary>The same install from a terminal, for people who'd rather type it.</summary>
-    public string CommandLine => $"DanStore install {Card.Ref}";
+    public string CommandLine => TerminalCommand.Install(Platform.BuildTarget.Os, Main.TerminalProgram, Card.Ref);
+
+    /// <summary>The Copy button next to it says "Copied" for a moment.</summary>
+    public CopiedMark CommandCopied { get; } = new();
 
     private static bool IsWebLink(string? url) => url is not null && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
@@ -243,9 +247,9 @@ public sealed partial class PackageDetailsViewModel : PageViewModel
     [RelayCommand]
     private async Task CopyCommandLine()
     {
-        if (Main.CopyText is not { } copy) return;
-        await copy(CommandLine);
-        Main.Toast(ToastKind.Success, "Copied", CommandLine);
+        if (!await Main.TryCopyAsync(CommandLine, "Couldn't copy the command")) return;
+        CommandCopied.Show();
+        Main.Announce("Copied");
     }
 
     [RelayCommand]

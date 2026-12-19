@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="DanStore.Tests" />
+    <InternalsVisibleTo Include="DanStore.UiTests" />
   </ItemGroup>
 
   <ItemGroup>

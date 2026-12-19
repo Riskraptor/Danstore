@@ -627,7 +627,12 @@ public sealed class AppPageTests
         await page.ShareCommand.ExecuteAsync(null);
         // DanStore's own page for it, which opens in DanStore or offers it to people without it.
         Assert.Equal("https://danstore.kavangi.co.ke/product/9NCBCSZSJRSB", await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(s.Window.Clipboard!));
-        Assert.Contains(s.Vm.Toasts, t => t.Title == "Link copied");
+        // Said on the button itself for a moment, and to screen readers: no note pops up for it.
+        Assert.True(Named<Control>(view, "LinkCopiedMark").IsEffectivelyVisible);
+        Assert.Equal("Link copied", s.Vm.PoliteAnnouncement.TrimEnd('\u200B'));
+        Assert.Empty(s.Vm.Toasts);
+        await Until(() => !page.LinkCopied.IsShown);
+        Assert.False(Named<Control>(view, "LinkCopiedMark").IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
@@ -643,6 +648,7 @@ public sealed class AppPageTests
         var toast = Assert.Single(s.Vm.Toasts);
         Assert.Equal(ToastKind.Error, toast.Kind);
         Assert.Equal("Couldn't copy the link", toast.Title);
+        Assert.False(page.LinkCopied.IsShown);
 
         // The "…" menu's Copy Product ID does the same.
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Flyout is MenuFlyout && NameOf(b)!.StartsWith("More options"));
@@ -662,7 +668,10 @@ public sealed class AppPageTests
         // And when the clipboard takes it, it says so.
         s.Vm.CopyText = _ => Task.CompletedTask;
         await page.CopyProductIdCommand.ExecuteAsync(null);
-        Assert.Contains(s.Vm.Toasts, t => t is { Kind: ToastKind.Success, Title: "Product ID copied" });
+        // The menu has closed, so a short note says it. Again and again it's still one note.
+        await page.CopyProductIdCommand.ExecuteAsync(null);
+        await page.CopyProductIdCommand.ExecuteAsync(null);
+        Assert.Single(s.Vm.Toasts, t => t is { Kind: ToastKind.Success, Title: "Product ID copied", HasMessage: false });
     }
 
     [AvaloniaFact]
