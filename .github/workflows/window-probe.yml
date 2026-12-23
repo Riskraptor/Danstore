@@ -1,0 +1,27 @@
+name: Window probe (temporary)
+on:
+  push:
+    branches: [small-screens-probe]
+permissions:
+  contents: read
+jobs:
+  released:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The released DanStore on small screens
+        shell: pwsh
+        run: |
+          $latest = Invoke-RestMethod https://danstore.kavangi.co.ke/downloads/windows/latest.json -MaximumRetryCount 3 -RetryIntervalSec 5
+          $zip = "https://danstore.kavangi.co.ke/downloads/windows/DanStore-$($latest.version)-x64-portable.zip"
+          Invoke-WebRequest $zip -OutFile released.zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          Expand-Archive released.zip released
+          $exe = (Get-ChildItem released -Recurse -Filter DanStore.exe | Sort-Object Length -Descending | Select-Object -First 1).FullName
+          ./Desktop/scripts/window-on-screen.ps1 -Exe $exe -Shots shots -Name "released-$($latest.version)" -Sizes 1366x768,1280x720,1024x768,1920x1080
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: shots
+          retention-days: 3
