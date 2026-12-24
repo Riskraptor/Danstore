@@ -261,6 +261,21 @@ jobs:
           Write-Host $out
           if ($LASTEXITCODE -ne 0 -or $out -notmatch 'DanStore \d+\.\d+\.\d+') { throw "--version failed ($LASTEXITCODE)" }
 
+      # 1.4.1's window was taller than many laptops' screens, so it opened with
+      # its search box and Close button above the top edge.
+      - name: The whole window is on small laptop screens
+        timeout-minutes: 8
+        run: ./Desktop/scripts/window-on-screen.ps1 -Exe $env:DANSTORE -Shots Desktop/artifacts/small-screens -Check
+
+      - name: Upload the small-screen pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: small-screens
+          path: Desktop/artifacts/small-screens
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Check this PC finds nothing wrong on a healthy Windows
         timeout-minutes: 5
         run: |

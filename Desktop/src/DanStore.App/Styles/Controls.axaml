@@ -280,6 +280,9 @@
     <Setter Property="VerticalContentAlignment" Value="Stretch" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
+  <Style Selector="Window.short Button.nav">
+    <Setter Property="Height" Value="46" />
+  </Style>
   <Style Selector="Button.nav /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
   </Style>

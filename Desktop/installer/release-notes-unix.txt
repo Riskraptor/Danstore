@@ -1,5 +1,6 @@
-DanStore 1.4.1: the terminal command on every app's page now works, and copying no longer pops up notes.
-- The command an app's page shows is now right for your copy: "danstore install …" with the .deb, and the file's own path with the AppImage, the .tar.gz and the Mac app.
-- Ctrl+C stops what hasn't started installing yet, and says so when an installer is still finishing.
-- Copy says "Copied" on the button itself instead of a note in the corner.
-- The same note no longer piles up when you do something twice, and short notes leave sooner.
+DanStore 1.4.2: the whole window now shows on small laptop screens.
+- On a small screen the window is made to fit when it opens, so the search box and the Close button are always there. Before, on many laptops the top of the window opened above the screen.
+- If a screen is unplugged or made smaller while DanStore is open, its window comes back to where you can reach it.
+- In a short window, Settings has its own place at the bottom left instead of covering Downloads.
+- A question with a long list of apps in it scrolls, so its buttons can always be reached.
+- On Home, the name of an app no longer runs under its picture.

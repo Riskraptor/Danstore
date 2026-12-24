@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using DanStore.App.Controls;
+using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.Core.Jobs;
 using DanStore.Core.Platform;
@@ -15,9 +16,18 @@ public partial class MainWindow : Window
 {
     private bool _confirmedClose;
 
+    /// <summary>The smallest the pages are laid out for, where the screen has the room.</summary>
+    private readonly Size _minimum;
+
     public MainWindow()
     {
         InitializeComponent();
+        _minimum = new Size(MinWidth, MinHeight);
+        // Its size before it opens (it opens centred); its place once it's there, and when the screen changes.
+        KeepOnScreen();
+        Opened += (_, _) => KeepOnScreen();
+        Screens.Changed += (_, _) => KeepOnScreen();
+        SizeChanged += (_, e) => Classes.Set("short", e.NewSize.Height < ShortHeight);
         // High contrast already on: marked now, not on Avalonia raising the theme's change (see OnPropertyChanged).
         Classes.Set("contrast", IsContrast(ActualThemeVariant));
         TitleBar.PointerPressed += OnTitleBarPressed;
@@ -91,6 +101,39 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
         if (change.Property == ThemeVariantScope.ActualThemeVariantProperty) Classes.Set("contrast", IsContrast(ActualThemeVariant));
+        // Back from maximised: to the size it had, maybe on a bigger screen than this one.
+        if (change.Property == WindowStateProperty && WindowState == WindowState.Normal)
+            Avalonia.Threading.Dispatcher.UIThread.Post(KeepOnScreen, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    // ── All of the window on the screen ────────────────────────────────
+
+    /// <summary>In a window shorter than this the buttons down the side sit closer together (the "short" class).</summary>
+    private const double ShortHeight = 500;
+
+    /// <summary>The title bar's height, as in MainWindow.axaml.</summary>
+    private const double TitleBarHeight = 48;
+
+    /// <summary>
+    /// Makes the window fit the screen it's on (see <see cref="WindowFit"/>): smaller if it's
+    /// bigger than the room above the taskbar, and back within reach if its top is off the screen.
+    /// </summary>
+    internal void KeepOnScreen()
+    {
+        if (WindowState != WindowState.Normal) return;
+        var screen = (IsVisible ? Screens.ScreenFromWindow(this) : Screens.ScreenFromPoint(Position)) ?? Screens.Primary;
+        if (screen is null) return;
+        // macOS counts its screens in the same points as windows; Linux puts a title bar of its own on top.
+        var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
+        var frame = OperatingSystem.IsLinux() ? 40 : 0;
+        var area = screen.WorkingArea;
+        var (size, minimum) = WindowFit.Sizes(new Size(area.Width / scale, area.Height / scale - frame), new Size(Width, Height), _minimum);
+        (MinWidth, MinHeight) = (minimum.Width, minimum.Height);
+        if (size != new Size(Width, Height)) (Width, Height) = (size.Width, size.Height);
+        if (!IsVisible) return;
+        var window = new PixelRect(Position, PixelSize.FromSize(size, scale));
+        var place = WindowFit.Place(area, window, (int)(TitleBarHeight * scale));
+        if (place != Position) Position = place;
     }
 
     protected override void OnDataContextChanged(EventArgs e)

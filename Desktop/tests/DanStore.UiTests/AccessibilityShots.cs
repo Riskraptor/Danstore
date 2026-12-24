@@ -26,7 +26,7 @@ public sealed class AccessibilityShots
         await Settle(600);
         if (Folder is null) return;
         Directory.CreateDirectory(Folder);
-        s.Window.CaptureRenderedFrame()?.Save(Path.Combine(Folder, name + ".png"));
+        s.Window.SavePicture(Path.Combine(Folder, name + ".png"));
     }
 
     private static async Task<Session> Home(ThemeChoice theme)

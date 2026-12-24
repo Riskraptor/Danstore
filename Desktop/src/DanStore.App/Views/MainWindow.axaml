@@ -14,7 +14,9 @@
         ExtendClientAreaTitleBarHeightHint="48"
         TransparencyLevelHint="Mica, AcrylicBlur, None"
         Background="Transparent"
+        Padding="{Binding $self.OffScreenMargin}"
         DragDrop.AllowDrop="True">
+  <!-- Padding: Windows puts the edges of a maximised window just off the screen (0 otherwise). -->
 
   <Window.KeyBindings>
     <KeyBinding Gesture="Alt+Left" Command="{Binding GoBackCommand}" />
@@ -109,6 +111,8 @@
       <Grid Grid.Row="1" ColumnDefinitions="76,*">
         <!-- Navigation rail -->
         <Grid x:Name="Rail" RowDefinitions="*,Auto" Margin="6,2,6,10" AutomationProperties.LandmarkType="Navigation" AutomationProperties.Name="Pages">
+          <!-- In a window too short for every button (see "short" in MainWindow.axaml.cs) they scroll, never cover Settings. -->
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="4">
             <Button Classes="nav" Classes.selected="{Binding IsHome}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:NavItem.Home}" ToolTip.Tip="Home (Ctrl+1)" AutomationProperties.Name="Home" AutomationProperties.AcceleratorKey="Ctrl+1">
               <Panel>
@@ -194,6 +198,7 @@
               </Panel>
             </Button>
           </StackPanel>
+          </ScrollViewer>
 
           <Button Grid.Row="1" Classes="nav" Classes.selected="{Binding IsSettings}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:NavItem.Settings}" ToolTip.Tip="Settings (Ctrl+,)" AutomationProperties.Name="Settings" AutomationProperties.AcceleratorKey="Ctrl+Comma">
             <Panel>
@@ -265,18 +270,21 @@
 
     <!-- Questions -->
     <Panel x:Name="DialogLayer" IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource SmokeBrush}">
-      <Border Classes="flyout pop" Width="440" Padding="24,22" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding Dialog}">
-        <!-- Tab goes round the dialog's buttons, never behind it. -->
-        <StackPanel Spacing="12" x:DataType="vm:DialogViewModel" KeyboardNavigation.TabNavigation="Cycle"
-                    AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Message}">
+      <Border Classes="flyout pop" Width="440" Margin="24" Padding="24,22" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding Dialog}">
+        <!-- Tab goes round the dialog's buttons, never behind it. A long message scrolls, so the buttons are always there. -->
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" x:DataType="vm:DialogViewModel" KeyboardNavigation.TabNavigation="Cycle"
+              AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Message}">
           <TextBlock Text="{Binding Title}" Classes="subtitle" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
-          <TextBlock Text="{Binding Message}" Classes="secondary" TextWrapping="Wrap" />
-          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,12,0,0">
+          <!-- The scroll bar goes in the dialog's edge, beside the words and not on them. -->
+          <ScrollViewer x:Name="DialogMessage" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Margin="0,0,-18,0">
+            <TextBlock Text="{Binding Message}" Classes="secondary" TextWrapping="Wrap" Margin="0,0,18,0" />
+          </ScrollViewer>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="DialogSecondary" Content="{Binding SecondaryText}" Command="{Binding SecondaryCommand}" IsVisible="{Binding HasSecondary}" MinWidth="96" HorizontalContentAlignment="Center" />
             <Button x:Name="DialogPrimary" Classes="accent" Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsVisible="{Binding IsNormal}" MinWidth="110" HorizontalContentAlignment="Center" IsDefault="True" />
             <Button x:Name="DialogDanger" Classes="danger" Content="{Binding PrimaryText}" Command="{Binding PrimaryCommand}" IsVisible="{Binding IsDanger}" MinWidth="110" HorizontalContentAlignment="Center" />
           </StackPanel>
-        </StackPanel>
+        </Grid>
       </Border>
     </Panel>
 
