@@ -36,7 +36,7 @@ internal static class Cli
         catch (Exception ex)
         {
             Log.Error($"Command \"{string.Join(' ', args)}\" failed", ex);
-            Console.Error.WriteLine($"error: {ex.Message}");
+            Console.Error.WriteLine($"error: {Explain(ex)}");
             return 1;
         }
         finally
@@ -44,6 +44,11 @@ internal static class Cli
             Console.Out.Flush();
         }
     }
+
+    /// <summary>What went wrong, in DanStore's own words: a system's message ("No such host is known", or in the shipped app only its name) goes to the log.</summary>
+    internal static string Explain(Exception ex) => ex is HttpRequestException or TaskCanceledException
+        ? "No answer came back. Check your internet connection, then try again."
+        : FailureText.For(ex, $"{FailureText.Unexpected} {FailureText.SeeLog}");
 
     private static async Task<int> RunAsync(string[] args, IPlatform? platform, AppPaths? paths)
     {
@@ -132,7 +137,8 @@ internal static class Cli
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Console.Error.WriteLine($"The Microsoft Store couldn't be searched: {ex.Message}");
+                Console.Error.WriteLine($"The Microsoft Store couldn't be searched. {Explain(ex)}");
+                Log.Warn($"The Microsoft Store couldn't be searched: {Log.Causes(ex)}");
             }
         }
         var found = await others.ConfigureAwait(false);
@@ -188,7 +194,7 @@ internal static class Cli
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // The name is only for display; the install itself explains a network problem.
-                Log.Warn($"Couldn't look up {id}: {ex.Message}");
+                Log.Warn($"Couldn't look up {id}: {Log.Causes(ex)}");
             }
             var title = details?.Title ?? id;
             Console.WriteLine($"Installing {title} ({id})");
@@ -221,11 +227,24 @@ internal static class Cli
             ?? Task.FromResult(new Core.Sources.SourceAnswers<Core.Sources.PackageUpdate>([], []));
         var installed = await platform.GetInstalledAppsAsync(CancellationToken.None).ConfigureAwait(false);
         var checker = new UpdateChecker(store, platform, library);
-        var updates = await checker.CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
+        IReadOnlyList<AppUpdate> updates = [];
+        string? storeProblem = null;
+        try
+        {
+            updates = await checker.CheckAsync(installed, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The other sources' updates are still worth showing.
+            Log.Warn($"Update check failed: {Log.Causes(ex)}");
+            storeProblem = Explain(ex);
+        }
         var (others, unanswered) = await fromSources.ConfigureAwait(false);
+        if (storeProblem is not null) Console.Error.WriteLine($"  The Microsoft Store's updates couldn't be checked. {storeProblem}");
         foreach (var source in unanswered) Console.Error.WriteLine($"  {source.Name} didn't answer, so its updates may be missing.");
         foreach (var u in others)
             Console.WriteLine($"  {u.Package.Name,-40} {u.InstalledVersion,-18} → {u.NewVersion,-18} {u.Package.Ref}");
+        if (updates.Count == 0 && others.Count == 0 && storeProblem is not null) return 1;
         if (updates.Count == 0 && others.Count == 0)
         {
             // CI's install test looks for these words: everything that answered.

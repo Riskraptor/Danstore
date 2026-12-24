@@ -114,6 +114,9 @@ public partial class MainWindow : Window
     /// <summary>The title bar's height, as in MainWindow.axaml.</summary>
     private const double TitleBarHeight = 48;
 
+    /// <summary>Room left for the title bar a Linux desktop puts on top of the window; Windows and macOS put none.</summary>
+    internal static double DesktopTitleBar => OperatingSystem.IsLinux() ? 40 : 0;
+
     /// <summary>
     /// Makes the window fit the screen it's on (see <see cref="WindowFit"/>): smaller if it's
     /// bigger than the room above the taskbar, and back within reach if its top is off the screen.
@@ -123,11 +126,10 @@ public partial class MainWindow : Window
         if (WindowState != WindowState.Normal) return;
         var screen = (IsVisible ? Screens.ScreenFromWindow(this) : Screens.ScreenFromPoint(Position)) ?? Screens.Primary;
         if (screen is null) return;
-        // macOS counts its screens in the same points as windows; Linux puts a title bar of its own on top.
+        // macOS counts its screens in the same points as windows.
         var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
-        var frame = OperatingSystem.IsLinux() ? 40 : 0;
         var area = screen.WorkingArea;
-        var (size, minimum) = WindowFit.Sizes(new Size(area.Width / scale, area.Height / scale - frame), new Size(Width, Height), _minimum);
+        var (size, minimum) = WindowFit.Sizes(new Size(area.Width / scale, area.Height / scale - DesktopTitleBar), new Size(Width, Height), _minimum);
         (MinWidth, MinHeight) = (minimum.Width, minimum.Height);
         if (size != new Size(Width, Height)) (Width, Height) = (size.Width, size.Height);
         if (!IsVisible) return;

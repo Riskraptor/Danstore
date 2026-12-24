@@ -8,3 +8,4 @@ DanStore 1.4.2: the whole window shows on small laptop screens, and a long list 
 - A small download no longer waits minutes behind a big one.
 - Apps installed with "danstore install" while the window is open are remembered, so they aren't downloaded again.
 - When Microsoft's update service has no download link yet, DanStore asks for a little longer before giving up.
+- "danstore update" says so in plain words when the connection drops, and still lists what the other sources found.

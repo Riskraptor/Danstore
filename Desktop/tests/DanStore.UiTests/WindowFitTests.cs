@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using DanStore.App.Services;
+using DanStore.App.Views;
 using static DanStore.UiTests.AccessibilityTests;
 
 namespace DanStore.UiTests;
@@ -72,7 +73,7 @@ public sealed class WindowFitTests
         s.Window.KeepOnScreen();
         await Settle(100);
 
-        Assert.Equal(new Size(1280, room.Height - 2 * WindowFit.Gap), new Size(s.Window.Width, s.Window.Height));
+        Assert.Equal(new Size(1280, room.Height - MainWindow.DesktopTitleBar - 2 * WindowFit.Gap), new Size(s.Window.Width, s.Window.Height));
         Assert.Equal(new PixelPoint(100, 0), s.Window.Position);
     }
 
