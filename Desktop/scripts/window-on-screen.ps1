@@ -143,6 +143,30 @@ function Save-Screen([string]$file) {
     finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 
+# Where the search box and the side buttons are, by name. Windows refuses to read a window whose page
+# changes at that moment ("Unexpected HRESULT…"; it stopped 1.4.2's first release), so it's read again
+# until all of them answer. What still can't be read after the last try fails the check, never passes it.
+function Get-Controls([IntPtr]$window) {
+    $boxes = @{}
+    for ($try = 1; $try -le 5; $try++) {
+        $boxes = @{}
+        try {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+            foreach ($control in $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+                $is = $control.Current
+                $kind = $is.ControlType.ProgrammaticName -replace '^ControlType\.'
+                $what = if ($is.AutomationId -eq 'SearchBox') { 'the search box' } elseif ($kind -eq 'Button' -and $is.Name -match '^(Home|Apps|Games|Library|Updates|Downloads|Settings)\b') { $Matches[1] } else { continue }
+                if (-not $is.BoundingRectangle.IsEmpty) { $boxes[$what] = $is.BoundingRectangle }
+            }
+            if ($boxes.Count -ge 8) { break }
+            Write-Host "  (try $try`: only $($boxes.Count) controls answered)"
+        }
+        catch { Write-Host "  (try $try`: Windows couldn't read the window: $($_.Exception.Message))" }
+        Start-Sleep -Seconds 1
+    }
+    return $boxes
+}
+
 $problems = @()
 $tested = 0
 function Test-Place([IntPtr]$window, [string]$how) {
@@ -155,15 +179,10 @@ function Test-Place([IntPtr]$window, [string]$how) {
     }
     # Windows hangs the edges of every maximised window off the screen: there, only what's in it counts.
     if ($how -eq 'maximised') { $cut.Clear() }
-    $found = 0
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
-    foreach ($control in $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
-        $is = $control.Current
-        $kind = $is.ControlType.ProgrammaticName -replace '^ControlType\.'
-        $what = if ($is.AutomationId -eq 'SearchBox') { 'the search box' } elseif ($kind -eq 'Button' -and $is.Name -match '^(Home|Apps|Games|Library|Updates|Downloads|Settings)\b') { $Matches[1] } else { continue }
-        $box = $is.BoundingRectangle
-        if ($box.IsEmpty) { continue }
-        $found++
+    $boxes = Get-Controls $window
+    $found = $boxes.Count
+    foreach ($what in $boxes.Keys) {
+        $box = $boxes[$what]
         $out = [Math]::Max([Math]::Max($area.Top - $box.Top, $area.Left - $box.Left), [Math]::Max($box.Right - $area.Right, $box.Bottom - $area.Bottom))
         if ($out -gt 0.5) { $cut["edge ($what)"] = [Math]::Round($out) }
     }
