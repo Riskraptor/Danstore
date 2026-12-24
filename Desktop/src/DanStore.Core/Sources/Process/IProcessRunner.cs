@@ -9,7 +9,12 @@ public sealed record CommandSpec(string FileName, IReadOnlyList<string> Argument
     /// <summary>Extra environment variables, on top of DanStore's own.</summary>
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
 
-    public override string ToString() => $"{System.IO.Path.GetFileName(FileName)} {string.Join(' ', Arguments)}";
+    /// <summary>The command for the log; a script or list passed as one long argument is cut short.</summary>
+    public override string ToString()
+    {
+        var line = $"{System.IO.Path.GetFileName(FileName)} {string.Join(' ', Arguments)}".ReplaceLineEndings(" ");
+        return line.Length > 300 ? line[..300] + "…" : line;
+    }
 }
 
 /// <summary>What a program printed and how it ended.</summary>

@@ -60,7 +60,7 @@ public sealed class CratesClient(HttpClient http)
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            Log.Info($"cargo: crates.io didn't answer for {url}: {ex.Message}");
+            Log.Info($"cargo: crates.io didn't answer for {url}: {Log.Causes(ex)}");
             return null;
         }
     }

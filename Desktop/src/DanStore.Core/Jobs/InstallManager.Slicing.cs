@@ -99,9 +99,15 @@ public sealed partial class InstallManager
             Log.Info($"{title}: downloading {slice.Parts.Count()} of the bundle's {bundle.Manifest.Packages.Count} packages, {PackageNames.FormatSize(slice.Size)} instead of {PackageNames.FormatSize(main.Size)}: {string.Join(", ", slice.Parts.Select(p => p.FileName))}");
             return slice;
         }
+        catch (PackageVerificationException ex)
+        {
+            // Nothing is wrong with the app: its parts can't be checked one by one, so Windows checks it whole.
+            Log.Info($"{title}: downloading the whole bundle, because its parts can't be checked on their own. {ex.Message}");
+            return null;
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Log.Warn($"{title}: downloading the whole bundle ({ex.GetType().Name}: {ex.Message})");
+            Log.Warn($"{title}: downloading the whole bundle ({Log.Causes(ex)})");
             return null;
         }
     }
@@ -145,9 +151,13 @@ public sealed partial class InstallManager
             if (await InstalledAsBundleAsync(msix, CancellationToken.None).ConfigureAwait(false)) return;
             await ReadBundleAsync(msix, CancellationToken.None).ConfigureAwait(false);
         }
+        catch (PackageVerificationException)
+        {
+            // The install finds the same, and says so.
+        }
         catch (Exception ex)
         {
-            Log.Info($"{msix.Title}: couldn't read the bundle's table of contents ahead of time ({ex.GetType().Name}: {ex.Message}); installing reads it again");
+            Log.Info($"{msix.Title}: couldn't read the bundle's table of contents ahead of time ({Log.Causes(ex)}); installing reads it again");
         }
     }
 

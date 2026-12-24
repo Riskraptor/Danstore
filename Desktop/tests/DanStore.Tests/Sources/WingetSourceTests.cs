@@ -197,6 +197,22 @@ public sealed class WingetSourceTests
         Assert.Equal("some output", result.Log);
     }
 
+    [Theory]
+    // What winget said when RStudio's installer gave up, in English and in Japanese.
+    [InlineData(OperationKind.Update, 0x8A150006, "Successfully verified installer hash\r\nStarting package install...\r\nInstaller failed with exit code: 2\r\n",
+        "RStudio's own installer stopped with an error (2). If RStudio is open, close it, then try again.")]
+    [InlineData(OperationKind.Install, 0x8A150006, "インストーラーは終了コードで失敗しました：1603\nInstaller log is available at: C:\\Logs\\WinGet.log",
+        "RStudio's own installer stopped with an error (1603). If RStudio is open, close it, then try again.")]
+    [InlineData(OperationKind.Install, 0x8A150006, "Starting package install...", "RStudio's own installer stopped with an error. If RStudio is open, close it, then try again.")]
+    [InlineData(OperationKind.Uninstall, 0x8A150030, "Uninstall failed with exit code: 5", "RStudio's own uninstaller stopped with an error (5). If RStudio is open, close it, then try again.")]
+    public async Task When_the_apps_own_installer_fails_it_says_so_with_its_error(OperationKind kind, uint code, string said, string message)
+    {
+        var (winget, _) = Winget(r => r.On(_ => true, new ProcessResult(unchecked((int)code), said, "")));
+        var result = await winget.RunAsync(new PackageOperation(kind, new("winget", "Posit.RStudio")) { Title = "RStudio" }, null, default);
+        Assert.False(result.Succeeded);
+        Assert.Equal(message, result.Message);
+    }
+
     [Fact]
     public async Task An_unsafe_id_is_refused_before_anything_runs()
     {

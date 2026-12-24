@@ -94,7 +94,7 @@ public sealed partial class SearchViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"Searching other sources for \"{Query}\": {ex.Message}");
+            Log.Warn($"Searching other sources for \"{Query}\": {Log.Causes(ex)}");
             SourcesNote = "The other sources couldn't be searched just now. Try again in a moment.";
         }
         finally
@@ -309,7 +309,7 @@ public sealed partial class SearchViewModel : PageViewModel
         catch (Exception ex)
         {
             _moreFailed = true;
-            Log.Warn($"More results for \"{Query}\": {ex.Message}");
+            Log.Warn($"More results for \"{Query}\": {Log.Causes(ex)}");
             Main.Toast(ToastKind.Error, "Couldn't load more results", Describe(ex));
         }
         finally

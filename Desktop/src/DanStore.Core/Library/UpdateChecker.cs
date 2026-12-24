@@ -75,7 +75,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
                 }
                 catch (StoreServiceException ex)
                 {
-                    Log.Warn($"Lookup of {family} failed: {ex.Message}");
+                    Log.Warn($"Lookup of {family} failed: {Log.Causes(ex)}");
                 }
             }).ConfigureAwait(false);
             library.SetProductsForFamilies(found);
@@ -113,7 +113,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             }
             catch (StoreServiceException ex)
             {
-                Log.Warn($"Update check of {entry.Title} failed: {ex.Message}");
+                Log.Warn($"Update check of {entry.Title} failed: {Log.Causes(ex)}");
             }
         }
 

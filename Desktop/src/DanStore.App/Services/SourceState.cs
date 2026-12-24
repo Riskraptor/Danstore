@@ -163,7 +163,7 @@ public sealed class SourceState(SourceHub hub, Action<Action> post, Func<bool>? 
         }
         catch (Exception ex)
         {
-            Log.Warn($"Checking the other sources failed: {ex.Message}");
+            Log.Warn($"Checking the other sources failed: {Log.Causes(ex)}");
         }
         finally
         {

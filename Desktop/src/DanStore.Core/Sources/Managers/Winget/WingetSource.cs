@@ -74,7 +74,7 @@ public sealed class WingetSource(IProcessRunner runner, ExecutableFinder finder)
     protected override bool NeedsRestart(int exitCode) => WingetCodes.NeedsRestart(exitCode);
 
     protected override string FailureMessage(PackageOperation operation, ProcessResult result) =>
-        WingetCodes.Describe(result.ExitCode, operation.DisplayName, operation.Kind) ?? base.FailureMessage(operation, result);
+        WingetCodes.Describe(result.ExitCode, operation.DisplayName, operation.Kind, result.Output) ?? base.FailureMessage(operation, result);
 
     /// <summary>
     /// An update winget lists but can't install here (another installer

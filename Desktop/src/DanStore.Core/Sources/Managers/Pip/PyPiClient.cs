@@ -54,7 +54,7 @@ public sealed class PyPiClient(HttpClient http)
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
         {
-            Log.Info($"pip: PyPI didn't answer for {name}: {ex.Message}");
+            Log.Info($"pip: PyPI didn't answer for {name}: {Log.Causes(ex)}");
             return null;
         }
     }

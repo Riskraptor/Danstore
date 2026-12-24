@@ -121,7 +121,7 @@ public sealed partial class SuggestionsViewModel : ObservableObject
         catch (Exception ex)
         {
             // Suggestions are a convenience: the full search still works.
-            Log.Warn($"Suggestions for \"{text}\": {ex.Message}");
+            Log.Warn($"Suggestions for \"{text}\": {Log.Causes(ex)}");
             if (!ct.IsCancellationRequested) Close();
         }
     }

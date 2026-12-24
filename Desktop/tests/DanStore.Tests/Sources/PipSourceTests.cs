@@ -76,7 +76,7 @@ public sealed class PipSourceTests
 
         Assert.Equal(["requests", "Pillow"], updates.Select(u => u.Package.Id));
         Assert.Equal(("2.31.0", "2.34.2"), (updates[0].InstalledVersion, updates[0].NewVersion));
-        Assert.Equal("-m pip list --outdated --format=json --disable-pip-version-check", runner.Commands[^1]);
+        Assert.Contains("-m pip list --outdated --format=json --disable-pip-version-check", runner.Commands);
     }
 
     [Fact]
@@ -223,6 +223,98 @@ public sealed class PipSourceTests
         Assert.Equal("pip isn't set up on this computer, so DanStore can't install Requests with it.", result.Message);
         Assert.Empty(http.Requests);
         Assert.Equal(["-m pip --version"], runner.Commands.Distinct());
+    }
+
+    private const string Outdated = """[{"name": "sacremoses", "version": "0.1.1", "latest_version": "0.2.0"}, {"name": "smart_open", "version": "10.0.5", "latest_version": "10.0.6"}]""";
+    private const string SacremosesHeld = """[{"by": "argostranslate", "package": "sacremoses", "versions": "<0.2,>=0.0.53"}]""";
+
+    /// <summary>What "pip install --dry-run --report -" prints, for these packages.</summary>
+    private static string Report(params string[] packages) =>
+        "{\"version\": \"1\", \"install\": [" + string.Join(", ", packages.Select(p => p.Split("==")).Select(p => $"{{\"metadata\": {{\"name\": \"{p[0]}\", \"version\": \"{p[1]}\"}}}}")) + "]}";
+
+    private static FakeProcessRunner WithReport(FakeProcessRunner runner, string report) =>
+        runner.On("-m pip install", "Successfully installed").On(c => c.Arguments.Contains("--dry-run"), new Core.Sources.Process.ProcessResult(0, report, ""));
+
+    private static List<string> RealInstalls(FakeProcessRunner runner) =>
+        runner.Commands.Where(c => c.StartsWith("-m pip install", StringComparison.Ordinal) && !c.Contains("--dry-run")).ToList();
+
+    [Fact]
+    public async Task An_update_another_package_doesnt_allow_isnt_offered()
+    {
+        var (pip, runner, _) = Pip(answers: r => r.On("-m pip list --outdated", Outdated).On("-c", SacremosesHeld));
+        var updates = await pip.ListUpdatesAsync(default);
+
+        Assert.Equal(["smart_open"], updates.Select(u => u.Package.Id));
+        Assert.Equal(["sacremoses==0.2.0", "smart_open==10.0.6"], runner.Ran.Last().Arguments.Skip(2));
+    }
+
+    [Theory]
+    [InlineData("[]", 0)]
+    [InlineData("ModuleNotFoundError: No module named 'pip._vendor'", 1)]
+    [InlineData("something else", 0)]
+    public async Task Every_update_is_offered_when_nothing_is_in_the_way_or_nobody_can_tell(string said, int exitCode)
+    {
+        var (pip, _, _) = Pip(answers: r => r.On("-m pip list --outdated", Outdated).On("-c", said, exitCode));
+        Assert.Equal(2, (await pip.ListUpdatesAsync(default)).Count);
+    }
+
+    [Fact]
+    public async Task An_update_that_would_break_another_package_isnt_made()
+    {
+        // srsly 3.0.1 itself is fine, but it brings a ujson that something else doesn't allow.
+        var (pip, runner, _) = Pip(answers: r => WithReport(r, Report("srsly==3.0.1", "ujson==5.12.0")).On("-c", """[{"by": "spacy", "package": "srsly", "versions": "<3.0.0,>=2.5.3"}]"""));
+        var result = await pip.RunAsync(new PackageOperation(OperationKind.Update, new("pip", "srsly")), null, default);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.NothingChanged);
+        Assert.Equal("srsly stays as it is: the new version would break other Python packages (spacy needs srsly <3.0.0,>=2.5.3).", result.Message);
+        Assert.Empty(RealInstalls(runner));
+        Assert.Equal(["srsly==3.0.1", "ujson==5.12.0"], runner.Ran.Last().Arguments.Skip(2));
+    }
+
+    [Fact]
+    public async Task An_install_that_would_break_another_package_fails_and_changes_nothing()
+    {
+        var (pip, runner, _) = Pip(answers: r => WithReport(r, Report("newtool==1.0", "ujson==6.1.0")).On("-c", """[{"by": "srsly", "package": "ujson", "versions": "<6,>=5.11.0"}]"""));
+        var result = await pip.RunAsync(new PackageOperation(OperationKind.Install, new("pip", "newtool")), null, default);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("newtool wasn't installed, because it would break other Python packages (srsly needs ujson <6,>=5.11.0).", result.Message);
+        Assert.Empty(RealInstalls(runner));
+    }
+
+    [Fact]
+    public async Task Packages_that_pin_each_other_update_together()
+    {
+        // The httpx2 installed now pins httpcore2 2.18.1, but it's replaced in the same go.
+        var (pip, runner, _) = Pip(answers: r => WithReport(r, Report("httpx2==2.18.2", "httpcore2==2.18.2")).On("-c", """[{"by": "HTTPX2", "package": "httpcore2", "versions": "==2.18.1"}]"""));
+        var result = await pip.RunAsync(new PackageOperation(OperationKind.Update, new("pip", "httpx2")), null, default);
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.NothingChanged);
+        Assert.Single(RealInstalls(runner));
+    }
+
+    [Fact]
+    public async Task A_pip_too_old_to_say_what_it_would_change_updates_and_its_warning_is_passed_on()
+    {
+        const string warning = "ERROR: pip's dependency resolver does not currently take into account all the packages that are installed.\nspacy 3.8.21 requires srsly<3.0.0,>=2.5.3, but you have srsly 3.0.1 which is incompatible.\n";
+        var (pip, runner, _) = Pip(answers: r => r.On("-m pip install", "Successfully installed srsly-3.0.1\n", error: warning)
+            .On(c => c.Arguments.Contains("--dry-run"), new Core.Sources.Process.ProcessResult(2, "", "no such option: --report")));
+        var result = await pip.RunAsync(new PackageOperation(OperationKind.Update, new("pip", "srsly")), null, default);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("srsly was updated. pip warns that these may not work with it: spacy.", result.Message);
+        Assert.Single(RealInstalls(runner));
+    }
+
+    [Fact]
+    public void Several_packages_in_the_way_are_named_in_short()
+    {
+        PipNeed Need(string by) => new(by, "numpy", "<3");
+        Assert.Equal("a needs numpy <3", PipNeeds.Describe([Need("a")]));
+        Assert.Equal("a needs numpy <3, and b needs numpy <3, and 2 more like that", PipNeeds.Describe([Need("a"), Need("b"), Need("c"), Need("d")]));
+        Assert.Equal("smart-open", PipNeeds.Key("Smart_.Open"));
     }
 
     [Fact]

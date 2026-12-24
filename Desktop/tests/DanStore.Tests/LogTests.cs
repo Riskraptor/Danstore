@@ -24,4 +24,12 @@ public class LogTests
         var line = Log.Causes(new HttpRequestException("Bad", null, System.Net.HttpStatusCode.BadGateway));
         Assert.StartsWith("HttpRequestException (Unknown, 502): Bad", line);
     }
+
+    [Fact]
+    public void Running_out_of_time_is_said_in_words_and_on_one_line()
+    {
+        // The shipped app has only the names of the system's texts.
+        var line = Log.Causes(new IOException("No answer.\r\nTry later.", new TaskCanceledException("TaskCanceledException_ctor_DefaultMessage")));
+        Assert.Equal("IOException (0x80131620): No answer. Try later. <- TaskCanceledException: it took too long, or was stopped", line);
+    }
 }

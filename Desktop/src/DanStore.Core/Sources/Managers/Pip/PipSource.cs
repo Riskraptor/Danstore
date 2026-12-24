@@ -68,15 +68,69 @@ public sealed class PipSource(IProcessRunner runner, ExecutableFinder finder, Ht
     public override async Task<IReadOnlyList<PackageUpdate>> ListUpdatesAsync(CancellationToken ct)
     {
         var result = await PipAsync(["list", "--outdated", "--format=json"], ct, TimeSpan.FromSeconds(120)).ConfigureAwait(false);
-        return result is null ? [] : PipOutput.Updates(result.Output, Ref);
+        if (result is null) return [];
+        var updates = PipOutput.Updates(result.Output, Ref);
+        // An update another package doesn't allow would break that package, so it isn't offered.
+        if (await BrokenByAsync(updates.Select(u => (u.Package.Id, u.NewVersion)).ToList(), ct).ConfigureAwait(false) is not { Count: > 0 } broken) return updates;
+        var held = broken.ToLookup(n => n.Package);
+        foreach (var update in updates.Where(u => held.Contains(PipNeeds.Key(u.Package.Id))))
+            Log.Info($"pip: {update.Package.Id} {update.NewVersion} isn't offered, because {PipNeeds.Describe(held[PipNeeds.Key(update.Package.Id)].ToList())}");
+        return updates.Where(u => !held.Contains(PipNeeds.Key(u.Package.Id))).ToList();
+    }
+
+    /// <summary>The installed packages' rules these new versions would break; null when that can't be told (a Python too old or unusual to ask).</summary>
+    private async Task<IReadOnlyList<PipNeed>?> BrokenByAsync(IReadOnlyList<(string Name, string Version)> versions, CancellationToken ct)
+    {
+        var asked = versions.Where(v => SafeText.IsPackageId(v.Name) && v.Version.Length < 64).Select(v => $"{v.Name}=={v.Version}").ToList();
+        if (asked.Count == 0) return [];
+        var result = await RunToolAsync(["-c", PipNeeds.Script, .. asked], ct, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        return result is { Succeeded: true } ? PipNeeds.Parse(result.Output) : null;
     }
 
     public override Task<PackageDetails?> GetDetailsAsync(string id, CancellationToken ct) => _pypi.DetailsAsync(id, Ref, ct);
 
-    public override async Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        (await DetectAsync(ct).ConfigureAwait(false)).Found
-            ? await base.RunAsync(operation, progress, ct).ConfigureAwait(false)
-            : OperationResult.Failed($"pip isn't set up on this computer, so DanStore can't {Verb(operation.Kind)} {operation.DisplayName} with it.");
+    /// <summary>
+    /// pip changes a package, and whatever it brings along, without looking at
+    /// what the other installed packages allow. So it's asked first what it
+    /// would change (nothing is touched), and a change that would break
+    /// another package isn't made. When pip can't say (before 22.2), it runs
+    /// as before and what it says afterwards about broken packages is passed on.
+    /// </summary>
+    public override async Task<OperationResult> RunAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        if (!(await DetectAsync(ct).ConfigureAwait(false)).Found)
+            return OperationResult.Failed($"pip isn't set up on this computer, so DanStore can't {Verb(operation.Kind)} {operation.DisplayName} with it.");
+        if (operation.Kind != OperationKind.Uninstall && await CheckFirstAsync(operation, progress, ct).ConfigureAwait(false) is { } settled) return settled;
+        var result = await base.RunAsync(operation, progress, ct).ConfigureAwait(false);
+        if (result.Succeeded && operation.Kind != OperationKind.Uninstall && PipOutput.Conflicts(result.Log ?? "") is { Count: > 0 } conflicts)
+            return result with { Message = $"{result.Message} pip warns that these may not work with it: {string.Join(", ", conflicts.Take(4))}{(conflicts.Count > 4 ? "…" : "")}." };
+        return result;
+    }
+
+    /// <summary>Asks pip what an install or update would change. The result when that settles it (it can't be done, or would break another package); null to go ahead.</summary>
+    private async Task<OperationResult?> CheckFirstAsync(PackageOperation operation, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        // Refused with a message by the run itself.
+        if (!SafeText.IsPackageId(operation.Package.Id) || (operation.Version is { } v && !SafeText.IsVersion(v))) return null;
+        progress?.Report(new OperationProgress("Checking that it fits with your other Python packages…"));
+        var plan = await RunToolAsync([.. OperationArguments(operation), "--dry-run", "--quiet", "--report", "-"], ct, TimeSpan.FromMinutes(5), changes: true).ConfigureAwait(false);
+        // 1 is pip's "it can't be done", and trying for real ends the same way. 2 is an option this pip doesn't know.
+        if (plan is { ExitCode: 1 }) return OperationResult.Failed(FailureMessage(operation, plan), plan.ExitCode, (plan.Output + plan.Error).Trim());
+        if (plan is not { Succeeded: true } || PipOutput.WouldInstall(plan.Output) is not { Count: > 0 } changes) return null;
+
+        // A package that is replaced too brings its new rules, which pip has already met.
+        var replaced = changes.Select(c => PipNeeds.Key(c.Name)).ToHashSet();
+        var broken = (await BrokenByAsync(changes, ct).ConfigureAwait(false))?.Where(n => !replaced.Contains(PipNeeds.Key(n.By))).ToList();
+        if (broken is not { Count: > 0 }) return null;
+        var why = PipNeeds.Describe(broken);
+        Log.Info($"pip: {operation.Package.Id} was left alone, because {why}");
+        return operation.Kind == OperationKind.Update
+            ? OperationResult.Done($"{operation.DisplayName} stays as it is: the new version would break other Python packages ({why}).") with { NothingChanged = true }
+            : OperationResult.Failed($"{operation.DisplayName} wasn't installed, because it would break other Python packages ({why}).");
+    }
+
+    /// <summary>pip writes its report in UTF-8, whatever this computer's own encoding is.</summary>
+    protected override IReadOnlyDictionary<string, string> ToolEnvironment { get; } = new Dictionary<string, string> { ["PYTHONIOENCODING"] = "utf-8" };
 
     /// <summary>
     /// A new install goes to the user's own folder ("--user") unless the person

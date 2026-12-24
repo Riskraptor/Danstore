@@ -8,7 +8,7 @@
        No tooltip on the button: it would only repeat its own word ("Get Spotify"). -->
   <DataTemplate x:Key="CardAction" x:DataType="vm:AppCardViewModel">
     <Panel>
-      <Button Classes="pill" Classes.accent="{Binding IsActionAccent}"
+      <Button Classes="pill" Classes.accent="{Binding IsActionAccent}" IsEnabled="{Binding CanAct}"
               Content="{Binding ActionText}" Command="{Binding ActCommand}"
               IsVisible="{Binding ShowAction}"
               AutomationProperties.Name="{Binding ActionName}" />

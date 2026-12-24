@@ -277,7 +277,7 @@ public partial class AppDetailsView : UserControl
         }
         catch (Exception ex)
         {
-            Core.Log.Info($"No backdrop from {url}: {ex.Message}");
+            Core.Log.Info($"No backdrop from {url}: {Core.Log.Causes(ex)}");
         }
     }
 

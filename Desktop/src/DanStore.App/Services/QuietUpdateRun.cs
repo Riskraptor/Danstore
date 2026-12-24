@@ -107,7 +107,7 @@ public sealed class QuietUpdateRun(AppServices services, Action quit)
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Log.Warn($"Couldn't update DanStore in the background: {ex.Message}");
+            Log.Warn($"Couldn't update DanStore in the background: {Log.Causes(ex)}");
         }
     }
 

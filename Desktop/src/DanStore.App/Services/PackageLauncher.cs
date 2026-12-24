@@ -96,7 +96,8 @@ public sealed class PackageLauncher(Func<IReadOnlyList<InstalledApp>> installedA
         return DesktopEntries();
     }
 
-    private static IReadOnlyList<LaunchCandidate> StartMenuShortcuts()
+    /// <summary>Every shortcut in the Start menu and on the desktop (Windows).</summary>
+    internal static IReadOnlyList<LaunchCandidate> StartMenuShortcuts()
     {
         // The Start menu, then the desktop (some apps, like Docker Desktop, only leave a desktop shortcut).
         var folders = new[]

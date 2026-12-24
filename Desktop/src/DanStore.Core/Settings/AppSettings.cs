@@ -172,13 +172,58 @@ public static class JsonFile
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(value, type));
-            File.Move(tmp, path, overwrite: true);
+            Replace(tmp, path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Warn($"Couldn't save {Path.GetFileName(path)}: {ex.Message}");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Puts the new file in place of the old. Windows refuses while anything has
+    /// the old one open, even to read it (a virus scan, a backup, a second
+    /// DanStore starting up), and that lasts a moment: so it's tried for up to
+    /// about half a second, instead of losing what was to be saved.
+    /// </summary>
+    private static void Replace(string tmp, string path)
+    {
+        for (var wait = 10; ; wait *= 2)
+        {
+            try
+            {
+                File.Move(tmp, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && wait <= 320 && File.Exists(tmp))
+            {
+                Thread.Sleep(wait);
+            }
+        }
+    }
+
+    /// <summary>
+    /// This copy of DanStore's turn to read, change and save a file another copy
+    /// may be changing too; give it back by disposing it. It waits half a second
+    /// at most, then goes ahead without (null): a save matters more than the turn.
+    /// </summary>
+    public static IDisposable? TakeTurn(string path)
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(path)!); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        for (var waited = 0; ; waited += 10)
+        {
+            try
+            {
+                return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (waited >= 500) return null;
+                Thread.Sleep(10);
+            }
         }
     }
 

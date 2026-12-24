@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DanStore.Core;
 using DanStore.Core.Platform;
+using DanStore.Core.Sources;
 using Microsoft.Win32;
 
 namespace DanStore.App.Platform;
@@ -19,7 +20,8 @@ internal static partial class WindowsPrograms
 {
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
-    public static IReadOnlyList<InstalledApp> Read(string iconCache, CancellationToken ct)
+    /// <param name="shortcuts">The Start menu's shortcuts, for programs that don't say how they're opened.</param>
+    public static IReadOnlyList<InstalledApp> Read(string iconCache, IReadOnlyList<LaunchCandidate> shortcuts, CancellationToken ct)
     {
         var list = new Dictionary<string, InstalledApp>(StringComparer.OrdinalIgnoreCase);
         foreach (var (hive, view, machine) in new[]
@@ -39,7 +41,7 @@ internal static partial class WindowsPrograms
                 {
                     ct.ThrowIfCancellationRequested();
                     using var key = uninstall.OpenSubKey(name);
-                    if (key is null || Describe(key, name, machine, view, iconCache) is not { } app) continue;
+                    if (key is null || Describe(key, name, machine, view, iconCache, shortcuts) is not { } app) continue;
                     // The same program can appear in both views; keep one.
                     var dedupe = app.Name + "|" + app.Version;
                     list.TryAdd(dedupe, app);
@@ -53,7 +55,7 @@ internal static partial class WindowsPrograms
         return list.Values.ToList();
     }
 
-    private static InstalledApp? Describe(RegistryKey key, string keyName, bool machine, RegistryView view, string iconCache)
+    private static InstalledApp? Describe(RegistryKey key, string keyName, bool machine, RegistryView view, string iconCache, IReadOnlyList<LaunchCandidate> shortcuts)
     {
         var name = Str(key, "DisplayName");
         var uninstall = Str(key, "UninstallString");
@@ -66,6 +68,9 @@ internal static partial class WindowsPrograms
         if (Str(key, "InstallDate") is { Length: 8 } date && DateTime.TryParseExact(date, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var d))
             installed = d.ToUniversalTime();
         long? size = key.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : null;
+        // Without a program file as its icon (Adobe Acrobat, Photoshop, Git), its Start menu shortcut opens it.
+        var opens = LaunchTarget(Str(key, "DisplayIcon")) is not null;
+        var shortcut = opens ? null : LaunchMatch.Named(shortcuts, name)?.Target;
         var isMsi = key.GetValue("WindowsInstaller") is int wi && wi == 1;
 
         return new InstalledApp
@@ -82,7 +87,8 @@ internal static partial class WindowsPrograms
             ProductCode = keyName,
             CanUninstall = !(key.GetValue("NoRemove") is int nr && nr == 1),
             UninstallNeedsAdmin = machine,
-            CanLaunch = LaunchTarget(Str(key, "DisplayIcon")) is not null,
+            CanLaunch = opens || shortcut is not null,
+            Shortcut = shortcut,
             Architecture = view == RegistryView.Registry32 ? "x86" : null,
             IsMsi = isMsi,
             UninstallCommand = uninstall,

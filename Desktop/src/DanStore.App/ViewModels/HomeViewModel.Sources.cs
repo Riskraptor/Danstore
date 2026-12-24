@@ -61,7 +61,7 @@ public sealed partial class HomeViewModel
         catch (Exception ex)
         {
             _sourceRowsLoaded = false;
-            Log.Warn($"Home's rows from other sources: {ex.Message}");
+            Log.Warn($"Home's rows from other sources: {Log.Causes(ex)}");
         }
     }
 

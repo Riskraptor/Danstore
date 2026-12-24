@@ -77,7 +77,7 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
         }
         catch (Exception ex)
         {
-            Log.Warn($"Update check failed: {ex.Message}");
+            Log.Warn($"Update check failed: {Log.Causes(ex)}");
             UpdateError = ex is HttpRequestException or Core.Store.StoreServiceException
                 ? "Couldn't reach the Store. Check your internet connection."
                 : Core.FailureText.For(ex, "Couldn't finish checking for updates. Try again in a moment.");
@@ -160,21 +160,21 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             }
         }
         var entry = services.Library.Find(productId);
-        if (entry is null) return null;
+        // Not installed by DanStore, but by the Microsoft Store: known by its package family.
+        if (entry is null) return _byFamily.FirstOrDefault(p => services.Library.TryGetProductForFamily(p.Key, out var id) && id.Equals(productId, StringComparison.OrdinalIgnoreCase)).Value;
         if (entry.PackageFamilyName is { } pfn) return _byFamily.GetValueOrDefault(pfn);
         return entry.IsWin32 ? UpdateChecker.MatchProgram(entry, Apps.Where(a => a.Kind == InstalledKind.Program).ToList()) : null;
     }
+
+    /// <summary>Whether an installed product has something to open; true while that isn't known.</summary>
+    public bool CanOpen(string productId) => FindProduct(productId)?.CanLaunch ?? true;
 
     /// <summary>Quick check for list cards, which only know the product ID.</summary>
     public bool IsInstalled(string productId)
     {
         if (services.Library.Find(productId) is { } entry)
             return FindProduct(productId) is not null || (entry.PackageFamilyName is null && !entry.IsWin32);
-        foreach (var family in _byFamily.Keys)
-        {
-            if (services.Library.TryGetProductForFamily(family, out var id) && id.Equals(productId, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
+        return FindProduct(productId) is not null;
     }
 
     public AppUpdate? UpdateFor(string productId) =>

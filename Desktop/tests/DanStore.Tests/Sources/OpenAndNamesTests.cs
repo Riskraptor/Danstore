@@ -61,6 +61,26 @@ public sealed class OpenAndNamesTests
     public void A_tool_without_its_own_shortcut_has_nothing_to_open(string id, string name) =>
         Assert.Null(LaunchMatch.Best(Shortcuts, Package(id, name)));
 
+    [Theory]
+    // Adobe's Acrobat gives Windows no program to open, but it's in the Start menu.
+    [InlineData("Adobe Acrobat (64-bit)", "Adobe Acrobat.lnk")]
+    [InlineData("NVIDIA App 11.0.9.603", "NVIDIA App.lnk")]
+    [InlineData("Adobe Acrobat", "Adobe Acrobat.lnk")]
+    // Only its own name will do: not a program that shares a word with it, and never help or an uninstaller.
+    [InlineData("NVIDIA Graphics Driver 621.47", null)]
+    [InlineData("Adobe Native Client", null)]
+    [InlineData("CodeMeter User", null)]
+    [InlineData("Docker", null)]
+    public void A_listed_program_is_opened_by_the_shortcut_with_its_name(string name, string? shortcut)
+    {
+        LaunchCandidate[] menu =
+        [
+            new("Adobe Acrobat Distiller", "Adobe Acrobat Distiller.lnk"), new("Adobe Acrobat", "Adobe Acrobat.lnk"),
+            new("NVIDIA App", "NVIDIA App.lnk"), .. Shortcuts,
+        ];
+        Assert.Equal(shortcut, LaunchMatch.Named(menu, name)?.Target);
+    }
+
     [Fact]
     public void An_installed_program_found_by_its_listed_name_opens_after_an_update()
     {

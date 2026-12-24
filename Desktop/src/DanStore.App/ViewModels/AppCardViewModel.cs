@@ -52,11 +52,16 @@ public sealed partial class AppCardViewModel : ObservableObject
     private InstallJob? _job;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(CanAct), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
     private bool _isInstalled;
 
+    /// <summary>False once it's known that the installed app has nothing to open (a codec, a part other apps use).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
+    [NotifyPropertyChangedFor(nameof(ActionText), nameof(CanAct), nameof(ActionName))]
+    private bool _canOpen = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAct), nameof(ActionText), nameof(IsActionAccent), nameof(AccessibleName), nameof(ActionName), nameof(IsStoreOnly))]
     private bool _hasUpdate;
 
     /// <summary>
@@ -77,7 +82,10 @@ public sealed partial class AppCardViewModel : ObservableObject
     public bool IsStoreOnly => StoreOnlyReason is not null && Card.IsFree && !IsInstalled && !HasUpdate;
     public bool IsActionAccent => (!IsInstalled && !IsStoreOnly) || HasUpdate;
 
-    public string ActionText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsStoreOnly ? "Store only" : Card.IsFree ? "Get" : PriceText;
+    /// <summary>The button does something: not for an app that's installed, up to date and has nothing to open.</summary>
+    public bool CanAct => !IsInstalled || HasUpdate || CanOpen;
+
+    public string ActionText => HasUpdate ? "Update" : IsInstalled ? CanOpen ? "Open" : "Installed" : IsStoreOnly ? "Store only" : Card.IsFree ? "Get" : PriceText;
 
     /// <summary>
     /// What a screen reader says for the card: "Spotify, Spotify AB. 4.4 stars.
@@ -106,7 +114,7 @@ public sealed partial class AppCardViewModel : ObservableObject
 
     /// <summary>The card's button, named for what it does: "Get Spotify", "Open Spotify", "Buy Spotify, $9.99".</summary>
     public string ActionName => HasUpdate ? $"Update {Title}"
-        : IsInstalled ? $"Open {Title}"
+        : IsInstalled ? CanOpen ? $"Open {Title}" : $"{Title} is installed"
         : IsStoreOnly ? $"See why only the Microsoft Store can install {Title}"
         : Card.IsFree ? $"Get {Title}"
         : Card.DisplayPrice is { } price ? $"Buy {Title}, {price}" : $"Buy {Title}";
@@ -123,6 +131,7 @@ public sealed partial class AppCardViewModel : ObservableObject
     {
         Job = services.Installs.FindActive(ProductId);
         IsInstalled = services.State.IsInstalled(ProductId);
+        CanOpen = !IsInstalled || services.State.CanOpen(ProductId);
         HasUpdate = services.State.UpdateFor(ProductId) is not null;
         // Only what's already in memory: no request to the Store for a card.
         var searched = services.Installs.TryGetPlanOutcome(ProductId, out var blocked);

@@ -204,11 +204,11 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     private InstallJob? _job;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(IsInstalled), nameof(InstalledVersionText), nameof(CanUninstall), nameof(IsPaidOnly), nameof(ShowOpenSecondary))]
+    [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(CanInstall), nameof(IsInstalled), nameof(InstalledVersionText), nameof(CanUninstall), nameof(IsPaidOnly), nameof(ShowOpenSecondary))]
     private InstalledApp? _installed;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(HasUpdate), nameof(ShowOpenSecondary), nameof(UpdateText))]
+    [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(CanInstall), nameof(HasUpdate), nameof(ShowOpenSecondary), nameof(UpdateText))]
     private Core.Library.AppUpdate? _update;
 
     /// <summary>Why a newer version isn't offered on this PC ("needs a newer AMD graphics driver…").</summary>
@@ -323,8 +323,10 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     public bool IsBusy => Job is { IsUnderway: true };
     public bool ShowPrimary => !IsBusy;
     public bool IsPaidOnly => !IsFree && !IsInstalled;
-    public bool CanInstall => HasDetails || _seed is not null;
-    public bool ShowOpenSecondary => IsInstalled && HasUpdate;
+    /// <summary>The main button does something: not for an app that's installed, up to date and has nothing to open (a codec, a driver's helper).</summary>
+    public bool CanInstall => (HasDetails || _seed is not null) && (HasUpdate || !IsInstalled || CanOpen);
+    private bool CanOpen => Installed is { CanLaunch: true };
+    public bool ShowOpenSecondary => CanOpen && HasUpdate;
     public bool CanUninstall => Installed is { CanUninstall: true };
     public string? InstalledVersionText => Installed?.Version is { } v ? $"Installed · version {v}" : IsInstalled ? "Installed" : null;
     public string? UpdateText => Update is { } u ? $"Version {u.VersionWith(PlannedVersion)} is available" : null;
@@ -334,7 +336,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
     private string? _plannedVersion;
     public bool HasUpdateNote => !string.IsNullOrEmpty(UpdateNote);
 
-    public string PrimaryText => HasUpdate ? "Update" : IsInstalled ? "Open" : IsFree && !IsStoreOnly ? "Get" : "Get it in the Microsoft Store";
+    public string PrimaryText => HasUpdate ? "Update" : CanOpen ? "Open" : IsInstalled ? "Installed" : IsFree && !IsStoreOnly ? "Get" : "Get it in the Microsoft Store";
 
     // ── Only the Microsoft Store can install it ─────────────────────────
 
@@ -742,7 +744,7 @@ public sealed partial class AppDetailsViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Core.Log.Info($"{ProductId}: no download size for this PC ({ex.GetType().Name}: {ex.Message})");
+            Core.Log.Info($"{ProductId}: no download size for this PC ({Core.Log.Causes(ex)})");
         }
     }
 

@@ -331,7 +331,7 @@ internal static class TestPackages
             """);
         foreach (var part in parts)
         {
-            var (_, headerLength, data) = zip.Add(part.FileName.Replace('\\', '/'), part.Package, deflate: false);
+            var (_, headerLength, data) = zip.Add(ZipName(part.FileName), part.Package, deflate: false);
             listed.Add((part.FileName, part.Package, headerLength));
             var element = part.IsStub ? "b5:Package" : "Package";
             xml.Append($"    <{element} Type=\"{part.Type}\" Version=\"{part.Version}\"")
@@ -357,8 +357,11 @@ internal static class TestPackages
         return (Sign(zip, signer, blockMap, contentTypes, null), xml.ToString());
     }
 
+    /// <summary>A file's name in the zip, URL-encoded as Microsoft's tools write it: "Big Notes_x64.msix" is "Big%20Notes_x64.msix".</summary>
+    public static string ZipName(string fileName) => string.Join('/', fileName.Split('\\').Select(Uri.EscapeDataString));
+
     /// <summary>A small bundle like the Store's: x64, x86 and arm64 apps, two languages, three scales, and a stub.</summary>
-    public static (byte[] Bundle, Dictionary<string, byte[]> Packages) SampleBundle(TestSigner signer, string name = "Contoso.Notes", string version = "1.2.3.0")
+    public static (byte[] Bundle, Dictionary<string, byte[]> Packages) SampleBundle(TestSigner signer, string name = "Contoso.Notes", string version = "1.2.3.0", string files = "Notes")
     {
         var v = new Version(version);
         var packages = new Dictionary<string, byte[]>();
@@ -372,14 +375,14 @@ internal static class TestPackages
         var parts = new List<BundlePart>
         {
             new("AppxMetadata\\Stub\\NotesStub_x64.msix", RandomNumberGenerator.GetBytes(5000), "application", "x64", null, en, [200], v, IsStub: true),
-            new("Notes_x64.msix", Package("Notes_x64.msix", "x64", null, 1), "application", "x64", null, en, [200], v),
-            new("Notes_x86.msix", Package("Notes_x86.msix", "x86", null, 2), "application", "x86", null, en, [200], v),
-            new("Notes_arm64.msix", Package("Notes_arm64.msix", "arm64", null, 3), "application", "arm64", null, en, [200], v),
-            new("Notes_language-de.msix", Package("Notes_language-de.msix", "neutral", "split.language-de", 4), "resource", null, "split.language-de", ["de", "de-de"], [], v),
-            new("Notes_language-fr.msix", Package("Notes_language-fr.msix", "neutral", "split.language-fr", 5), "resource", null, "split.language-fr", ["fr"], [], v),
-            new("Notes_scale-100.msix", Package("Notes_scale-100.msix", "neutral", "split.scale-100", 6), "resource", null, "split.scale-100", [], [100], v),
-            new("Notes_scale-125.msix", Package("Notes_scale-125.msix", "neutral", "split.scale-125", 7), "resource", null, "split.scale-125", [], [125], v),
-            new("Notes_scale-150.msix", Package("Notes_scale-150.msix", "neutral", "split.scale-150", 8), "resource", null, "split.scale-150", [], [150], v),
+            new($"{files}_x64.msix", Package($"{files}_x64.msix", "x64", null, 1), "application", "x64", null, en, [200], v),
+            new($"{files}_x86.msix", Package($"{files}_x86.msix", "x86", null, 2), "application", "x86", null, en, [200], v),
+            new($"{files}_arm64.msix", Package($"{files}_arm64.msix", "arm64", null, 3), "application", "arm64", null, en, [200], v),
+            new($"{files}_language-de.msix", Package($"{files}_language-de.msix", "neutral", "split.language-de", 4), "resource", null, "split.language-de", ["de", "de-de"], [], v),
+            new($"{files}_language-fr.msix", Package($"{files}_language-fr.msix", "neutral", "split.language-fr", 5), "resource", null, "split.language-fr", ["fr"], [], v),
+            new($"{files}_scale-100.msix", Package($"{files}_scale-100.msix", "neutral", "split.scale-100", 6), "resource", null, "split.scale-100", [], [100], v),
+            new($"{files}_scale-125.msix", Package($"{files}_scale-125.msix", "neutral", "split.scale-125", 7), "resource", null, "split.scale-125", [], [125], v),
+            new($"{files}_scale-150.msix", Package($"{files}_scale-150.msix", "neutral", "split.scale-150", 8), "resource", null, "split.scale-150", [], [150], v),
         };
         return (Bundle(name, v, parts, signer).Bundle, packages);
     }

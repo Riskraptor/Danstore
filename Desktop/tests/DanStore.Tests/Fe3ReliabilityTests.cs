@@ -160,8 +160,36 @@ public sealed class Fe3ReliabilityTests : IDisposable
             AttemptTimeout = attemptTimeout ?? TimeSpan.FromSeconds(10),
             CallBudget = budget ?? TimeSpan.FromSeconds(30),
             RetryDelays = delays ?? [TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20)],
+            LinkDelays = [.. Enumerable.Repeat(TimeSpan.FromMilliseconds(10), 5)],
             Warn = _log.Enqueue,
         };
+    }
+
+    /// <summary>What the service sent for ChatGPT's update on 23 December 2026: a good answer with no links in it.</summary>
+    private const string NoLinksReply =
+        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body>" +
+        "<GetExtendedUpdateInfo2Response xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\"><GetExtendedUpdateInfo2Result />" +
+        "</GetExtendedUpdateInfo2Response></s:Body></s:Envelope>";
+
+    [Fact]
+    public async Task A_link_that_isnt_there_yet_is_asked_for_a_little_longer()
+    {
+        var server = new FakeFe3 { FileUrl = (n, _, _) => Task.FromResult(Reply(HttpStatusCode.OK, n <= 5 ? NoLinksReply : FileUrlReply)) };
+        var url = await Client(server).GetDownloadUrlAsync(AppFile, CancellationToken.None);
+        Assert.Equal(FileUrl, url.OriginalString);
+        Assert.Equal(6, server.Count(Fe3Client.FileUrlCall));
+        Assert.Contains(_log, l => l.Contains("failed on try 5 of 6: no download link for " + AppFullName, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Waiting_for_a_link_takes_most_of_a_minute_and_fits_the_calls_budget()
+    {
+        using var http = new StoreHttp(new FakeFe3());
+        var fe3 = new Fe3Client(http);
+        var waits = fe3.LinkDelays.Sum(d => d.TotalSeconds);
+        Assert.InRange(waits, 45, 60);
+        // The pauses are up to a quarter longer; every one of them still leaves time for its try.
+        Assert.True(waits * 1.25 + 10 < fe3.CallBudget.TotalSeconds);
     }
 
     // ---- Retrying with a fresh session ----

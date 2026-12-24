@@ -1,6 +1,10 @@
-DanStore 1.4.2: the whole window now shows on small laptop screens.
+DanStore 1.4.2: the whole window shows on small laptop screens, and a long list of failures is fixed.
 - On a small screen the window is made to fit when it opens, so the search box and the Close button are always there. Before, on many laptops the top of the window opened above the screen.
 - If a screen is unplugged or made smaller while DanStore is open, its window comes back to where you can reach it.
 - In a short window, Settings has its own place at the bottom left instead of covering Downloads.
 - A question with a long list of apps in it scrolls, so its buttons can always be reached.
 - On Home, the name of an app no longer runs under its picture.
+- Update all no longer breaks Python packages. An update that another package can't work with is left out, and DanStore says why.
+- A small download no longer waits minutes behind a big one.
+- Apps installed with "danstore install" while the window is open are remembered, so they aren't downloaded again.
+- When Microsoft's update service has no download link yet, DanStore asks for a little longer before giving up.

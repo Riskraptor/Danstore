@@ -205,7 +205,7 @@ public sealed partial class HomeViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"Home's saved copy: {ex.Message}");
+            Log.Warn($"Home's saved copy: {Log.Causes(ex)}");
         }
         ShowSaved(feed);
         if (Rows.Count > 0) StartupTimer.MarkAfterRender("home content");
@@ -229,7 +229,7 @@ public sealed partial class HomeViewModel : PageViewModel
             {
                 failed++;
                 failure = ex;
-                Log.Warn($"Home row {HomeFeed.Rows[i].Id}: {ex.Message}");
+                Log.Warn($"Home row {HomeFeed.Rows[i].Id}: {Log.Causes(ex)}");
             }
         }
         if (failed == 0) StartupTimer.MarkAfterRender("home fresh");
@@ -240,7 +240,7 @@ public sealed partial class HomeViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"Featured: {ex.Message}");
+            Log.Warn($"Featured: {Log.Causes(ex)}");
         }
         try
         {
@@ -248,7 +248,7 @@ public sealed partial class HomeViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"Pack icons: {ex.Message}");
+            Log.Warn($"Pack icons: {Log.Causes(ex)}");
         }
 
         if (failed == HomeFeed.Rows.Length && failure is not null)

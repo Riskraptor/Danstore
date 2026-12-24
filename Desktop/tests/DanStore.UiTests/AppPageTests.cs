@@ -9,6 +9,8 @@ using DanStore.App.Platform;
 using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.App.Views;
+using DanStore.Core.Library;
+using DanStore.Core.Platform;
 using DanStore.Core.Settings;
 using DanStore.Core.Store;
 using static DanStore.UiTests.AccessibilityTests;
@@ -170,6 +172,64 @@ public sealed class AppPageTests
         Assert.True(minecraft.IsMsixvc);
         var (other, _) = await OpenPage(s, minecraft);
         Assert.Equal("Get", other.PrimaryText);
+    }
+
+    // ── Installed, with nothing to open ─────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task An_app_with_nothing_to_open_says_Installed_instead_of_offering_Open()
+    {
+        using var s = Open();
+        CatchLinks(s);
+        var (page, view) = await OpenPage(s, Listing("sf-product-minecraft.json"));
+        var button = Named<Button>(view, "PrimaryButton");
+        InstalledApp Copy(bool opens) => new() { Id = "Contoso.Codec_8wekyb3d8bbwe", Name = "Contoso Codec", Version = "1.0.0.0", Kind = InstalledKind.Package, CanLaunch = opens };
+
+        // A codec, or Acrobat's helper for Explorer: there's nothing for a click to do.
+        page.Installed = Copy(opens: false);
+        await Settle(50);
+        Assert.Equal("Installed", button.Content);
+        Assert.False(button.IsEffectivelyEnabled);
+        Assert.False(page.ShowOpenSecondary);
+
+        page.Installed = Copy(opens: true);
+        await Settle(50);
+        Assert.Equal("Open", button.Content);
+        Assert.True(button.IsEffectivelyEnabled);
+
+        // An update is still offered, without an Open beside it.
+        page.Installed = Copy(opens: false);
+        page.Update = new AppUpdate(page.ProductId, "Contoso Codec", null, null, "1.0.0.0", "2.0.0.0", 0, false, page.Installed);
+        await Settle(50);
+        Assert.Equal("Update", button.Content);
+        Assert.True(button.IsEffectivelyEnabled);
+        Assert.False(page.ShowOpenSecondary);
+    }
+
+    [AvaloniaFact]
+    public async Task A_card_knows_an_app_the_Microsoft_Store_installed_and_whether_it_opens()
+    {
+        using var s = Open();
+        await s.Services.State.RefreshAsync();
+        // Not installed by DanStore: known only by its package family, from the update check.
+        var spotify = s.Services.State.Apps.First(a => a.Kind == InstalledKind.Package && a.CanLaunch);
+        var framework = s.Services.State.Apps.First(a => a.Kind == InstalledKind.Package && !a.CanLaunch);
+        s.Services.Library.SetProductsForFamilies([new(spotify.Id, "9NCBCSZSJRSB"), new(framework.Id, "9N00000000XX")]);
+
+        AppCardViewModel Card(string id)
+        {
+            var card = new AppCardViewModel(new AppCard(id, "Contoso", null, null, null, null, "Free", 0, ProductKind.App, null, null, false));
+            card.Sync(s.Services);
+            return card;
+        }
+        // It used to say Open and then "Couldn't find it on this PC".
+        Assert.Same(spotify, s.Services.State.FindProduct("9NCBCSZSJRSB"));
+        var opens = Card("9NCBCSZSJRSB");
+        Assert.Equal(("Open", true, "Open Contoso"), (opens.ActionText, opens.CanAct, opens.ActionName));
+        var nothing = Card("9N00000000XX");
+        Assert.Equal(("Installed", false, "Contoso is installed"), (nothing.ActionText, nothing.CanAct, nothing.ActionName));
+        var missing = Card("9N00000000YY");
+        Assert.Equal(("Get", true), (missing.ActionText, missing.CanAct));
     }
 
     // ── What the listing says beyond the description ────────────────────

@@ -69,7 +69,7 @@ public sealed class CatalogFeed(HttpClient http, string cacheFolder, IReadOnlyLi
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            Log.Info($"Couldn't fetch the app catalogue: {ex.Message}");
+            Log.Info($"Couldn't fetch the app catalogue: {Log.Causes(ex)}");
             return null;
         }
     }
@@ -85,7 +85,7 @@ public sealed class CatalogFeed(HttpClient http, string cacheFolder, IReadOnlyLi
         }
         catch (JsonException ex)
         {
-            Log.Warn($"The app catalogue couldn't be read: {ex.Message}");
+            Log.Warn($"The app catalogue couldn't be read: {Log.Causes(ex)}");
             return null;
         }
     }
@@ -114,7 +114,7 @@ public sealed class CatalogFeed(HttpClient http, string cacheFolder, IReadOnlyLi
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Warn($"Couldn't keep a copy of the app catalogue: {ex.Message}");
+            Log.Warn($"Couldn't keep a copy of the app catalogue: {Log.Causes(ex)}");
         }
     }
 }

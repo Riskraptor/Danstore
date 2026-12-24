@@ -63,7 +63,7 @@ public sealed class SourceRegistry
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Log.Warn($"Couldn't check for {source.Name}: {ex.Message}");
+            Log.Warn($"Couldn't check for {source.Name}: {Log.Causes(ex)}");
             return SourceStatus.Missing($"DanStore couldn't check for {source.Name}.");
         }
     }
