@@ -12,6 +12,12 @@ public static class WindowFit
     /// <summary>Left free on each side of a window made smaller, so it still looks like a window and not a maximised one.</summary>
     public const double Gap = 16;
 
+    /// <summary>
+    /// How far below its size a window's minimum stays. On Windows, Avalonia adds the usual title bar and
+    /// borders (39 high) to the minimum, though DanStore draws its own: a minimum as big as the window makes it bigger.
+    /// </summary>
+    private static readonly Size Frame = new(20, 44);
+
     /// <summary>Less than this isn't a screen's real room (some Linux desktops don't say): it's left alone.</summary>
     private static readonly Size Least = new(320, 240);
 
@@ -23,7 +29,7 @@ public static class WindowFit
     {
         if (room.Width < Least.Width || room.Height < Least.Height) return (wanted, minimum);
         var size = new Size(Fit(room.Width, wanted.Width), Fit(room.Height, wanted.Height));
-        return (size, new Size(Math.Min(minimum.Width, size.Width), Math.Min(minimum.Height, size.Height)));
+        return (size, new Size(Math.Min(minimum.Width, size.Width - Frame.Width), Math.Min(minimum.Height, size.Height - Frame.Height)));
     }
 
     /// <summary>1 more than there is still fits: at 125% a window as tall as the screen can come out a fraction taller.</summary>

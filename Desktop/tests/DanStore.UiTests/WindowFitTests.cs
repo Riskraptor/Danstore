@@ -24,8 +24,10 @@ public sealed class WindowFitTests
     {
         var (size, minimum) = WindowFit.Sizes(new Size(roomWidth, roomHeight), Wanted, Minimum);
         Assert.Equal(new Size(width, height), size);
-        // A minimum above that would make Windows put it back to too big.
-        Assert.Equal(new Size(Math.Min(780, width), Math.Min(540, height)), minimum);
+        // Windows adds a title bar and borders to the minimum (47 pixels at 125%): with those it must still
+        // be no bigger than the window, or Windows makes the window taller than the screen again.
+        Assert.Equal(new Size(Math.Min(780, width - 20), Math.Min(540, height - 44)), minimum);
+        Assert.True(minimum.Height + 40 <= size.Height && minimum.Width + 16 <= size.Width);
     }
 
     [Fact]
