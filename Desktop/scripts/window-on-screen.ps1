@@ -143,8 +143,8 @@ function Save-Screen([string]$file) {
     finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 
-# Where the search box and the side buttons are, by name. Windows refuses to read a window whose page
-# changes at that moment ("Unexpected HRESULT…"; it stopped 1.4.2's first release), so it's read again
+# Where the search box and the side buttons are, by name. Now and then Windows refuses to list a window's
+# controls ("Unexpected HRESULT…"; it stopped 1.4.2's release twice, why isn't known), so it's asked again
 # until all of them answer. What still can't be read after the last try fails the check, never passes it.
 function Get-Controls([IntPtr]$window) {
     $boxes = @{}
@@ -161,7 +161,10 @@ function Get-Controls([IntPtr]$window) {
             if ($boxes.Count -ge 8) { break }
             Write-Host "  (try $try`: only $($boxes.Count) controls answered)"
         }
-        catch { Write-Host "  (try $try`: Windows couldn't read the window: $($_.Exception.Message))" }
+        catch {
+            $why = $_.Exception.GetBaseException()
+            Write-Host "  (try $try`: Windows couldn't read the window: $('0x{0:X8}' -f $why.HResult) $($why.GetType().Name): $($why.Message))"
+        }
         Start-Sleep -Seconds 1
     }
     return $boxes
