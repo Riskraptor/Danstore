@@ -469,7 +469,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"Self-update check: {ex.Message}");
+            Log.Warn($"Self-update check: {Log.Causes(ex)}");
             AppCheckFailed = true;
             // Under the version on About too, unless an update found before still stands.
             if (!quiet) AppUpdateText = "Couldn't check for updates right now";

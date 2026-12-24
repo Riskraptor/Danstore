@@ -106,31 +106,43 @@
   <DataTemplate x:Key="MakerSpotlight" x:DataType="vm:MakerSpotlight">
     <Button Classes="card" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="210"
             Command="{Binding Card.OpenCommand}" AutomationProperties.Name="{Binding Card.AccessibleName}">
+      <Panel Container.Name="spotlight" Container.Sizing="Width">
+      <Panel.Styles>
+        <!-- Two to a row on a laptop leaves each card too little room for the words beside a big picture. -->
+        <Style Selector="Border.shot"><Setter Property="Width" Value="300" /></Style>
+        <ContainerQuery Name="spotlight" Query="max-width:640">
+          <Style Selector="Border.shot"><Setter Property="Width" Value="190" /></Style>
+        </ContainerQuery>
+        <ContainerQuery Name="spotlight" Query="max-width:500">
+          <Style Selector="Border.shot"><Setter Property="Width" Value="130" /></Style>
+        </ContainerQuery>
+      </Panel.Styles>
       <Grid ColumnDefinitions="*,Auto">
         <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="22,20,18,18">
-          <StackPanel Orientation="Horizontal" Spacing="14">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
             <ctl:AppIcon Width="56" Height="56" CornerRadius="12" DecodeWidth="56"
                          Source="{Binding Card.IconUrl}" ProductId="{Binding Card.Key}" Title="{Binding Card.Title}" />
-            <StackPanel VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="{Binding Card.Title}" Classes="strong" FontSize="17" TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+              <TextBlock x:Name="SpotlightTitle" Text="{Binding Card.Title}" Classes="strong" FontSize="17" TextTrimming="CharacterEllipsis" />
               <TextBlock Text="{Binding Card.VersionText}" Classes="caption" />
             </StackPanel>
-          </StackPanel>
+          </Grid>
           <TextBlock Grid.Row="1" Margin="0,12,0,0" Text="{Binding Card.Summary}" TextWrapping="Wrap" MaxLines="3"
                      TextTrimming="CharacterEllipsis" Classes="secondary" />
           <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,0,10,0" VerticalAlignment="Center">
               <PathIcon Data="{StaticResource Icon.ShieldCheckmark}" Width="12" Height="12" Foreground="{DynamicResource TextTertiaryBrush}" />
-              <TextBlock Text="Free · signed by the maker of DanStore" Classes="caption tertiary" FontSize="11" />
-            </StackPanel>
+              <TextBlock x:Name="SpotlightSigned" Grid.Column="1" Text="Free · signed by the maker of DanStore" Classes="caption tertiary" FontSize="11" TextTrimming="CharacterEllipsis" />
+            </Grid>
             <ContentControl Grid.Column="1" Content="{Binding Card}" ContentTemplate="{StaticResource PackageAction}" />
           </Grid>
         </Grid>
-        <Border Grid.Column="1" Width="300" Margin="0,14,14,14" CornerRadius="10" ClipToBounds="True" IsVisible="{Binding HasScreenshot}"
+        <Border Classes="shot" Grid.Column="1" Margin="0,14,14,14" CornerRadius="10" ClipToBounds="True" IsVisible="{Binding HasScreenshot}"
                 Background="{DynamicResource SubtleBrush}">
           <ctl:Picture Source="{Binding Screenshot}" DecodeWidth="600" Stretch="UniformToFill" />
         </Border>
       </Grid>
+      </Panel>
     </Button>
   </DataTemplate>
 </ResourceDictionary>

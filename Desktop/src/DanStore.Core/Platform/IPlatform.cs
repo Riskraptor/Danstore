@@ -23,6 +23,7 @@ public sealed record InstalledApp
     public bool IsFramework { get; init; }
     /// <summary>Part of Windows itself.</summary>
     public bool IsSystem { get; init; }
+    /// <summary>There's something to open: not a codec, a print driver's helper or a part another app uses.</summary>
     public bool CanLaunch { get; init; }
     public bool CanUninstall { get; init; } = true;
     /// <summary>Uninstall needs an administrator (machine-wide program).</summary>
@@ -34,6 +35,8 @@ public sealed record InstalledApp
     public string? UninstallCommand { get; init; }
     /// <summary>The program's icon reference ("app.exe,0").</summary>
     public string? DisplayIcon { get; init; }
+    /// <summary>The Start menu (or desktop) shortcut that opens it, for an app that doesn't say itself how it's opened.</summary>
+    public string? Shortcut { get; init; }
 
     public string? PackageFamilyName => Kind == InstalledKind.Package ? Id : null;
 }

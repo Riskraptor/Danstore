@@ -413,7 +413,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Log.Warn($"Copying to the clipboard: {ex.GetType().Name}: {ex.Message}");
+            Log.Warn($"Copying to the clipboard: {Log.Causes(ex)}");
             Toast(ToastKind.Error, failed, "Another app may be using the clipboard. Try again in a moment.");
             return false;
         }
@@ -517,7 +517,10 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (card.IsBusy) return;
         if (card.HasUpdate) card.Job = Install(card.Card, JobKind.Update);
-        else if (card.IsInstalled) await LaunchProductAsync(card.ProductId, card.Title);
+        else if (card.IsInstalled)
+        {
+            if (card.CanOpen) await LaunchProductAsync(card.ProductId, card.Title);
+        }
         // Paid, or only the Microsoft Store can install it: the app's page says so and hands over.
         else if (!card.Card.IsFree || card.IsStoreOnly) OpenApp(card.ProductId, card.Card);
         else card.Job = Install(card.Card);
@@ -601,7 +604,7 @@ public sealed partial class MainViewModel : ObservableObject
                     break;
                 default:
                     var verb = job.WasUpToDate ? "up to date" : job.Kind == JobKind.Update ? "updated" : "installed";
-                    var canOpen = job.ProductId is not null;
+                    var canOpen = job.ProductId is { } product && Services.State.CanOpen(product);
                     Toast(ToastKind.Success, $"{job.Title} is {verb}", job.WasUpToDate && job.Version is { } v ? $"Version {v} is the newest for this PC" : BackgroundMode.FinishedMessage(job),
                         canOpen ? "Open" : null,
                         canOpen && job.ProductId is { } id ? () => _ = LaunchProductAsync(id, job.Title) : null);
@@ -833,7 +836,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             catch (Exception ex) when (ex is HttpRequestException or StoreServiceException or TaskCanceledException)
             {
-                Log.Warn($"Lookup of {family} failed: {ex.Message}");
+                Log.Warn($"Lookup of {family} failed: {Log.Causes(ex)}");
             }
         }
         if (id is not null)

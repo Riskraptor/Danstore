@@ -226,7 +226,7 @@ public sealed partial class BrowseViewModel : PageViewModel
         catch (Exception ex) when (saved is not null)
         {
             if (version != _version) return;
-            Log.Warn($"Chart {choice.Id} ({_kind}): {ex.Message}");
+            Log.Warn($"Chart {choice.Id} ({_kind}): {Log.Causes(ex)}");
             StaleNote = StaleNoteFor(ex);
         }
     }
@@ -265,7 +265,7 @@ public sealed partial class BrowseViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"More of chart {choice.Id} ({_kind}) from {chart.NextSkip}: {ex.Message}");
+            Log.Warn($"More of chart {choice.Id} ({_kind}) from {chart.NextSkip}: {Log.Causes(ex)}");
             chart.Error = Describe(ex);
         }
         finally
@@ -334,7 +334,7 @@ public sealed partial class BrowseViewModel : PageViewModel
         catch (Exception ex)
         {
             // The charts work without them: the row just doesn't show.
-            Log.Info($"Categories ({_kind}): {ex.Message}");
+            Log.Info($"Categories ({_kind}): {Log.Causes(ex)}");
         }
         finally
         {

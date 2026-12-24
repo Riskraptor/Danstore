@@ -249,7 +249,7 @@ public sealed partial class ReviewsViewModel : ObservableObject
         {
             // The reviews still show without the breakdown; Try again asks for it again.
             _summaryFailed = true;
-            Log.Info($"Ratings of {_productId}: {ex.Message}");
+            Log.Info($"Ratings of {_productId}: {Log.Causes(ex)}");
         }
         finally
         {
@@ -307,7 +307,7 @@ public sealed partial class ReviewsViewModel : ObservableObject
         catch (Exception ex)
         {
             if (version != _version) return;
-            Log.Warn($"Reviews of {_productId} ({order}) from {skip}: {ex.Message}");
+            Log.Warn($"Reviews of {_productId} ({order}) from {skip}: {Log.Causes(ex)}");
             Error = PageViewModel.Describe(ex);
         }
         finally

@@ -35,7 +35,7 @@ public sealed partial class AppDetailsViewModel
         }
         catch (Exception ex)
         {
-            Log.Warn($"Couldn't find the apps for {details.Title}: {ex.Message}");
+            Log.Warn($"Couldn't find the apps for {details.Title}: {Log.Causes(ex)}");
         }
     }
 }

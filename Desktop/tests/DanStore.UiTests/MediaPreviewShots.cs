@@ -26,7 +26,7 @@ public sealed class MediaPreviewShots
         await Settle(500);
         if (Folder is null) return;
         Directory.CreateDirectory(Folder);
-        s.Window.CaptureRenderedFrame()?.Save(Path.Combine(Folder, name + ".png"));
+        s.Window.SavePicture(Path.Combine(Folder, name + ".png"));
     }
 
     private static AppDetails Listing(Session s) =>

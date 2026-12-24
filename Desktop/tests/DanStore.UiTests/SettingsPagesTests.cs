@@ -93,7 +93,7 @@ public sealed class SettingsPagesTests
         await Settle(settleMs);
         if (ShotsFolder is null) return;
         Directory.CreateDirectory(ShotsFolder);
-        s.Window.CaptureRenderedFrame()?.Save(Path.Combine(ShotsFolder, name + ".png"));
+        s.Window.SavePicture(Path.Combine(ShotsFolder, name + ".png"));
     }
 
     // ── The home and its cards ─────────────────────────────────────────

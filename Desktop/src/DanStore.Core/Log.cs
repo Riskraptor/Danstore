@@ -39,9 +39,11 @@ public static class Log
                 IOException io => $" (0x{io.HResult:X8})",
                 _ => "",
             };
-            parts.Add($"{e.GetType().Name}{detail}: {e.Message}");
+            // The shipped app has no system texts, only their names ("TaskCanceledException_ctor_DefaultMessage").
+            var message = e is OperationCanceledException ? "it took too long, or was stopped" : e.Message;
+            parts.Add($"{e.GetType().Name}{detail}: {message}");
         }
-        return string.Join(" <- ", parts);
+        return string.Join(' ', string.Join(" <- ", parts).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
     private static void Write(string level, string message)

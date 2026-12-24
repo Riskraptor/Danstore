@@ -116,7 +116,7 @@ public sealed class FeedbackUiTests
         await Settle(400);
         if (ShotsFolder is null) return;
         Directory.CreateDirectory(ShotsFolder);
-        s.Window.CaptureRenderedFrame()?.Save(Path.Combine(ShotsFolder, name + ".png"));
+        s.Window.SavePicture(Path.Combine(ShotsFolder, name + ".png"));
     }
 
     /// <summary>The reports the pretend site was sent.</summary>

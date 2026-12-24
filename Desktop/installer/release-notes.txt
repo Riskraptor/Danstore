@@ -1,7 +1,15 @@
-DanStore 1.4.1: the terminal command on every app's page now works, and copying no longer pops up notes.
-- "danstore install …" works in any terminal (PowerShell, Command Prompt, Windows Terminal) exactly as an app's page shows it. Before, Windows said it didn't know the command. Open a new terminal window after this update to use it.
-- The command shows what it's doing and waits until it's done. Before, a terminal window could stay empty while DanStore worked.
-- Ctrl+C stops what hasn't started installing yet, and says so when an installer is still finishing.
-- The portable version shows the command with its full path, because it isn't installed.
-- Copy says "Copied" on the button itself, and Share shows a check mark, instead of a note in the corner.
-- The same note no longer piles up when you do something twice, and short notes leave sooner.
+DanStore 1.4.2: the whole window shows on small laptop screens, and a long list of failures is fixed.
+- On a small screen the window is made to fit when it opens, so the search box and the Close button are always there. Before, on many laptops the top of the window opened above the screen.
+- If a screen is unplugged or made smaller while DanStore is open, its window comes back to where you can reach it.
+- Maximised, the edges of the window are no longer cut off.
+- In a short window, Settings has its own place at the bottom left instead of covering Downloads.
+- A question with a long list of apps in it scrolls, so its buttons can always be reached.
+- On Home, the name of an app no longer runs under its picture.
+- Update all no longer breaks Python packages. An update that another package can't work with is left out, and DanStore says why.
+- A small download no longer waits minutes behind a big one.
+- Apps installed with "danstore install" while the window is open are remembered, so they aren't downloaded again.
+- When Microsoft's update service has no download link yet, DanStore asks for a little longer before giving up.
+- Adobe Acrobat, Photoshop and other programs in your Start menu now open from DanStore. Apps with nothing to open, like video extensions, say Installed.
+- Some apps, ChatGPT Classic among them, download at about half the size.
+- When an app's own installer fails, DanStore says so and gives its error number.
+- "danstore update" says so in plain words when the connection drops, and still lists what the other sources found.

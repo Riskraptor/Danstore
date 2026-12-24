@@ -73,7 +73,7 @@ public partial class PackageDetailsView : UserControl
         }
         catch (Exception ex)
         {
-            Core.Log.Info($"No backdrop from {url}: {ex.Message}");
+            Core.Log.Info($"No backdrop from {url}: {Core.Log.Causes(ex)}");
         }
     }
 }

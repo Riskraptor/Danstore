@@ -35,7 +35,7 @@ public static class RelatedApps
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            Log.Warn($"{id}: no related apps from the Store's website ({ex.Message})");
+            Log.Warn($"{id}: no related apps from the Store's website ({Log.Causes(ex)})");
             // Nothing to fall back to: a failure, not "nothing to show", so the page asks again later.
             if (name is null) throw;
         }

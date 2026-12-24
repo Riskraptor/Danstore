@@ -24,6 +24,44 @@ public static class PipOutput
             .Select(e => new PackageUpdate(new PackageInfo { Ref = reference(e.Name!), Name = e.Name!, Version = e.Latest }, e.Current!, e.Latest!))
             .ToList();
 
+    /// <summary>
+    /// "pip install --dry-run --report -": the packages pip would put in place,
+    /// the one asked for and any it brings along. Null when pip gave no report
+    /// (pip before 22.2 can't).
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Version)>? WouldInstall(string output)
+    {
+        var start = output.IndexOf('{');
+        if (start < 0) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(output[start..]);
+            if (!document.RootElement.TryGetProperty("install", out var install) || install.ValueKind != JsonValueKind.Array) return null;
+            var packages = new List<(string Name, string Version)>();
+            foreach (var item in install.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("metadata", out var about)
+                    && Text(about, "name") is { } name && Text(about, "version") is { } version) packages.Add((name, version));
+            }
+            return packages;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The packages pip says it left not fitting together, though it ended
+    /// well: "spacy 3.8.21 requires srsly&lt;3.0.0,&gt;=2.5.3, but you have srsly 3.0.1 which is incompatible."
+    /// </summary>
+    public static IReadOnlyList<string> Conflicts(string output) =>
+        output.Split('\n', StringSplitOptions.TrimEntries)
+            .Where(l => l.EndsWith("which is incompatible.", StringComparison.Ordinal) && l.Contains(" requires ", StringComparison.Ordinal))
+            .Select(l => l[..l.IndexOf(' ', StringComparison.Ordinal)])
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     /// <summary>The objects of the array pip printed; pip may print a warning line before the JSON.</summary>
     private static List<JsonElement> Entries(string output)
     {
@@ -113,7 +151,7 @@ public static class PipOutput
         return null;
     }
 
-    private static string? Text(JsonElement element, string name) =>
+    internal static string? Text(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString()?.Trim() is { Length: > 0 } text
             ? text
             : null;

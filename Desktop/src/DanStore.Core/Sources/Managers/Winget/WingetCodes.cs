@@ -1,10 +1,14 @@
+using System.Text.RegularExpressions;
+
 namespace DanStore.Core.Sources.Managers.Winget;
 
 /// <summary>
 /// winget's exit codes (0x8A15…, from winget-cli's returnCodes.md) in plain words.
 /// </summary>
-public static class WingetCodes
+public static partial class WingetCodes
 {
+    private const int InstallerFailed = unchecked((int)0x8A150006);
+    private const int UninstallerFailed = unchecked((int)0x8A150030);
     private const int NoApplicableInstaller = unchecked((int)0x8A150010);
     private const int HashMismatch = unchecked((int)0x8A150011);
     private const int NoApplicationsFound = unchecked((int)0x8A150014);
@@ -41,8 +45,11 @@ public static class WingetCodes
     /// <summary>An update winget offered but had nothing to install for this PC (another installer type, scope or processor).</summary>
     public static bool MeansNoUpdateHere(int code) => code is UpdateNotApplicable or UpgradeVersionNotNewer;
 
-    public static string? Describe(int code, string app, OperationKind kind = OperationKind.Install) => code switch
+    /// <param name="output">What winget printed: when the app's own installer failed, its error number is in there.</param>
+    public static string? Describe(int code, string app, OperationKind kind = OperationKind.Install, string output = "") => code switch
     {
+        InstallerFailed => $"{app}'s own installer stopped with an error{OwnError(output)}. If {app} is open, close it, then try again.",
+        UninstallerFailed => $"{app}'s own uninstaller stopped with an error{OwnError(output)}. If {app} is open, close it, then try again.",
         NoApplicationsFound when kind != OperationKind.Install => $"{app} isn't installed any more, so there's nothing to {(kind == OperationKind.Update ? "update" : "uninstall")}.",
         NoApplicationsFound => $"winget doesn't have {app} any more.",
         NoApplicableInstaller => $"winget has no installer of {app} for this PC (its processor, Windows version or language).",
@@ -61,4 +68,11 @@ public static class WingetCodes
         SystemNotSupported => $"{app} doesn't run on this version of Windows.",
         _ => null,
     };
+
+    /// <summary>" (2)" from "Installer failed with exit code: 2", in whatever language winget speaks; "" when it isn't there.</summary>
+    private static string OwnError(string output) =>
+        output.Split('\n').Select(line => ErrorNumber().Match(line)).LastOrDefault(m => m.Success) is { } found ? $" ({found.Groups[1].Value})" : "";
+
+    [GeneratedRegex(@"[:\uFF1A]\s*(-?\d+|0x[0-9A-Fa-f]+)\s*$")]
+    private static partial Regex ErrorNumber();
 }

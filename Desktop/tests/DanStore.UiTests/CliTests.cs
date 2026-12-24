@@ -3,6 +3,7 @@ using DanStore.App.Platform;
 using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Settings;
+using DanStore.Core.Store;
 
 namespace DanStore.UiTests;
 
@@ -38,6 +39,16 @@ public sealed class CliTests
         // The simulated PC has an old Windows Terminal, among others.
         Assert.Contains("Windows Terminal", output.ToString());
         Assert.Contains("update --all", output.ToString());
+    }
+
+    [Fact]
+    public void What_went_wrong_is_said_in_plain_words()
+    {
+        // The shipped app has only the names of the system's texts, so none of them may reach a person.
+        Exception[] noAnswer = [new HttpRequestException("No such host is known. (displaycatalog.mp.microsoft.com:443)"), new TaskCanceledException("TaskCanceledException_ctor_DefaultMessage")];
+        Assert.All(noAnswer, ex => Assert.Equal("No answer came back. Check your internet connection, then try again.", Cli.Explain(ex)));
+        Assert.Equal("Something unexpected went wrong. Try again in a moment. Details are in the log (Settings › About › Open log).", Cli.Explain(new InvalidOperationException("Arg_InvalidOperationException")));
+        Assert.Equal("This app isn't in the Store.", Cli.Explain(new StoreServiceException("This app isn't in the Store.")));
     }
 
     [Fact]

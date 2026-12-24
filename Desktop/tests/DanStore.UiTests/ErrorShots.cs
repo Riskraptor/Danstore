@@ -27,7 +27,7 @@ public sealed class ErrorShots
         await Settle(600);
         if (Folder is null) return;
         Directory.CreateDirectory(Folder);
-        s.Window.CaptureRenderedFrame()?.Save(Path.Combine(Folder, name + ".png"));
+        s.Window.SavePicture(Path.Combine(Folder, name + ".png"));
     }
 
     /// <summary>The Downloads page with a failed update of Claude saved from last time, and a finished one under it.</summary>

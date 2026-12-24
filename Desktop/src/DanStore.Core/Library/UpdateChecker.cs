@@ -45,6 +45,9 @@ public sealed record BlockedUpdate(string ProductId, string Title, string? Insta
 public sealed class UpdateChecker(StoreService store, IPlatform platform, LibraryStore library)
 {
     private static readonly TimeSpan MissingListingRecheck = TimeSpan.FromDays(7);
+
+    /// <summary>Lookups without an answer (each already tried three times) before the others aren't tried at all.</summary>
+    private const int GiveUpAfter = 3;
     private IReadOnlyDictionary<string, BlockedUpdate> _blocked = new Dictionary<string, BlockedUpdate>();
 
     /// <summary>Newer versions the last check found but didn't offer, by product ID.</summary>
@@ -63,22 +66,29 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             .Select(p => p.PackageFamilyName!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        Exception? noAnswer = null;
+        var unanswered = 0;
         if (unknown.Count > 0)
         {
             var found = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             await Parallel.ForEachAsync(unknown, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (family, token) =>
             {
+                // The connection is down, not one app's lookup: the rest are asked next time.
+                if (Volatile.Read(ref unanswered) >= GiveUpAfter) return;
                 try
                 {
                     var product = await store.Catalog.LookupByFamilyNameAsync(family, store.Market, token).ConfigureAwait(false);
                     found[family] = product?.ProductId ?? "";
                 }
-                catch (StoreServiceException ex)
+                catch (Exception ex) when (ex is StoreServiceException or HttpRequestException || (ex is OperationCanceledException && !token.IsCancellationRequested))
                 {
-                    Log.Warn($"Lookup of {family} failed: {ex.Message}");
+                    // One app's lookup, or a connection that dropped for a moment: the other apps' answers still count.
+                    Log.Warn($"Lookup of {family} failed: {Log.Causes(ex)}");
+                    noAnswer = ex;
+                    Interlocked.Increment(ref unanswered);
                 }
             }).ConfigureAwait(false);
-            library.SetProductsForFamilies(found);
+            if (!found.IsEmpty) library.SetProductsForFamilies(found);
         }
 
         // 2. Current catalog data for all of them, twenty per request.
@@ -89,6 +99,8 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             if (!byProduct.TryGetValue(id, out var list)) byProduct[id] = list = [];
             list.Add(package);
         }
+        // Nothing to compare because the Store didn't answer isn't the same as being up to date.
+        if (byProduct.Count == 0 && noAnswer is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(noAnswer);
         var products = byProduct.Count == 0 ? [] : await store.Catalog.GetProductsAsync(byProduct.Keys, store.Market, ct).ConfigureAwait(false);
         library.SetIcons(products.Where(p => p.IconUrl is not null).Select(p => new KeyValuePair<string, string>(p.ProductId, p.IconUrl!)));
         foreach (var product in products)
@@ -113,7 +125,7 @@ public sealed class UpdateChecker(StoreService store, IPlatform platform, Librar
             }
             catch (StoreServiceException ex)
             {
-                Log.Warn($"Update check of {entry.Title} failed: {ex.Message}");
+                Log.Warn($"Update check of {entry.Title} failed: {Log.Causes(ex)}");
             }
         }
 

@@ -93,7 +93,7 @@ public sealed class DotnetToolSource(IProcessRunner runner, ExecutableFinder fin
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            Log.Info($"dotnet tool: nuget.org didn't answer for {id}: {ex.Message}");
+            Log.Info($"dotnet tool: nuget.org didn't answer for {id}: {Log.Causes(ex)}");
             return null;
         }
     }

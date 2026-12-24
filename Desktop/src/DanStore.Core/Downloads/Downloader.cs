@@ -156,7 +156,7 @@ public sealed class Downloader : IDisposable
 
     public Downloader(HttpMessageHandler? handler = null)
     {
-        _client = new HttpClient(handler ?? Store.StoreHttp.CreateHandler(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+        _client = new HttpClient(handler ?? CreateHandler(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd($"DanStore/{AppInfo.Version}");
         _warmer = new Store.ConnectionWarmer(async (origin, ct) =>
         {
@@ -168,6 +168,41 @@ public sealed class Downloader : IDisposable
     }
 
     private readonly Store.ConnectionWarmer _warmer;
+
+    /// <summary>
+    /// The shared handler, without its limit of 16 connections per server. That
+    /// is as many as one download may use, and the Store's files all come from
+    /// one server: a big download took them all, and the next one's requests
+    /// waited in line until they timed out, for minutes. Downloads count their
+    /// own connections instead (<see cref="TakeConnections"/>).
+    /// </summary>
+    private static SocketsHttpHandler CreateHandler()
+    {
+        var handler = Store.StoreHttp.CreateHandler();
+        handler.MaxConnectionsPerServer = int.MaxValue;
+        return handler;
+    }
+
+    /// <summary>How many connections all downloads together use, as far as <see cref="FewestConnections"/> allows.</summary>
+    internal const int ConnectionsTogether = 32;
+
+    /// <summary>What a download gets even when the others use everything, so that it moves.</summary>
+    internal const int FewestConnections = 4;
+
+    private int _connectionsInUse;
+
+    /// <summary>A download's share of the connections, up to <paramref name="wanted"/>; given back with <see cref="ReturnConnections"/>.</summary>
+    internal int TakeConnections(int wanted)
+    {
+        while (true)
+        {
+            var used = Volatile.Read(ref _connectionsInUse);
+            var share = Math.Min(wanted, Math.Max(FewestConnections, ConnectionsTogether - used));
+            if (Interlocked.CompareExchange(ref _connectionsInUse, used + share, used) == used) return share;
+        }
+    }
+
+    internal void ReturnConnections(int count) => Interlocked.Add(ref _connectionsInUse, -count);
 
     /// <summary>
     /// Opens connections to the servers these links point at, once an app's
@@ -341,7 +376,15 @@ public sealed class Downloader : IDisposable
                 Allocated(claim);
                 var transfer = new Transfer(name, handle, new StrongBox<Uri>(url), new SemaphoreSlim(1, 1), request, waiting, signIn, state, started, sizeKnown, retries);
                 using var workers = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                await Task.WhenAll(Enumerable.Range(0, WorkerCount(state, onePiece)).Select(_ => WorkerAsync(transfer, workers))).ConfigureAwait(false);
+                var connections = TakeConnections(WorkerCount(state, onePiece));
+                try
+                {
+                    await Task.WhenAll(Enumerable.Range(0, connections).Select(_ => WorkerAsync(transfer, workers))).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ReturnConnections(connections);
+                }
                 if (state.Total <= 0) state.Total = state.Segments.Sum(s => s.Done);
             }
         }
@@ -600,7 +643,7 @@ public sealed class Downloader : IDisposable
         /// <param name="what">What is tried again: "part 3", "the size check".</param>
         public void Note(string what, Exception ex)
         {
-            var why = Causes(ex);
+            var why = Log.Causes(ex);
             lock (_gate)
             {
                 _held++;
@@ -630,9 +673,6 @@ public sealed class Downloader : IDisposable
             _latest = null;
             _lastLine = Stopwatch.GetTimestamp();
         }
-
-        /// <summary>The error and what caused it, on one line (some messages have line breaks).</summary>
-        private static string Causes(Exception ex) => string.Join(' ', Log.Causes(ex).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
     /// <summary>
@@ -649,8 +689,7 @@ public sealed class Downloader : IDisposable
         if (onePiece || pending.Any(s => s.End < 0)) return 1;
         var left = pending.Sum(s => s.End - (s.Start + s.Done) + 1);
         var wanted = Math.Max(pending.Count, (int)Math.Min(int.MaxValue, left / MinSegment));
-        // The connection limit is shared with every other file and download on the same
-        // server: more requests than connections only queue, their timeouts running.
+        // Never more than the setting says; TakeConnections then shares them out between downloads.
         return Math.Clamp(wanted, 1, Math.Clamp(Connections, 1, 16));
     }
 

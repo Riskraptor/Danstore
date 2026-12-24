@@ -1,13 +1,16 @@
 #if WINDOWS
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
+using DanStore.App.Services;
 using DanStore.Core;
 using DanStore.Core.Downloads;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
+using DanStore.Core.Sources;
 using DanStore.Core.Store;
 using Windows.ApplicationModel;
 using Windows.Foundation;
@@ -88,13 +91,10 @@ public sealed partial class WindowsPlatform : IPlatform
     public Task<IReadOnlyList<InstalledApp>> GetInstalledAppsAsync(CancellationToken ct) => Task.Run<IReadOnlyList<InstalledApp>>(() =>
     {
         var list = new List<InstalledApp>();
+        var shortcuts = Shortcuts();
         try
         {
-            foreach (var package in _packages.FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Main | PackageTypes.Framework))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (Describe(package) is { } app) list.Add(app);
-            }
+            list.AddRange(ReadPackages(shortcuts, ct));
         }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or TypeInitializationException)
         {
@@ -102,56 +102,143 @@ public sealed partial class WindowsPlatform : IPlatform
             // some tweaked builds): still list the classic programs.
             Log.Warn($"Couldn't list Store apps: {ex.Message}");
         }
-        list.AddRange(WindowsPrograms.Read(_iconCache, ct));
+        list.AddRange(WindowsPrograms.Read(_iconCache, shortcuts, ct));
         return list;
     }, ct);
 
-    private static InstalledApp? Describe(Package package)
+    private static IReadOnlyList<LaunchCandidate> Shortcuts()
     {
         try
         {
-            var id = package.Id;
-            if (package.IsResourcePackage || package.IsBundle) return null;
-            var signature = package.SignatureKind;
-            string? location = null;
-            try { location = package.InstalledLocation?.Path; }
-            catch (Exception ex) when (ex is COMException or FileNotFoundException or UnauthorizedAccessException) { }
-            string? logo = null;
+            return PackageLauncher.StartMenuShortcuts();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Couldn't read the Start menu: {ex.Message}");
+            return [];
+        }
+    }
+
+    /// <summary>Packages Windows couldn't describe the last time either: not waited for again.</summary>
+    private readonly HashSet<string> _undescribed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Every app package. While Windows installs or removes one, reading it
+    /// fails for a moment ("Element not found"), and the app would drop out of
+    /// the list: so the list is then read again, twice at most.
+    /// </summary>
+    private List<InstalledApp> ReadPackages(IReadOnlyList<LaunchCandidate> shortcuts, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var apps = new List<InstalledApp>();
+            var skipped = new List<(string Name, string Why)>();
+            var packages = _packages.FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Main | PackageTypes.Framework).ToList();
+            ReadEntries(packages, ct);
+            foreach (var package in packages)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (Describe(package, shortcuts) is { } app) apps.Add(app);
+                }
+                catch (COMException ex)
+                {
+                    skipped.Add((NameOf(package), ex.Message.Trim()));
+                }
+            }
+            List<(string Name, string Why)> news;
+            lock (_undescribed) news = skipped.Where(s => !_undescribed.Contains(s.Name)).ToList();
+            if (news.Count > 0 && attempt < 3)
+            {
+                ct.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500 * attempt));
+                continue;
+            }
+            foreach (var (name, why) in news) Log.Warn($"Left {name} out of the installed apps, because Windows couldn't describe it: {why}");
+            lock (_undescribed)
+            {
+                _undescribed.Clear();
+                _undescribed.UnionWith(skipped.Select(s => s.Name));
+            }
+            return apps;
+        }
+    }
+
+    /// <summary>Whether each package has something to open, by its full name (which holds its version).</summary>
+    private readonly ConcurrentDictionary<string, bool> _opens = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Asks Windows which of these can be opened. Most packages can't: codecs,
+    /// print drivers' helpers, parts other apps use. A few at a time, because
+    /// one after the other takes seconds the first time.
+    /// </summary>
+    private void ReadEntries(IReadOnlyList<Package> packages, CancellationToken ct) =>
+        Parallel.ForEach(packages, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, package =>
+        {
             try
             {
-                if (package.Logo is { IsFile: true } uri && File.Exists(uri.LocalPath)) logo = uri.LocalPath;
+                if (package.IsFramework || _opens.ContainsKey(package.Id.FullName)) return;
+                var opens = package.GetAppListEntriesAsync().AsTask(ct).GetAwaiter().GetResult().Count > 0;
+                // Just installed: Windows may still be adding it to the Start menu, so "nothing" isn't kept yet.
+                if (opens || DateTimeOffset.Now - package.InstalledDate > TimeSpan.FromMinutes(5)) _opens[package.Id.FullName] = opens;
             }
-            catch (Exception ex) when (ex is COMException or ArgumentException) { }
-            string name;
-            try { name = package.DisplayName; }
-            catch (COMException) { name = id.Name; }
-            if (string.IsNullOrWhiteSpace(name) || name.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) name = id.Name;
-
-            var v = id.Version;
-            return new InstalledApp
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Id = id.FamilyName,
-                Name = name,
-                Publisher = SafeString(() => package.PublisherDisplayName),
-                Version = $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}",
-                Kind = InstalledKind.Package,
-                Architecture = ArchName(id.Architecture),
-                PackageFullName = id.FullName,
-                InstallLocation = location,
-                LogoPath = logo,
-                InstalledUtc = package.InstalledDate.UtcDateTime is { Year: > 2000 } d ? d : null,
-                FromStore = signature == PackageSignatureKind.Store,
-                IsFramework = package.IsFramework,
-                IsSystem = signature == PackageSignatureKind.System,
-                CanLaunch = !package.IsFramework,
-                CanUninstall = signature != PackageSignatureKind.System && !package.IsFramework,
-            };
-        }
-        catch (COMException ex)
+                // Not known: it keeps its Open button, which says so if there's nothing to open.
+            }
+        });
+
+    private static string NameOf(Package package)
+    {
+        try { return package.Id.FullName; }
+        catch (COMException) { return "a package"; }
+    }
+
+    /// <summary>One package as the library shows it; null for what isn't an app of its own. Throws when Windows can't describe it.</summary>
+    private InstalledApp? Describe(Package package, IReadOnlyList<LaunchCandidate> shortcuts)
+    {
+        var id = package.Id;
+        if (package.IsResourcePackage || package.IsBundle) return null;
+        var signature = package.SignatureKind;
+        string? location = null;
+        try { location = package.InstalledLocation?.Path; }
+        catch (Exception ex) when (ex is COMException or FileNotFoundException or UnauthorizedAccessException) { }
+        string? logo = null;
+        try
         {
-            Log.Warn($"Skipped a package Windows couldn't describe: {ex.Message}");
-            return null;
+            if (package.Logo is { IsFile: true } uri && File.Exists(uri.LocalPath)) logo = uri.LocalPath;
         }
+        catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        string name;
+        try { name = package.DisplayName; }
+        catch (COMException) { name = id.Name; }
+        if (string.IsNullOrWhiteSpace(name) || name.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) name = id.Name;
+
+        var isSystem = signature == PackageSignatureKind.System;
+        var opens = !package.IsFramework && (!_opens.TryGetValue(id.FullName, out var known) || known);
+        // A desktop program's helper ("Adobe Acrobat", which adds Acrobat to Explorer's menus)
+        // has nothing to open itself; its name still says which program was meant.
+        var shortcut = opens || isSystem || package.IsFramework ? null : LaunchMatch.Named(shortcuts, name)?.Target;
+        var v = id.Version;
+        return new InstalledApp
+        {
+            Id = id.FamilyName,
+            Name = name,
+            Publisher = SafeString(() => package.PublisherDisplayName),
+            Version = $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}",
+            Kind = InstalledKind.Package,
+            Architecture = ArchName(id.Architecture),
+            PackageFullName = id.FullName,
+            InstallLocation = location,
+            LogoPath = logo,
+            InstalledUtc = package.InstalledDate.UtcDateTime is { Year: > 2000 } d ? d : null,
+            FromStore = signature == PackageSignatureKind.Store,
+            IsFramework = package.IsFramework,
+            IsSystem = isSystem,
+            CanLaunch = opens || shortcut is not null,
+            CanUninstall = !isSystem && !package.IsFramework,
+            Shortcut = shortcut,
+        };
     }
 
     // Compared by value: the Arm64 member is only declared from Windows 10 1903.
@@ -502,7 +589,7 @@ public sealed partial class WindowsPlatform : IPlatform
         if (UninstallText.FromExit(app.Name, code) is { } failure)
         {
             Log.Warn($"{app.Name}: its uninstaller ({Path.GetFileName(file)}) exited with code {code}");
-            if (code != 1602 && !UninstallCheck.StillListed(app, WindowsPrograms.Read(_iconCache, ct)))
+            if (code != 1602 && !UninstallCheck.StillListed(app, WindowsPrograms.Read(_iconCache, [], ct)))
             {
                 Log.Info($"{app.Name} isn't in Installed apps anymore, so it was uninstalled all the same");
                 return;
@@ -515,16 +602,25 @@ public sealed partial class WindowsPlatform : IPlatform
     {
         if (app.Kind == InstalledKind.Program)
         {
-            if (WindowsPrograms.LaunchTarget(app) is { } exe) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+            var target = WindowsPrograms.LaunchTarget(app) ?? ShortcutOf(app)
+                         ?? throw new InstallFailedException("Windows doesn't say how to open it. Look for it in the Start menu.");
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             return;
         }
         var package = (app.PackageFullName is { } full ? _packages.FindPackageForUser(string.Empty, full) : null)
                       ?? _packages.FindPackagesForUser(string.Empty, app.Id).FirstOrDefault()
                       ?? throw new InstallFailedException("This app isn't installed anymore.");
         var entries = await package.GetAppListEntriesAsync();
+        if (entries.Count == 0 && ShortcutOf(app) is { } shortcut)
+        {
+            Process.Start(new ProcessStartInfo(shortcut) { UseShellExecute = true });
+            return;
+        }
         if (entries.Count == 0) throw new InstallFailedException("This app has nothing to open; it runs in the background or inside other apps.");
         if (!await entries[0].LaunchAsync()) throw new InstallFailedException("Windows couldn't start the app.");
     }
+
+    private static string? ShortcutOf(InstalledApp app) => app.Shortcut is { } path && File.Exists(path) ? path : null;
 
     public void OpenFolder(string path) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
 

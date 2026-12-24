@@ -43,7 +43,7 @@ public sealed class UnifiedSearch(SourceRegistry registry)
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            Log.Warn($"{source.Name} search for \"{words}\" failed: {ex.Message}");
+            Log.Warn($"{source.Name} search for \"{words}\" failed: {Log.Causes(ex)}");
             return (source, null);
         }
     }

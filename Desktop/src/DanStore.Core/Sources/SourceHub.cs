@@ -52,7 +52,7 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Log.Warn($"Couldn't read the picks: {ex.Message}");
+            Log.Warn($"Couldn't read the picks: {Log.Causes(ex)}");
             return new Dictionary<PackageRef, CatalogPick>();
         }
     }
@@ -116,7 +116,9 @@ public sealed class SourceHub(SourceRegistry registry, KavangiSource kavangi)
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                Log.Warn($"{source.Name} didn't answer: {ex.Message}");
+                Log.Warn(ex is OperationCanceledException && timeout.IsCancellationRequested
+                    ? $"{source.Name} didn't answer within {ListTimeout.TotalSeconds:0} s"
+                    : $"{source.Name} didn't answer: {Log.Causes(ex)}");
                 return (source, Items: (IReadOnlyList<T>?)null);
             }
         })).ConfigureAwait(false);

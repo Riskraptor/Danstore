@@ -152,6 +152,33 @@ public sealed class SlicingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_bundle_whose_files_have_a_space_in_their_names_is_taken_apart_too()
+    {
+        // As ChatGPT Classic's: the manifest says "Big Notes_x64.msix", the zip "Big%20Notes_x64.msix".
+        var (bundle, packages) = TestPackages.SampleBundle(Signer, files: "Big Notes");
+        Assert.True(DataOffset(bundle, "Big%20Notes_x64.msix") > 0);
+        var setup = Create(bundle);
+        var job = Job();
+        var files = await setup.Manager.DownloadAsync(job, Source(bundle), setup.Folder, CancellationToken.None);
+
+        Assert.NotNull(job.Slice);
+        Assert.Equal(["Big Notes_scale-125.msix", "Big Notes_scale-150.msix", "Big Notes_x64.msix"], files.Select(Path.GetFileName));
+        foreach (var file in files) Assert.Equal(packages[Path.GetFileName(file)], File.ReadAllBytes(file));
+    }
+
+    [Fact]
+    public async Task Two_files_with_one_name_once_decoded_mean_the_whole_bundle()
+    {
+        var bundle = await new BundleSlicer(new FileServer(Sample.Value.Bundle), Signer.Verifier()).ReadAsync(BundleUrl, Sample.Value.Bundle.Length, null, null, CancellationToken.None);
+        var x64 = bundle.Entries["Notes_x64.msix"];
+        var twice = bundle with { Entries = new Dictionary<string, ZipEntry>(bundle.Entries) { ["Notes%5Fx64.msix"] = x64 with { Name = "Notes%5Fx64.msix" } } };
+        var device = new DeviceProfile("x64", [125], ["en-US"]);
+
+        Assert.NotNull(BundleSlicer.Plan(bundle, device));
+        Assert.Throws<PackageVerificationException>(() => BundleSlicer.Plan(twice, device));
+    }
+
+    [Fact]
     public async Task A_damaged_part_means_the_whole_bundle_checked_by_its_sha256()
     {
         var (bundle, _) = Sample.Value;

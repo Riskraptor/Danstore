@@ -153,21 +153,28 @@ public sealed class BundleSlicer : IDisposable
     {
         var selection = PackageApplicability.Select(bundle.Manifest, device);
         if (selection is null) return null;
+        // The manifest writes "ChatGPT Classic_x64.msix" and the zip "ChatGPT%20Classic_x64.msix":
+        // they are matched the way the block map's names are.
+        var entries = new Dictionary<string, ZipEntry>(StringComparer.Ordinal);
+        foreach (var e in bundle.Entries.Values)
+        {
+            if (!entries.TryAdd(BlockMap.NameOf(e.Name), e)) throw new PackageVerificationException($"The bundle has two files called {BlockMap.NameOf(e.Name)}.");
+        }
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parts = new List<BundlePart>();
         foreach (var package in selection.All)
         {
             // The signed manifest says where each package is; the (also signed)
             // zip directory must agree, as a stored file of exactly that size.
-            var zipName = package.FileName.Replace('\\', '/');
-            if (!bundle.Entries.TryGetValue(zipName, out var entry)
+            var name = package.FileName.Replace('/', '\\');
+            if (!entries.TryGetValue(name, out var entry)
                 || entry.Method != ZipEntry.Stored || entry.Size != package.Size || package.Size <= 0
                 || package.Offset <= entry.LocalHeaderOffset || package.Offset > entry.LocalHeaderOffset + 30 + 2 * 0xFFFF
                 || package.Offset + package.Size > bundle.Size)
             {
                 throw new PackageVerificationException($"The bundle's manifest and directory disagree about {package.FileName}.");
             }
-            var fileName = Path.GetFileName(zipName);
+            var fileName = name[(name.LastIndexOf('\\') + 1)..];
             if (fileName.Length == 0 || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !names.Add(fileName))
                 throw new PackageVerificationException($"{package.FileName} isn't a usable file name.");
             parts.Add(new BundlePart(package, fileName));

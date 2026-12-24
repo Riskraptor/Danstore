@@ -345,7 +345,7 @@ public sealed class SourcesUiTests
         await Settle(800);
         if (ShotsFolder is null) return;
         Directory.CreateDirectory(ShotsFolder);
-        window.CaptureRenderedFrame()?.Save(Path.Combine(ShotsFolder, name + ".png"));
+        window.SavePicture(Path.Combine(ShotsFolder, name + ".png"));
     }
 
     [AvaloniaFact]

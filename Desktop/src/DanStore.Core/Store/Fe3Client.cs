@@ -87,6 +87,14 @@ public sealed class Fe3Client
     /// </summary>
     internal IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1500)];
 
+    /// <summary>
+    /// The pauses when the service answers, but without a download link. That
+    /// lasts longer than a lost request: asked three times in four seconds,
+    /// it had none for an update it handed out two and a half minutes later.
+    /// </summary>
+    internal IReadOnlyList<TimeSpan> LinkDelays { get; init; } =
+        [TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30)];
+
     /// <summary>Where failures are written: the app's log, unless a test is listening.</summary>
     internal Action<string> Warn { get; init; } = Log.Warn;
 
@@ -171,7 +179,8 @@ public sealed class Fe3Client
     }
 
     /// <summary>
-    /// Runs one call: up to <see cref="RetryDelays"/>.Count + 1 tries within
+    /// Runs one call: up to <see cref="RetryDelays"/>.Count + 1 tries (more for
+    /// a missing link, see <see cref="LinkDelays"/>) within
     /// <see cref="CallBudget"/>. Any failure drops the session cookie, so the
     /// next try starts a new session. When the caller cancels, nothing is
     /// retried and the cancellation comes straight back.
@@ -181,7 +190,6 @@ public sealed class Fe3Client
     /// <param name="retryIf">For a reply that worked but is worth asking again for: why, or null when it's fine.</param>
     private async Task<T> CallAsync<T>(string call, Func<CancellationToken, Task<T>> attempt, Func<T, string?>? retryIf, CancellationToken ct)
     {
-        var tries = RetryDelays.Count + 1;
         var started = Stopwatch.GetTimestamp();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(CallBudget);
@@ -193,12 +201,13 @@ public sealed class Fe3Client
                 var result = await attempt(budget.Token).ConfigureAwait(false);
                 if (retryIf?.Invoke(result) is not { } reason) return result;
                 DropSession();
-                if (NextPause(n, started) is not { } wait)
+                var most = RetryDelays.Count + 1;
+                if (NextPause(n, started, RetryDelays) is not { } wait)
                 {
-                    Warn($"Windows Update {call}: {reason}, still on try {n} of {tries}. Going on with that.");
+                    Warn($"Windows Update {call}: {reason}, still on try {n} of {most}. Going on with that.");
                     return result;
                 }
-                Warn($"Windows Update {call}: {reason} on try {n} of {tries}. Trying again with a fresh session in {Seconds(wait)}.");
+                Warn($"Windows Update {call}: {reason} on try {n} of {most}. Trying again with a fresh session in {Seconds(wait)}.");
                 await Task.Delay(wait, ct).ConfigureAwait(false);
                 continue;
             }
@@ -214,7 +223,9 @@ public sealed class Fe3Client
 
             // Whatever went wrong, the session may be part of it.
             DropSession();
-            var pause = failure.IsRetryable ? NextPause(n, started) : null;
+            var delays = failure is { Problem: Fe3Problem.BadReply, Call: FileUrlCall } ? LinkDelays : RetryDelays;
+            var tries = delays.Count + 1;
+            var pause = failure.IsRetryable ? NextPause(n, started, delays) : null;
             var during = failure.Call == call ? "" : $" (starting a session for {call})";
             var again = call == FileUrlCall ? "Trying again" : "Trying again with a fresh session";
             Warn($"Windows Update {failure.Call} failed on try {n} of {tries}{during}: {failure.Summary}. "
@@ -235,10 +246,10 @@ public sealed class Fe3Client
     };
 
     /// <summary>The pause before the next try, or null when there are no tries left or not enough time for one.</summary>
-    private TimeSpan? NextPause(int triesDone, long started)
+    private TimeSpan? NextPause(int triesDone, long started, IReadOnlyList<TimeSpan> delays)
     {
-        if (triesDone > RetryDelays.Count) return null;
-        var pause = RetryDelays[triesDone - 1] * (0.75 + Random.Shared.NextDouble() * 0.5);
+        if (triesDone > delays.Count) return null;
+        var pause = delays[triesDone - 1] * (0.75 + Random.Shared.NextDouble() * 0.5);
         // A try squeezed into the last moment of the budget would only time out.
         var shortest = AttemptTimeout < TimeSpan.FromSeconds(2) ? AttemptTimeout : TimeSpan.FromSeconds(2);
         return CallBudget - Stopwatch.GetElapsedTime(started) - pause >= shortest ? pause : null;

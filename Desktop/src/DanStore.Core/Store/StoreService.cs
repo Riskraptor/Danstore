@@ -60,7 +60,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                Log.Info($"Searching ahead for \"{query.Trim()}\" didn't work ({ex.Message}); asking again.");
+                Log.Info($"Searching ahead for \"{query.Trim()}\" didn't work ({Log.Causes(ex)}); asking again.");
             }
         }
         return await Storefront.SearchAsync(query, market, cursor, ct).ConfigureAwait(false);
@@ -187,7 +187,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
             // An answer that isn't a chart (a Wi-Fi sign-in page with "200 OK", say) says nothing either.
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or StoreServiceException && !token.IsCancellationRequested)
             {
-                Log.Info($"Checking category {id} ({kind}): {ex.Message}");
+                Log.Info($"Checking category {id} ({kind}): {Log.Causes(ex)}");
             }
         }).ConfigureAwait(false);
 
@@ -237,7 +237,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            Log.Info($"Categories for \"{name}\": {ex.Message}");
+            Log.Info($"Categories for \"{name}\": {Log.Causes(ex)}");
         }
         return new StoreCategory(name.Trim(), name.Trim());
     }
@@ -292,9 +292,10 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
     private async Task<CatalogProduct?> SafeCatalogAsync(string productId, CancellationToken ct)
     {
         try { return await GetCatalogProductAsync(productId, ct).ConfigureAwait(false); }
-        catch (StoreServiceException ex)
+        catch (Exception ex) when (ex is StoreServiceException or HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            Log.Warn($"Catalog lookup for {productId} failed: {ex.Message}");
+            // No internet, or no answer in time: the storefront's half of the page is enough.
+            Log.Warn($"Catalog lookup for {productId} failed: {Log.Causes(ex)}");
             return null;
         }
     }
@@ -325,6 +326,8 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
             _ = task.ContinueWith(t =>
             {
                 if (t.IsCompletedSuccessfully) return;
+                // Whoever asked may have left the page: the failure is seen here, so it isn't reported as a crash.
+                _ = t.Exception;
                 lock (_catalog)
                 {
                     if (_catalog.TryGetValue(key, out var current) && current == entry) _catalog.Remove(key);
@@ -401,7 +404,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Log.Warn($"Windows Update session couldn't be opened ahead of time: {ex.Message}");
+            Log.Warn($"Windows Update session couldn't be opened ahead of time: {Log.Causes(ex)}");
         }
         return watch.ElapsedMilliseconds;
     }
@@ -433,7 +436,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
                                    || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             // The bootstrapper would ask the same server with no retries, and fail the same way.
-            Log.Warn($"{source.Title}: couldn't ask {new Uri(lookup).Host} for its installer: {ex.Message}");
+            Log.Warn($"{source.Title}: couldn't ask {new Uri(lookup).Host} for its installer: {Log.Causes(ex)}");
             throw new StoreServiceException($"Couldn't reach {source.Title}'s download server. Check your internet connection, then try again.", inner: ex);
         }
         if (WebBootstrappers.RealInstaller(source.Choice, answer) is not { } real)
@@ -503,7 +506,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Log.Warn($"Looking up {id}: {ex.Message}");
+                Log.Warn($"Looking up {id}: {Log.Causes(ex)}");
             }
         });
         ExceptionDispatchInfo? failure = null;
@@ -513,7 +516,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Log.Warn($"Catalog lookup of {catalogIds.Count} products: {ex.Message}");
+            Log.Warn($"Catalog lookup of {catalogIds.Count} products: {Log.Causes(ex)}");
             failure = ExceptionDispatchInfo.Capture(ex);
         }
         await desktop.ConfigureAwait(false);
@@ -556,7 +559,7 @@ public sealed class StoreService(StoreHttp http, IPlatform platform, Func<StoreM
         }
         catch (StoreServiceException ex)
         {
-            Log.Warn($"Suggestions for \"{prefix}\": {ex.Message}");
+            Log.Warn($"Suggestions for \"{prefix}\": {Log.Causes(ex)}");
         }
         var page = await SearchAsync(prefix, null, ct).ConfigureAwait(false);
         var apps = page.Results.Take(5)

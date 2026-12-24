@@ -232,7 +232,7 @@ public static class PcCheck
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Log.Warn($"{title} check failed: {ex.Message}");
+            Log.Warn($"{title} check failed: {Log.Causes(ex)}");
             return [new SystemCheckItem(title, CheckStatus.Warning, $"Couldn't be checked: {ex.Message}")];
         }
     }

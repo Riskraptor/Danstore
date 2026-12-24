@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DanStore.Core.Serialization;
 using DanStore.Core.Settings;
 
@@ -57,13 +58,67 @@ public sealed class HeldUpdate
 /// <summary>A held update as callers see it.</summary>
 public sealed record HeldUpdateInfo(Version Version, string? Reason, bool UntilPcChanges);
 
-/// <summary>Thread-safe access to library.json.</summary>
+/// <summary>
+/// Access to library.json, safe from several threads and from several copies
+/// of DanStore: the window in the tray and "danstore install" in a terminal
+/// both write it. Each change starts from what the file says now. Otherwise
+/// the window would put its own older list back, and DanStore would forget
+/// what the other copy had just installed.
+/// </summary>
 public sealed class LibraryStore(AppPaths paths)
 {
     private readonly object _gate = new();
     private LibraryData? _data;
 
-    private LibraryData Data => _data ??= JsonFile.Load(paths.LibraryFile, CoreJson.Default.LibraryData, () => new LibraryData());
+    private (DateTime WrittenUtc, long Length) _read;
+    private long _looked;
+
+    /// <summary>How often the file is looked at for another copy's changes: a page of apps asks hundreds of times over.</summary>
+    internal TimeSpan LookEvery { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>The library, read again when another copy of DanStore has written the file.</summary>
+    private LibraryData Data
+    {
+        get
+        {
+            if (_data is not null && Stopwatch.GetElapsedTime(_looked) < LookEvery) return _data;
+            _looked = Stopwatch.GetTimestamp();
+            var now = OnDisk();
+            if (_data is null || now != _read)
+            {
+                _data = JsonFile.Load(paths.LibraryFile, CoreJson.Default.LibraryData, () => _data ?? new LibraryData());
+                _read = now;
+            }
+            return _data;
+        }
+    }
+
+    private (DateTime, long) OnDisk()
+    {
+        try
+        {
+            var file = new FileInfo(paths.LibraryFile);
+            return file.Exists ? (file.LastWriteTimeUtc, file.Length) : default;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return _read;
+        }
+    }
+
+    /// <summary>Changes the library and saves it, with no other copy of DanStore writing in between; <paramref name="change"/> says whether there was anything to change.</summary>
+    private void Change(Func<LibraryData, bool> change)
+    {
+        lock (_gate)
+        {
+            using var turn = JsonFile.TakeTurn(paths.LibraryFile);
+            _looked = 0;
+            var data = Data;
+            if (!change(data)) return;
+            JsonFile.Save(paths.LibraryFile, data, CoreJson.Default.LibraryData);
+            _read = OnDisk();
+        }
+    }
 
     public IReadOnlyList<LibraryEntry> Apps
     {
@@ -75,24 +130,16 @@ public sealed class LibraryStore(AppPaths paths)
         lock (_gate) return Data.Apps.FirstOrDefault(a => a.ProductId.Equals(productId, StringComparison.OrdinalIgnoreCase));
     }
 
-    public void Record(LibraryEntry entry)
+    public void Record(LibraryEntry entry) => Change(data =>
     {
-        lock (_gate)
-        {
-            Data.Apps.RemoveAll(a => a.ProductId.Equals(entry.ProductId, StringComparison.OrdinalIgnoreCase));
-            Data.Apps.Add(entry);
-            if (entry.PackageFamilyName is { } pfn) Data.FamilyToProduct[pfn] = entry.ProductId;
-            Save();
-        }
-    }
+        data.Apps.RemoveAll(a => a.ProductId.Equals(entry.ProductId, StringComparison.OrdinalIgnoreCase));
+        data.Apps.Add(entry);
+        if (entry.PackageFamilyName is { } pfn) data.FamilyToProduct[pfn] = entry.ProductId;
+        return true;
+    });
 
-    public void Forget(string productId)
-    {
-        lock (_gate)
-        {
-            if (Data.Apps.RemoveAll(a => a.ProductId.Equals(productId, StringComparison.OrdinalIgnoreCase)) > 0) Save();
-        }
-    }
+    public void Forget(string productId) =>
+        Change(data => data.Apps.RemoveAll(a => a.ProductId.Equals(productId, StringComparison.OrdinalIgnoreCase)) > 0);
 
     public DateTime FamilyMapUpdatedUtc
     {
@@ -104,15 +151,12 @@ public sealed class LibraryStore(AppPaths paths)
         lock (_gate) return Data.FamilyToProduct.TryGetValue(familyName, out productId!);
     }
 
-    public void SetProductsForFamilies(IEnumerable<KeyValuePair<string, string>> map)
+    public void SetProductsForFamilies(IEnumerable<KeyValuePair<string, string>> map) => Change(data =>
     {
-        lock (_gate)
-        {
-            foreach (var (family, product) in map) Data.FamilyToProduct[family] = product;
-            Data.FamilyMapUpdatedUtc = DateTime.UtcNow;
-            Save();
-        }
-    }
+        foreach (var (family, product) in map) data.FamilyToProduct[family] = product;
+        data.FamilyMapUpdatedUtc = DateTime.UtcNow;
+        return true;
+    });
 
     public string? IconForFamily(string familyName)
     {
@@ -128,14 +172,11 @@ public sealed class LibraryStore(AppPaths paths)
         lock (_gate) return Data.ProductIcons.GetValueOrDefault(productId);
     }
 
-    public void SetIcons(IEnumerable<KeyValuePair<string, string>> icons)
+    public void SetIcons(IEnumerable<KeyValuePair<string, string>> icons) => Change(data =>
     {
-        lock (_gate)
-        {
-            foreach (var (product, icon) in icons) Data.ProductIcons[product] = icon;
-            Save();
-        }
-    }
+        foreach (var (product, icon) in icons) data.ProductIcons[product] = icon;
+        return true;
+    });
 
     /// <summary>How long a held update stays quiet before it's offered (and, if still not for this PC, held) again.</summary>
     public static readonly TimeSpan HoldFor = TimeSpan.FromDays(7);
@@ -159,22 +200,19 @@ public sealed class LibraryStore(AppPaths paths)
     /// replaces a plain one (or an older fingerprint) of the same version and
     /// lasts until the fingerprint changes or a newer version comes out.
     /// </summary>
-    public void HoldUpdate(string productId, Version version, string? reason = null, IEnumerable<string>? drivers = null, string? fingerprint = null)
+    public void HoldUpdate(string productId, Version version, string? reason = null, IEnumerable<string>? drivers = null, string? fingerprint = null) => Change(data =>
     {
-        lock (_gate)
+        if (Held(productId, null) is { } held && (held.Version > version || (held.Version == version && fingerprint is null))) return false;
+        data.HeldUpdates[productId] = new HeldUpdate
         {
-            if (Held(productId, null) is { } held && (held.Version > version || (held.Version == version && fingerprint is null))) return;
-            Data.HeldUpdates[productId] = new HeldUpdate
-            {
-                Version = version.ToString(),
-                HeldUtc = DateTime.UtcNow,
-                Reason = reason,
-                Drivers = fingerprint is null ? null : drivers?.ToList() ?? [],
-                Fingerprint = fingerprint,
-            };
-            Save();
-        }
-    }
+            Version = version.ToString(),
+            HeldUtc = DateTime.UtcNow,
+            Reason = reason,
+            Drivers = fingerprint is null ? null : drivers?.ToList() ?? [],
+            Fingerprint = fingerprint,
+        };
+        return true;
+    });
 
     private HeldUpdateInfo? Held(string productId, Func<IEnumerable<string>, string>? fingerprint)
     {
@@ -186,6 +224,4 @@ public sealed class LibraryStore(AppPaths paths)
         }
         return DateTime.UtcNow - hold.HeldUtc < HoldFor ? new HeldUpdateInfo(version, hold.Reason, false) : null;
     }
-
-    private void Save() => JsonFile.Save(paths.LibraryFile, Data, CoreJson.Default.LibraryData);
 }

@@ -86,7 +86,7 @@ public sealed class WindowTests
         }
         if (ShotsFolder is null) return;
         Directory.CreateDirectory(ShotsFolder);
-        window.CaptureRenderedFrame()?.Save(Path.Combine(ShotsFolder, name + ".png"));
+        window.SavePicture(Path.Combine(ShotsFolder, name + ".png"));
     }
 
     /// <summary>

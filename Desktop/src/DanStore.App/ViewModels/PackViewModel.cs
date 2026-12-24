@@ -51,7 +51,7 @@ public sealed partial class PackViewModel(MainViewModel main, StarterPack pack) 
             }
             catch (Exception ex)
             {
-                Log.Warn($"Pack {Pack.Title}: {ex.Message}");
+                Log.Warn($"Pack {Pack.Title}: {Log.Causes(ex)}");
             }
         }
         Sync();
