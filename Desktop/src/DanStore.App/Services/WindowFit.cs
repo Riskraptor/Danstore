@@ -26,11 +26,13 @@ public static class WindowFit
         return (size, new Size(Math.Min(minimum.Width, size.Width), Math.Min(minimum.Height, size.Height)));
     }
 
-    private static double Fit(double room, double wanted) => wanted <= room ? wanted : room - 2 * Gap;
+    /// <summary>1 more than there is still fits: at 125% a window as tall as the screen can come out a fraction taller.</summary>
+    private static double Fit(double room, double wanted) => wanted <= room + 1 ? wanted : room - 2 * Gap;
 
     /// <summary>
     /// Where <paramref name="window"/> goes in <paramref name="area"/> (a screen without its taskbar):
-    /// where it is, unless its top <paramref name="bar"/> pixels, which move and close it, are out of reach. Then all of it comes back.
+    /// where it is, unless its top <paramref name="bar"/> pixels, which move and close it, are out of reach.
+    /// Then all of it comes back.
     /// </summary>
     public static PixelPoint Place(PixelRect area, PixelRect window, int bar)
     {

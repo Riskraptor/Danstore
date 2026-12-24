@@ -29,6 +29,13 @@ public sealed class WindowFitTests
     }
 
     [Fact]
+    public void A_window_made_as_tall_as_the_screen_stays_that_tall()
+    {
+        var tall = new Size(1280, 825.7);
+        Assert.Equal(tall, WindowFit.Sizes(new Size(1536, 825.6), tall, Minimum).Size);
+    }
+
+    [Fact]
     public void A_screen_that_doesnt_say_its_size_changes_nothing() =>
         Assert.Equal((Wanted, Minimum), WindowFit.Sizes(new Size(0, 0), Wanted, Minimum));
 
