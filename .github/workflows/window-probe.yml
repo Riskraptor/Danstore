@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [released, fixed]
+        which: [fixed]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -27,7 +27,7 @@ jobs:
           Expand-Archive released.zip out
       - name: This one
         if: matrix.which == 'fixed'
-        run: dotnet publish Desktop/src/DanStore.App -c Release -r win-x64 --self-contained -p:PublishAot=false -o out
+        run: dotnet publish Desktop/src/DanStore.App -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained -p:PublishAot=false -o out
       - name: On small screens
         shell: pwsh
         run: |

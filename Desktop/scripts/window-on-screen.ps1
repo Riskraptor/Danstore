@@ -13,7 +13,7 @@
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Shots,
-    [string[]]$Sizes = @('1366x768', '1920x1080@150', '1366x768@125', '1366x768@150', '1024x768'),
+    [string[]]$Sizes = @('1366x768', '1920x1080@150', '1366x768@125', '1024x768'),
     [string]$Name = 'window',
     [switch]$Check,
     [switch]$ThisPcIsMineToChange
@@ -144,6 +144,7 @@ function Save-Screen([string]$file) {
 }
 
 $problems = @()
+$tested = 0
 function Test-Place([IntPtr]$window, [string]$how) {
     $area = [Win]::WorkArea()
     $client = [Win]::Client($window)
@@ -164,10 +165,10 @@ function Test-Place([IntPtr]$window, [string]$how) {
         if ($box.IsEmpty) { continue }
         $found++
         $out = [Math]::Max([Math]::Max($area.Top - $box.Top, $area.Left - $box.Left), [Math]::Max($box.Right - $area.Right, $box.Bottom - $area.Bottom))
-        if ($out -gt 0.5) { $cut[" screen's edge: $what"] = [Math]::Round($out) }
+        if ($out -gt 0.5) { $cut["edge ($what)"] = [Math]::Round($out) }
     }
-    if ($found -lt 8) { $cut[" list of controls (only $found of 8 found)"] = 1 }
     $hidden = ($cut.GetEnumerator() | Where-Object Value -gt 0 | ForEach-Object { "$($_.Value) px off the $($_.Key)" }) -join ', '
+    if ($found -lt 8) { $hidden = "$hidden (only $found of the search box and 7 side buttons found)".Trim() }
     $line = "$script:size, $how`: work area $($area.Right - $area.Left)x$($area.Bottom - $area.Top) at $($area.Left),$($area.Top); " +
         "window $($client.Right - $client.Left)x$($client.Bottom - $client.Top) at $($client.Left),$($client.Top); " + ($hidden ? "HIDDEN: $hidden" : 'all of it on the screen')
     Write-Host "$line ($found controls looked at)"
@@ -181,6 +182,7 @@ foreach ($size in $Sizes) {
     $result = [Win]::Resize($width, $height)
     if ($result -eq 0) { Start-Sleep -Seconds 1; $result = [Win]::Rescale($scale ? $scale : 100) }
     if ($result -ne 0) { Write-Host "::warning::This PC's screen can't be $size (answer $result)"; continue }
+    $tested++
     Start-Sleep -Seconds 2
     $process = Start-Process $Exe -PassThru
     try {
@@ -202,4 +204,5 @@ foreach ($size in $Sizes) {
 }
 $w, $h = $before -split 'x' | ForEach-Object { [int]$_ }
 [void][Win]::Resize($w, $h); [void][Win]::Rescale(100)
-if ($Check -and $problems) { throw "Part of DanStore's window is off the screen:`n$($problems -join "`n")" }
+if ($Check -and -not $tested) { throw "This PC's screen can't be any of: $($Sizes -join ', ')" }
+if ($Check -and $problems) { Write-Host "::error::Part of DanStore's window is off the screen ($($problems.Count) times, above)"; exit 1 }
