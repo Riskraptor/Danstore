@@ -111,6 +111,8 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
     public void MarkInstalled(Core.Jobs.InstallJob job)
     {
         if (job.InstalledFamilyName is not { } family) return;
+        // After an update it's known how the app opens, or that it doesn't (a codec); a new app most likely does.
+        var before = _byFamily.GetValueOrDefault(family);
         var app = new InstalledApp
         {
             Id = family,
@@ -118,7 +120,8 @@ public sealed partial class InstalledState(AppServices services) : ObservableObj
             Publisher = job.Publisher,
             Version = job.Version,
             Kind = InstalledKind.Package,
-            CanLaunch = true,
+            CanLaunch = before?.CanLaunch ?? true,
+            Shortcut = before?.Shortcut,
             FromStore = true,
         };
         _byFamily = new Dictionary<string, InstalledApp>(_byFamily, StringComparer.OrdinalIgnoreCase) { [family] = app };

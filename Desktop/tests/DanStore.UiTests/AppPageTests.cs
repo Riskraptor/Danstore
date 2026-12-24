@@ -9,6 +9,7 @@ using DanStore.App.Platform;
 using DanStore.App.Services;
 using DanStore.App.ViewModels;
 using DanStore.App.Views;
+using DanStore.Core.Jobs;
 using DanStore.Core.Library;
 using DanStore.Core.Platform;
 using DanStore.Core.Settings;
@@ -230,6 +231,13 @@ public sealed class AppPageTests
         Assert.Equal(("Installed", false, "Contoso is installed"), (nothing.ActionText, nothing.CanAct, nothing.ActionName));
         var missing = Card("9N00000000YY");
         Assert.Equal(("Get", true), (missing.ActionText, missing.CanAct));
+
+        // Just updated, before this PC's apps are read again: still nothing to open. A new app is taken to open.
+        InstallJob Done(string family) => new(new JobRequest { Title = "Contoso", ProductId = "9N00000000XX", Kind = JobKind.Update }) { InstalledFamilyName = family };
+        s.Services.State.MarkInstalled(Done(framework.Id));
+        Assert.False(s.Services.State.CanOpen("9N00000000XX"));
+        s.Services.State.MarkInstalled(Done(spotify.Id));
+        Assert.True(s.Services.State.CanOpen("9NCBCSZSJRSB"));
     }
 
     // ── What the listing says beyond the description ────────────────────
